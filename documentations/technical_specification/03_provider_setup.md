@@ -202,7 +202,7 @@ Photon and eve documentation for the iMessage channel. Phase 6 relied on the Spe
 
 ## Photon SMS
 
-SMS is specified by the [`sms-channel` change](../../openspec/changes/sms-channel/proposal.md) and is not built yet. It runs on Photon's Beta (2.0) API at `https://api.photon.codes/v1`, not on the Spectrum host `spectrum.photon.codes` that iMessage and WhatsApp use. The Beta project is `FineMeatime` (`pho_prj_01m6h26pn8fap8znkf4rc98v53`), in the Beta dashboard at `app.beta.photon.codes`. The API's OpenAPI document is `https://api.photon.codes/openapi.json`.
+Not used. On 2026-11-26 the [`sms-channel` change](../../openspec/changes/sms-channel/proposal.md) moved SMS to an Android gateway phone (SMS Gate), after the spike below showed that Photon's SMS reaches US numbers only, and only after a 10DLC campaign is approved. The campaign "Find Me a Time scheduling" was submitted on 2026-11-26 and is in review; keeping or withdrawing it is the user's call. What follows records Photon's SMS as found. It runs on Photon's Beta (2.0) API at `https://api.photon.codes/v1`, not on the Spectrum host `spectrum.photon.codes` that iMessage and WhatsApp use. The Beta project is `FineMeatime` (`pho_prj_01m6h26pn8fap8znkf4rc98v53`), in the Beta dashboard at `app.beta.photon.codes`. The API's OpenAPI document is `https://api.photon.codes/openapi.json`.
 
 ### Spike, 2026-11-26
 
@@ -302,6 +302,33 @@ Telegram is the transport of the host Telegram channel, proposed on 2026-11-04 i
 - **Privacy.** Bot chats are not end-to-end encrypted and stay on Telegram's servers; the card and the privacy policy say so.
 
 Never set the bot's token, register its webhook or send a Telegram message from an agent session without the user's approval.
+
+## KakaoTalk relay
+
+KakaoTalk is the transport of the proposed host KakaoTalk channel in the [`host-kakaotalk-channel` change](../../openspec/changes/host-kakaotalk-channel/proposal.md#decisions), pending a teammate's approval. KakaoTalk has no API for personal accounts, so a team-owned Android phone runs the relay app in [`apps/kakaotalk-relay/`](../../apps/kakaotalk-relay/README.md). The relay reads KakaoTalk notifications, posts each 1:1 message to the agent service, and claims outgoing messages from it (D1).
+
+- **Account and phone.** One KakaoTalk account for the product, signed in on one Android phone (KakaoTalk allows one phone per account). The phone keeps notification access and the relay's accessibility service on, has battery optimization off for the relay and KakaoTalk, has no other accounts, and has notification history off. Who owns it is open question Q2.
+- **Variables.** On Vercel Production only, under the messaging gate:
+  - `KAKAOTALK_ACCOUNT_ID`: the account's KakaoTalk ID, shown on the card.
+  - `KAKAOTALK_RELAY_INBOUND_SECRET`: signs the relay's webhook events.
+  - `KAKAOTALK_RELAY_OUTBOX_SECRET`: signs claims, results and heartbeats.
+  - The same two with a `_PREVIOUS` suffix during a rotation.
+
+  Each secret is 32 or more random URL-safe characters. With any of these unset, KakaoTalk is not offered and every relay route refuses. Tests use the loopback relay stand-in.
+- **Routes.** `POST /kakaotalk/webhook`, `POST /kakaotalk/outbox/claim`, `POST /kakaotalk/outbox/<id>/result` and `POST /kakaotalk/heartbeat` on `https://findmeatime.com`. Each request is signed over method, path, timestamp, a single-use nonce and body (D2); [`PROTOCOL.md`](../../apps/kakaotalk-relay/PROTOCOL.md) gives the shapes and a test vector.
+- **Rotation.** Move the current value to `…_PREVIOUS`, set the new value, deploy, and update the relay. Then remove `…_PREVIOUS` and deploy again.
+- **Lost phone.** Remove both secrets and deploy, so every relay route refuses. Sign the KakaoTalk account out from another device, then set new secrets on the replacement phone.
+- **Health.** The relay sends a heartbeat every minute. An operational alert is written when the relay is down for five minutes and again after an hour (D7).
+- **Mac relay.** The proposed [`host-kakaotalk-mac-relay` change](../../openspec/changes/host-kakaotalk-mac-relay/proposal.md#decisions) makes KakaoTalk for Mac on a Mac mini the main relay, behind the same routes and secrets, and keeps the phone as a standby. The daemon and its helper are in [`apps/kakaotalk-mac-relay/`](../../apps/kakaotalk-mac-relay/README.md), which lists the Mac's setup: the product's account signed in to KakaoTalk for Mac, a patched `kakaocli`, the derived database key in a file only its user can read, the screen never locked, and the Accessibility grant on the helper.
+  - `KAKAOTALK_ACTIVE_RELAY`: `mac` or `android` (the default). The service refuses the other relay's events, claims and heartbeats with `409`, so only one relay acts on the account. To switch, stop the old relay, set the variable and deploy, then start the new one; claims resume after its first heartbeat.
+  - A message the Mac relay finds in another room after sending is recorded as `relay_wrong_room` and listed as `kakaotalk_wrong_room` in the operator snapshot.
+- **Group chats.** The proposed [`kakaotalk-group-conversations` change](../../openspec/changes/kakaotalk-group-conversations/proposal.md#decisions) has the Mac relay send every member's group text. The assistant answers a message that calls it, in the group, from a conversation owned by no host and with no tools.
+  - `KAKAOTALK_GROUP_NAMES`: comma-separated names that call the assistant, with or without `@` in front. The default is `TimeRabbit,타임래빗`, the account's KakaoTalk name.
+  - `KAKAOTALK_GROUP_DAILY_REPLIES` and `KAKAOTALK_GROUPS_DAILY_REPLIES`: calls answered per group and across groups in 24 hours, by default 30 and 300.
+  - The relay's `config.json` takes `"groupMessages": false` to keep group text on the Mac.
+- **Terms.** Kakao's terms prohibit programs that use the service in ways Kakao has not authorized, and the account may be suspended (Q1). Hosts keep `/app` and email.
+
+Never sign the product's KakaoTalk account in, set the relay secrets, or send a KakaoTalk message from an agent session without the user's approval.
 
 ## PostHog
 
