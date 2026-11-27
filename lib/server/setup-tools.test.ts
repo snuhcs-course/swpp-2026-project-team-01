@@ -29,6 +29,11 @@ describe("setup capabilities resolve per audience", () => {
     const tools = await setupTools.events["session.started"]!({}, resolveContext(hostSetup));
 
     expect(Object.keys(tools ?? {}).sort()).toEqual(["agree_to_sent_proposal", "allow_host_trip", "apply_sent_review", "ask_guest", "cancel_sent_booking", "change_booking", "change_sent_agreement", "change_sent_booking", "check_sent_booking", "choose_note_items", "choose_request_tutorial", "choose_sent_time", "confirm_note_items", "confirm_settings", "decide_requests", "disconnect_google_calendar", "dismiss_changes", "draft_sent_request", "draft_settings", "evaluate_candidates", "find_sent_times", "finish_sample_tutorial", "get_sent_request", "list_host_requests", "preview_next_week", "propose_shared_changes", "read_booking_status", "read_request", "read_schedule", "read_settings", "read_setup_state", "resend_sent_booking_link", "save_assistant_notes", "send_schedule_image", "set_calendar_roles", "share_changes", "start_request", "use_sent_host_calendars", "waive_weekly_limit", "withdraw_sent_request"]);
+    // Rare actions stay out of the model's tool list; the host setup fragment names them.
+    const deferred = Object.entries((tools ?? {}) as Record<string, { deferred?: boolean }>).filter(([, tool]) => tool.deferred === true).map(([name]) => name).sort();
+    expect(deferred).toEqual(["agree_to_sent_proposal", "allow_host_trip", "apply_sent_review", "cancel_sent_booking", "change_sent_agreement", "change_sent_booking", "check_sent_booking", "choose_note_items", "choose_request_tutorial", "choose_sent_time", "confirm_note_items", "disconnect_google_calendar", "draft_sent_request", "find_sent_times", "finish_sample_tutorial", "resend_sent_booking_link", "set_calendar_roles", "use_sent_host_calendars", "waive_weekly_limit", "withdraw_sent_request"]);
+    const instructions = (await hostSetupInstructions.events["session.started"]!({}, resolveContext(hostSetup))) as { content: string };
+    for (const name of deferred) expect(instructions.content.slice(instructions.content.indexOf("## Deferred tools"))).toContain(name);
   });
 
   it("leaves the tools absent for any other audience or no principal", async () => {

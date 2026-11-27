@@ -161,3 +161,8 @@ Main gained the KakaoTalk channel (#501) and its three migrations before this ch
 
 Rejected: `supabase db push --include-all` in CI | it would apply an out-of-order migration silently on every later push.
 
+## Deferred account tools (2026-11-28)
+
+The first messenger request was still 76,954 bytes after the description trim, right at the compaction threshold of about 76,800 bytes. Twenty rarely used account tools are now deferred: the sent-request actions other than `get_sent_request`, `waive_weekly_limit`, `allow_host_trip`, `finish_sample_tutorial`, `disconnect_google_calendar`, `set_calendar_roles`, `choose_request_tutorial`, `choose_note_items` and `confirm_note_items`. The model calls them with `eve__tool`, and the host setup fragment lists their names and input shapes because eve never names them. The first messenger request is now 67,866 bytes and the first web setup request 63,198 bytes. Their execute functions, fences and server checks are unchanged, and the requester and legacy host-review tool sets stay direct.
+
+Rejected: deferring `decide_requests`, `read_request` or the setup and schedule tools | they are used in most turns, so an extra `eve__tool` step would cost more than it saves.

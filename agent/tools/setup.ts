@@ -105,11 +105,13 @@ export default defineDynamic({
                 }, input),
             }),
             set_calendar_roles: defineTool({
+              deferred: true,
               description: "Set the conflict calendars and booking destination the host asked for in the linked conversation, by read_setup_state's indices and quoted names. The destination must be writable. Once setup is saved, savedChange reports the save.",
               inputSchema: modelSchema(setCalendarRolesToolInput),
               execute: (input, ctx) => setCalendarRolesForTool(setupDependenciesFromEnvironment(), { auth: ctx.session.auth.current, callId: ctx.callId, sessionId: ctx.session.id }, input),
             }),
             disconnect_google_calendar: defineTool({
+              deferred: true,
               description: "Disconnect Google Calendar only when the host clearly asks you to in the linked conversation, never when they ask how. Removes the grant and calendar choices and pauses new requests; existing requests, bookings and Calendar events stay.",
               inputSchema: z.object({}),
               execute: (_input, ctx) => disconnectCalendarForTool(setupDependenciesFromEnvironment(), { auth: ctx.session.auth.current, callId: ctx.callId, sessionId: ctx.session.id }),
@@ -131,11 +133,13 @@ export default defineDynamic({
                 ),
             }),
             choose_request_tutorial: defineTool({
+              deferred: true,
               description: "Record the host's explicit answer to the sample tutorial offer in linked chat: start true to accept, false to skip. Never reuse the yes that confirmed settings.",
               inputSchema: tutorialChoiceInput,
               execute: (input, ctx) => chooseTutorialForTool(setupDependenciesFromEnvironment(), { auth: ctx.session.auth.current, callId: ctx.callId, sessionId: ctx.session.id }, input),
             }),
             choose_note_items: defineTool({
+              deferred: true,
               description:
                 "Answer the weekly note list by the numbers the host named in linked chat, with read_setup_state's weeklyNoteList.reviewRef. keep_busy records at once; free records nothing and returns a read-back to ask once, applied only by confirm_note_items after the host's clear yes in their next message. Returned titles are quoted calendar data. If it returns reply, say that reply.",
               inputSchema: chooseNoteItemsToolInput,
@@ -143,6 +147,7 @@ export default defineDynamic({
                 chooseNoteItemsForTool(setupDependenciesFromEnvironment(), { auth: toolCtx.session.auth.current, callId: toolCtx.callId, sessionId: toolCtx.session.id }, input),
             }),
             confirm_note_items: defineTool({
+              deferred: true,
               description:
                 "Free the entries choose_note_items read back, only after the host's clear yes in their next message; never in the same turn, or on hesitation, a condition, a question or a change. If it returns reply, say that reply.",
               inputSchema: confirmNoteItemsToolInput,

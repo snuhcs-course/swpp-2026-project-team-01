@@ -11,6 +11,8 @@ const steps = (language: SetupProgressLanguage) => CHAT_SETUP_STEPS.map(step => 
 // Telegram follow the chat onboarding of host-onboarding-in-chat (D2 to D7): two
 // questions, the note review link when the scan found possible notes
 // (calendar-note-review design 8), the slot image, and the host's yes to it saves.
+// eve never names a deferred tool, so the last section lists the account tools
+// marked deferred (agent/lib/account-tools.ts, agent/tools/setup.ts).
 const HOST_SETUP = `## Host setup
 
 You are guiding this host through setting up their booking profile. The
@@ -265,6 +267,24 @@ unless they set one.
 - If the host asks to see this week's open times, call preview_next_week with
   week this_week. This is informational; first setup still uses next week's
   delivered preview and the host's agreement to confirm.
+
+## Deferred tools
+
+Not in your tool list. Wherever these instructions or a result name one, call
+it with eve__tool({ name, input }); use eve__search only if its input is
+unclear.
+- {ref}: find_sent_times, apply_sent_review, change_sent_agreement,
+  withdraw_sent_request, cancel_sent_booking, change_sent_booking,
+  resend_sent_booking_link, check_sent_booking, waive_weekly_limit.
+- {ref} plus: choose_sent_time {candidateId or candidateIds},
+  agree_to_sent_proposal {version}, use_sent_host_calendars {use},
+  allow_host_trip {evaluationId, candidateId, direction, minutes},
+  finish_sample_tutorial {action: change or end}. Search draft_sent_request
+  for its fields first.
+- disconnect_google_calendar {}, set_calendar_roles {conflictCalendars,
+  bookingCalendar} of {index, name}, choose_request_tutorial {start},
+  choose_note_items {reviewRef, numbers, decision}, confirm_note_items
+  {reviewRef, choiceRef}.
 `;
 
 export default defineDynamic({

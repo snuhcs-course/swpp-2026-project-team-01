@@ -21,7 +21,9 @@ import { createTestRequest } from "./support/requests";
 // on the website; old per-request production audiences are rejected.
 
 const isApplicationTool = (name: string) => !name.includes("__");
-const ACCOUNT_TOOLS = ["agree_to_sent_proposal", "allow_host_trip", "apply_sent_review", "ask_guest", "cancel_sent_booking", "change_booking", "change_sent_agreement", "change_sent_booking", "check_sent_booking", "choose_note_items", "choose_request_tutorial", "choose_sent_time", "confirm_note_items", "confirm_settings", "decide_requests", "disconnect_google_calendar", "dismiss_changes", "draft_sent_request", "draft_settings", "evaluate_candidates", "find_sent_times", "finish_sample_tutorial", "get_sent_request", "list_host_requests", "preview_next_week", "propose_shared_changes", "read_booking_status", "read_request", "read_schedule", "read_settings", "read_setup_state", "resend_sent_booking_link", "save_assistant_notes", "send_schedule_image", "set_calendar_roles", "set_request_intake", "share_changes", "start_request", "use_sent_host_calendars", "waive_weekly_limit", "withdraw_sent_request"];
+// Direct account tools only; the rare ones are deferred and reached through
+// eve__tool, which eve adds with eve__search (agent/lib/account-tools.ts).
+const ACCOUNT_TOOLS = ["ask_guest", "change_booking", "confirm_settings", "decide_requests", "dismiss_changes", "draft_settings", "evaluate_candidates", "get_sent_request", "list_host_requests", "preview_next_week", "propose_shared_changes", "read_booking_status", "read_request", "read_schedule", "read_settings", "read_setup_state", "save_assistant_notes", "send_schedule_image", "set_request_intake", "share_changes", "start_request"];
 
 const db = testDatabase();
 let fake: FakeOpenAI;
@@ -77,11 +79,11 @@ async function settled(discussionId: string) {
   }
 }
 
-function toolNames(sessionId: string) {
+function toolNames(sessionId: string, include: (name: string) => boolean = isApplicationTool) {
   const names = new Set<string>();
   for (const request of fake.requests.filter((entry) => entry.prompt_cache_key === sessionIdHash(sessionId))) {
     for (const tool of (request.tools as { name?: string }[] | undefined) ?? []) {
-      if (tool.name && isApplicationTool(tool.name)) names.add(tool.name);
+      if (tool.name && include(tool.name)) names.add(tool.name);
     }
   }
   return [...names].sort();
@@ -99,6 +101,7 @@ describe("the account assistant discussion", () => {
     await settled(discussion!.id);
 
     expect(toolNames(discussion!.session_id!)).toEqual(ACCOUNT_TOOLS);
+    expect(toolNames(discussion!.session_id!, (name) => name.startsWith("eve__"))).toEqual(expect.arrayContaining(["eve__search", "eve__tool"]));
 
     // A second message goes to the same discussion.
     await review(host.userId, "What times work?", request.requestId);

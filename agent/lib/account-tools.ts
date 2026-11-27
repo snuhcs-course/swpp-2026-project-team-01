@@ -89,6 +89,7 @@ export function accountTools() {
       },
     }),
     waive_weekly_limit: defineTool({
+      deferred: true,
       inputSchema: accountRequestInput,
       description: "Waive only this ref's weekly limit when the host explicitly allows it; never busy time or general policy.",
       execute: async (input, ctx) => {
@@ -98,6 +99,7 @@ export function accountTools() {
       },
     }),
     allow_host_trip: defineTool({
+      deferred: true,
       inputSchema: modelSchema(allowHostTripInput.extend(accountRequestInput.shape)),
       description: "Record explicitly allowed travel minutes for this ref's current trip/evaluation; never waive busy time.",
       execute: async (input, ctx) => {
@@ -125,6 +127,7 @@ export function accountTools() {
       },
     }),
     finish_sample_tutorial: defineTool({
+      deferred: true,
       inputSchema: finishSampleToolInput.extend(accountRequestInput.shape).extend({ action: z.enum(["change", "end"]) }),
       description: "Only for a sample change or end; sample approve/decline use decide_requests, which already finishes the tutorial.",
       execute: async (input, ctx) => {
@@ -136,7 +139,7 @@ export function accountTools() {
     read_settings: defineTool({ inputSchema: z.object({}), description: "Read account settings and draftRevision at any point.", execute: (_input, ctx) => readSetupStateForTool(setupDependenciesFromEnvironment(), call(ctx)) }),
     get_sent_request: defineTool({
       inputSchema: accountRequestInput,
-      description: "Read a sent request by ref through its requester projection; never the receiving host's private data. Own calendar: read_schedule.",
+      description: "Read a sent request by ref through its requester projection; never the receiving host's private data. Own calendar: read_schedule. Its actions are the *_sent_* tools under Deferred tools; call them with eve__tool.",
       execute: async (input, ctx) => {
         const { ref } = input;
         const target = await accountSentCall(database(), call(ctx), ref);
@@ -144,6 +147,7 @@ export function accountTools() {
       },
     }),
     draft_sent_request: defineTool({
+      deferred: true,
       inputSchema: sentDraftToolInput.extend(accountRequestInput.shape),
       description: "Apply the account owner's stated details to this sent request only. Global settings use draft_settings.",
       execute: async (input, ctx) => {
@@ -154,6 +158,7 @@ export function accountTools() {
       },
     }),
     find_sent_times: defineTool({
+      deferred: true,
       inputSchema: accountRequestInput,
       description: "Find times for this sent ref through the requester projection.",
       execute: async (input, ctx) => {
@@ -164,6 +169,7 @@ export function accountTools() {
       },
     }),
     choose_sent_time: defineTool({
+      deferred: true,
       inputSchema: chooseTimeToolInput.extend(accountRequestInput.shape),
       description: "Choose a candidate the account owner named for this sent ref; it does not agree or book.",
       execute: async (input, ctx) => {
@@ -174,6 +180,7 @@ export function accountTools() {
       },
     }),
     agree_to_sent_proposal: defineTool({
+      deferred: true,
       inputSchema: agreeToolInput.extend(accountRequestInput.shape),
       description: "Agree to this sent ref's exact current proposal only on the account owner's explicit acceptance; the other host must approve.",
       execute: async (input, ctx) => {
@@ -184,6 +191,7 @@ export function accountTools() {
       },
     }),
     apply_sent_review: defineTool({
+      deferred: true,
       inputSchema: accountRequestInput,
       description: "Apply this sent ref's pending detail review after the account owner confirms it.",
       execute: async (input, ctx) => {
@@ -194,6 +202,7 @@ export function accountTools() {
       },
     }),
     change_sent_agreement: defineTool({
+      deferred: true,
       inputSchema: accountRequestInput,
       description: "Reopen this sent ref's agreement while awaiting the other host; booked meetings use change_sent_booking.",
       execute: async (input, ctx) => {
@@ -204,6 +213,7 @@ export function accountTools() {
       },
     }),
     withdraw_sent_request: defineTool({
+      deferred: true,
       inputSchema: accountRequestInput,
       description: "Withdraw this sent request only when the account owner confirms withdrawal.",
       execute: async (input, ctx) => {
@@ -214,6 +224,7 @@ export function accountTools() {
       },
     }),
     cancel_sent_booking: defineTool({
+      deferred: true,
       inputSchema: accountRequestInput,
       description: "Cancel this sent meeting before it starts, only after explicit cancellation and confirmation.",
       execute: async (input, ctx) => {
@@ -224,6 +235,7 @@ export function accountTools() {
       },
     }),
     change_sent_booking: defineTool({
+      deferred: true,
       inputSchema: accountRequestInput,
       description: "Reopen this sent meeting for an agreed change; it stays booked until a replacement is approved.",
       execute: async (input, ctx) => {
@@ -234,6 +246,7 @@ export function accountTools() {
       },
     }),
     use_sent_host_calendars: defineTool({
+      deferred: true,
       inputSchema: z.intersection(useHostCalendarsToolInput, accountRequestInput),
       description: "Count all or none of the owner's host calendars as busy for this sent ref only; never changes calendar roles.",
       execute: async (input, ctx) => {
@@ -244,6 +257,7 @@ export function accountTools() {
       },
     }),
     resend_sent_booking_link: defineTool({
+      deferred: true,
       inputSchema: accountRequestInput,
       description: "Email this sent ref's private link again to the account's confirmed address only. Never reveal the link or use another address.",
       execute: async (input, ctx) => {
@@ -254,6 +268,7 @@ export function accountTools() {
       },
     }),
     check_sent_booking: defineTool({
+      deferred: true,
       inputSchema: accountRequestInput,
       description: "Read this sent ref's requester-visible booking status.",
       execute: async (input, ctx) => {
