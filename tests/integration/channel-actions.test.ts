@@ -1,8 +1,10 @@
 import { setIntakeForTool } from "../../lib/server/host-intake-tools";
 import { readHostIntake } from "../../lib/server/host-intake";
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { cancelBookingForHostTool, changeBookingForHostTool, declineRequestForTool, resolveChangesForTool } from "../../lib/server/host-review-tools";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { accountRequestCall, decideAccountRequests } from "../../lib/server/account-assistant-tools";
+import { changeBookingForHostTool, resolveChangesForTool } from "../../lib/server/host-review-tools";
+import type { SetupToolCall } from "../../lib/server/setup-tools";
 import { approveCommand } from "../../lib/server/bookings";
 import { revisionOf } from "./support/scheduling";
 import { requestRef } from "../../lib/server/imessage-commands";
@@ -32,9 +34,11 @@ let photon: FakePhoton;
 let google: FakeGoogle;
 let setupDeps: ReturnType<typeof setupDependencies>;
 const im = imessageHarness(db, () => photon, { receipt: () => ({ setup: setupDeps }) });
-const notices = () => testNotices;
 
 beforeAll(async () => {
+  // The account's decisions send their notices as the web and MCP do, from the environment.
+  vi.stubEnv("APP_ORIGIN", testNotices.origin);
+  vi.stubEnv("TOKEN_ENCRYPTION_KEY", testTokenKey.key.toString("base64"));
   photon = await startFakePhoton();
   google = await startFakeGoogle();
   const setup = setupDependencies(db, google);
@@ -42,6 +46,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  vi.unstubAllEnvs();
   await photon.close();
   await google.close();
   await db.end();
@@ -79,13 +84,29 @@ async function sessionFor(hostAccountId: string, audience: "host_review" | "host
   };
 }
 
-// A linked host with an agreed proposal, who selected the request and wrote `text` from iMessage.
+// A linked host with an agreed proposal who wrote `text` from iMessage in the
+// one account discussion. `{ref}` in `text` stands for the request's ref, so a
+// decision names its target. `call` is the account tool call addressed to that
+// request by ref, as the account tools resolve it.
 async function reviewerWrote(text: string) {
   const request = await agreedRequest(db, google);
   const { sender } = await im.link(request.hostAccountId);
-  await im.deliver({ sender, text: `request ${requestRef(request.requestId)}` });
-  expect((await im.deliver({ sender, text })).outcome).toBe("forwarded");
-  return { ...(await sessionFor(request.hostAccountId, "host_review", request.requestId)), request, sender };
+  const ref = requestRef(request.requestId);
+  expect((await im.deliver({ sender, text: text.replaceAll("{ref}", ref) })).outcome).toBe("forwarded");
+  // No per-request host discussion exists: the request is data addressed by ref.
+  expect(await db`select id from app.discussions where request_id = ${request.requestId}`).toEqual([]);
+  const session = await sessionFor(request.hostAccountId, "host_setup", null);
+  const call = await accountRequestCall(db, session.call, ref);
+  return { ...session, account: session.call, call, ref, request, sender };
+}
+
+// One decision through the account's batch decision tool.
+async function decide(account: SetupToolCall, ref: string, action: "approve" | "decline" | "cancel", version: number | null, requestId: string) {
+  const { results } = await decideAccountRequests(db, account, {
+    items: [{ action, excludedDates: [], expectedRevision: await revisionOf(db, requestId), ref, version }],
+  });
+  expect(results).toHaveLength(1);
+  return results[0]!.result as { ok?: boolean; problem?: string; error?: { category: string } };
 }
 
 async function typedOnTheWeb(inputId: string, text: string) {
@@ -112,45 +133,50 @@ async function suggestionState(id: string) {
 
 describe("declining in words", () => {
   it("declines the request for a message from iMessage, once", async () => {
-    const { call, request } = await reviewerWrote("I can't take this one, decline it");
+    const { account, ref, request } = await reviewerWrote("I can't take {ref}, decline it");
 
-    expect(await declineRequestForTool(db, call, { version: 1 }, notices)).toMatchObject({ declined: true, message: expect.stringContaining("Declined") });
+    const items = [{ action: "decline" as const, excludedDates: [], expectedRevision: await revisionOf(db, request.requestId), ref, version: 1 }];
+    const first = await decideAccountRequests(db, account, { items });
+    expect(first.results[0]!.result).toMatchObject({ ok: true });
     expect(await stateOf(request.requestId)).toBe("declined");
 
-    const again = await declineRequestForTool(db, { ...call, callId: randomUUID() }, { version: 1 }, notices);
-    expect(again).toMatchObject({ declined: true, message: expect.stringContaining("already declined") });
+    // The same call retried returns its saved outcome; a new call changes nothing.
+    const replay = await decideAccountRequests(db, account, { items });
+    expect(replay.results[0]!.result).toMatchObject({ ok: true, replayed: true, result: (first.results[0]!.result as { result: unknown }).result });
+    expect(await decide({ ...account, callId: randomUUID() }, ref, "decline", 1, request.requestId)).not.toMatchObject({ ok: true });
+    expect(await stateOf(request.requestId)).toBe("declined");
   });
 
   it("declines nothing for a message typed on the web", async () => {
-    const { call, inputId, request } = await reviewerWrote("Decline it");
-    await typedOnTheWeb(inputId, "Decline it");
+    const { account, inputId, ref, request } = await reviewerWrote("Please decline {ref}, I can't make it");
+    await typedOnTheWeb(inputId, `Please decline ${ref}, I can't make it`);
 
-    expect(await declineRequestForTool(db, call, { version: 1 }, notices)).toMatchObject({ declined: false, problem: expect.stringContaining("presses Decline") });
+    expect(await decide(account, ref, "decline", 1, request.requestId)).not.toMatchObject({ ok: true });
     expect(await stateOf(request.requestId)).toBe("awaiting_host_approval");
   });
 
   it("declines nothing for a web message that starts with a channel prefix", async () => {
-    const { call, inputId, request } = await reviewerWrote("Decline it");
+    const { account, inputId, ref, request } = await reviewerWrote("Please decline {ref}, I can't make it");
     // Typed in /app: no receipt carries this input.
-    await db`update app.conversation_inputs set message = '[iMessage] Decline it', client_input_id = ${randomUUID()} where id = ${inputId}`;
+    await db`update app.conversation_inputs set message = ${`[iMessage] Please decline ${ref}, I can't make it`}, client_input_id = ${randomUUID()} where id = ${inputId}`;
 
-    expect(await declineRequestForTool(db, call, { version: 1 }, notices)).toMatchObject({ declined: false });
+    expect(await decide(account, ref, "decline", 1, request.requestId)).not.toMatchObject({ ok: true });
     expect(await stateOf(request.requestId)).toBe("awaiting_host_approval");
   });
 
   it("declines nothing for a version that is not the current proposal", async () => {
-    const { call, request } = await reviewerWrote("Decline it");
+    const { account, ref, request } = await reviewerWrote("Please decline {ref}, I can't make it");
 
-    expect(await declineRequestForTool(db, call, { version: 2 }, notices)).toMatchObject({ declined: false, problem: expect.stringContaining("version 1") });
-    expect(await declineRequestForTool(db, call, { version: null }, notices)).toMatchObject({ declined: false });
+    expect(await decide(account, ref, "decline", 2, request.requestId)).toMatchObject({ ok: false, error: { category: "stale_revision" } });
+    expect(await decide({ ...account, callId: randomUUID() }, ref, "decline", null, request.requestId)).toMatchObject({ ok: false });
     expect(await stateOf(request.requestId)).toBe("awaiting_host_approval");
   });
 
   it("declines nothing once the request is closed", async () => {
-    const { call, request } = await reviewerWrote("Decline it");
+    const { account, ref, request } = await reviewerWrote("Please decline {ref}, I can't make it");
     await db`update app.requests set state = 'withdrawn', closed_at = now() where id = ${request.requestId}`;
 
-    expect(await declineRequestForTool(db, call, { version: 1 }, notices)).toMatchObject({ declined: false, problem: expect.stringContaining("closed") });
+    expect(await decide(account, ref, "decline", 1, request.requestId)).not.toMatchObject({ ok: true });
     expect(await stateOf(request.requestId)).toBe("withdrawn");
   });
 });
@@ -167,23 +193,23 @@ describe("cancelling a booked meeting in words (post-booking-changes)", () => {
   }
 
   it("cancels the booked meeting for a message from iMessage, once", async () => {
-    const { call, request } = await bookedAndWrote("Please cancel the meeting");
+    const { account, ref, request } = await bookedAndWrote("Please cancel the meeting {ref}");
 
-    expect(await cancelBookingForHostTool(db, call, notices)).toMatchObject({ cancelled: true, message: expect.stringContaining("Cancelled") });
+    expect(await decide(account, ref, "cancel", 1, request.requestId)).toMatchObject({ ok: true });
     expect(await stateOf(request.requestId)).toBe("cancelled");
 
-    const again = await cancelBookingForHostTool(db, { ...call, callId: randomUUID() }, notices);
-    expect(again).toMatchObject({ cancelled: true, message: expect.stringContaining("already cancelled") });
+    expect(await decide({ ...account, callId: randomUUID() }, ref, "cancel", 1, request.requestId)).not.toMatchObject({ ok: true });
+    expect(await stateOf(request.requestId)).toBe("cancelled");
   });
 
   it("cancels nothing for a message typed on the web, or before anything is booked", async () => {
-    const booked = await bookedAndWrote("Cancel it");
-    await typedOnTheWeb(booked.inputId, "Cancel it");
-    expect(await cancelBookingForHostTool(db, booked.call, notices)).toMatchObject({ cancelled: false, problem: expect.stringContaining("Cancel meeting") });
+    const booked = await bookedAndWrote("Please cancel {ref}, something came up");
+    await typedOnTheWeb(booked.inputId, `Please cancel ${booked.ref}, something came up`);
+    expect(await decide(booked.account, booked.ref, "cancel", 1, booked.request.requestId)).not.toMatchObject({ ok: true });
     expect(await stateOf(booked.request.requestId)).toBe("booked");
 
-    const open = await reviewerWrote("Cancel it");
-    expect(await cancelBookingForHostTool(db, open.call, notices)).toMatchObject({ cancelled: false, problem: expect.stringContaining("decline it instead") });
+    const open = await reviewerWrote("Please cancel {ref}, something came up");
+    expect(await decide(open.account, open.ref, "cancel", 1, open.request.requestId)).not.toMatchObject({ ok: true });
     expect(await stateOf(open.request.requestId)).toBe("awaiting_host_approval");
   });
 });
@@ -261,8 +287,8 @@ describe("sharing or dismissing suggested changes in words", () => {
 });
 
 describe("intake in words", () => {
-  it("pauses from a request discussion, replays once, and preserves the request and binding", async () => {
-    const { call, request } = await reviewerWrote("Pause new requests for now");
+  it("pauses beside an open request, replays once, and preserves the request and binding", async () => {
+    const { account: call, request } = await reviewerWrote("Pause new requests for now");
     const before = await readHostIntake(db, request.hostAccountId);
     const input = { accepting: false, expectedRevision: before!.revision };
     expect(await setIntakeForTool(db, call, input)).toMatchObject({ saved: true, accepting: false, revision: before!.revision + 1 });

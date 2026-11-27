@@ -543,9 +543,12 @@ describe("message route and session index", () => {
     expect(manifest.config.limits?.sessionTimeoutMs).toBe(false);
     // Task 4.2: nothing the model could call, built in or connected; the only
     // tools are the audience resolvers (host setup and request discussions,
-    // drafts included), each of which resolves for its own audience only.
+    // drafts included) and the account memory provider's tools, each of which
+    // resolves for its own audience only (the memory scope is null outside a
+    // linked account turn).
     expect(manifest.config).toMatchObject({ defaultTools: false, tool: false });
     expect((manifest.dynamicTools as { sourceId: string }[]).map((tool) => tool.sourceId).sort()).toEqual([
+      "eve:memory-wrapper:tools/account.ts:from:memory/account.ts",
       "tools/intake.ts",
       "tools/request.ts",
       "tools/setup.ts",

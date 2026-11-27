@@ -241,11 +241,11 @@ describe("routing a guest's message", () => {
     expect(await guestInputs(second.requestId)).toHaveLength(0);
   });
 
-  it("asks again when a different host request produces a notice", async () => {
+  it("keeps a linked host in the account conversation when a different host request produces a notice", async () => {
     const host = await hostWithUser(db);
     await makeHostReady(db, host.hostAccountId, { displayName: "Dana Scully" });
     const { sender } = await im.link(host.hostAccountId);
-    await linkedGuest(sender, "Fox Mulder");
+    const guest = await linkedGuest(sender, "Fox Mulder");
     const first = await createTestRequest(db, { hostAccountId: host.hostAccountId });
     const second = await createTestRequest(db, { hostAccountId: host.hostAccountId });
     expect((await im.deliver({ sender, text: `request ${requestRef(first.requestId)}` })).outcome).toBe("command");
@@ -253,8 +253,12 @@ describe("routing a guest's message", () => {
     const job = await jobFor(db, IMESSAGE_NOTICE_JOB, `notice:new_request:${second.requestId}`);
     await runJob(db, job.id, noticeHandler);
 
-    expect((await im.deliver({ sender, text: "Private meeting details" })).outcome).toBe("replied");
-    expect(await hostInputs(host.hostAccountId)).toEqual([]);
+    // No role picker: the account holder's text continues the account discussion.
+    const before = await outboxOf(sender);
+    expect((await im.deliver({ sender, text: "Private meeting details" })).outcome).toBe("forwarded");
+    expect(await hostInputs(host.hostAccountId)).toEqual(["[iMessage] Private meeting details"]);
+    expect(await guestInputs(guest.requestId)).toHaveLength(0);
+    expect((await sentTo(sender, before)).join("\n")).not.toContain("Choose a conversation");
   });
 
   it.each(["waiting", "queued", "dispatching", "accepted", "failed", "uncertain", "suppressed"])(
@@ -335,7 +339,7 @@ describe("routing a guest's message", () => {
     expect((await guestInputs(second.requestId)).map((input) => input.message)).toContain("[iMessage] Back to this one");
   });
 
-  it("lets a host who is also a guest reach their own conversation by saying so (#137)", async () => {
+  it("keeps a host who is also a guest in their own account conversation (#137)", async () => {
     const host = await hostWithUser(db);
     await makeHostReady(db, host.hostAccountId, { displayName: "Eunwoo Lee" });
     const { sender } = await im.link(host.hostAccountId);
@@ -343,15 +347,16 @@ describe("routing a guest's message", () => {
     const guest = await linkedGuest(sender, "Eunwoo Lee", host.hostAccountId);
     const before = await outboxOf(sender);
 
-    // Neither conversation was chosen yet, and the message says which one.
+    // The account holder's message goes to the account discussion.
     expect((await im.deliver({ sender, text: "먼소리야. 호스트인데 나" })).outcome).toBe("forwarded");
     expect(await hostInputs(host.hostAccountId)).toEqual(["[iMessage] 먼소리야. 호스트인데 나"]);
     expect(await guestInputs(guest.requestId)).toHaveLength(0);
+    // There is no conversation to switch to, so no switch is announced and no picker asked.
     const texts = await sentTo(sender, before);
-    expect(texts).toContain("이제 호스트로서 내 Find Me a Time 계정에 대해 이야기해요.");
+    expect(texts.join("\n")).not.toContain("이제 호스트로서");
     expect(texts.join("\n")).not.toContain("Choose a conversation");
 
-    // The host conversation stays chosen for the next message.
+    // So does the next one.
     expect((await im.deliver({ sender, text: "들어온 예약 있어?" })).outcome).toBe("forwarded");
     expect(await hostInputs(host.hostAccountId)).toContain("[iMessage] 들어온 예약 있어?");
     expect(await guestInputs(guest.requestId)).toHaveLength(0);
