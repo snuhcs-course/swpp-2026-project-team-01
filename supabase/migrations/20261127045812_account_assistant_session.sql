@@ -1,64 +1,42 @@
--- Hand-authored offline with the owner's explicit approval. Apply only after
--- the full chain has been reviewed and tested on a disposable local database.
--- Private context belongs to an account, never to a guest request. The deletion
--- function discovers this FK and deletes these rows even though accounts keep
--- their nameless handle tombstone. No client role can access the app schema.
+SET local check_function_bodies = off;
+
 CREATE TABLE "app"."host_assistant_context" (
-  "host_account_id" uuid NOT NULL REFERENCES "app"."host_accounts" ("id") ON DELETE CASCADE,
-  "scope_key" text NOT NULL CHECK (char_length("scope_key") BETWEEN 1 AND 200),
-  "kind" text NOT NULL CHECK ("kind" IN ('question', 'deferred', 'memory', 'capture')),
-  "entry_key" text NOT NULL CHECK (char_length("entry_key") BETWEEN 1 AND 200),
-  "revision" integer NOT NULL DEFAULT 1 CHECK ("revision" > 0),
-  "content" jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof("content") = 'object' AND octet_length("content"::text) <= 6000),
-  "source_input_id" uuid REFERENCES "app"."conversation_inputs" ("id") ON DELETE CASCADE,
-  "operation_id" text NOT NULL CHECK (char_length("operation_id") BETWEEN 1 AND 300),
-  "confirmed" boolean NOT NULL DEFAULT false,
-  -- Forgotten entries retain only their key/provenance as a replay tombstone.
-  "forgotten_at" timestamptz,
-  "expires_at" timestamptz,
-  "created_at" timestamptz NOT NULL DEFAULT now(),
-  "updated_at" timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY ("host_account_id", "scope_key", "kind", "entry_key"),
-  CONSTRAINT "host_assistant_context_forgotten_empty" CHECK ("forgotten_at" IS NULL OR "content" = '{}'::jsonb)
+  "host_account_id" uuid                     NOT NULL,
+  "scope_key"       text                     NOT NULL,
+  "kind"            text                     NOT NULL,
+  "entry_key"       text                     NOT NULL,
+  "revision"        integer                  NOT NULL DEFAULT 1,
+  "content"         jsonb                    NOT NULL DEFAULT '{}'::jsonb,
+  "source_input_id" uuid,
+  "operation_id"    text                     NOT NULL,
+  "confirmed"       boolean                  NOT NULL DEFAULT false,
+  "forgotten_at"    timestamp with time zone,
+  "expires_at"      timestamp with time zone,
+  "created_at"      timestamp with time zone NOT NULL DEFAULT now(),
+  "updated_at"      timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT "host_assistant_context_content_check" CHECK (((jsonb_typeof(content) = 'object'::text) AND (octet_length((content)::text) <= 6000))),
+  CONSTRAINT "host_assistant_context_entry_key_check" CHECK (((char_length(entry_key) >= 1) AND (char_length(entry_key) <= 200))),
+  CONSTRAINT "host_assistant_context_forgotten_empty" CHECK (((forgotten_at IS NULL) OR (content = '{}'::jsonb))),
+  CONSTRAINT "host_assistant_context_kind_check" CHECK ((kind = ANY (ARRAY['question'::text, 'deferred'::text, 'memory'::text, 'capture'::text]))),
+  CONSTRAINT "host_assistant_context_operation_id_check" CHECK (((char_length(operation_id) >= 1) AND (char_length(operation_id) <= 300))),
+  CONSTRAINT "host_assistant_context_pkey" PRIMARY KEY (host_account_id, scope_key, kind, entry_key),
+  CONSTRAINT "host_assistant_context_revision_check" CHECK ((revision > 0)),
+  CONSTRAINT "host_assistant_context_scope_key_check" CHECK (((char_length(scope_key) >= 1) AND (char_length(scope_key) <= 200)))
 );
 
-CREATE INDEX "host_assistant_context_source_idx" ON "app"."host_assistant_context" ("source_input_id");
-CREATE INDEX "host_assistant_context_expiry_idx" ON "app"."host_assistant_context" ("expires_at") WHERE "expires_at" IS NOT NULL;
-ALTER TABLE "app"."host_assistant_context" ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON "app"."host_assistant_context" FROM PUBLIC, anon, authenticated;
+ALTER TABLE "app"."host_assistant_context"
+  ENABLE ROW LEVEL SECURITY;
 
--- Retire the obsolete host-review runtimes without copying their private
--- histories into any other audience. Existing generation fences deny them.
-UPDATE app.agent_sessions s SET state = 'retired', updated_at = now()
-FROM app.discussions d WHERE d.id = s.discussion_id
-  AND d.principal_type = 'host_account' AND d.audience = 'host_review'
-  AND s.state <> 'retired';
-
--- A queued reply from a retired review must not be delivered after cutover.
-UPDATE app.imessage_outbox o SET state = 'suppressed', failure_category = 'retired_session',
-  recipient_ciphertext = null, text_ciphertext = null, completed_at = now(), updated_at = now()
-FROM app.conversation_inputs i JOIN app.discussions d ON d.id = i.discussion_id
-WHERE o.input_id = i.id AND d.principal_type = 'host_account' AND d.audience = 'host_review'
-  AND o.state IN ('waiting', 'queued');
-
-ALTER TABLE app.imessage_bindings DROP COLUMN selected_request_id;
-
--- The retention pass (data-stewardship: retention schedule; operations-and-
--- release design 8, D9), run every hour by pg_cron. Each rule deletes at most
--- row_limit rows per run, so a backlog drains over several runs instead of
--- holding locks (closed requests count per request, at most 100 per run, since
--- each cascades to many rows): closed requests with everything under them 90 days after
--- closure, except a request a signed-in guest account owns, which is kept while
--- that account exists (guest-account-history D1); completed jobs, command outcomes, link-resend records, admission
--- windows and agent protocol attempts after 30 days; exhausted jobs and model
--- reservations after 90 days; operator audit rows after a year; account emails
--- 30 days after they reached a final state. Returns the
--- number of rows deleted per rule.
-CREATE OR REPLACE FUNCTION "app"."cleanup_retained_records"("row_limit" integer)
-RETURNS TABLE ("rule" text, "deleted" integer)
-LANGUAGE plpgsql
-SET search_path = ''
-AS $$
+CREATE OR REPLACE FUNCTION app.cleanup_retained_records (
+  row_limit integer
+)
+  RETURNS TABLE (
+    rule    text,
+    deleted integer
+  )
+  LANGUAGE plpgsql
+  SET search_path TO ''
+  AS $function$
 DECLARE
   removed integer;
 BEGIN
@@ -177,4 +155,15 @@ BEGIN
   GET DIAGNOSTICS removed = ROW_COUNT;
   rule := 'account_emails'; deleted := removed; RETURN NEXT;
 END;
-$$;
+$function$;
+
+ALTER TABLE "app"."host_assistant_context"
+  ADD CONSTRAINT "host_assistant_context_host_account_id_fkey" FOREIGN KEY (host_account_id) REFERENCES app.host_accounts(id) ON DELETE CASCADE;
+
+ALTER TABLE "app"."host_assistant_context"
+  ADD CONSTRAINT "host_assistant_context_source_input_id_fkey" FOREIGN KEY (source_input_id) REFERENCES app.conversation_inputs(id) ON DELETE CASCADE;
+
+CREATE INDEX host_assistant_context_expiry_idx ON app.host_assistant_context USING btree (expires_at)
+  WHERE (expires_at IS NOT NULL);
+
+CREATE INDEX host_assistant_context_source_idx ON app.host_assistant_context USING btree (source_input_id);

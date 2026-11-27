@@ -243,7 +243,7 @@ async function noticeText(
       if (view.sample || view.state !== "awaiting_host_approval" || view.proposal?.version !== notice.version) return null;
       return {
         buttons: decisionButtons(view, language),
-        text: [texts.readyForApproval, requestSummary(view, language), follows, texts.selectedRequest].filter(Boolean).join("\n"),
+        text: [texts.readyForApproval, requestSummary(view, language), follows, texts.decideByRef(ref)].filter(Boolean).join("\n"),
       };
     }
     case "weekly_limit_hold": {

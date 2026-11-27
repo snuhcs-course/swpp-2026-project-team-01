@@ -8,7 +8,7 @@ The host's messenger currently chooses between setup and per-request review sess
 
 ## What Changes
 
-- **BREAKING:** one host-account assistant session shared by linked iMessage, WhatsApp and Telegram replaces per-request host-review sessions, `selected_request_id` routing and `switch_conversation`; notices never move the conversation.
+- **BREAKING:** one host-account assistant session shared by linked iMessage, WhatsApp, Telegram and KakaoTalk replaces per-request host-review sessions, `selected_request_id` routing and `switch_conversation`; notices never move the conversation.
 - One host tool set operates on requests by ref, reusing MCP's domain operations and their authorization, revision checks and idempotency. A decision call accepts several items and returns independent results.
 - Account holders handle sent requests through the requester projection within the same account conversation; guests without accounts retain their existing per-request sessions.
 - One Postgres-backed eve custom memory provider recalls current DB state, an open-item ledger and private host memory. Existing guest-facing `assistant_notes` never stores private memory. D1–D4 are recorded verbatim in [design.md](design.md#decisions).

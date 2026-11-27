@@ -61,7 +61,8 @@ describe("private account context", () => {
     expect(schema).toContain('"revision" > 0');
     expect(schema).toContain('"forgotten_at" IS NULL OR "content"');
     const bindings = readFileSync(new URL("../../supabase/schemas/app/tables/imessage_bindings.sql", import.meta.url), "utf8");
-    expect(bindings).not.toContain("selected_request_id");
+    // The retired column stays for one release (dropped by a later migration).
+    expect(bindings).toMatch(/Retired by account-assistant-session[\s\S]*"selected_request_id"/);
     expect(bindings).toContain('ON "app"."imessage_bindings" ("host_account_id") WHERE "state" = \'active\'');
   });
 });

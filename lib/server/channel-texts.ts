@@ -410,7 +410,9 @@ export const CHANNEL_REPLIES = {
     buttons: { approve: "Approve", confirm: "Confirm settings", decline: "Decline", details: "Show details" },
     approveTime: (option: number) => `Book time ${option}`,
     savePrompt: "Save these settings?",
-    selectedRequest: "We're now talking about this request.",
+    // An undirected "yes" answers only the pending question, so the notice
+    // says how to decide this request by message (account-assistant-session).
+    decideByRef: (ref: string) => `To decide by message, include its ref: "approve ${ref}" or "decline ${ref}".`,
     selectedSetup: "We're now talking about your setup.",
     onboarding: {
       // The primary calendar the service saved, and once, the other calendars
@@ -603,7 +605,7 @@ export const CHANNEL_REPLIES = {
     buttons: { approve: "승인", confirm: "설정 저장", decline: "거절", details: "자세히 보기" },
     approveTime: (option: number) => `${option}번 시간 예약`,
     savePrompt: "이 설정을 저장할까요?",
-    selectedRequest: "이제 이 요청에 대해 이야기해요.",
+    decideByRef: (ref: string) => `메시지로 결정하려면 요청 번호를 함께 보내 주세요: "${ref} 승인" 또는 "${ref} 거절".`,
     selectedSetup: "이제 설정에 대해 이야기해요.",
     onboarding: {
       rolesDefault: (calendar: string, others: readonly string[] = []) =>

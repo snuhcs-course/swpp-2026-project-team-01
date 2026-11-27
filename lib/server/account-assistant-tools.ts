@@ -1,3 +1,4 @@
+import { stripChannelMarkers } from "../contracts/messaging-channel";
 import { textLanguage } from "./channel-language";
 import { z } from "zod";
 import { channelOfTurn, matchHostRequests } from "./channel-selection";
@@ -47,8 +48,28 @@ export const accountDecisionItem = accountRequestInput.extend({
 });
 export const batchDecisionsInput = z.object({ items: z.array(accountDecisionItem).min(1).max(20) }).strict();
 
+// The host's words without the channel marker of any linked messenger.
+const hostWords = (message: string) => stripChannelMarkers(message).trim();
+
 export function unqualifiedAnswer(message: string) {
-  return /^(?:yes|yep|yeah|ok|okay|sure|네|예|응|좋아|좋아요|넵|ㅇㅇ|👍)[.!\s]*$/iu.test(message.replace(/^\[(?:iMessage|WhatsApp|Telegram)\]\s*/, "").trim());
+  return /^(?:yes|yep|yeah|ok|okay|sure|네|예|응|좋아|좋아요|넵|ㅇㅇ|👍)[.!\s]*$/iu.test(hostWords(message));
+}
+
+// A decision names its target when the host's own message carries the
+// request's ref or the other person's exact name. Anything else ("그래", "ㅇㅋ",
+// "go ahead", "yes, but at 11") is an answer to the pending question, so it
+// decides only the request that question was about.
+export function namesTarget(message: string, ref: string, names: readonly (string | null | undefined)[] = []) {
+  const words = hostWords(message).toLowerCase();
+  if (words.includes(ref.toLowerCase())) return true;
+  return names.some((name) => {
+    const exact = name?.trim().toLowerCase();
+    return !!exact && exact.length >= 2 && words.includes(exact);
+  });
+}
+
+export function needsPendingQuestion(message: string, ref: string, names: readonly (string | null | undefined)[] = []) {
+  return unqualifiedAnswer(message) || !namesTarget(message, ref, names);
 }
 
 export function pendingQuestionMatches(content: unknown, direction: "received" | "sent", ref: string, version: number | null, revision: number | null, action?: string) {
@@ -63,7 +84,7 @@ export async function assertSentAnswer(db: Database, call: RequestToolCall, acti
   const { linkedMessagingTurn } = await import("./channel-selection");
   const turn = await linkedMessagingTurn(db, call.sessionId, actor.id);
   if (!turn) throw new HostReviewToolDeniedError();
-  if (!unqualifiedAnswer(turn.message)) return;
+  if (!needsPendingQuestion(turn.message, requestRef(call.requesterRequestId!))) return;
   const [state] = await db<{ revision: number; version: number | null }[]>`
     select r.revision, (select max(p.version) from app.proposals p where p.request_id = r.id) as version
     from app.requests r where r.id = ${call.requesterRequestId!}
@@ -87,7 +108,7 @@ function decisionCommand(call: HostReviewToolCall): CommandDefinition<z.infer<ty
       if (!turn || actor.id !== context.actor.id) throw new CommandError("forbidden");
       const view = await readHostRequest(tx, actor.id, context.resourceId);
       if (!view) throw new CommandError("forbidden");
-      if (unqualifiedAnswer(turn.message)) {
+      if (needsPendingQuestion(turn.message, requestRef(view.requestId), [view.requester.name])) {
         const questions = await tx<{ content: unknown }[]>`
           select content from app.host_assistant_context where host_account_id = ${actor.id}
             and kind = 'question' and entry_key = 'latest' and confirmed and forgotten_at is null

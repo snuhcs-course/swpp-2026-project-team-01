@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "./database";
-import { accountRequestCall, accountSentCall, decideAccountRequests, pendingQuestionMatches, unqualifiedAnswer } from "./account-assistant-tools";
+import { accountRequestCall, accountSentCall, decideAccountRequests, namesTarget, needsPendingQuestion, pendingQuestionMatches, unqualifiedAnswer } from "./account-assistant-tools";
 import { authorizeSetupTool } from "./setup-tools";
 import { channelOfTurn } from "./channel-selection";
 import { listHostRequests } from "./host-requests";
@@ -87,7 +87,18 @@ describe("account assistant refs and independent decisions", () => {
     expect(pendingQuestionMatches(null, "received", requestRef(a), 2, 3)).toBe(false);
   });
   it("recognizes an unqualified yes but never a conditional answer", () => {
-    for (const message of ["[Telegram] yes", "네", "[WhatsApp] 👍"]) expect(unqualifiedAnswer(message)).toBe(true);
+    for (const message of ["[Telegram] yes", "네", "[WhatsApp] 👍", "[KakaoTalk] 네", "[iMessage] ok"]) expect(unqualifiedAnswer(message)).toBe(true);
     for (const message of ["yes, but at 11", "네 근데 내일로", "approve Eunwoo's", "what next?"]) expect(unqualifiedAnswer(message)).toBe(false);
+  });
+
+  it("sends every answer that names no target through the pending question", () => {
+    for (const message of ["[KakaoTalk] 네", "[KakaoTalk] 그래", "ㅇㅋ", "[Telegram] go ahead", "approve it", "yes, but at 11"]) {
+      expect(needsPendingQuestion(message, "6ADSRV", ["Eunwoo"])).toBe(true);
+    }
+    for (const message of ["[KakaoTalk] 6adsrv 승인", "approve Eunwoo's", "[WhatsApp] 6ADSRV yes"]) {
+      expect(needsPendingQuestion(message, "6ADSRV", ["Eunwoo"])).toBe(false);
+    }
+    expect(namesTarget("[KakaoTalk] 은우 거 승인", "6ADSRV", ["은우"])).toBe(true);
+    expect(namesTarget("approve", "6ADSRV", ["A", null, " "])).toBe(false);
   });
 });

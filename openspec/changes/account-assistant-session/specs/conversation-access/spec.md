@@ -12,7 +12,7 @@ The account assistant and each requester discussion for a guest without an accou
 - **THEN** no tool able to read them exists in that context, nothing is read, and the assistant answers within the requester projection
 
 ### Requirement: Host review audience
-The host account SHALL have one assistant discussion and runtime session retained as its currently linked messenger changes among iMessage, WhatsApp and Telegram. The existing one-active-binding-per-host constraint SHALL remain. Requests SHALL be addressed as data by ref, without per-request host-review sessions. The tool set SHALL cover request listing/details, schedule/image, settings, decisions, suggestions, guest questions and exceptions; unfinished setup SHALL be handled in the same session. Every tool SHALL recheck actor, generation and target authority.
+The host account SHALL have one assistant discussion and runtime session retained as its currently linked messenger changes among iMessage, WhatsApp, Telegram and KakaoTalk. The existing one-active-binding-per-host constraint SHALL remain. Requests SHALL be addressed as data by ref, without per-request host-review sessions. The tool set SHALL cover request listing/details, schedule/image, settings, decisions, suggestions, guest questions and exceptions; unfinished setup SHALL be handled in the same session. Every tool SHALL recheck actor, generation and target authority.
 
 #### Scenario: Host asks the assistant to approve
 - **WHEN** a turn not authorized as the host's linked messenger input asks to approve
