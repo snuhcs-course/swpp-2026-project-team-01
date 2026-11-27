@@ -3,7 +3,7 @@ import { textLanguage } from "./channel-language";
 import { z } from "zod";
 import { channelOfTurn, matchHostRequests } from "./channel-selection";
 import type { Database } from "./database";
-import { HostReviewToolDeniedError, type HostReviewToolCall } from "./host-review-tools";
+import { HostReviewToolDeniedError, proposeSharedChangesToolInput, type HostReviewToolCall } from "./host-review-tools";
 import { listHostRequests, readHostRequest } from "./host-requests";
 import { listSentRequests } from "./host-sent-requests";
 import { approveCommand, declineCommand, declinedDatesSchema } from "./bookings";
@@ -13,7 +13,8 @@ import { assertRevision, CommandError, runCommand, type CommandDefinition } from
 import { questionSchema } from "./host-assistant-context";
 import { requestRef } from "./request-ref";
 import { authorizeSetupTool } from "./setup-tools";
-import type { RequestToolCall } from "./request-tools";
+import { draftRequestReviewToolInput, type RequestToolCall } from "./request-tools";
+import { CLARIFICATION_CATEGORIES } from "../contracts/request";
 
 export const accountRequestInput = z.object({ ref: z.string().trim().min(1).max(120) }).strict();
 
@@ -44,7 +45,35 @@ export const accountDecisionItem = accountRequestInput.extend({
   version: z.number().int().positive().nullable(),
   expectedRevision: z.number().int().nonnegative(),
   option: z.number().int().min(1).max(3).optional(),
-  excludedDates: declinedDatesSchema,
+  excludedDates: declinedDatesSchema.describe("Decline only: other dates the host named as no longer working, YYYY-MM-DD in host time; never a reason."),
+});
+// draft_request_review's input for a sent request, with shorter model guidance:
+// the account instructions already cover the requester flow. Validation is the
+// requester tool's own.
+const sentDraft = draftRequestReviewToolInput.shape;
+export const sentDraftToolInput = draftRequestReviewToolInput.extend({
+  intent: sentDraft.intent.describe("details/availability to record what the owner stated; question/unknown to ask, changing nothing."),
+  details: sentDraft.details.describe(
+    "Omit for question/unknown. windows: required availability; preferred, lessPreferred and preferredWeekly windows are soft and never remove times. Dates YYYY-MM-DD, clock HH:MM, owner's timezone. Omit durationMinutes unless stated or given by host.notes.",
+  ),
+  inferredTime: sentDraft.inferredTime.describe("True for an assumed time-of-day bound; reviewed before it applies."),
+  inferredMode: sentDraft.inferredMode.describe("True if online/in person came from a named place; confirmed before it applies."),
+  clarifications: sentDraft.clarifications.describe(
+    `For question/unknown, only: ${CLARIFICATION_CATEGORIES.join(", ")} ; missing_time only when no time can be inferred; ambiguous_local_time only after a rejection for it.`,
+  ),
+});
+// propose_shared_changes' input for a received ref, with the same validation and
+// shorter field guidance.
+const sharedChanges = proposeSharedChangesToolInput.shape.changes;
+export const receivedChangesToolInput = proposeSharedChangesToolInput.extend({
+  changes: sharedChanges
+    .extend({
+      start: sharedChanges.shape.start.describe("New start as an ISO 8601 instant with offset, exactly as the host asked, even outside the requester's windows or candidates."),
+      durationMinutes: sharedChanges.shape.durationMinutes.describe("Only if the host asked for it."),
+      location: sharedChanges.shape.location.describe("In person; only if the host named it."),
+      meetingLink: sharedChanges.shape.meetingLink.describe("An https: link the host gave, for online."),
+    })
+    .describe("Only what the host asked to change. A pending suggestion's other changes stay; to undo one, pass the value the host wants."),
 });
 export const batchDecisionsInput = z.object({ items: z.array(accountDecisionItem).min(1).max(20) }).strict();
 

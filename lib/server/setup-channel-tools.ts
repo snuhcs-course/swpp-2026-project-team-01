@@ -127,7 +127,7 @@ export const confirmSettingsToolInput = z
       .string()
       .trim()
       .regex(/^[0-9A-Za-z]{8}$/)
-      .describe("The reviewRef from your latest read_setup_state result: the settings review the host agreed to."),
+      .describe("read_setup_state's reviewRef for the review the host agreed to."),
   })
   .strict();
 
@@ -279,13 +279,13 @@ export async function setCalendarRolesForTool(deps: SetupDependencies, call: Set
 
 export const previewNextWeekToolInput = z
   .object({
-    week: z.enum(["this_week", "next_week"]).optional().describe("The host timezone week to show; defaults to next_week. this_week is informational and does not confirm first setup."),
+    week: z.enum(["this_week", "next_week"]).optional().describe("Defaults to next_week; this_week is informational only."),
     changeSummary: z.string().trim().min(1).max(240).optional()
-      .describe("One short statement in the host’s language saying what you just recorded or changed, if anything. Omit for a simple preview request. Leave out the open times and any question."),
+      .describe("One short line in the host’s language on what you just recorded or changed; omit for a plain preview. No open times or questions."),
     skipNoteReview: z
       .boolean()
       .optional()
-      .describe("True only when the host said to skip the note review or do it later; the image is then sent with the note candidates still busy."),
+      .describe("True only when the host said to skip or postpone the note review; note candidates then stay busy."),
   })
   .strict();
 

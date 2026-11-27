@@ -92,6 +92,8 @@ eve principal은 사람의 신원이 아니라 대상입니다. 요청자에게�
 
 모든 도구는 설명, Zod 입력 스키마, 출력 스키마를 갖춘 `defineTool`입니다. 각 도구의 `execute`는 `ctx.session.auth.current`의 행위자, 모델이 최신 읽기(예: `read_setup_state`)에서 그대로 옮겨 적은 기대 리비전, 재시도 식별자로서의 `ctx.callId`를 사용해 공유 도메인 연산 하나를 호출하므로, 재생된 단계는 두 번 실행하지 않고 기록된 결과를 반환합니다. 도구 결과는 대상 프로젝션이며 반환 전에 연락처 최소화를 적용합니다.
 
+계정 세션은 모든 모델 요청에 계정 도구 전체를 함께 보내므로, 도구 집합의 크기만큼 이력보다 먼저 압축 임계값에서 차감됩니다. 따라서 도구 설명에는 그 도구가 하는 일과 안전하게 호출하는 데 필요한 규칙(명시적인 호스트의 말, 버전과 리비전, 웹에서는 절대 사용하지 않음, 인용된 데이터)만 적고, 답변을 어떻게 쓰는지와 어느 도구를 언제 쓰는지는 지침에 한 번만 둡니다. `agent/lib/model-schema.ts`는 모델이 보는 스키마에서 Zod가 uuid나 date-time 형식 옆에 덧붙이는 정규식과 ±2^53-1 정수 범위를 제거하며, 도구는 여전히 원래의 Zod 스키마로 검증합니다. `agent/lib/account-tool-budget.test.ts`는 실제 계정 도구를 eve가 보내는 그대로 직렬화하여 34 KiB를 넘으면 실패합니다.
+
 | 도구 | 대상 | 효과 | eve 승인 정책 |
 |---|---|---|---|
 | `read_setup_state` | 계정 어시스턴트 | 현재 초안, 저장된 역할, 분석 근거, 다음 행동; 캘린더 이름과 그 인덱스, 그리고 `placeCandidates`(자주 나온 이벤트 장소 최대 다섯 개와 그 횟수, [`host-onboarding-in-chat` 설계 4](../../openspec/changes/host-onboarding-in-chat/design.md#4-the-place-question))는 인용된 데이터로만. 연동된 채팅이 있는 호스트에게는 `chatOnboarding`이 온보딩 메모 단계(`noteReview`: `waiting`, `done` 또는 없음)와 그 채팅에 마지막으로 보낸 슬롯 이미지(`slotPreview`: 그 `reviewRef`, 현재 검토의 것인지 여부, `sending`, `delivered` 또는 `not_delivered`)를 알려 줌. 작업이 어시스턴트의 마지막 도구 결과 뒤에 그 이미지를 보낼 수 있기 때문임([`calendar-note-review` 설계 8](../../openspec/changes/calendar-note-review/design.md#8-the-note-step-in-chat-onboarding)) | never |

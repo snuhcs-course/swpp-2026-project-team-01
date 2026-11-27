@@ -170,7 +170,7 @@ export const scheduleImageToolInput = z
   .object({
     from: localDateSchema
       .optional()
-      .describe("The first day to draw, YYYY-MM-DD in the host's timezone. Leave it out for today. For this week, pass this week's Monday from read_schedule's current."),
+      .describe("The first day, YYYY-MM-DD in the host's timezone; omit for today. For this week, its Monday."),
     days: z
       .number()
       .int()

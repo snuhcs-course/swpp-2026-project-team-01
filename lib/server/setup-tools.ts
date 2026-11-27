@@ -312,7 +312,7 @@ export const draftSettingsToolInput = z.object({
     })
     .strict()
     .describe(
-      "Only the fields to change. source is stated only for what the host said in this conversation, inferred for values derived from evidence.",
+      "Only the fields to change.",
     ),
 });
 
@@ -517,7 +517,7 @@ export const saveAssistantNotesToolInput = z
       .string()
       .max(HOST_NOTES_MAX_LENGTH)
       .describe(
-        "The host's whole notes for Thyme after this change, in the host's own words: the current assistantNotes from read_setup_state with the new preference added, changed or removed. An empty string clears them.",
+        "The host's whole notes after this change, in their words: read_setup_state's assistantNotes with the change applied. Empty clears them.",
       ),
   })
   .strict();

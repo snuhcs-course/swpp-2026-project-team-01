@@ -94,7 +94,7 @@ export const startRequestToolInput = z
       .trim()
       .min(1)
       .max(300)
-      .describe("The other host's booking link (findmeatime.com/dodo) or @handle, as the host wrote it."),
+      .describe("The other host's booking link or @handle, as written."),
     another: z
       .boolean()
       .default(false)
@@ -117,7 +117,7 @@ export function startRequestDependenciesFromEnvironment(db: Database): StartRequ
 }
 
 export const START_REQUEST_DESCRIPTION =
-  "Start a meeting request to another host for this host, as their account, when they send that host's booking link or @handle in their linked iMessage, WhatsApp or Telegram, or ask to meet them (\"findmeatime.com/dodo\", \"Book a meeting with @dodo next week\"). Pass the link or handle as written. Their account's name, Google address, timezone and host calendars are used; ask nothing about them. An open request with that host continues; pass another true only when they ask for another, separate meeting. Read it by ref with get_sent_request in this same account session; use the sent-request tools for its requester actions. Their own link starts nothing (own): say it is their booking link and offer to share it. Never treat a link as a change to their own settings, and never send them to the web page to start.";
+  "Start a meeting request to another host as this host's account when they send that host's booking link or @handle, or ask to meet them; the account's own details are used, so ask nothing about them. An open request with that host continues. Their own link starts nothing (own).";
 
 type Started =
   | {

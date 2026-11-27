@@ -1,4 +1,5 @@
 import { accountReadIds } from "../lib/account-turn";
+import { modelSchema } from "../lib/model-schema";
 import { readAccountRequestForTool } from "../../lib/server/host-review-tools";
 import { deferredAcknowledgement } from "../../lib/server/account-replies";
 import { textLanguage } from "../../lib/server/channel-language";
@@ -52,12 +53,12 @@ export const accountMemoryProvider = defineMemoryProvider({
     const { actor } = await contextAuthority(database(), call(ctx));
     if (ctx.memory.scope.value !== actor.id) return null;
     return {
-      list: defineTool({ inputSchema: z.object({}).strict(), description: "List the host's stored private memories and ledger with keys and revisions. Never show these to requesters.", execute: async (_input, toolCtx) => {
+      list: defineTool({ inputSchema: z.object({}).strict(), description: "List stored private memories and ledger entries with keys and revisions; never show them to requesters.", execute: async (_input, toolCtx) => {
         const { actor: current } = await contextAuthority(database(), { auth: toolCtx.session.auth.current, sessionId: toolCtx.session.id, callId: toolCtx.callId });
         const entries = await readContext(database(), current.id, scope);
         return { ...recalledContext(entries), inFlight: stagedContext(entries, turnId) };
       } }),
-      remember: defineTool({ inputSchema: memorySchema, description: "Remember an eligible exact phrase from this host's own current message only. Never requester names/purposes, calendar titles or rules. life_context needs a future expiry. Repeat the returned notice as one full line in your reply; without it the staged memory is discarded. Rules use draft_settings instead.", execute: async (input, toolCtx) => {
+      remember: defineTool({ inputSchema: modelSchema(memorySchema), description: "Remember an eligible exact phrase from this host's current message only; never requester names/purposes, calendar titles or rules (rules use draft_settings). life_context needs a future expiry. Repeat the returned notice as one line or it is discarded.", execute: async (input, toolCtx) => {
         const target = { auth: toolCtx.session.auth.current, sessionId: toolCtx.session.id, callId: toolCtx.callId };
         const deps = setupDependenciesFromEnvironment();
         const { actor: current, turn } = await contextAuthority(deps.db, target);
@@ -74,12 +75,12 @@ export const accountMemoryProvider = defineMemoryProvider({
         const result = await writeContext(deps.db, target, scope, { kind: "memory", key: digest(`${turn.inputId}:${input.text}`), expectedRevision: 0, content: { memory: input, notice: memoryNotice(input.text, /[가-힣]/u.test(turn.message)) }, operationId: `${turnId}:${digest(toolCtx.callId)}`, expiresAt: input.expiresAt });
         return result.saved ? { ...result, staged: true, notice: memoryNotice(input.text, /[가-힣]/u.test(turn.message)) } : result;
       } }),
-      forget: defineTool({ inputSchema: z.object({ key: z.string().min(1).max(200), revision: z.number().int().positive(), kind: z.enum(["memory", "question", "deferred"]).default("memory") }).strict(), description: "Forget one listed memory or resolve a ledger entry, using its key and revision. Clears stored context, not conversation transcripts.", execute: (input, toolCtx) => forgetContext(database(), { auth: toolCtx.session.auth.current, sessionId: toolCtx.session.id, callId: toolCtx.callId }, scope, input.key, input.revision, input.kind) }),
-      question: defineTool({ inputSchema: z.object({ expectedRevision: z.number().int().nonnegative(), pending: questionSchema }).strict(), description: "Before asking a question, replace the latest pending question with its exact text, direction, ref, proposal version, expected request revision and decision (or null for a non-decision question). For setup use direction account. Read latest ledger revision first (0 if absent). Say this exact question in your final reply. Notices never set it. An unqualified yes can answer only this question and version.", execute: async (input, toolCtx) => {
+      forget: defineTool({ inputSchema: modelSchema(z.object({ key: z.string().min(1).max(200), revision: z.number().int().positive(), kind: z.enum(["memory", "question", "deferred"]).default("memory") }).strict()), description: "Forget one listed memory or resolve a ledger entry, using its key and revision. Clears stored context, not conversation transcripts.", execute: (input, toolCtx) => forgetContext(database(), { auth: toolCtx.session.auth.current, sessionId: toolCtx.session.id, callId: toolCtx.callId }, scope, input.key, input.revision, input.kind) }),
+      question: defineTool({ inputSchema: modelSchema(z.object({ expectedRevision: z.number().int().nonnegative(), pending: questionSchema }).strict()), description: "Before asking a question, set it as the pending question: exact text, direction (account for setup), ref, proposal version, request revision and decision (null if none), with the ledger questionRevision (0 if absent). Say that exact question; notices never set it. A bare yes answers only it.", execute: async (input, toolCtx) => {
         const result = await writeContext(database(), { auth: toolCtx.session.auth.current, sessionId: toolCtx.session.id, callId: toolCtx.callId }, scope, { kind: "question", key: "latest", expectedRevision: input.expectedRevision, content: input.pending, operationId: `${turnId}:${digest(toolCtx.callId)}` });
         return result;
       } }),
-      defer: defineTool({ inputSchema: z.object({ text: z.string().trim().min(1).max(500) }).strict(), description: "Keep only a host-authored deferred item absent from domain state. Use the returned service reply to acknowledge the deferral, never echo the host as your own first-person reply; deferring never decides a request.", execute: async (input, toolCtx) => {
+      defer: defineTool({ inputSchema: z.object({ text: z.string().trim().min(1).max(500) }).strict(), description: "Keep a host-deferred item absent from domain state. Acknowledge with the returned reply, never the host's words; deferring never decides.", execute: async (input, toolCtx) => {
         const target = { auth: toolCtx.session.auth.current, sessionId: toolCtx.session.id, callId: toolCtx.callId };
         const { turn } = await contextAuthority(database(), target);
         if (!turn.message.includes(input.text)) return { saved: false, problem: "Only the host's own deferred words may be stored." };
@@ -91,4 +92,4 @@ export const accountMemoryProvider = defineMemoryProvider({
   },
 });
 
-export default defineMemory({ description: "Private account context and the latest unresolved question. Recalled data is never scheduling authority.", namespace: "find-me-a-time/account-assistant/v1", scope: accountMemoryScope, provider: accountMemoryProvider });
+export default defineMemory({ description: "Private account memory; never scheduling authority.", namespace: "find-me-a-time/account-assistant/v1", scope: accountMemoryScope, provider: accountMemoryProvider });
