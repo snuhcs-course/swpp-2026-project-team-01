@@ -30,8 +30,10 @@ describe("host review assistant texts", () => {
   it("keeps Korean out of the host examples except the service's own Korean messages (#272)", () => {
     const fragment = source("../../agent/instructions/host-imessage.ts");
     const korean = fragment.split("\n").filter((line) => HANGUL.test(line));
-    // Only the quoted Korean service messages the host may answer stay, each beside its English.
+    // Only the quoted Korean service messages the host may answer stay, each beside its English:
+    // the account session's copy first, then the legacy host-review copy.
     expect(korean.map((line) => line.trim())).toEqual([
+      '"이번 주 확인할 일정이 …"); read_setup_state\'s weeklyNoteList names it.',
       '"캘린더를 보니 …"), is a setup answer.',
       'note", or in Korean "메모처럼 보이는 일정이 …") is answered on that page,',
       '"이번 주 확인할 일정이 …"); read_setup_state\'s weeklyNoteList names it.',

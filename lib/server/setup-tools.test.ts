@@ -55,6 +55,17 @@ describe("setup capabilities resolve per audience", () => {
     expect(isHostSetupSession(hostSetup)).toBe(true);
   });
 
+  it("names no retired tool or request conversation in the account session's fragments", async () => {
+    const setup = (await hostSetupInstructions.events["session.started"]!({}, resolveContext(hostSetup))) as { content: string };
+    const linked = (await hostImessageInstructions.events["session.started"]!({}, resolveContext(hostSetup))) as { content: string };
+    const tools = Object.keys((await setupTools.events["session.started"]!({}, resolveContext(hostSetup))) ?? {});
+    for (const name of ["approve_proposal", "decline_request", "cancel_booking", "change_settings", "switch_conversation"]) {
+      expect(tools).not.toContain(name);
+      expect(`${setup.content}\n${linked.content}`).not.toContain(name);
+    }
+    expect(`${setup.content}\n${linked.content}`).not.toMatch(/request's conversation|request discussion|switch the conversation/);
+  });
+
   it("offers new hours after a calendar change even when the host already answered (testing baseline H01 M-2.1, H02 M-5)", async () => {
     const instructions = await hostSetupInstructions.events["session.started"]!({}, resolveContext(hostSetup));
     const content = (instructions as { content: string }).content;
