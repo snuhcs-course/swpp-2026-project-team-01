@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { GuestCard, GuestCardActions } from "./guest-card";
 import { COMPOSER_LOCKED, GuestFrame, openingMessages, RequestPanel } from "./guest-frame";
 import { browserLanguage, useGuestTimezone } from "./timezone";
+import { noticeOf } from "./notices";
 
 // A ready host's booking link, /{handle} (guest-flow-completion U6 to U8).
 //
@@ -113,7 +114,7 @@ export function GuestStart({
     const google = new URLSearchParams(window.location.search).get("google");
     if (!google) return;
     setWeb(true);
-    setNotice(GOOGLE_NOTICES[google] ?? null);
+    setNotice(noticeOf(GOOGLE_NOTICES, google));
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
 

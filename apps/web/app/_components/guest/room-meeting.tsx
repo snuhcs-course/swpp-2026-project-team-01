@@ -7,6 +7,7 @@ import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { Brand, InkStage } from "@/app/_components/ink/chrome";
 import { GoogleLogo } from "@/app/_components/ink/icons";
 import { startDraft } from "./guest-start";
+import { noticeOf } from "./notices";
 import { ROOM_COPY, type RoomCopy } from "./room-copy";
 import { gridSlots, RoomGrid } from "./room-grid";
 import { browserLanguage, useGuestTimezone } from "./timezone";
@@ -64,6 +65,12 @@ function Legend({ copy, mode }: { readonly copy: RoomCopy; readonly mode: "busy"
   );
 }
 
+// How long a refusal asked to wait before trying again, in milliseconds.
+function retryAfter(response: Response) {
+  const seconds = Number(response.headers.get("retry-after"));
+  return (Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 10) : 2) * 1000 + 250;
+}
+
 // The slots any span covers.
 function covered(slots: readonly string[], spans: readonly RoomSpan[]) {
   const ms = msSpans(spans);
@@ -95,6 +102,7 @@ function Closed({ copy, terms, text }: { readonly copy: RoomCopy; readonly terms
 // The shared link, /g/{token}
 
 export function RoomMeeting({
+  answeredWithGoogle = false,
   mine,
   progress: initialProgress,
   terms,
@@ -105,6 +113,8 @@ export function RoomMeeting({
   readonly progress: RoomProgress;
   // The painted answer this device holds, read from its edit token cookie.
   readonly mine: RoomPaintedAnswer | null;
+  // This browser answered with Google, so it is not offered painting too.
+  readonly answeredWithGoogle?: boolean;
 }) {
   const copy = ROOM_COPY[terms.language];
   const [progress, setProgress] = useState(initialProgress);
@@ -115,14 +125,14 @@ export function RoomMeeting({
   useEffect(() => {
     const google = new URLSearchParams(window.location.search).get("google");
     if (!google) return;
-    setNotice(copy.notice[google] ?? null);
+    setNotice(noticeOf(copy.notice, google));
     window.history.replaceState(null, "", window.location.pathname);
   }, [copy]);
 
   let body: ReactNode;
   if (!initialProgress.open) body = <Closed copy={copy} terms={terms} text={mine ? copy.closed(terms.hostName) : undefined} />;
   else if (painting) body = <PaintAnswer copy={copy} mine={mine} onBack={mine ? null : () => setPainting(false)} onProgress={setProgress} terms={terms} token={token} />;
-  else body = <Landing copy={copy} notice={notice} onPaint={() => setPainting(true)} terms={terms} token={token} />;
+  else body = <Landing answeredWithGoogle={answeredWithGoogle} copy={copy} notice={notice} onPaint={() => setPainting(true)} terms={terms} token={token} />;
 
   return (
     <RoomFrame progress={progress} terms={terms}>
@@ -131,7 +141,21 @@ export function RoomMeeting({
   );
 }
 
-function Landing({ copy, notice, onPaint, terms, token }: { readonly copy: RoomCopy; readonly notice: string | null; readonly onPaint: () => void; readonly terms: RoomMeetingTerms; readonly token: string }) {
+function Landing({
+  answeredWithGoogle,
+  copy,
+  notice,
+  onPaint,
+  terms,
+  token,
+}: {
+  readonly answeredWithGoogle: boolean;
+  readonly copy: RoomCopy;
+  readonly notice: string | null;
+  readonly onPaint: () => void;
+  readonly terms: RoomMeetingTerms;
+  readonly token: string;
+}) {
   const timezone = useGuestTimezone();
   const google = useRef<HTMLFormElement>(null);
   const [bookingId, setBookingId] = useState("");
@@ -165,11 +189,17 @@ function Landing({ copy, notice, onPaint, terms, token }: { readonly copy: RoomC
         {copy.google}
       </button>
       <p className="fine">{copy.googleNote(terms.hostName)}</p>
-      <button className="secondary-btn" disabled={busy} onClick={onPaint} type="button">
-        {copy.paint}
-      </button>
-      <p className="fine">{copy.paintNote}</p>
-      <p className="fine">{copy.returning}</p>
+      {answeredWithGoogle ? (
+        <p className="fine">{copy.answeredWithGoogle}</p>
+      ) : (
+        <>
+          <button className="secondary-btn" disabled={busy} onClick={onPaint} type="button">
+            {copy.paint}
+          </button>
+          <p className="fine">{copy.paintNote}</p>
+          <p className="fine">{copy.returning}</p>
+        </>
+      )}
       <div aria-live="polite" className="room-status error" role="status">
         {error ?? notice}
       </div>
@@ -207,18 +237,27 @@ function PaintAnswer({
   const [closed, setClosed] = useState(false);
   const none = useMemo(() => new Set<string>(), []);
 
+  async function post() {
+    const response = await fetch(`/g/${encodeURIComponent(token)}/answer`, {
+      body: JSON.stringify({ available: spansOfSlots(painted), name: name.trim(), ...(answerId ? { answer: answerId } : {}) }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    return { body: (await response.json().catch(() => ({}))) as { answerId?: string; code?: string; progress?: RoomProgress }, response };
+  }
+
   async function send() {
     if (!name.trim()) return setStatus({ error: true, text: words.nameMissing });
     if (painted.size === 0) return setStatus({ error: true, text: words.nothing });
     setBusy(true);
     setStatus({ error: false, text: words.sending });
     try {
-      const response = await fetch(`/g/${encodeURIComponent(token)}/answer`, {
-        body: JSON.stringify({ available: spansOfSlots(painted), name: name.trim(), ...(answerId ? { answer: answerId } : {}) }),
-        headers: { "content-type": "application/json" },
-        method: "POST",
-      });
-      const body = (await response.json().catch(() => ({}))) as { answerId?: string; code?: string; progress?: RoomProgress };
+      let { body, response } = await post();
+      // An answer changes at most every few seconds: wait as asked, then once more.
+      if (body.code === "too_soon") {
+        await new Promise((resolve) => setTimeout(resolve, retryAfter(response)));
+        ({ body, response } = await post());
+      }
       if (response.ok && body.answerId && body.progress) {
         setAnswerId(body.answerId);
         setSent(true);
@@ -228,8 +267,16 @@ function PaintAnswer({
       } else if (body.code === "group_closed") {
         setClosed(true);
       } else {
-        const text = body.code === "not_your_answer" ? words.notYours : body.code === "painted_full" ? words.full : body.code === "rate_limited" ? words.rateLimited : words.failed;
-        setStatus({ error: true, text });
+        const texts: Readonly<Record<string, string>> = {
+          answered_with_google: words.answeredWithGoogle,
+          busy: words.busy,
+          invalid_name: words.invalidName,
+          not_your_answer: words.notYours,
+          painted_full: words.full,
+          rate_limited: words.rateLimited,
+          too_soon: words.busy,
+        };
+        setStatus({ error: true, text: noticeOf(texts, body.code ?? null) ?? words.failed });
       }
     } catch {
       setStatus({ error: true, text: words.failed });
@@ -249,7 +296,7 @@ function PaintAnswer({
         <label htmlFor={`${id}-name`}>{words.nameLabel}</label>
         <input
           aria-describedby={`${id}-name-help`}
-          aria-invalid={status?.text === words.nameMissing ? true : undefined}
+          aria-invalid={status?.text === words.nameMissing || status?.text === words.invalidName ? true : undefined}
           autoComplete="name"
           id={`${id}-name`}
           maxLength={60}
@@ -267,7 +314,7 @@ function PaintAnswer({
       <p className="fine" id={`${id}-hint`}>
         {copy.gridHint} {copy.zone(zoneLabel(terms.timezone))}
       </p>
-      <div className="rg-board">
+      <div className="rg-board ph-no-capture">
         <RoomGrid
           describedBy={`${id}-hint`}
           disabled={busy}
@@ -350,22 +397,34 @@ export function RoomAnswer({
 
   const locked = useMemo(() => covered(slots, view?.busy ?? []), [slots, view]);
 
+  async function post(current: RoomAnswerView) {
+    const response = await fetch(`/api/requests/${encodeURIComponent(bookingId)}/commands`, {
+      body: JSON.stringify({
+        expectedRevision: null,
+        input: { fingerprint: current.done ? null : current.fingerprint, unavailable: spansOfSlots([...painted].filter((slot) => !locked.has(slot))) },
+        operation: "request.group.room_answer",
+        retryKey: crypto.randomUUID(),
+      }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    return {
+      body: (await response.json().catch(() => null)) as { ok?: boolean; result?: { progress: RoomProgress }; error?: { category?: string; reason?: string } } | null,
+      response,
+    };
+  }
+
   async function send() {
     if (!view) return;
     setBusy(true);
     setStatus({ error: false, text: words.sending });
     try {
-      const response = await fetch(`/api/requests/${encodeURIComponent(bookingId)}/commands`, {
-        body: JSON.stringify({
-          expectedRevision: null,
-          input: { fingerprint: view.done ? null : view.fingerprint, unavailable: spansOfSlots([...painted].filter((slot) => !locked.has(slot))) },
-          operation: "request.group.room_answer",
-          retryKey: crypto.randomUUID(),
-        }),
-        headers: { "content-type": "application/json" },
-        method: "POST",
-      });
-      const body = (await response.json().catch(() => null)) as { ok?: boolean; result?: { progress: RoomProgress }; error?: { category?: string } } | null;
+      let { body, response } = await post(view);
+      // An answer changes at most every few seconds: wait, then once more.
+      if (body?.error?.reason === "answer_changed_recently") {
+        await new Promise((resolve) => setTimeout(resolve, retryAfter(response)));
+        ({ body, response } = await post(view));
+      }
       if (body?.ok && body.result) {
         setView({ ...view, done: true, fingerprint: null, progress: body.result.progress });
         setDirty(false);
@@ -375,7 +434,7 @@ export function RoomAnswer({
       } else if (body?.error?.category === "request_closed") {
         await load();
       } else {
-        setStatus({ error: true, text: words.failed });
+        setStatus({ error: true, text: body?.error?.category === "rate_limited" ? words.busy : words.failed });
       }
     } catch {
       setStatus({ error: true, text: words.failed });
@@ -403,7 +462,7 @@ export function RoomAnswer({
         <p className="fine" id={`${id}-hint`}>
           {copy.gridHint} {copy.zone(zoneLabel(terms.timezone))}
         </p>
-        <div className="rg-board">
+        <div className="rg-board ph-no-capture">
           <RoomGrid
             describedBy={`${id}-hint`}
             disabled={!ready || busy}

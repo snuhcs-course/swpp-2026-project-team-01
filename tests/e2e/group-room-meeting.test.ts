@@ -113,7 +113,9 @@ test("a member who comes back sees their own answer and the count, and changes i
   ]);
   await consentAs(member);
   await page.goto(`/g/${token}`);
-  await expect(page.getByText("이미 답했다면 같은 구글 계정으로 계속하면")).toBeVisible();
+  // This browser answered with Google: no painting is offered beside it.
+  await expect(page.getByText("이 기기에서는 구글로 답했어요.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "구글 없이 직접 칠하기" })).toHaveCount(0);
   await page.getByRole("button", { name: "구글로 계속하기" }).click();
   await expect(page).toHaveURL(ownLink);
   await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();

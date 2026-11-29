@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ROOM_COPY } from "./room-copy";
 import { gridSlots, RoomGrid } from "./room-grid";
-import { RoomMeeting } from "./room-meeting";
+import { RoomAnswer, RoomMeeting } from "./room-meeting";
 
 const TOKEN = "t".repeat(43);
 
@@ -62,5 +62,28 @@ describe("the room meeting's link", () => {
     expect(html).toContain('aria-label="12월 7일 월요일 08:00–08:30, 돼요" aria-selected="false"');
     // One tab stop for the whole grid.
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+  });
+
+  it("keeps the answer grid out of session replay and autocapture", () => {
+    // posthog-js 1.447.6 blocks an element with the class ph-no-capture from
+    // replay (its recorder's default blockClass, which the app does not
+    // override) and leaves it and its children out of autocapture, heatmaps
+    // and dead clicks.
+    const painted = renderToStaticMarkup(
+      <RoomMeeting mine={{ answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [], name: "박서연" }} progress={{ done: 1, open: true, participants: 6 }} terms={terms} token={TOKEN} />,
+    );
+    const google = renderToStaticMarkup(<RoomAnswer bookingId="6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f" done={false} progress={{ done: 1, open: true, participants: 6 }} terms={terms} />);
+    for (const html of [painted, google]) {
+      expect(html).toContain('<div class="rg-board ph-no-capture">');
+      // The grid itself sits inside the blocked board.
+      expect(html.indexOf('class="rg-board ph-no-capture"')).toBeLessThan(html.indexOf('role="grid"'));
+    }
+  });
+
+  it("offers no painting to a browser that answered with Google", () => {
+    const html = renderToStaticMarkup(<RoomMeeting answeredWithGoogle mine={null} progress={{ done: 1, open: true, participants: 6 }} terms={terms} token={TOKEN} />);
+    expect(html).toContain("구글로 계속하기");
+    expect(html).not.toContain("구글 없이 직접 칠하기");
+    expect(html).toContain("이 기기에서는 구글로 답했어요.");
   });
 });

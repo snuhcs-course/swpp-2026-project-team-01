@@ -1,6 +1,6 @@
 import { database } from "@lib/server/database";
 import { doneCount, findGroupByToken } from "@lib/server/group-meetings";
-import { PAINT_COOKIE, paintToken, readPaintedAnswer, roomBound, roomProgress, roomTerms } from "@lib/server/group-room-answers";
+import { PAINT_COOKIE, paintToken, readPaintedAnswer, ROOM_GOOGLE_COOKIE, roomBound, roomProgress, roomTerms } from "@lib/server/group-room-answers";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
@@ -48,9 +48,10 @@ async function Group({ params }: { readonly params: Params }) {
   if (!group) notFound();
 
   if (await roomBound(db, group.id)) {
-    const device = paintToken((await cookies()).get(PAINT_COOKIE)?.value);
+    const jar = await cookies();
+    const device = paintToken(jar.get(PAINT_COOKIE)?.value);
     const [terms, progress, mine] = await Promise.all([roomTerms(db, group), roomProgress(db, group), readPaintedAnswer(db, group, device)]);
-    return <RoomMeeting mine={mine} progress={progress} terms={terms} token={token} />;
+    return <RoomMeeting answeredWithGoogle={jar.has(ROOM_GOOGLE_COOKIE)} mine={mine} progress={progress} terms={terms} token={token} />;
   }
 
   const [host] = await db<{ display_name: string | null }[]>`
