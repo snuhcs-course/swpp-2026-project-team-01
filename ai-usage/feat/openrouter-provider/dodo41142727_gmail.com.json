@@ -1,0 +1,57 @@
+{
+  "branch": "feat/openrouter-provider",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:469008b8-d5a1-4a50-afbe-39c3c0a39ddc": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 138,
+          "cache_read": 12928590,
+          "cache_write_5m": 0,
+          "cache_write_1h": 103171,
+          "output": 41784,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-29T13:12:52.410Z",
+      "last": "2026-11-29T14:04:37.968Z"
+    },
+    "claude:469008b8-d5a1-4a50-afbe-39c3c0a39ddc/agent-a07cc4697016796b2": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 14,
+          "cache_read": 593451,
+          "cache_write_5m": 106094,
+          "cache_write_1h": 0,
+          "output": 4973,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-29T13:22:28.689Z",
+      "last": "2026-11-29T13:23:03.489Z"
+    },
+    "claude:469008b8-d5a1-4a50-afbe-39c3c0a39ddc/agent-a4d528f72f3109fc7": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 32,
+          "cache_read": 1900361,
+          "cache_write_5m": 141963,
+          "cache_write_1h": 0,
+          "output": 12372,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-29T13:22:29.824Z",
+      "last": "2026-11-29T13:24:50.737Z"
+    }
+  }
+}

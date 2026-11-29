@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { findModelPrice } from "../../lib/server/model-price-lookup";
 
 // Reads `eve eval` artifacts (.eve/evals/<time>/) into the per-model figures of
 // the model comparison (issue #375, documentation 13): pass^3, over-refusals,
@@ -117,17 +118,13 @@ export function readConversation(file: string): Conversation | null {
   return existsSync(file) ? parseConversation(readFileSync(file, "utf8")) : null;
 }
 
-// eve reports `provider/model`; prices are keyed by the native model ID.
-function nativeModelId(modelId: string) {
-  return modelId.slice(modelId.indexOf("/") + 1);
-}
-
 // USD for a conversation's steps, or null when a step's model has no price.
 // Input tokens include cache reads and writes, as the AI SDK reports them.
 export function conversationCostUsd(steps: readonly StepUsage[], prices: Readonly<Record<string, Price>>) {
   let total = 0;
   for (const step of steps) {
-    const price = prices[nativeModelId(step.modelId)];
+    // eve reports `provider/model`; prices are keyed by the native model ID.
+    const price = findModelPrice(step.modelId, prices);
     if (!price) return null;
     const cached = Math.min(step.cacheReadTokens, step.inputTokens);
     const written = price.cacheWriteUsd ? Math.min(step.cacheWriteTokens, step.inputTokens - cached) : 0;

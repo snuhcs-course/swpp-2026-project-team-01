@@ -346,6 +346,13 @@ describe("model limit middleware", () => {
     // 400 * 2.00 + 200 * 2.50 + 400 * 0.10 + 500 * 10.00 = 6,340 millionths.
     expect(await amounts(claude.inputId!)).toEqual(["0.006340"]);
 
+    // The same model behind OpenRouter (issue #511) settles at the same price.
+    const routed = await indexedSession();
+    await wrap(
+      new MockLanguageModelV4({ doGenerate: async () => ({ ...reply, usage }), modelId: "anthropic/claude-sonnet-5.5", provider: "openrouter.chat" }),
+    ).doGenerate(call(routed.key));
+    expect(await amounts(routed.inputId!)).toEqual(["0.006340"]);
+
     const terra = await indexedSession();
     await wrap(fakeOpenAI(async () => ({ ...reply, usage }))).doGenerate(call(terra.key));
     // 600 * 2.00 + 400 * 0.20 + 500 * 12.00 = 7,280 millionths.
