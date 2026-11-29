@@ -54,3 +54,31 @@ test("the week covers the host's open hours and keeps its controls in view while
   await page.locator(".hd-week-scroll").evaluate((scroller) => { scroller.scrollLeft = 300; });
   await expect.poll(() => page.locator(".hd-days").evaluate((days) => days.scrollLeft)).toBe(300);
 });
+
+// The server draws the first week before the browser does, and the two run in
+// different time zones in deployment (#526). The browser here is in a zone that
+// is neither the host's nor a likely server zone, at an instant that is another
+// day there, so a first render taken from either side's own zone or clock fails
+// to hydrate.
+test.describe("in a browser whose time zone is not the server's", () => {
+  test.use({ locale: "en-US", timezoneId: "Pacific/Kiritimati" });
+
+  test("the dashboard hydrates without a mismatch and shows the host's time zone", async ({ baseURL, context, db, page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error" && /hydrat|react error #418/i.test(message.text())) errors.push(message.text());
+    });
+    const host = await signedInHost(db, context, baseURL!);
+    await readyReviewHost(db, host.hostAccountId, "Ada Lovelace");
+    await db`update app.host_settings set settings = jsonb_set(settings, '{timezone}', '"America/New_York"') where host_account_id = ${host.hostAccountId}`;
+
+    const response = (await page.goto("/app"))!;
+    // The served page already names the host's zone, before any script runs.
+    expect.soft((await response.text()).match(/<small>([^<]*)<\/small>/)?.[1]).toBe("America/New York");
+    await expect(page.locator(".hd-filters small")).toHaveText("America/New York");
+    // The events load only after hydration, so the page has hydrated by then.
+    await expect(page.locator(".hd-grid > p")).toHaveClass("sr-only");
+    expect(errors.filter((text) => /hydrat|#418/i.test(text))).toEqual([]);
+  });
+});

@@ -14,7 +14,6 @@ import { HostWordmark } from "./host-wordmark";
 import "./host-dashboard.css";
 
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
-const localToday = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
 const LOAD_ERROR = "Your calendar could not be loaded. Try again later.";
 
 function zonedDay(iso: string, zone: string) {
@@ -50,11 +49,16 @@ function periodTitle(anchor: Date, view: View) {
     : `${month.format(start)} ${start.getUTCDate()} – ${month.format(end)} ${end.getUTCDate()}, ${end.getUTCFullYear()}`;
 }
 
-export function HostDashboard() {
+// The page hands over the host's saved time zone and today's date in it, so the
+// server and the browser draw the same first week whatever zone each runs in
+// (#526). Neither is read from the process: the server's is UTC in deployment
+// and the browser's is the visitor's, and a different first render is a
+// hydration error.
+export function HostDashboard({ timeZone, today: firstDay }: { readonly timeZone: string; readonly today: string }) {
   const router = useRouter();
-  const [anchor, setAnchor] = useState(() => dateAt(localToday()));
+  const [anchor, setAnchor] = useState(() => dateAt(firstDay));
   const [view, setView] = useState<View>("week");
-  const [selectedDay, setSelectedDay] = useState(localToday);
+  const [selectedDay, setSelectedDay] = useState(firstDay);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showGoogle, setShowGoogle] = useState(true);
   const [showThyme, setShowThyme] = useState(true);
@@ -101,7 +105,7 @@ export function HostDashboard() {
   const data: DashboardData | null = cache.peek(range);
   const error = !data && failed === range ? LOAD_ERROR : null;
   const loading = !data && !error;
-  const zone = data?.timeZone || lastZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const zone = data?.timeZone || lastZone || timeZone;
   const items = useMemo(() => (data?.events ?? []).filter((event) => event.source === "google" ? showGoogle : event.source === "sent" ? showSent : event.source === "received" ? showReceived : showThyme), [data, showGoogle, showReceived, showSent, showThyme]);
   const eventsFor = (key: string) => items.filter((event) => event.allDay ? event.start.slice(0, 10) <= key && key < event.end.slice(0, 10) : eventDay(event, zone) === key);
   const selectedEvents = eventsFor(selectedDay);
