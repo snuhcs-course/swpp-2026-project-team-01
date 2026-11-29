@@ -99,29 +99,35 @@ export const EXTRACTION_INSTRUCTIONS = [
   "participants is the number of people besides the person writing: 5명이서 or 우리 5명 means 4, 4명 더 or 친구 4명 means 4; null when no number is given.",
 ].join("\n");
 
+// One reading of a calling message by a model, as production makes it; the
+// real-model eval of the reading (evals/group-chat/call-reading.eval.ts) calls
+// it with the unlimited model.
+export async function readCallWith(model: LanguageModel, message: string, today: string) {
+  const result = await generateText({
+    abortSignal: AbortSignal.timeout(15_000),
+    maxOutputTokens: 512,
+    maxRetries: 1,
+    model,
+    prompt: `Today is ${today}.\nMessage:\n${message}`,
+    system: EXTRACTION_INSTRUCTIONS,
+  });
+  return parseExtraction(parseJson(result.text));
+}
+
 // The production reading: one small model call (FMAT_RANKING_MODEL), attributed
 // to the group and the call's input as a ranking check, so the group's own
 // allowances bound it and at most two attempts are made.
 export function modelCallExtractor(principal: Principal, inputId: string, load: () => Promise<LanguageModel> = defaultExtractionModel): CallExtractor {
   return async (message, today) => {
     try {
-      const model = limitModel(await load(), () => ({ db: database(), ranking: { id: inputId, principal } }));
-      const result = await generateText({
-        abortSignal: AbortSignal.timeout(15_000),
-        maxOutputTokens: 512,
-        maxRetries: 1,
-        model,
-        prompt: `Today is ${today}.\nMessage:\n${message}`,
-        system: EXTRACTION_INSTRUCTIONS,
-      });
-      return parseExtraction(parseJson(result.text));
+      return await readCallWith(limitModel(await load(), () => ({ db: database(), ranking: { id: inputId, principal } })), message, today);
     } catch {
       return null;
     }
   };
 }
 
-async function defaultExtractionModel(): Promise<LanguageModel> {
+export async function defaultExtractionModel(): Promise<LanguageModel> {
   const choice = rankingModelChoice();
   return choice.provider === "openai" ? (await import("eve/models/openai")).openai(choice.modelId) : (await import("eve/models/anthropic")).anthropic(choice.modelId);
 }
