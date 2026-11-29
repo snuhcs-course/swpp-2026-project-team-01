@@ -14,15 +14,15 @@ import {
   type HostCalendar,
   openHostCalendar,
 } from "./google-calendar";
-import { ACTIVE_PARTICIPANT, type GroupRow, readGroup } from "./group-meetings";
+import { ACTIVE_PARTICIPANT, doneCount, type GroupRow, readGroup } from "./group-meetings";
 import { findGroupOptions, type GroupOption, type GroupSearch, OPTIONS_SHOWN, type PlaceRef } from "./group-options";
 import { groupRange } from "./group-participants";
 import { hostPlaces, hostRulesOf } from "./evaluation";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
 import { recordOutbound } from "./imessage-outbox";
-import type { JobHandler } from "./jobs";
+import { type JobHandler, publishJob } from "./jobs";
 import { placeBetween, type PlaceLookupConfig, placeLookupConfigFromEnvironment } from "./place-lookup";
-import { closeRequest } from "./request-lifecycle";
+import { closeRequest, GROUP_LAPSE_JOB } from "./request-lifecycle";
 import { requestRef } from "./request-ref";
 import { endpointHasher, estimateTravel, type RoutesConfig, routesConfigFromEnvironment } from "./routes-client";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -36,7 +36,9 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 // one event in the host's booking destination with every done participant as
 // an attendee (Google sends the invitations) and closes the participant
 // requests as booked. The event ID is derived from the group's ID, so a
-// repeated choice cannot make a second event (groupEventId).
+// repeated choice cannot make a second event (groupEventId). A closed group
+// whose done participants all left ends as cancelled with one notice to the
+// host (the group_lapse job, group-scheduling-follow-ups design 4).
 
 export type GroupCloseDependencies = {
   readonly db: Database;
@@ -255,6 +257,33 @@ async function sendHostMessage(tx: Transaction, deps: GroupCloseDependencies, gr
   return true;
 }
 
+// A closed group nobody counts in any more (every done participant withdrew,
+// or their request expired) can book nothing: it ends as cancelled and the
+// host is told once. The caller holds the group's lock. A group being booked
+// is left to its choice, which records what the calendar holds.
+export function lapseNoticeText(group: Pick<GroupRow, "id" | "purpose">, language: ChannelLanguage) {
+  return language === "ko"
+    ? `"${group.purpose}" 그룹 일정 (${requestRef(group.id)}): 답하신 분들의 요청이 모두 만료되거나 취소되어, 일정을 잡지 않고 닫았어요. 다시 잡으려면 새 그룹 링크를 만들어 주세요.`
+    : `"${group.purpose}" group meeting (${requestRef(group.id)}): everyone who answered has since withdrawn or their request expired, so I closed it without booking. Create a new group link to try again.`;
+}
+
+async function lapseGroup(tx: Transaction, deps: GroupCloseDependencies, group: GroupRow) {
+  if (group.state !== "closed" || (await doneCount(tx, group.id)) > 0) return false;
+  await tx`update app.group_meetings set state = 'cancelled', updated_at = now() where id = ${group.id}`;
+  const language = await hostConversationLanguage(tx, group.host_account_id);
+  await sendHostMessage(tx, deps, group, lapseNoticeText(group, language), `group-lapse:${group.id}`);
+  return true;
+}
+
+// The group_lapse job, published whenever a done participant leaves a group.
+export function createGroupLapseHandler(load: () => GroupCloseDependencies = groupCloseDependenciesFromEnvironment): JobHandler {
+  return async (tx, job) => {
+    const groupId = typeof job.payload.groupId === "string" ? job.payload.groupId : null;
+    const group = groupId ? await readGroup(tx, groupId, { lock: true }) : null;
+    return { lapsed: group ? await lapseGroup(tx, load(), group) : false };
+  };
+}
+
 // The group_close job: the options, once, and the host's message. The options
 // are found before the group row is locked, since finding them reads the
 // host's calendars and asks for travel times and places; the lock is taken
@@ -265,10 +294,18 @@ export function createGroupCloseHandler(load: () => GroupCloseDependencies = gro
     const seen = groupId ? await readGroup(tx, groupId) : null;
     if (!seen || seen.state !== "closed") return { sent: false };
     const deps = load();
+    // Everyone who was done left between the close and this job: there is
+    // nobody to find a time for.
+    if ((await doneCount(tx, seen.id)) === 0) {
+      const empty = await readGroup(tx, seen.id, { lock: true });
+      return { sent: false, lapsed: empty ? await lapseGroup(tx, deps, empty) : false };
+    }
     const options = await computeGroupOptions(tx, deps, seen);
 
     const group = await readGroup(tx, seen.id, { lock: true });
     if (!group || group.state !== "closed") return { sent: false };
+    // The same check under the lock: they may have left while the options were found.
+    if (await lapseGroup(tx, deps, group)) return { lapsed: true, sent: false };
     await tx`delete from app.group_meeting_options where group_meeting_id = ${group.id}`;
     for (const [index, option] of options.entries()) {
       await tx`
@@ -444,7 +481,13 @@ export async function releaseChoice(tx: Transaction, groupId: string, attempt: s
            event_attempt = least(event_attempt + ${removed ? 1 : 0}, 31), updated_at = now()
     where id = ${groupId} and state = 'booking' and choice_attempt = ${attempt}
   `;
-  return released.count > 0;
+  if (released.count === 0) return false;
+  // Everyone may have left while the choice was being booked, when their own
+  // lapse jobs found the group busy: it waits for a choice nobody can make.
+  if ((await doneCount(tx, groupId)) === 0) {
+    await publishJob(tx, { dedupeKey: `${groupId}:released:${attempt}`, kind: GROUP_LAPSE_JOB, payload: { groupId } });
+  }
+  return true;
 }
 
 // Step 3, in one transaction: what the calendar holds is what is recorded. An

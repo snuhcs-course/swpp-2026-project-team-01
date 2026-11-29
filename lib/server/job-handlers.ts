@@ -8,7 +8,7 @@ import { createEmailDeliveryHandler, EMAIL_DELIVERY_JOB } from "./email-delivery
 import { createEmailReceiptHandler } from "./email-receipts";
 import { createEmailReplyHandler, EMAIL_REPLY_JOB } from "./email-replies";
 import { createEvaluationHandler, EVALUATION_JOB } from "./evaluation";
-import { createGroupCloseHandler } from "./group-close";
+import { createGroupCloseHandler, createGroupLapseHandler } from "./group-close";
 import { GROUP_CLOSE_JOB } from "./group-meetings";
 import { createImessageSendHandler, IMESSAGE_SEND_JOB } from "./imessage-outbox";
 import { createImessageNoticeHandler } from "./imessage-notice-job";
@@ -21,7 +21,7 @@ import { createWeeklyNoteCheckHandler, createWeeklyNoteListHandler, createWeekly
 import { WEEKLY_NOTE_CHECK_JOB, WEEKLY_NOTE_LIST_JOB, WEEKLY_NOTE_REVIEW_JOB } from "./note-weekly-store";
 import { ONBOARDING_SLOT_IMAGE_JOB } from "./onboarding-note-step";
 import { IMESSAGE_RECEIPT_JOB } from "./photon-receiver";
-import { createRequestExpiryHandler, REQUEST_EXPIRY_JOB } from "./request-lifecycle";
+import { createRequestExpiryHandler, GROUP_LAPSE_JOB, REQUEST_EXPIRY_JOB } from "./request-lifecycle";
 import { createOnboardingSlotImageHandler } from "./setup-channel-tools";
 import { createTelegramButtonsHandler, createTelegramTypingHandler, TELEGRAM_TYPING_JOB } from "./telegram-jobs";
 
@@ -38,6 +38,7 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
   [EMAIL_REPLY_JOB]: createEmailReplyHandler(),
   [EVALUATION_JOB]: createEvaluationHandler(),
   [GROUP_CLOSE_JOB]: createGroupCloseHandler(),
+  [GROUP_LAPSE_JOB]: createGroupLapseHandler(),
   [HOST_DELETION_JOB]: createHostDeletionHandler(),
   [IMESSAGE_NOTICE_JOB]: createImessageNoticeHandler(),
   [IMESSAGE_RECEIPT_JOB]: createImessageReceiptHandler(),
