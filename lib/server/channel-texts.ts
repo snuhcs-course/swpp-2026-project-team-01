@@ -792,3 +792,110 @@ export const CHANNEL_REPLIES = {
 export function channelReplies(language: ChannelLanguage) {
   return CHANNEL_REPLIES[language];
 }
+
+// ---------------------------------------------------------------------------
+// The fixed lines the service posts in a KakaoTalk group room about a room
+// start or meeting (group-chat-scheduling design 3a, 5 and 8). They are Korean,
+// as the rooms are, and hold only what "What the room sees" allows: before the
+// claim the caller's KakaoTalk name, at the claim the claiming account's Google
+// name, then the host's display name, the terms and the links. Task 2.4 adds
+// the lines the claim posts; task 4.1 completes the set (the claim line, the
+// waiting line, the done count, the options, the confirmation, the cancel line
+// and the goodbye) and tests every one against private values. Every name and
+// purpose a member or a Google profile chose is cleaned here, at the boundary
+// (roomName, roomPurpose), whoever calls.
+
+const WEEKDAY_KO = ["일", "월", "화", "수", "목", "금", "토"];
+
+// "12월 5일(금)" for a YYYY-MM-DD local date.
+function roomDay(date: string) {
+  const day = new Date(`${date}T00:00:00Z`);
+  return `${day.getUTCMonth() + 1}월 ${day.getUTCDate()}일(${WEEKDAY_KO[day.getUTCDay()]})`;
+}
+
+// "12월 5일(금)~12월 12일(금)", or one day.
+export function roomRangeText(start: string, end: string) {
+  return start === end ? roomDay(start) : `${roomDay(start)}~${roomDay(end)}`;
+}
+
+export type RoomMeetingTerms = {
+  readonly purpose: string;
+  readonly durationMinutes: number;
+  readonly rangeStart: string;
+  readonly rangeEnd: string;
+};
+
+// Text a member or a Google profile chose, as a room post or the claim page
+// shows it: NFKC, with control, format (bidi overrides, zero-width marks) and
+// line and paragraph separator characters taken out and whitespace collapsed,
+// so it cannot reorder or split the line it sits in.
+export function roomText(value: string | null | undefined) {
+  return (value ?? "")
+    .normalize("NFKC")
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+// Text that could read as a link in the account's own voice: a scheme, "www."
+// or a dotted host name (an ASCII or punycode top-level label, with the
+// ideographic full stop counted as a dot), even when Hangul follows it.
+const LINK_LIKE = /:\/\/|www\.|(?:^|[^\p{L}\p{N}_-])[\p{L}\p{N}-]+(?:[.\u3002][\p{L}\p{N}-]+)*[.\u3002](?:[a-z]{2,}|xn--[a-z0-9-]+)(?![a-z0-9-])/iu;
+
+export function linkLike(value: string | null | undefined) {
+  return LINK_LIKE.test(roomText(value));
+}
+
+const ROOM_NAME_LIMIT = 30;
+
+// A person's name in a room post: cleaned and cut to 30 characters with an
+// ellipsis; null when nothing is left or it reads as a link, so the line uses
+// its no-name wording instead.
+export function roomName(value: string | null | undefined) {
+  const text = roomText(value);
+  if (!text || LINK_LIKE.test(text)) return null;
+  const characters = Array.from(text);
+  return characters.length > ROOM_NAME_LIMIT ? `${characters.slice(0, ROOM_NAME_LIMIT - 1).join("").trimEnd()}…` : text;
+}
+
+// A meeting's purpose in a room post: cleaned, and "모임" (as for a room with no
+// title) when nothing is left or it reads as a link. A start refuses a
+// link-like purpose already (createClaimableStart).
+export function roomPurpose(value: string | null | undefined) {
+  const text = roomText(value);
+  return text && !LINK_LIKE.test(text) ? text : "모임";
+}
+
+const claimedBy = (claimer: string | null) => {
+  const name = roomName(claimer);
+  return name ? `${name}님이` : "이름이 없는 구글 계정이";
+};
+const notYou = (caller: string | null) => {
+  const name = roomName(caller);
+  return `${name ? `${name}님,` : "부른 분이"} 본인이 아니면 '타임래빗 취소'를 보내 주세요.`;
+};
+
+export const ROOM_LINES = {
+  // At the claim, while the host is not ready yet (design 3a, "What the room is told" 2).
+  claimed: (claimer: string | null, caller: string | null) =>
+    `${claimedBy(claimer)} 주최자가 됐어요. 준비가 끝나면 모두가 답할 링크를 올릴게요. ${notYou(caller)}`,
+  // The introduction (design 8), naming the host by their confirmed display name.
+  // The link and the privacy address are the service's own; the host's name falls back to "주최자".
+  introduction: (meeting: RoomMeetingTerms & { readonly host: string; readonly link: string; readonly privacyUrl: string }) => {
+    const host = roomName(meeting.host) ?? "주최자";
+    return (
+      `안녕하세요, 타임래빗(Find Me a Time)이에요. ${host}님이 ${roomRangeText(meeting.rangeStart, meeting.rangeEnd)}에 ` +
+      `${durationText(meeting.durationMinutes, "ko")} '${roomPurpose(meeting.purpose)}' 시간을 정하려고 해요. 아래 링크를 열고 구글로 계속하기만 누르면 끝이에요. ` +
+      `캘린더에서 바쁜 시간만 읽고, 답은 ${host}님에게만 가요. 구글이 없으면 같은 링크에서 직접 칠해도 돼요: ${meeting.link} ` +
+      `모두 되는 시간을 찾아 이 방에 올릴게요. 일정 내용은 방에 공유하지 않아요. 누구든 '타임래빗 그만'을 보내면 이 방에서는 더 말하지 않아요. ` +
+      `개인정보 안내: ${meeting.privacyUrl}`
+    );
+  },
+  // A claimer who can already take requests: the claimed line and the introduction as one post.
+  claimedReady: (claimer: string | null, caller: string | null, introduction: string) =>
+    `${claimedBy(claimer)} 주최자가 됐어요. ${notYou(caller)} ${introduction}`,
+  // The lapses (design 3a, "Lapse"): an unclaimed start, and a claimed one whose host never became ready.
+  lapsedUnclaimed: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 주최자가 정해지지 않아 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.`,
+  lapsedWaiting: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 주최자 준비가 끝나지 않아 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.`,
+} as const;

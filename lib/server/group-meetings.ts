@@ -2,7 +2,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { GROUP_OPEN_EXPIRY } from "../contracts/group-meeting";
 import type { RequestLanguage } from "../contracts/request";
-import { isValidTimeZone } from "../contracts/timezone";
+import { isValidTimeZone, localDate as todayIn } from "../contracts/timezone";
+import { hostConversationLanguage } from "./channel-language";
 import { type CommandDefinition, CommandError } from "./commands";
 import type { Queryable, Transaction } from "./database";
 import { publishJob } from "./jobs";
@@ -142,7 +143,8 @@ export async function groupOfRequest(q: Queryable, requestId: string, options: {
 }
 
 // Writes the group and its sealed link in the caller's transaction, and
-// returns the token for the reply that carries the link.
+// returns the token for the reply that carries the link. A meeting started
+// from a KakaoTalk group keeps its organizer's user ID hash.
 export async function insertGroupMeeting(
   tx: Transaction,
   group: {
@@ -151,6 +153,7 @@ export async function insertGroupMeeting(
     readonly timezone: string;
     readonly language: RequestLanguage;
     readonly tokenKey: TokenKey;
+    readonly organizerHash?: string | null;
   },
 ) {
   const id = randomUUID();
@@ -159,13 +162,32 @@ export async function insertGroupMeeting(
   await tx`
     insert into app.group_meetings
       (id, host_account_id, purpose, duration_minutes, range_start, range_end, timezone, language, participant_limit,
-       link_hash, link_ciphertext, link_key_id)
+       link_hash, link_ciphertext, link_key_id, organizer_hash)
     values
       (${id}, ${group.hostAccountId}, ${group.terms.purpose}, ${group.terms.durationMinutes}, ${group.terms.rangeStart},
        ${group.terms.rangeEnd}, ${group.timezone}, ${group.language}, ${group.terms.participants},
-       ${hashGroupToken(token)}, ${sealed.ciphertext}, ${sealed.keyId})
+       ${hashGroupToken(token)}, ${sealed.ciphertext}, ${sealed.keyId}, ${group.organizerHash ?? null})
   `;
   return { id, token };
+}
+
+// group-scheduling's creation (Group link created in the host's chat), for the
+// host's own conversation and for a KakaoTalk room's start alike: only for a
+// host who can take requests, in the host's confirmed timezone and
+// conversation language, and for a range that has not passed there.
+export async function createGroupMeetingForHost(
+  tx: Transaction,
+  group: { readonly hostAccountId: string; readonly terms: GroupTerms; readonly tokenKey: TokenKey; readonly organizerHash?: string | null },
+): Promise<{ readonly id: string; readonly token: string } | { readonly problem: GroupTermsProblem | "not_accepting_requests" }> {
+  if (!(await hostAcceptsRequests(tx, group.hostAccountId))) return { problem: "not_accepting_requests" };
+  const [settings] = await tx<{ timezone: string | null }[]>`
+    select settings ->> 'timezone' as timezone from app.host_settings where host_account_id = ${group.hostAccountId}
+  `;
+  const timezone = settings?.timezone ?? "UTC";
+  const problem = groupTermsProblem(group.terms, todayIn(new Date(), timezone));
+  if (problem) return { problem };
+  const language = await hostConversationLanguage(tx, group.hostAccountId);
+  return insertGroupMeeting(tx, { ...group, language, timezone });
 }
 
 // ---------------------------------------------------------------------------
