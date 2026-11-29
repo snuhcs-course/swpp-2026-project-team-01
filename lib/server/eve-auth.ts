@@ -544,3 +544,57 @@ export function createEvalHostSetupAuth(
 }
 
 export const evalHostSetupAuth: AuthFn<Request> = createEvalHostSetupAuth(() => ({ db: database() }));
+
+// The header a group chat eval names its seeded KakaoTalk group with when it
+// creates a session.
+export const EVAL_GROUP_HEADER = "x-fmat-eval-group";
+
+// Group chat evals only (evals/group-chat/), under the same limits as the
+// other eval entries: FMAT_EVAL_AUDIENCE=group_chat, no Vercel metadata, an
+// `eve dev` server, and a request with no bearer and no Supabase cookie. Such a
+// request becomes the kakaotalk_group principal of the group_chat discussion
+// the eval seeded in the local database: named on create by the group's ID in
+// EVAL_GROUP_HEADER, and afterwards by the session's index row. Anything else
+// skips to appAuth.
+export function createEvalGroupChatAuth(
+  load: () => Pick<AppAuthDependencies, "db">,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  local: AuthFn<Request> = localDev(),
+): AuthFn<Request> {
+  return async (request) => {
+    if (env.FMAT_EVAL_AUDIENCE !== GROUP_CHAT_AUDIENCE || deploymentEnvironment(env) !== "local") return null;
+    if (extractBearerToken(request.headers.get("authorization")) || hasSupabaseSession(request)) return null;
+    const caller = await local(request);
+    if (!caller) return null;
+
+    const path = new URL(request.url).pathname;
+    if (request.method === "GET" && /\/v1\/info\/?$/.test(path)) return caller;
+
+    const stubs = request.method === "GET" ? /\/v1\/session\/([^/]+)\/stubs\/?$/.exec(path) : null;
+    const route: Route = stubs ? { kind: "stream", sessionId: decodeURIComponent(stubs[1]!) } : routeOf(request);
+
+    const { db } = load();
+    const named = request.headers.get(EVAL_GROUP_HEADER);
+    type Row = { discussion_id: string; generation: number; group_id: string };
+    const [row] =
+      route.kind === "create" && named && /^[0-9a-f-]{36}$/.test(named)
+        ? await db<Row[]>`
+            select d.id as discussion_id, 1 as generation, d.principal_id as group_id from app.discussions d
+            where d.principal_type = 'kakaotalk_group' and d.audience = ${GROUP_CHAT_AUDIENCE} and d.principal_id = ${named}
+          `
+        : route.kind === "send" || route.kind === "stream"
+          ? await db<Row[]>`
+              select s.discussion_id, s.generation, s.principal_id as group_id from app.agent_sessions s
+              join app.discussions d on d.id = s.discussion_id
+              where s.session_id = ${route.sessionId} and s.principal_type = 'kakaotalk_group'
+                and d.principal_type = 'kakaotalk_group' and d.principal_id = s.principal_id and d.audience = ${GROUP_CHAT_AUDIENCE}
+            `
+          : [];
+
+    if (!row) return null;
+
+    return { ...sessionAuth({ id: row.group_id, type: "kakaotalk_group" }, row.discussion_id, row.generation), allowToolStubs: true };
+  };
+}
+
+export const evalGroupChatAuth: AuthFn<Request> = createEvalGroupChatAuth(() => ({ db: database() }));
