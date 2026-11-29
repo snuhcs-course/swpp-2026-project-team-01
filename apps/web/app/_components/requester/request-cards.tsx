@@ -1,6 +1,6 @@
 "use client";
 
-import { EVALUATION_FAILURE_MESSAGES, nearestTimesMessage, noMatchMessage } from "@lib/contracts/feasibility";
+import { EVALUATION_FAILURE_MESSAGES, nearestTimesMessage, noMatchMessage, timesPage } from "@lib/contracts/feasibility";
 import { type LinkPlan, MAX_PROPOSAL_TIMES, type RequesterCandidate, type RequestLanguage, type RequestWindow, type ReviewPatch } from "@lib/contracts/request";
 import { displayTime, zoneLabel } from "@lib/contracts/timezone";
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
@@ -738,12 +738,15 @@ export function CandidatesCard({ context }: { readonly context: RequesterCardCon
   const [tripId, setTripId] = useState<string | null>(null);
   // Times the guest marked to offer together (multiple-candidate-times).
   const [marked, setMarked] = useState<readonly string[]>([]);
+  // Which three of the evaluation's times are shown (offer-three-times, #496).
+  const [page, setPage] = useState(0);
   const missing = missingLabels(context);
   const lang = language(context);
 
   useEffect(() => {
     setTripId(null);
     setMarked([]);
+    setPage(0);
   }, [evaluation?.id]);
 
   useEffect(() => {
@@ -752,10 +755,17 @@ export function CandidatesCard({ context }: { readonly context: RequesterCardCon
     return () => clearInterval(timer);
   }, [evaluation?.state, context.refresh]);
 
-  // Every offered time is on the grid at once (calendar-views design 3), so
-  // Find other times searches again.
+  // Three times at once, in the evaluation's spread order: Find other times
+  // shows the next three and searches again only when none are left.
+  const times = timesPage(evaluation?.state === "completed" ? evaluation.candidates : [], page);
   const findTimes = async () => {
     setNotice(null);
+    if (times.more) {
+      setTripId(null);
+      setMarked([]);
+      setPage(page + 1);
+      return;
+    }
     await act("request.evaluate", {}, null);
   };
 
@@ -809,8 +819,8 @@ export function CandidatesCard({ context }: { readonly context: RequesterCardCon
     );
   }
 
-  const offered = evaluation.candidates.filter((candidate) => !candidate.unresolvedRequesterLeg);
-  const trips = evaluation.candidates.filter((candidate) => candidate.unresolvedRequesterLeg);
+  const offered = times.shown.filter((candidate) => !candidate.unresolvedRequesterLeg);
+  const trips = times.shown.filter((candidate) => candidate.unresolvedRequesterLeg);
   const openTrip = trips.find((candidate) => candidate.id === tripId) ?? null;
   // An online time with neither a Google Meet plan nor the requester's own link
   // cannot become a proposal (design decision 11).
