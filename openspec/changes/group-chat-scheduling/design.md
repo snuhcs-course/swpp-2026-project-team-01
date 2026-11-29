@@ -300,4 +300,11 @@ When no window matches, or more than one does, nothing is sent or left, and the 
 
 None. The owner's answers of 2026-11-30 settled Q1 to Q3, and the choices they left open are marked **proposed** in the [proposal](proposal.md#recorded-outcomes). The draft's two other questions are settled the same way: a room of the caller and the account alone is asked for the number of people (§3), and a member who wants their own KakaoTalk linked does it by `host-kakaotalk-channel`'s friend-add and code, which no room meeting needs.
 
+**Follow-ups from the review of tasks 2.1 to 2.3, recorded and not built.**
+
+- The user ID hash (`kakaotalkUserHash`) uses the repository's sender derivation with a `kakaotalk-user:` prefix on the value. A derivation label of its own would keep it apart by key rather than by value.
+- The migration adds a unique key to `imessage_bindings` and checks to `requests`, which lock live tables while they build; a `lock_timeout` for migrations would make a busy deploy fail fast instead of queueing writes.
+- `senderUserId` is not part of a 1:1 event's payload hash, so a second event with the same ID and another user ID counts as a duplicate, and the first event's hash stays on the receipt.
+- `kakaotalk_identities` and `kakaotalk_room_meetings` have no full index on `host_account_id` (only the partial ones their reads use), so deleting a host account scans them for its cascade.
+
 **Directive for archiving.** `kakaotalk-group-conversations` and `host-kakaotalk-mac-relay` are open changes, so their requirements are not in the main specs and this change carries no deltas for them. Whichever of the three is archived last writes the deltas that remove the conflicts listed in the proposal (tools and commands in the group conversation, open chats, user ID hashes, member counts, `/kickout` and the room check).
