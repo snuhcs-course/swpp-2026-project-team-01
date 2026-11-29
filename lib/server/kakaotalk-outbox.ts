@@ -622,16 +622,26 @@ const LEAVE_MARKER = "leave_room";
 // (host-kakaotalk-mac-relay design 7). It carries no message text; the group change
 // creates it for /kickout. The row is queued at once, with no send job, and the
 // claim decides whether it goes out. A repeated dedupe key records nothing new.
-export async function queueKakaoTalkLeave(db: Database | Transaction, tokenKey: TokenKey, roomId: string, dedupeKey: string) {
+// after names a row of the same room recorded in the same transaction that
+// must go first, such as the goodbye: rows of one transaction share their
+// creation time, and the claim orders a room's rows by it.
+export async function queueKakaoTalkLeave(
+  db: Database | Transaction,
+  tokenKey: TokenKey,
+  roomId: string,
+  dedupeKey: string,
+  options: { readonly after?: string | null } = {},
+) {
   if (!/^\d{1,40}$/.test(roomId)) throw new Error("A KakaoTalk room ID is a decimal number.");
   const [created] = await db<{ id: string }[]>`select gen_random_uuid() as id`;
   const id = created!.id;
   const context = outboxSealContext(id);
   const [row] = await db<{ id: string }[]>`
-    insert into app.imessage_outbox (id, channel, kind, dedupe_key, recipient_hash, recipient_ciphertext, text_ciphertext, sealed_key_id)
+    insert into app.imessage_outbox (id, channel, kind, dedupe_key, recipient_hash, recipient_ciphertext, text_ciphertext, sealed_key_id, created_at)
     values (${id}, 'kakaotalk', 'leave_room', ${dedupeKey}, ${channelHash(tokenKey, "kakaotalk", "space", roomId)},
             ${sealToken(tokenKey, JSON.stringify({ address: roomId, spaceId: roomId }), context).ciphertext},
-            ${sealToken(tokenKey, LEAVE_MARKER, context).ciphertext}, ${tokenKey.id})
+            ${sealToken(tokenKey, LEAVE_MARKER, context).ciphertext}, ${tokenKey.id},
+            coalesce((select created_at + interval '1 millisecond' from app.imessage_outbox where id = ${options.after ?? null}::uuid), now()))
     on conflict (kind, dedupe_key) do nothing
     returning id
   `;

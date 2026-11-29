@@ -377,13 +377,17 @@ describe("a group chat on the Mac relay", () => {
     expect(input!.message).toBe(
       "[KakaoTalk group] 테스트 그룹\nEarlier messages:\nMember Three: 다음 주에 다같이 밥 먹을까?\nMember Four: 좋아 화요일 어때\n\nMessage to you:\nTest Host: 타임래빗, 화요일 저녁 괜찮을까?",
     );
-    const [kept] = await db<{ count: number }[]>`
-      select count(*)::int as count from app.kakaotalk_group_messages m join app.kakaotalk_groups g on g.id = m.group_id where g.room_hash = ${groupHash}
+    // The context it carried is gone; only the call's own facts wait for its
+    // turn's tools (group-chat-scheduling design 3), keyed by its receipt.
+    const kept = async () => db<{ receipt_id: string }[]>`
+      select m.receipt_id from app.kakaotalk_group_messages m join app.kakaotalk_groups g on g.id = m.group_id where g.room_hash = ${groupHash}
     `;
-    expect(kept!.count).toBe(0);
+    const [call] = await db<{ client_input_id: string }[]>`select client_input_id from app.conversation_inputs where id = ${input!.id}`;
+    expect(await kept()).toEqual([{ receipt_id: call!.client_input_id }]);
 
     await im.endTurn(input!.id, "화요일 저녁 7시는 어떠세요?");
     await prepareGroup();
+    expect(await kept()).toEqual([]);
     expect(await current.relay.claimOnce()).toMatchObject({ outcome: { outcome: "accepted" }, status: "done" });
     expect(current.messenger.sent.at(-1)).toEqual({ chatId: RECORDED.group, name: "테스트 그룹", text: "화요일 저녁 7시는 어떠세요?" });
     expect((await groupRows()).map((row) => [row.kind, row.state])).toEqual([["turn", "accepted"]]);

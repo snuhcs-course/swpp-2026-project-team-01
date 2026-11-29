@@ -205,13 +205,19 @@ describe("linked KakaoTalk identities (task 2.2)", () => {
     expect(await db`select 1 from app.kakaotalk_identities where host_account_id = ${hostAccountId}`).toHaveLength(0);
   });
 
-  it("never seals a user hash with a group message's receipt", async () => {
+  // A group message's sender, for the room's commands and a room meeting's
+  // organizer (group-chat-scheduling task 3.1), is sealed only as its hash,
+  // and makes no linked identity.
+  it("seals a group message's sender only as its user ID hash, and links no identity", async () => {
     const event = groupMessage(newKakaoTalkRoom(), "다음 주 언제 돼?", { activeMembersCount: 4, isOpenChat: false });
     expect((await mac.post(event)).status).toBe(200);
     const receipt = await receiptOf(event.eventId);
     const sealed = openToken([testTokenKey], { ciphertext: receipt.text_ciphertext!, keyId: receipt.sealed_key_id! }, receiptSealContext(receipt.id));
-    expect(JSON.parse(sealed)).not.toHaveProperty("userHash");
+    expect(JSON.parse(sealed)).toMatchObject({ userHash: kakaotalkUserHash(testTokenKey, event.senderUserId) });
+    expect(sealed).not.toContain(event.senderUserId);
     await im.runReceipt(receipt.id);
+    expect(await identityOf(event.senderUserId)).toBeNull();
+    expect((await receiptOf(event.eventId)).text_ciphertext).toBeNull();
   });
 
   it("moves a linked identity to the account whose link the same user sends later", async () => {
