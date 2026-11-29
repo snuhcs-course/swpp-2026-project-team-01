@@ -495,8 +495,12 @@ describe("room lines through the relay (task 2.4)", () => {
 
     const phone = kakaotalkRelay(db);
     expect((await phone.heartbeat()).status).toBe(200);
-    // A locked phone never nudges, and would still reply through a posted notification.
-    expect(await phone.claim({ locked: true, rooms: [room.roomId] })).toBeNull();
+    // A locked phone never nudges, and would still reply through a posted notification; the line waits even
+    // when the phone names the room as a group room.
+    const fromPhone = JSON.stringify({ groupRooms: [room.roomId], locked: true, postedRooms: [room.roomId], replyableRooms: [room.roomId] });
+    expect((await receiveKakaoTalkClaim(phone.signed("/kakaotalk/outbox/claim", fromPhone, RELAY_OUTBOX_SECRET), phone.deps)).status).toBe(204);
+    const [waiting] = await db<{ state: string }[]>`select state from app.imessage_outbox where id = ${line!.id}`;
+    expect(waiting!.state).toBe("queued");
 
     const mac = kakaotalkRelay(db, { KAKAOTALK_ACTIVE_RELAY: "mac" });
     const beat = JSON.stringify({ accessibilityEnabled: true, listenerEnabled: true, locked: false, relay: "mac" });
