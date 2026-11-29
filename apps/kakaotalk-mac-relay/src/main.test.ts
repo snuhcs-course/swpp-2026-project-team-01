@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -14,7 +14,9 @@ afterAll(() => rmSync(folder, { force: true, recursive: true }));
 
 function configWith(fields: Record<string, unknown>) {
   const path = join(folder, `${Object.keys(fields).join("-") || "none"}.json`);
-  writeFileSync(path, JSON.stringify({ inboundSecret: "in", origin: "https://findmeatime.com", outboxSecret: "out", ...fields }), { mode: 0o600 });
+  writeFileSync(path, JSON.stringify({ inboundSecret: "in", origin: "https://findmeatime.com", outboxSecret: "out", ...fields }));
+  // The mode is set after the write, so the process's umask cannot change it.
+  chmodSync(path, 0o600);
   return loadConfig(path);
 }
 
@@ -27,7 +29,8 @@ describe("config", () => {
 
   it("refuses a config file others can read", () => {
     const path = join(folder, "open.json");
-    writeFileSync(path, JSON.stringify({ inboundSecret: "in", origin: "https://findmeatime.com", outboxSecret: "out" }), { mode: 0o644 });
+    writeFileSync(path, JSON.stringify({ inboundSecret: "in", origin: "https://findmeatime.com", outboxSecret: "out" }));
+    chmodSync(path, 0o644);
     expect(() => loadConfig(path)).toThrow(/chmod 600/);
   });
 });

@@ -196,6 +196,38 @@ describe("linked KakaoTalk identities (task 2.2)", () => {
     expect(await db`select 1 from app.kakaotalk_identities where host_account_id = ${claimer.hostAccountId}`).toHaveLength(0);
   });
 
+  it("records nothing for a Mac 1:1 message that names no user ID", async () => {
+    const { hostAccountId } = await hostWithUser(db);
+    const code = await pendingCode(hostAccountId);
+    const { senderUserId: _none, ...event } = macMessage(newKakaoTalkRoom(), code, newUserId());
+    expect(await deliver(mac, event)).toBe("link_received");
+    expect(await activeBinding(hostAccountId)).not.toBeNull();
+    expect(await db`select 1 from app.kakaotalk_identities where host_account_id = ${hostAccountId}`).toHaveLength(0);
+  });
+
+  it("never seals a user hash with a group message's receipt", async () => {
+    const event = groupMessage(newKakaoTalkRoom(), "다음 주 언제 돼?", { activeMembersCount: 4, isOpenChat: false });
+    expect((await mac.post(event)).status).toBe(200);
+    const receipt = await receiptOf(event.eventId);
+    const sealed = openToken([testTokenKey], { ciphertext: receipt.text_ciphertext!, keyId: receipt.sealed_key_id! }, receiptSealContext(receipt.id));
+    expect(JSON.parse(sealed)).not.toHaveProperty("userHash");
+    await im.runReceipt(receipt.id);
+  });
+
+  it("moves a linked identity to the account whose link the same user sends later", async () => {
+    const first = await hostWithUser(db);
+    const userId = newUserId();
+    expect(await deliver(mac, macMessage(newKakaoTalkRoom(), await pendingCode(first.hostAccountId), userId))).toBe("link_received");
+    expect(await identityOf(userId)).toMatchObject({ host_account_id: first.hostAccountId, kind: "linked" });
+
+    const second = await hostWithUser(db);
+    expect(await deliver(mac, macMessage(newKakaoTalkRoom(), await pendingCode(second.hostAccountId), userId))).toBe("link_received");
+    expect(await identityOf(userId)).toEqual({ binding_id: await activeBinding(second.hostAccountId), host_account_id: second.hostAccountId, kind: "linked" });
+    // The first account's binding stays; only the user ID moved.
+    expect(await activeBinding(first.hostAccountId)).not.toBeNull();
+    expect(await db`select 1 from app.kakaotalk_identities where host_account_id = ${first.hostAccountId}`).toHaveLength(0);
+  });
+
   it("deletes the linked identity with the binding", async () => {
     const { hostAccountId } = await hostWithUser(db);
     const code = await pendingCode(hostAccountId);
