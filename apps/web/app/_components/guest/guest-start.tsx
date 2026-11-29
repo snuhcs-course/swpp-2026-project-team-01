@@ -52,7 +52,7 @@ const GOOGLE_NOTICES: Readonly<Record<string, string>> = {
 
 // Where a draft starts: a ready host's page, or a group meeting's shared link
 // (group-scheduling design 2).
-type StartTarget = { readonly kind: "host"; readonly handle: string } | { readonly kind: "group"; readonly token: string };
+export type StartTarget = { readonly kind: "host"; readonly handle: string } | { readonly kind: "group"; readonly token: string };
 
 function nonceKey(target: StartTarget) {
   return target.kind === "host" ? `fmat.start-nonce:${target.handle}` : `fmat.start-nonce:g:${target.token}`;
@@ -74,7 +74,7 @@ type StartOutcome = { readonly ok: true; readonly bookingId: string } | { readon
 
 // request.start under the tab's nonce: the same draft on a second try. A nonce
 // whose draft is gone (deleted after a day) is replaced once.
-async function startDraft(target: StartTarget, timezone: string): Promise<StartOutcome> {
+export async function startDraft(target: StartTarget, timezone: string): Promise<StartOutcome> {
   for (const fresh of [false, true]) {
     try {
       const nonce = storedNonce(target, fresh);

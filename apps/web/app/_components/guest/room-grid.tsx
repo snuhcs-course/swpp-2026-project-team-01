@@ -1,0 +1,266 @@
+"use client";
+
+import { gridClocks, rangeDays, slotStart } from "@lib/contracts/room-grid";
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import type { CellState, RoomCopy } from "./room-copy";
+import "./room-grid.css";
+
+// The painting grid of a room meeting's link (group-chat-scheduling design 4),
+// drawn as when2meet draws its own and with the shape of cal.diy's weekly
+// availability editor (packages/features/schedules/components/
+// ScheduleComponent.tsx): the range's days as columns, 30-minute rows from
+// 08:00 to midnight in the meeting's time zone, a sticky day header and hour
+// axis, and every slot one of three states told apart by fill and pattern as
+// well as colour: locked (a calendar busy time, striped), painted (ink blue)
+// and free.
+//
+// It is a phone first: a tap toggles one slot; pressing and holding a slot,
+// then dragging, paints every slot the finger crosses, while a swipe still
+// scrolls; a mouse paints as soon as it is pressed and dragged. Nothing
+// depends on hover. The keyboard reaches it as one grid (one tab stop): the
+// arrow keys move, Space or Enter toggles, and Shift with an arrow paints the
+// slot it moves to as the one it leaves. Every slot is named with its day,
+// time and state. The geometry never depends on what is painted, so busy
+// times arriving change colours, not the layout.
+
+const LONG_PRESS_MS = 350;
+const SLOP_PX = 8;
+
+type Drag = {
+  readonly id: number;
+  readonly slot: string;
+  readonly value: boolean;
+  readonly x: number;
+  readonly y: number;
+  painting: boolean;
+  last: string;
+  timer?: ReturnType<typeof setTimeout>;
+};
+
+function endClock(clock: string) {
+  const [hours, minutes] = clock.split(":").map(Number);
+  const total = hours! * 60 + minutes! + 30;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** Every slot of the grid, for turning spans into painted or locked slots. */
+export function gridSlots(rangeStartDay: string, rangeEndDay: string, timeZone: string) {
+  const slots: string[] = [];
+  for (const day of rangeDays(rangeStartDay, rangeEndDay)) {
+    for (const clock of gridClocks()) {
+      const slot = slotStart(day, clock, timeZone);
+      if (slot) slots.push(slot);
+    }
+  }
+  return slots;
+}
+
+export function RoomGrid({
+  describedBy,
+  disabled = false,
+  labels,
+  locked,
+  mode,
+  onPaint,
+  painted,
+  rangeEnd,
+  rangeStart,
+  timeZone,
+}: {
+  readonly rangeStart: string;
+  readonly rangeEnd: string;
+  readonly timeZone: string;
+  readonly labels: RoomCopy;
+  // busy: painting marks times the member can't make, over their calendar's
+  // busy times; free: painting marks times they can make.
+  readonly mode: "busy" | "free";
+  readonly locked: ReadonlySet<string>;
+  readonly painted: ReadonlySet<string>;
+  readonly onPaint: (slot: string, value: boolean) => void;
+  readonly disabled?: boolean;
+  readonly describedBy?: string;
+}) {
+  const days = useMemo(() => rangeDays(rangeStart, rangeEnd), [rangeStart, rangeEnd]);
+  const clocks = useMemo(() => gridClocks(), []);
+  const dayLabels = useMemo(() => days.map((day) => labels.day(day)), [days, labels]);
+  // slots[row][column], null where a clock change skips the time.
+  const slots = useMemo(() => clocks.map((clock) => days.map((day) => slotStart(day, clock, timeZone))), [clocks, days, timeZone]);
+  const [focus, setFocus] = useState({ column: 0, row: 0 });
+  const cells = useRef(new Map<string, HTMLTableCellElement>());
+  const table = useRef<HTMLTableElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const stateNames = labels.cell[mode];
+
+  // Once a long press has turned into painting, the finger paints instead of
+  // scrolling the page.
+  useEffect(() => {
+    const node = table.current;
+    if (!node) return;
+    const hold = (event: TouchEvent) => {
+      if (drag.current?.painting && event.cancelable) event.preventDefault();
+    };
+    node.addEventListener("touchmove", hold, { passive: false });
+    return () => {
+      node.removeEventListener("touchmove", hold);
+      clearTimeout(drag.current?.timer);
+    };
+  }, []);
+
+  const canPaint = (slot: string | null | undefined): slot is string => Boolean(slot) && !locked.has(slot!) && !disabled;
+  const stateOf = (slot: string): CellState => (locked.has(slot) ? "locked" : painted.has(slot) ? "painted" : "free");
+
+  function slotCellAt(x: number, y: number) {
+    const element = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-slot]");
+    return element && table.current?.contains(element) ? element : null;
+  }
+
+  function begin(event: PointerEvent<HTMLTableElement>) {
+    if (disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const cell = slotCellAt(event.clientX, event.clientY);
+    const slot = cell?.dataset.slot;
+    if (!cell || !canPaint(slot)) return;
+    setFocus({ column: Number(cell.dataset.column), row: Number(cell.dataset.row) });
+    const value = !painted.has(slot);
+    const base = { id: event.pointerId, last: slot, slot, value, x: event.clientX, y: event.clientY };
+    if (event.pointerType === "touch") {
+      const pressed: Drag = { ...base, painting: false };
+      pressed.timer = setTimeout(() => {
+        if (drag.current !== pressed) return;
+        pressed.painting = true;
+        onPaint(slot, value);
+      }, LONG_PRESS_MS);
+      drag.current = pressed;
+      return;
+    }
+    // A mouse or pen paints at once, and keeps painting outside the grid.
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    cell.focus({ preventScroll: true });
+    drag.current = { ...base, painting: true };
+    onPaint(slot, value);
+  }
+
+  function move(event: PointerEvent<HTMLTableElement>) {
+    const current = drag.current;
+    if (!current || current.id !== event.pointerId) return;
+    if (!current.painting) {
+      // A finger that moves before the long press is scrolling.
+      if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > SLOP_PX) {
+        clearTimeout(current.timer);
+        drag.current = null;
+      }
+      return;
+    }
+    const slot = slotCellAt(event.clientX, event.clientY)?.dataset.slot;
+    if (slot && slot !== current.last && canPaint(slot)) {
+      current.last = slot;
+      onPaint(slot, current.value);
+    }
+  }
+
+  function end(event: PointerEvent<HTMLTableElement>) {
+    const current = drag.current;
+    if (!current || current.id !== event.pointerId) return;
+    clearTimeout(current.timer);
+    // A quick tap toggles the one slot it touched.
+    if (!current.painting && event.type === "pointerup") onPaint(current.slot, current.value);
+    drag.current = null;
+  }
+
+  function key(event: KeyboardEvent<HTMLTableElement>) {
+    const { column, row } = focus;
+    const here = slots[row]?.[column] ?? null;
+    if (event.key === " " || event.key === "Enter") {
+      event.preventDefault();
+      if (canPaint(here)) onPaint(here, !painted.has(here));
+      return;
+    }
+    const clamp = (value: number, size: number) => Math.min(Math.max(value, 0), size - 1);
+    const steps: Record<string, readonly [number, number]> = {
+      ArrowDown: [1, 0],
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+      ArrowUp: [-1, 0],
+      PageDown: [4, 0],
+      PageUp: [-4, 0],
+    };
+    let next: { column: number; row: number } | null = null;
+    if (steps[event.key]) {
+      const [down, across] = steps[event.key]!;
+      next = { column: clamp(column + across, days.length), row: clamp(row + down, clocks.length) };
+    } else if (event.key === "Home") next = { column: event.ctrlKey ? 0 : column, row: 0 };
+    else if (event.key === "End") next = { column: event.ctrlKey ? days.length - 1 : column, row: clocks.length - 1 };
+    if (!next) return;
+    event.preventDefault();
+    const target = slots[next.row]?.[next.column];
+    if (event.shiftKey && here && !locked.has(here) && canPaint(target)) onPaint(target, painted.has(here));
+    setFocus(next);
+    cells.current.get(`${next.row}:${next.column}`)?.focus();
+  }
+
+  return (
+    <div className="rg-scroll">
+      <table
+        aria-describedby={describedBy}
+        aria-label={labels.grid}
+        className="rg-table"
+        data-disabled={disabled ? "" : undefined}
+        onContextMenu={(event) => event.preventDefault()}
+        onKeyDown={key}
+        onPointerCancel={end}
+        onPointerDown={begin}
+        onPointerMove={move}
+        onPointerUp={end}
+        ref={table}
+        role="grid"
+        style={{ "--rg-days": days.length } as CSSProperties}
+      >
+        <thead>
+          <tr>
+            <th className="rg-corner" scope="col">
+              <span className="sr-only">{labels.time}</span>
+            </th>
+            {days.map((day, index) => (
+              <th abbr={dayLabels[index]!.long} key={day} scope="col">
+                <span className="rg-weekday">{dayLabels[index]!.weekday}</span>
+                <span className="rg-date">{dayLabels[index]!.date}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {clocks.map((clock, row) => (
+            <tr className={clock.endsWith(":00") ? "rg-hour" : undefined} key={clock}>
+              <th scope="row">
+                <span className={clock.endsWith(":00") ? "rg-clock" : "sr-only"}>{clock}</span>
+              </th>
+              {days.map((day, column) => {
+                const slot = slots[row]![column];
+                if (!slot) return <td aria-disabled="true" className="rg-cell rg-none" key={day} role="gridcell" />;
+                const state = stateOf(slot);
+                return (
+                  <td
+                    aria-disabled={state === "locked" || disabled ? "true" : undefined}
+                    aria-label={`${dayLabels[column]!.long} ${clock}–${endClock(clock)}, ${stateNames[state]}`}
+                    aria-selected={state === "painted"}
+                    className={`rg-cell rg-${state}`}
+                    data-column={column}
+                    data-row={row}
+                    data-slot={slot}
+                    key={day}
+                    ref={(node) => {
+                      if (node) cells.current.set(`${row}:${column}`, node);
+                      else cells.current.delete(`${row}:${column}`);
+                    }}
+                    role="gridcell"
+                    tabIndex={focus.row === row && focus.column === column ? 0 : -1}
+                  />
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

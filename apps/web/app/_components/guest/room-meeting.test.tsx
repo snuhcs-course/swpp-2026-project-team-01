@@ -1,0 +1,66 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { ROOM_COPY } from "./room-copy";
+import { gridSlots, RoomGrid } from "./room-grid";
+import { RoomMeeting } from "./room-meeting";
+
+const TOKEN = "t".repeat(43);
+
+const terms = {
+  durationMinutes: 120,
+  hostName: "김주최",
+  language: "ko" as const,
+  purpose: "동아리 회식",
+  rangeEnd: "2026-12-11",
+  rangeStart: "2026-12-07",
+  timezone: "Asia/Seoul",
+};
+
+describe("the room meeting's link", () => {
+  it("asks only how to answer, with the done count and nobody's name", () => {
+    const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 4, open: true, participants: 6 }} terms={terms} token={TOKEN} />);
+    expect(html).toContain("6명 중 4명 완료");
+    expect(html).toContain("구글로 계속하기");
+    expect(html).toContain("구글 없이 직접 칠하기");
+    expect(html).toContain("김주최님이 12월 7일(월)–12월 11일(금) 중 2시간 모일 시간을 정하려고 해요.");
+    // One thing at a time: no grid before the member chooses how to answer.
+    expect(html).not.toContain('role="grid"');
+  });
+
+  it("says a closed meeting takes no answers", () => {
+    const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 6, open: false, participants: 6 }} terms={terms} token={TOKEN} />);
+    expect(html).toContain("마감된 모임이에요");
+    expect(html).not.toContain("구글로 계속하기");
+  });
+
+  it("brings back the device's own painted answer, with its name and painted times", () => {
+    const html = renderToStaticMarkup(
+      <RoomMeeting
+        mine={{ answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [{ end: "2026-12-11T12:00:00.000Z", start: "2026-12-11T10:00:00.000Z" }], name: "박서연" }}
+        progress={{ done: 7, open: true, participants: 6 }}
+        terms={terms}
+        token={TOKEN}
+      />,
+    );
+    expect(html).toContain('value="박서연"');
+    expect(html).toContain("7명 완료");
+    expect(html).toContain('aria-label="12월 11일 금요일 19:00–19:30, 되는 시간으로 칠했어요"');
+    expect(html.match(/aria-selected="true"/g)).toHaveLength(4);
+  });
+
+  it("names every slot with its day, time and state, and locks calendar busy times", () => {
+    const slots = gridSlots(terms.rangeStart, terms.rangeEnd, terms.timezone);
+    expect(slots).toHaveLength(5 * 32);
+    const busy = "2026-12-07T10:00:00.000Z";
+    const painted = "2026-12-07T10:30:00.000Z";
+    const html = renderToStaticMarkup(
+      <RoomGrid labels={ROOM_COPY.ko} locked={new Set([busy])} mode="busy" onPaint={() => {}} painted={new Set([painted])} rangeEnd={terms.rangeEnd} rangeStart={terms.rangeStart} timeZone={terms.timezone} />,
+    );
+    expect(html.match(/role="gridcell"/g)).toHaveLength(5 * 32);
+    expect(html).toContain('aria-disabled="true" aria-label="12월 7일 월요일 19:00–19:30, 캘린더 일정이 있어요"');
+    expect(html).toContain('aria-label="12월 7일 월요일 19:30–20:00, 안 되는 시간으로 칠했어요" aria-selected="true"');
+    expect(html).toContain('aria-label="12월 7일 월요일 08:00–08:30, 돼요" aria-selected="false"');
+    // One tab stop for the whole grid.
+    expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+  });
+});
