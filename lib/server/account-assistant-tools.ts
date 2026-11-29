@@ -137,7 +137,9 @@ function decisionCommand(call: HostReviewToolCall): CommandDefinition<z.infer<ty
       if (!turn || actor.id !== context.actor.id) throw new CommandError("forbidden");
       const view = await readHostRequest(tx, actor.id, context.resourceId);
       if (!view) throw new CommandError("forbidden");
-      if (needsPendingQuestion(turn.message, requestRef(view.requestId), [view.requester.name])) {
+      // A sample books nothing and a host has one at a time, so "approve the
+      // sample" needs neither its ref nor "김하늘 (샘플)" spelled out.
+      if (!view.sample && needsPendingQuestion(turn.message, requestRef(view.requestId), [view.requester.name])) {
         const questions = await tx<{ content: unknown }[]>`
           select content from app.host_assistant_context where host_account_id = ${actor.id}
             and kind = 'question' and entry_key = 'latest' and confirmed and forgotten_at is null
