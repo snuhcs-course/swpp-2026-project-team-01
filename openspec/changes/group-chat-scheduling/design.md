@@ -150,6 +150,15 @@ The owner's answer of 2026-11-30: no product-held scheduling calendar and no def
 - What is not closed: a member who keeps claiming every new link in the room; a caller who never reads the claim line, whose later calls then start meetings for the wrong account until they cancel one (each introduction names that account's host); and anything a holder of the relay secrets can forge, as for D7.
 - The fix that would close it, if wrong claims are seen in practice: a short code that the claimer sends back in the room from the caller's KakaoTalk, checked against the organizer ID. It is the earlier draft's rejected step, and adds a step the owner's answer does not have.
 
+As built (task 2.4), with these departures from the text above:
+
+- **A sign-in claims only when this origin's claim page started it.** The text above trusts the recorded return as `return=link` does, but a link return only shows a page, while a claim return acts: a link on another site to `/auth/sign-in?return=claim&token=…` could make a signed-in Google user claim a start without seeing the page, and give the caller's user ID to their account. So the sign-in route records `claim:<token>` only for a same-origin navigation (`Sec-Fetch-Site: same-origin`, or, from a browser that sends no fetch metadata, a referrer on this origin, which the page's `same-origin` policy sends). Any other sign-in completes and returns to `/app`, claiming nothing; the person can open the link again and tap once.
+- **Every claim return comes back to the claim page.** The callback claims once the account exists, so a sign-in refused at a sign-up bound claims nothing, and then redirects to `/g/claim/<token>`, which shows where the meeting stands; its waiting state's **설정 계속하기** is the hand-off to `/app`. A returning Google account that goes on to the renewed Calendar consent has claimed at the first callback and ends on `/app`, since the second sign-in is a redirect through Google and not a same-origin navigation.
+- **The lapse sweep is a delayed job, not a schedule.** A schedule needs a pg_cron entry, and so a migration. Each start publishes `kakaotalk_room_lapse` to run at its expiry (again at the claim, for the new expiry), and each run deletes every start that is due, so a lost job is covered by the next one. The ready job, `kakaotalk_room_ready`, is published by every setup confirmation of a host who has a start waiting; a host who resumes paused intake publishes none, so that start lapses on schedule.
+- **The start's range is read in Asia/Seoul until it has a host.** A start has no host's zone, so its expiry at the range's end is the end of `range_end` in Korean time; the meeting then uses its host's zone, as any group meeting does.
+- **Room lines are outbox notices with a `group-room:` key.** The relay claim hands them, like a group reply, only to the Mac relay for a room it may post in, with no hour limit, and keeps them waiting while the phone is active (§10). The claimed line names the account's display name, which every sign-in sets from the Google profile; the one-tap claim uses the name from the account's last sign-in.
+- **Not built in 2.4:** the creation notice in a linked host's conversation (the delta to "Host follows the group's progress"), which the start from a call (task 3.2) needs and tests.
+
 ### 4. Participants
 
 The link has to be as easy as when2meet (user, 2026-11-26): open it from the room and be done in one or two taps, with no account, profile, handle or onboarding, and no question before availability is in. For meetings started from a room, the participant flow on `group-scheduling`'s link is therefore shortened:
@@ -306,5 +315,12 @@ None. The owner's answers of 2026-11-30 settled Q1 to Q3, and the choices they l
 - The migration adds a unique key to `imessage_bindings` and checks to `requests`, which lock live tables while they build; a `lock_timeout` for migrations would make a busy deploy fail fast instead of queueing writes.
 - `senderUserId` is not part of a 1:1 event's payload hash, so a second event with the same ID and another user ID counts as a duplicate, and the first event's hash stays on the receipt.
 - `kakaotalk_identities` and `kakaotalk_room_meetings` have no full index on `host_account_id` (only the partial ones their reads use), so deleting a host account scans them for its cascade.
+
+**Trust limits of the claim (task 2.4), recorded and not closed.**
+
+- The claim link is a bearer credential in the room for 24 hours: any member, or anyone it reaches, who signs in first becomes the host (§3a, Trust).
+- The token passes through `/auth/sign-in?return=claim&token=…` and the callback's redirect to `/g/claim/<token>`, so it can appear in the host's request logs, as the connect link's token does.
+- The caller's KakaoTalk name and the claim token are sealed under the same context, as 2.1's schema names it, so one could be swapped for the other by someone who can write the row.
+- A claim checks that no account holds the caller's user ID and then records it; a link of the same ID recorded between the two keeps the ID, and the claiming account loses its earlier claimed identity with nothing in its place.
 
 **Directive for archiving.** `kakaotalk-group-conversations` and `host-kakaotalk-mac-relay` are open changes, so their requirements are not in the main specs and this change carries no deltas for them. Whichever of the three is archived last writes the deltas that remove the conflicts listed in the proposal (tools and commands in the group conversation, open chats, user ID hashes, member counts, `/kickout` and the room check).
