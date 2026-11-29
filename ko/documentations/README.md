@@ -18,6 +18,7 @@
 | [페이지 목록](../../documentations/user_experience/04_page_list.md) | 단일 호스트 워크스페이스, 공개 페이지에서 보호된 요청자 목적지까지의 게스트 스레드, 액션 카드 |
 | [호스트 온보딩 흐름](../../documentations/user_experience/05_host_onboarding_flow.md) | 호스트의 설정 상태, 단계별 서버 확인, 기록되는 데이터, 재개 동작 |
 | [게스트 예약 흐름](../../documentations/user_experience/06_guest_booking_flow.md) | 초안부터 확정까지의 요청 상태, 에이전트와 이메일 변형, 복구와 종료 |
+| [그룹 미팅 흐름](../../documentations/user_experience/07_group_meeting_flow.md) | 공유 링크 하나로 이루어지는 한 명의 호스트와 여러 참여자: 단계, 각 쪽에 보이는 것, 선택지를 찾는 방법 |
 | [기술 개요](04_technical_specification.md) | 시스템 책임과 유지되는 기술 방향 |
 | [백엔드 아키텍처](technical_specification/01_backend_architecture.md) | 권한, 도메인 트랜잭션, 실현 가능성, 외부 효과 복구 |
 | [프론트엔드 아키텍처](technical_specification/02_frontend_architecture.md) | 제안된 레이아웃, UI/서버 경계, 채팅 상태와 복구 |

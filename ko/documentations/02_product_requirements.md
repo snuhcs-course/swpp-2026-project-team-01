@@ -37,7 +37,7 @@ SMS 결정(2026-11-26, Dohyeon Park; 아직 팀원 검토 없음): SMS가 메시
 
 KakaoTalk 제안(2026-11-26, 팀원 승인 대기): 사용자가 모든 기기에서 기기의 기본 채널과 나란히 쓸 수 있는 호스트 채널로 KakaoTalk을 제안했습니다. KakaoTalk은 개인 계정용 API가 없으므로, 팀이 보유한 Android 릴레이 폰이 KakaoTalk 알림을 읽고 알림의 답장 동작으로 응답합니다. 비공개 내용은 연결된 대화방으로만 보내며, 그 밖의 곳에는 비공개 내용이 없는 고정 안내만 보냅니다. Kakao의 약관상 계정이 정지될 위험이 있습니다. [`host-kakaotalk-channel` 변경](../openspec/changes/host-kakaotalk-channel/proposal.md)이 이를 명세하고 열린 결정 사항을 나열합니다. 팀원이 해당 풀 리퀘스트를 승인하는 것이 팀의 결정입니다. 그때까지 KakaoTalk은 아래 목록에 그대로 남고 프로덕션에서는 설정되지 않은 상태로 둡니다.
 
-내부 팀 일정 조율과 그룹 미팅은 제품의 초기 범위에서 제외됩니다.
+내부 팀 일정 조율은 제품의 초기 범위에서 제외됩니다. 그룹 미팅 결정(2026-11-26): 호스트는 연결된 메신저 대화에서 공유 링크 하나로 여러 사람과 한 번에 하나의 시간을 찾을 수 있습니다([`group-scheduling`](../openspec/changes/group-scheduling/proposal.md), 추적 이슈 #486, FR-44).
 
 ## 2. 목표와 성공 지표
 
@@ -73,7 +73,7 @@ KakaoTalk 제안(2026-11-26, 팀원 승인 대기): 사용자가 모든 기기�
 
 - Supabase Auth를 통한 MVP용 Google 전용 호스트 로그인. 이메일/비밀번호, 이메일 OTP, 매직 링크 로그인은 제공하지 않습니다. 로그인 동의 화면은 신원과 함께 Calendar 접근을 요청합니다. 이를 완료하면 Calendar 부분을 거부하더라도 활성 호스트 계정이 만들어지며, 호스트는 나중에 Calendar를 연결할 수 있습니다. 요청자는 계정 없이 접근할 수 있습니다. 연락처 확인, 복구, 예약 이메일은 각자의 별도 목적을 유지합니다.
 
-- 미팅당 한 명의 호스트와 한 명의 외부 요청자.
+- 미팅당 한 명의 호스트와 한 명의 외부 요청자, 또는 하나의 공유 링크로 이루어지는 한 명의 호스트와 여러 참여자의 그룹 미팅(FR-44).
 - 호스팅은 개방되어 있습니다. Google 계정이 있는 사람은 누구나 로그인하여 호스트가 될 수 있으며, 로그인하면 활성 호스트 계정이 만들어집니다. 자신의 예약 링크를 게시하고 미팅 요청을 받으려면 추가로 설정을 완료해야 합니다. 사전 승인 단계 대신 악용 통제(가입 및 핸들 변경에 대한 속도 제한, 예약된 핸들, 운영자 정지)를 둡니다. 요청자는 미팅을 요청하거나 선택적으로 Google Calendar를 연결하는 데 계정이 필요하지 않습니다.
 - Google Calendar 연결, 확인된 표시 캘린더에서 이벤트를 바탕으로 한 제안, 충돌 확인을 위해 호스트가 선택한 캘린더, 예약용으로 지정한 캘린더. 제안된 충돌 확인 캘린더를 먼저 확인된 상태로 보여 준 뒤 예약 대상을 묻고, 확인 후에만 저장합니다. 요청자는 호스트 계정이나 제품 계정 없이 가용 시간 확인을 위해 선택적으로 Google Calendar를 연결할 수 있습니다.
 - 호스트가 설정하는 가용 시간, 미팅 길이, 집중 시간 규칙, 선호 조건, 미팅 방식/장소, 이동 여유 시간. 물리적 일정 사이에는 지도 기반의 이동 시간 추정을 사용합니다.
@@ -92,7 +92,7 @@ KakaoTalk 제안(2026-11-26, 팀원 승인 대기): 사용자가 모든 기기�
 ### 초기 릴리스 제외
 
 - iMessage, WhatsApp Business, Telegram, SMS 외의 호스트 메시징 채널: RCS, KakaoTalk, 개인 WhatsApp 계정, 호스트 제안 알림 이메일. iMessage와 WhatsApp 외의 모든 채팅 앱을 통한 요청자 메시징, 그리고 요청자용 WhatsApp 템플릿. WhatsApp 그룹 대화. 2026-11-02까지 이 목록은 모든 Android 채널을 보류했습니다. [Android 대상 사용자 결정](#target-users)이 이제 호스트에 한해 WhatsApp을 추가하고, [Telegram 결정](#target-users)이 호스트에 한해, 그룹이나 채널 없이 Telegram을 추가합니다. 2026-11-26의 [SMS 결정](#target-users)이 이 목록에서 SMS를 뺍니다. SMS가 누구를 위한 것인지는 그 OpenSpec 변경이 정하며, 그 변경이 반영되기 전에는 어떤 문자 메시지도 보내지 않습니다. 공개 동의 및 정책 페이지가 먼저 준비되었습니다(#488). 기존의 Auth, 복구, 예약 이메일은 각자 정의된 목적을 유지합니다.
-- 그룹 일정 조율, 내부 팀 조율, 라운드 로빈 배정, 호스트 가용 시간 풀링.
+- 내부 팀 조율, 라운드 로빈 배정, 호스트 가용 시간 풀링. Slack이나 KakaoTalk 방을 초대하는 방식으로 시작하는 그룹 미팅(범위에 있는 것은 FR-44의 공유 링크뿐입니다).
 - Google Calendar 이외의 캘린더 공급자.
 - 호스트 승인 없는 자동 예약. AI의 판단에 승인을 위임하는 것도 포함합니다.
 - 요청을 위해 시간을 확보하려고 기존 캘린더 이벤트를 옮기는 것.
@@ -128,7 +128,7 @@ KakaoTalk 제안(2026-11-26, 팀원 승인 대기): 사용자가 모든 기기�
 6. 호스트가 웹에서 할 수 있는 모든 일은 호스트가 연결한 메신저(iMessage, Telegram)에서도 할 수 있어야 하며, 이는 저장소 소유자가 2026-11-23에 결정했습니다(#325). 이 중 일부는 아직 만드는 중입니다(#327, #328, #330, #333).
 7. 호스트 웹에는 Thyme 채팅이 없습니다. 설정과 요청에 대한 대화는 메신저에서 이루어지고, 웹에는 설정 화면, 대시보드, 그리고 제어 기능이 있는 요청 화면이 남습니다(2026-11-23 결정, #326). 메신저를 연결하지 않은 호스트는 먼저 연결하도록 안내받습니다. 웹 설정 채팅과 요청 화면의 **Private messages** 채팅은 #326이 만들어지기 전까지 코드에 남아 있습니다.
 
-[사용자 스토리](user_experience/02_user_stories.md)는 [테스트 기준선](technical_specification/12_testing_baseline.md)의 열 개 스토리(H01–H04, G01–G03, M01, A01, R01)를 설명하며, 기준선에는 각 스토리의 단계별 동작과 코드 상태가 있습니다. 어떤 흐름에 대해 이 문서와 기준선이 어긋나면, 팀이 둘 중 하나를 갱신할 때까지 기준선이 기준입니다.
+[사용자 스토리](../../documentations/user_experience/02_user_stories.md)는 [테스트 기준선](technical_specification/12_testing_baseline.md)의 열 개 스토리(H01–H04, G01–G03, M01, A01, R01)를 설명하며, 기준선에는 각 스토리의 단계별 동작과 코드 상태가 있습니다. 어떤 흐름에 대해 이 문서와 기준선이 어긋나면, 팀이 둘 중 하나를 갱신할 때까지 기준선이 기준입니다.
 
 ## 5. 주요 사용자 여정
 
@@ -281,7 +281,15 @@ FR-12에 대해, 후보를 제시하기 전에 호스트가 제안된 미팅 장
 | FR-23 | 예약을 확정하고 실패를 사실대로 전달합니다. | 확정된 예약은 실제 캘린더 이벤트와 최종 미팅 세부 정보를 식별합니다. 확인 이메일, 캘린더 초대장, 보호된 `/booking/[bookingId]` 영수증은 일관된 세부 정보와 **View booking** 목적지를 보여 주며, 해당하는 경우 **Join meeting**이 나타납니다. 캘린더 RSVP 상태는 기록된 동의나 승인을 대체하지 않습니다. 확정적으로 거부된 쓰기는 실패와 재시도 또는 재연결 조치를 보여 줍니다. 모든 생성 재시도는 현재의 동의, 승인, 실행 가능성을 다시 검증합니다. 실패한 확인 전달은 다른 이벤트를 만들지 않고 재시도할 수 있으며, 전달 실패는 예약 실패와 구별됩니다. |
 | FR-43 | 요청자나 호스트가 예약된 미팅을 대화를 통해 취소하고, 이후 변경할 수 있게 합니다. | 미팅이 시작되기 전까지 요청자 또는 호스트는 한 번 확인한 뒤 취소할 수 있습니다. 요청은 취소됨 상태가 되고, Google 이벤트는 참석자에게 업데이트를 보내며 삭제되고, 취소하지 않은 쪽에는 평소 쓰는 채널로 알립니다. 이미 시작된 미팅이나 예약이 아직 보류 중인 미팅은 취소할 수 없습니다. 시작되기 전까지 어느 쪽이든 시간, 장소 또는 미팅 유형을 바꾸기 위해 미팅을 다시 열 수 있습니다. 예약된 미팅이 유지된 채로 기존 제안 흐름(새 버전, 요청자 동의, 호스트 승인)이 진행되고, 승인되면 같은 Google 이벤트를 업데이트하며 업데이트를 보냅니다. 철회되거나 거절되거나 만료된 변경은 미팅을 원래대로 둡니다. |
 
-[예약 초대장 설계](user_experience/03_interfaces.md#booking-confirmation-email-and-calendar-invitation)는 FR-23에 대해 제안된 이메일/캘린더 표현을 정의합니다. 요청자 예약 페이지는 확정 전의 일정 조율 과정과 최종 영수증을 모두 다루며, 이름이 이미 이벤트가 존재함을 의미하지는 않습니다. FR-43은 이전의 비목표인 "예약 후 자동 일정 변경 및 취소"를 대체합니다(#169에서 TA가 예약 후 재협상을 요청한 데 따라 #234에 대해 2026-11-16에 결정). 취소와 예약 후 변경은 [`post-booking-changes`](../openspec/changes/post-booking-changes/proposal.md) 변경에서 명세합니다.
+[예약 초대장 설계](../../documentations/user_experience/03_interfaces.md#booking-confirmation-email-and-calendar-invitation)는 FR-23에 대해 제안된 이메일/캘린더 표현을 정의합니다. 요청자 예약 페이지는 확정 전의 일정 조율 과정과 최종 영수증을 모두 다루며, 이름이 이미 이벤트가 존재함을 의미하지는 않습니다. FR-43은 이전의 비목표인 "예약 후 자동 일정 변경 및 취소"를 대체합니다(#169에서 TA가 예약 후 재협상을 요청한 데 따라 #234에 대해 2026-11-16에 결정). 취소와 예약 후 변경은 [`post-booking-changes`](../openspec/changes/post-booking-changes/proposal.md) 변경에서 명세합니다.
+
+### 그룹 미팅
+
+이 요구사항은 2026-11-26에 추가되었으며 다음 빈 번호를 사용합니다.
+
+| ID | 요구사항 | 수용 기준 |
+|---|---|---|
+| FR-44 | 호스트가 공유 링크 하나로 여러 사람과 함께 하나의 시간을 찾게 합니다. | 연결된 메신저 대화에서만, 호스트가 목적, 길이, 날짜 범위, 인원 수를 알려 주면 링크 하나를 받으며, 온라인인지 대면인지와 장소는 묻지 않습니다. 링크를 연 각 사람은 Google Calendar를 연결하고(건너뛸 수 없음), 질문 하나(캘린더에 없는 고정 일정, 평소 장소, 이동)에 답하고, 만날 수 없는 시간을 확인하고, 메신저를 연결할 수도 있으며, 그것으로 끝납니다(이미 서비스를 쓰는 호스트는 대신 자신의 채팅에서 링크를 보낼 수 있으며, 그곳에서는 그 호스트의 설정과 캘린더가 대신 쓰이고 비어 있는 시간을 보여 주는 그림 하나에 한 번 동의하면 충분합니다). 아무도 시간을 고르지 않으며 조건은 바뀔 수 없습니다. 참여자는 별도의 요청으로 나타나지 않고, 링크가 가득 차거나 호스트가 일찍 닫을 때까지 호스트는 아무 알림도 받지 않지만, 누가 끝냈는지는 물을 수 있습니다. 마감할 때 호스트는 모두에게 맞는 선택지를 최대 세 개 받으며, 이는 참여자의 캘린더를 다시 읽지 않고 호스트의 캘린더와 참여자가 확인한 시간으로부터 만든 것이고, 장소는 모두가 갈 수 있는 곳(호스트의 장소 먼저, 다음으로 참여자의 평소 장소, 그다음으로 그들 사이의 역) 또는 온라인입니다. 모두에게 맞는 선택지가 없으면 가장 많은 사람에게 맞는 선택지를, 각각 누가 올 수 없는지와 함께 보여 줍니다. 호스트가 하나를 지정하며, 모두가 올 수 있는 선택지가 아니어도 됩니다. 호스트의 캘린더만 다시 확인한 뒤 이벤트 하나가 예약되고 모든 참여자에게 Google 이메일로 초대가 갑니다. 참여자의 이벤트와 장소는 호스트에게 절대 보이지 않습니다([`group-scheduling`](../openspec/changes/group-scheduling/proposal.md)). |
 
 ### 지정 에이전트 연동
 
@@ -433,7 +441,7 @@ iMessage 전송에는 **Photon Spectrum**을 사용합니다. eve 네이티브 P
 
 호스트 WhatsApp 채널에는 Photon Spectrum의 **WhatsApp Business** 플랫폼(`whatsapp_business`)을 사용합니다. iMessage와 같은 Photon 프로젝트에서 동작하며 같은 웹훅에 도달하고, 수신기는 각 이벤트를 플랫폼에 따라 라우팅합니다. WhatsApp Business는 Photon을 통해 등록한 Photon SMS 번호를 사용하므로, 그 번호는 iMessage 회선과 다릅니다. 연결은 먼저 번호를 묻고 Photon에 등록하는 것을 포함해 iMessage 설계를 유지하며(2026-11-04, [`guest-whatsapp-link`](../openspec/changes/archive/2026-11-24-guest-whatsapp-link/proposal.md#decisions) D3), 코드는 여전히 WhatsApp 번호로 보냅니다. **WhatsApp 연결(Connect WhatsApp)**을 누르면 일회용 연결 코드를 받고, 메시지가 미리 작성된 `https://wa.me/<number>?text=<message>`를 엽니다. 호스트가 이를 보내면 도착하는 즉시 번호가 연결되고, 브라우저는 번호의 마지막 네 자리와 **내 번호가 아님 — 연결 해제(Not my number — unlink)**를 보여 줍니다. 서비스는 WhatsApp에서도 먼저 메시지를 보내지 않으므로, 서비스가 보내는 대체 코드는 제공하지 않습니다. Meta는 호스트의 마지막 메시지로부터 24시간 이내에만 자유 형식 메시지를 허용합니다. 그 창 밖에서는 서비스가 Meta가 승인한 템플릿, 즉 비공개 미팅 세부 정보가 없는 짧은 유틸리티 알림만 보낼 수 있습니다. [`host-whatsapp-channel` 변경](../openspec/changes/archive/2026-11-24-host-whatsapp-channel/proposal.md#decisions)이 이 결정들을 기록합니다. 템플릿 등록, Meta의 표시 이름 및 비즈니스 검증, Android 휴대폰에서의 AC-29–AC-31 실제 검증은 계속 열려 있습니다.
 
-Telegram 호스트 채널에는 Photon이 아니라 **Telegram Bot API**를 직접 사용합니다. Photon의 Telegram 공급자는 서버리스 런타임이 유지할 수 없는 지속적인 WebSocket으로 업데이트를 전달하기 때문입니다. 업데이트는 `/telegram/webhook`으로 도착하며 Telegram이 되돌려 보내는 시크릿으로 검사하고, 답장은 Bot API로 나갑니다. 연결은 iMessage 설계를 유지합니다. **Connect Telegram**을 누르면 일회용 연결 코드를 받고 `https://t.me/findmeatime_bot?start=<code>`를 엽니다. 호스트가 **Start**를 누르면 도착하는 즉시 계정이 연결되고, 브라우저는 호스트의 Telegram 이름과 **내 Telegram이 아님 — 연결 해제(Not my Telegram — unlink)**를 보여 줍니다. 봇은 먼저 메시지를 보내지 않습니다. [`host-telegram-channel` 변경](../openspec/changes/archive/2026-11-24-host-telegram-channel/proposal.md#decisions)이 이 결정들을 기록합니다. 봇의 프로덕션 설정, 웹훅 등록, AC-32–AC-34의 실제 검증은 계속 열려 있습니다.
+Telegram 호스트 채널에는 Photon이 아니라 **Telegram Bot API**를 직접 사용합니다. Photon의 Telegram 공급자는 서버리스 런타임이 유지할 수 없는 지속적인 WebSocket으로 업데이트를 전달하기 때문입니다. 업데이트는 `/telegram/webhook`으로 도착하며 Telegram이 되돌려 보내는 시크릿으로 검사하고, 답장은 Bot API로 나갑니다. 연결은 iMessage 설계를 유지합니다. **Connect Telegram**을 누르면 일회용 연결 코드를 받고 `https://telegram.me/findmeatime_bot?start=<code>`를 엽니다. 호스트가 **Start**를 누르면 도착하는 즉시 계정이 연결되고, 브라우저는 호스트의 Telegram 이름과 **내 Telegram이 아님 — 연결 해제(Not my Telegram — unlink)**를 보여 줍니다. 봇은 먼저 메시지를 보내지 않습니다. [`host-telegram-channel` 변경](../openspec/changes/archive/2026-11-24-host-telegram-channel/proposal.md#decisions)이 이 결정들을 기록합니다. 봇의 프로덕션 설정, 웹훅 등록, AC-32–AC-34의 실제 검증은 계속 열려 있습니다.
 
 전송 또는 런타임의 승인 메커니즘이 제품의 제안별 호스트 승인 요건을 대체하지 않습니다. 렌더링된 버튼 레이블이나 일반 채팅 응답이 예약을 승인한다고 가정해서는 안 됩니다. 다만 2026-11-04에 결정한 예외가 하나 있습니다. 연결된 iMessage 또는 WhatsApp 대화에서 호스트가 자기 말로 한 분명한 승인은 어시스턴트의 승인 도구를 통해 현재 합의된 제안을 승인하며, 이 도구는 채널과 정확한 버전을 확인한 뒤 웹 버튼과 같은 명령을 실행합니다([`host-imessage-channel` D23 및 설계 19](../openspec/changes/archive/2026-11-24-host-imessage-channel/design.md#19-approval-in-the-hosts-own-words-d23)). [`channel-actions-in-words`](../openspec/changes/channel-actions-in-words/proposal.md#decisions) 이후로는 거절, 변경 사항 공유 또는 무시, 설정 확인도 같은 규칙을 따릅니다. 즉 연결된 대화에서 호스트가 분명히 한 말을, 채널과 호스트가 본 내용을 정확히 확인하는 도구를 통해 적용합니다. 결정 요약에 붙는 WhatsApp 답장 버튼은 ID에 정확한 요청과 제안 버전을 담고, 연결된 번호에서 온 것만 받아들이며, 제목으로는 절대 읽지 않으므로 이것도 정확한 명령입니다([`host-whatsapp-channel` D17](../openspec/changes/archive/2026-11-24-host-whatsapp-channel/proposal.md#decisions)). Telegram 결정 버튼은 모델이 읽는 렌더링된 레이블이 아닙니다. 정확한 요청과 제안 버전을 담고 있으며 연결된 계정에서 온 것만 받아들이므로, 웹 버튼처럼 확인되는 정확한 명령입니다([`host-telegram-channel` D8](../openspec/changes/archive/2026-11-24-host-telegram-channel/proposal.md#decisions)). 릴리스 전에 종단 간 호스트 검토 및 예약 테스트로 Spectrum 연동을 확인합니다.
 
@@ -445,12 +453,12 @@ Telegram 호스트 채널에는 Photon이 아니라 **Telegram Bot API**를 직�
 | OAuth와 CLI 접근 | 인가 서버 구현, MCP 프로토콜 버전과 탐색/등록 호환성, 권한 범위(scope), 연결 폐기, CLI 로그인과 명령 설계. 보호된 호스트 MCP 접근에는 OAuth가 필수입니다. |
 | Google 로그인과 Calendar 동의 | 하나의 Google 동의 화면이 신원과 Calendar 스코프를 요청합니다. 호스트는 선택한 캘린더 읽기와 이벤트 생성을, 요청자는 가용 시간 확인만 요청합니다. Google은 사용자가 스코프를 해제할 수 있게 하므로 로그인과 신원 미리 채우기는 Calendar 부여 여부에 의존하지 않으며, 이후의 **Connect Google Calendar** 단계도 남습니다. 권한 부여는 별도로 저장되고 폐기됩니다. Calendar 스코프는 민감 스코프이므로 공개 릴리스 전에 Google 앱 검증이 필요하며, 그 전까지 Google은 테스트 사용자 수를 제한합니다. |
 | 요청자 캘린더 | 선택적 Google Calendar 연결은 포함되며 **Continue with Google** 화면에서 신원과 함께 요청됩니다. 2026-10-21에 [`requester-intake-and-feasibility` 변경](../openspec/changes/archive/2026-11-02-requester-intake-and-feasibility/proposal.md#decisions)(D8)에서 결정되었습니다. 자체 콜백을 가진 별도의 요청 결합 Google 흐름(기본적으로 호스트 로그인 OAuth 클라이언트를 재사용), 바쁜 시간과 요청자의 이동을 위해 비공개로 사용하는 캘린더 목록 및 읽기 전용 이벤트 스코프, 기본 캘린더가 미리 선택된 캘린더 선택, 종료나 링크 만료나 **Disconnect** 시 Google의 철회 엔드포인트를 호출하지 않고 삭제되는 권한 부여(2026-10-22 결정), 항상 표시되는 **Continue with Google**입니다. Google 앱이 게시되기 전에는 등록되지 않은 사용자가 동의를 완료할 수 없습니다. |
-| 개방형 호스팅과 악용 통제 | Google 계정이 있는 사람은 누구나 호스트가 될 수 있으며, 로그인하면 활성 호스트 계정이 만들어집니다. 승인 단계는 없습니다. 초대 전용 접근은 보류됩니다. 나중에 필요하다면 개별 연산을 건드리지 않고, 단일 호스트 자격 및 준비 상태 가드 안의 추가 조건과 초대 테이블로 더해질 것입니다. 2026-10-19에 [`host-onboarding` 설계](../openspec/changes/archive/2026-11-24-host-onboarding/design.md)에서 결정했습니다. 새 호스트 계정은 롤링 24시간 동안 원본 주소당 최대 3개, 서비스 전체로 최대 100개이며 기존 신원은 절대 세지 않습니다. 핸들은 문자로 시작하는 3~30자의 소문자, 숫자, 단일 하이픈이고, 예약 목록은 모든 최상위 라우트와 운영, 제품, 사칭 이름을 포함합니다. 최초 지정 이후 핸들 변경은 롤링 30일 동안 최대 2회이며, 반납된 핸들은 다른 호스트에게 절대 지정되지 않습니다. 운영자는 관리자 CLI로 정지하고 복원합니다. [호스트 계정 계약](../openspec/specs/host-admission/spec.md)에서 안정적인 핸들을 보존합니다. |
+| 개방형 호스팅과 악용 통제 | Google 계정이 있는 사람은 누구나 호스트가 될 수 있으며, 로그인하면 활성 호스트 계정이 만들어집니다. 승인 단계는 없습니다. 초대 전용 접근은 보류됩니다. 나중에 필요하다면 개별 연산을 건드리지 않고, 단일 호스트 자격 및 준비 상태 가드 안의 추가 조건과 초대 테이블로 더해질 것입니다. 2026-10-19에 [`host-onboarding` 설계](../openspec/changes/archive/2026-11-24-host-onboarding/design.md)에서 결정했습니다. 새 호스트 계정은 롤링 24시간 동안 원본 주소당 최대 3개, 서비스 전체로 최대 100개이며 기존 신원은 절대 세지 않습니다(같은 공유 네트워크의 호스트끼리 서로를 막았기 때문에 2026-11-23의 긴급 수정으로 두 한도가 모두 해제되었으며, 따라서 가입은 현재 제한이 없습니다. 같은 긴급 수정은 네트워크 주소를 기준으로 한 다른 모든 한도, 즉 초안 생성, iMessage 시작과 에이전트 등록, 인가 및 토큰 요청의 한도도 없앴습니다). 핸들은 문자로 시작하는 3~30자의 소문자, 숫자, 단일 하이픈이고, 예약 목록은 모든 최상위 라우트와 운영, 제품, 사칭 이름을 포함합니다. 최초 지정 이후 핸들 변경은 롤링 30일 동안 최대 2회이며, 반납된 핸들은 다른 호스트에게 절대 지정되지 않습니다. 운영자는 관리자 CLI로 정지하고 복원합니다. [호스트 계정 계약](../openspec/specs/host-admission/spec.md)에서 안정적인 핸들을 보존합니다. |
 | 스킬 진입과 에이전트 탐색 | 일반 URL(`findmeatime.com`, `findmeatime.com/{host}`)이 붙여넣는 진입점이며, 루트 `/SKILL.md`와 호스트별 `/{host}/SKILL.md`가 안내 문서입니다. HTML 페이지는 링크가 있는 페이지 내 에이전트 섹션, `<link rel="alternate" type="text/markdown">`, 루트 `llms.txt`, Markdown 콘텐츠 협상(content negotiation)을 통해 이를 노출합니다. 문서 버전 관리, 클라이언트별 연결/재개, 최소 호스트 설정, 핸들 할당, 요청 범위 이어가기를 확정합니다. 지정된 모든 클라이언트에 대해 AC-23–AC-25를 검증합니다. |
 | 개인 에이전트를 통한 호스트 확인 | 명시적인 사람의 확인을 현재 제안에 귀속시키는 방법과 권한을 폐기하는 방법. |
 | iMessage 연동과 호스트 신원 | 채널 계약과의 Photon Spectrum 브리지 호환성, 지원 버전, 호스팅과 회선 프로비저닝, 검증된 호스트 연결/폐기, 제안별 답장 처리, 전달 복구. 어댑터, 발신자 식별자, 연결 코드, 대체 경로 한도, 정확한 명령, 전달 방식, 원탭 딥링크는 [`host-imessage-channel` 변경](../openspec/changes/archive/2026-11-24-host-imessage-channel/proposal.md#decisions)(D1–D14, 2026-10-23)에서 결정되었으며, 회선 프로비저닝, 웹훅 등록, 통제된 iPhone에서의 AC-16–AC-18 검증은 계속 열려 있습니다. |
 | WhatsApp 연동과 Meta 템플릿 | 2026-11-02에 [`host-whatsapp-channel` 변경](../openspec/changes/archive/2026-11-24-host-whatsapp-channel/proposal.md#decisions)에서 제안되어 팀 검토를 기다리고 있는 것: 공유 웹훅에서의 플랫폼 라우팅, WhatsApp 발신자 형식, 호스트당 하나의 메시징 채널, `wa.me` 링크, 24시간 창 안팎에서 보내는 내용. 여전히 열려 있는 것: Meta가 승인하는 정확한 템플릿 문구와 언어, 비즈니스 표시 이름과 검증, 회선의 메시징 등급, 템플릿 비용, 통제된 Android 휴대폰에서의 AC-29–AC-31. |
-| Telegram 연동 | 2026-11-04에 [`host-telegram-channel` 변경](../openspec/changes/archive/2026-11-24-host-telegram-channel/proposal.md#decisions)에서 제안되어 팀 검토를 기다리고 있는 것: 직접 Bot API 전송과 웹훅 시크릿, Telegram 발신자 신원, `t.me` 시작 링크, 세 채널의 기기 규칙, 결정 버튼. 여전히 열려 있는 것: iPhone 호스트에게 Telegram을 제안할지 여부, 봇의 프로필, 통제된 휴대폰에서의 AC-32–AC-34. |
+| Telegram 연동 | 2026-11-04에 [`host-telegram-channel` 변경](../openspec/changes/archive/2026-11-24-host-telegram-channel/proposal.md#decisions)에서 제안되어 팀 검토를 기다리고 있는 것: 직접 Bot API 전송과 웹훅 시크릿, Telegram 발신자 신원, `telegram.me` 시작 링크, 세 채널의 기기 규칙, 결정 버튼. 여전히 열려 있는 것: iPhone 호스트에게 Telegram을 제안할지 여부, 봇의 프로필, 통제된 휴대폰에서의 AC-32–AC-34. |
 | 이메일과 이어가기 접근 | Cloudflare Email Service를 구성하고 통제된 트랜잭션 전달을 검증합니다. 도메인 온보딩, 토큰 권한, 전달 증거는 [`requester-intake-and-feasibility` 변경](../openspec/changes/archive/2026-11-02-requester-intake-and-feasibility/proposal.md#decisions)에서 결정되었습니다(D4). Google 전용 호스트 로그인은 Auth 이메일 로그인을 비활성화된 상태로 유지하며, 유지되는 SMTP는 추가적인 로그인 요건이 아닙니다. AgentMail 받은편지함 할당, 발신자 검증, 요청/스레드 매핑, 전달된 링크의 처리, 보관, 복구는 [`requester-email-channel` 변경](../openspec/changes/archive/2026-11-24-requester-email-channel/proposal.md#decisions)에서 결정되었습니다(D1–D11). `findmeatime@agentmail.to` 생성과 웹훅 등록은 아직 남아 있습니다. |
 | 규칙 설정 | 온보딩에 대해서는 2026-10-19에 [`host-onboarding` 설계](../openspec/changes/archive/2026-11-24-host-onboarding/design.md#5-starter-defaults-and-suggestions)에서 결정했습니다. 시작 기본값은 호스트 시간대 기준 월~금 10:00–17:00(2026-11-09부터 [`host-onboarding-in-chat`](../openspec/changes/host-onboarding-in-chat/proposal.md#decisions), #166의 시간 규칙에 따라 월~금 10:00–20:00), 60분 미팅(2026-11-23의 [`default-meeting-60`](../openspec/changes/archive/2026-11-23-default-meeting-60/proposal.md), #376 이전에는 30분이었고, 30분으로 저장한 호스트는 그대로 유지), 앞뒤 10분 여유 시간, 주간 상한 없음, 15분 추가 이동 여유 시간이며, 근거가 없거나 미팅 5건 미만일 때만 사용합니다. 지원하는 이동 수단은 **Driving(운전)**, **Public transit(대중교통)**, **Walking(도보)**와 **Depends on the trip(이동에 따라 다름)**입니다. 아직 열려 있는 것은 주간 상한 외의 하드 제약과 선호 조건의 분류, 예외 컨트롤, 여유 시간의 세분화 수준입니다. 지원 지역, 추정치의 최신성, 수동 이동 허용 시간(한 후보의 한 구간 단위)은 2026-10-21에 [`requester-intake-and-feasibility` 변경](../openspec/changes/archive/2026-11-02-requester-intake-and-feasibility/proposal.md#decisions)에서 결정되었습니다(D1, D2). |
 | 온라인 미팅 세부 정보 | 호스트가 링크를 제공하는지 지원되는 연동이 이를 생성하는지, 그리고 생성 전에 호스트가 무엇을 승인하는지. 4단계에서 3단계로 옮겼으며, 3단계의 요청자 동의가 링크 계획을 다룹니다. 2026-10-21에 [`requester-intake-and-feasibility` 변경](../openspec/changes/archive/2026-11-02-requester-intake-and-feasibility/proposal.md#decisions)(D6)에서 결정되었습니다. 예약 대상이 지원하는 경우 이벤트와 함께 생성되는 Google Meet 회의를, 그렇지 않으면 요청자가 제공하는 링크를 사용합니다. |
@@ -462,10 +470,10 @@ Telegram 호스트 채널에는 Photon이 아니라 **Telegram Bot API**를 직�
 ## 11. 지원 문서
 
 - [원 페이저](01_one_pager.md): 제품 목적, 대상 사용자, 핵심 원칙을 다룹니다.
-- [사용자 여정](user_experience/01_user_journeys.md): 이 초안을 바탕으로 한 종단 간 경험, 인터페이스 지도, 결정 흐름을 다룹니다.
-- [사용자 스토리](user_experience/02_user_stories.md): [테스트 기준선](technical_specification/12_testing_baseline.md)의 열 개 스토리와 2026-11-23에 결정된 범위를 다룹니다.
-- [인터페이스](user_experience/03_interfaces.md): 채널별 책임, 에이전트 접근, 그리고 아직 릴리스 요구사항과 수용 시나리오가 필요한 제안된 호스트 이메일 확장을 다룹니다.
-- [페이지 목록](user_experience/04_page_list.md): 제안된 웹 경로, 접근 규칙, 맥락별 동작, 복구 상태를 다룹니다.
+- [사용자 여정](../../documentations/user_experience/01_user_journeys.md): 이 초안을 바탕으로 한 종단 간 경험, 인터페이스 지도, 결정 흐름을 다룹니다.
+- [사용자 스토리](../../documentations/user_experience/02_user_stories.md): [테스트 기준선](technical_specification/12_testing_baseline.md)의 열 개 스토리와 2026-11-23에 결정된 범위를 다룹니다.
+- [인터페이스](../../documentations/user_experience/03_interfaces.md): 채널별 책임, 에이전트 접근, 그리고 아직 릴리스 요구사항과 수용 시나리오가 필요한 제안된 호스트 이메일 확장을 다룹니다.
+- [페이지 목록](../../documentations/user_experience/04_page_list.md): 제안된 웹 경로, 접근 규칙, 맥락별 동작, 복구 상태를 다룹니다.
 - [기술 명세](04_technical_specification.md): 제안된 아키텍처, 인가 경계, 데이터 모델, 예약 복구를 다룹니다. 해결되지 않은 스택 선택은 제안으로 남아 있습니다.
 - [프런트엔드 아키텍처](technical_specification/02_frontend_architecture.md): 제안된 Next.js/eve 프런트엔드와 일정 조율 백엔드와의 경계를 다룹니다.
 - [경쟁 환경](business/competitor_research.md): 조사 배경과 사용자 시나리오별 비교를 다룹니다. 경쟁사의 기능은 요구사항이 아니며 이 제품의 성능에 대한 증거도 아닙니다.
