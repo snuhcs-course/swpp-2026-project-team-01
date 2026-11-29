@@ -1098,6 +1098,7 @@ export const ROOM_HOST_NOTICES: Texts<{
   readonly waiting: (purpose: string) => string;
   readonly detached: (purpose: string, ref: string) => string;
   readonly left: (purpose: string, ref: string) => string;
+  readonly leaveFailed: (purpose: string, ref: string) => string;
   readonly startLeft: (purpose: string) => string;
   readonly cancelled: (purpose: string, ref: string) => string;
   readonly booked: (purpose: string, ref: string, option: string) => string;
@@ -1111,6 +1112,8 @@ export const ROOM_HOST_NOTICES: Texts<{
     detached: (purpose, ref) =>
       `Someone in the KakaoTalk group of "${roomPurpose(purpose)}" (${ref}) asked me to stop posting there. The meeting goes on: its link still works, and you can follow it here.`,
     left: (purpose, ref) => `I was asked to leave the KakaoTalk group of "${roomPurpose(purpose)}" (${ref}). The meeting goes on: its link still works, and you can follow it here.`,
+    leaveFailed: (purpose, ref) =>
+      `I could not leave the KakaoTalk group of "${roomPurpose(purpose)}" (${ref}) after all, so I am still in it and post nothing more about the meeting there. Anyone there can send /kickout again.`,
     startLeft: (purpose) => `I was asked to leave the KakaoTalk group that asked you to host "${roomPurpose(purpose)}", so that meeting will not start. Nothing else changed.`,
     waiting: (purpose) => `A KakaoTalk group asked for a group meeting "${roomPurpose(purpose)}" with you as its host. It starts once your setup is done.`,
   },
@@ -1120,6 +1123,7 @@ export const ROOM_HOST_NOTICES: Texts<{
     created: (purpose, ref, link) => `카카오톡 단톡방에서 그룹 일정 "${roomPurpose(purpose)}" (${ref})을 시작했어요. 링크: ${link} 모두 답하면 후보를 보내 드릴게요.`,
     detached: (purpose, ref) => `"${roomPurpose(purpose)}" (${ref}) 단톡방에서 그만해 달라고 해서 그 방에는 더 말하지 않아요. 모임은 링크에서 계속되고, 여기서 진행할 수 있어요.`,
     left: (purpose, ref) => `"${roomPurpose(purpose)}" (${ref}) 단톡방에서 나가 달라고 해서 나왔어요. 모임은 링크에서 계속되고, 여기서 진행할 수 있어요.`,
+    leaveFailed: (purpose, ref) => `"${roomPurpose(purpose)}" (${ref}) 단톡방에서 결국 나가지 못해서 아직 그 방에 있어요. 모임 이야기는 그 방에 더 올리지 않아요. 누구든 그 방에서 /kickout을 다시 보내면 돼요.`,
     startLeft: (purpose) => `"${roomPurpose(purpose)}" 모임을 맡겨 달라고 한 단톡방에서 나가 달라고 해서 나왔어요. 그 모임은 시작하지 않아요. 다른 것은 그대로예요.`,
     waiting: (purpose) => `카카오톡 단톡방에서 "${roomPurpose(purpose)}" 그룹 일정을 요청했어요. 설정을 마치면 시작해요.`,
   },

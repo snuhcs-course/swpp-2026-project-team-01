@@ -44,6 +44,27 @@ export function sendableGroupRooms(rooms: readonly Room[]) {
   return rooms.filter((room) => room.kind === "group" && room.chatName.trim() !== "" && nameIsUnique(room, rooms));
 }
 
+// The label the chat list shows for a room, for the room check
+// (group-chat-scheduling design 10): a titled group's title, an untitled
+// group's members' names in the database's order joined by ", ", or "" when a
+// member has no name. That an untitled group's label is formed this way is not
+// recorded yet (task 1.3); a label formed differently matches no row, and
+// nothing is posted or left.
+export function chatListLabel(room: Room, users: ReadonlyMap<string, readonly string[]>) {
+  if (room.kind !== "group") return chatListName(room);
+  if (room.chatName.trim()) return room.chatName.trim();
+  const names = room.memberUserIds.map((userId) => users.get(userId)?.[0]?.trim() ?? "");
+  return names.length > 0 && names.every((name) => name !== "") ? names.join(", ") : "";
+}
+
+// The group rooms the relay can reach only through the room check: groups and
+// not open chats, which the name rule cannot address (no title of their own,
+// or a title another room's name contains), with a label to look for.
+export function checkableGroupRooms(rooms: readonly Room[], users: ReadonlyMap<string, readonly string[]>) {
+  const named = new Set(sendableGroupRooms(rooms).map((room) => room.chatId));
+  return rooms.filter((room) => room.kind === "group" && !room.openChat && !named.has(room.chatId) && chatListLabel(room, users) !== "");
+}
+
 // The group rooms the account is in, for leave claims (design 7).
 export function memberRooms(rooms: readonly Room[]) {
   return rooms.filter((room) => room.kind === "group");

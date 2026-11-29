@@ -1,25 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { MacRelay, type Post } from "../../apps/kakaotalk-mac-relay/src/relay";
-import { signedHeaders } from "../../apps/kakaotalk-mac-relay/src/signer";
+import { MacRelay } from "../../apps/kakaotalk-mac-relay/src/relay";
 import { FakeKakao, FakeMessenger, FakeUi, RECORDED } from "../../apps/kakaotalk-mac-relay/src/testing";
 import { KAKAOTALK_PREFIX } from "../../lib/contracts/messaging-channel";
 import { runCommand } from "../../lib/server/commands";
 import { calendarConnectUrl, imessageCommands, LINK_TEXTS, readImessageStatus } from "../../lib/server/imessage-links";
 import { IMESSAGE_SEND_JOB, recordOutbound } from "../../lib/server/imessage-outbox";
-import {
-  type KakaoTalkOutboxDependencies,
-  queueKakaoTalkLeave,
-  receiveKakaoTalkClaim,
-  receiveKakaoTalkHeartbeat,
-  receiveKakaoTalkResult,
-} from "../../lib/server/kakaotalk-outbox";
+import { queueKakaoTalkLeave, receiveKakaoTalkClaim, receiveKakaoTalkHeartbeat, receiveKakaoTalkResult } from "../../lib/server/kakaotalk-outbox";
 import { receiveKakaoTalkWebhook } from "../../lib/server/kakaotalk-receiver";
 import { channelHash } from "../../lib/server/photon-receiver";
 import { testDatabase } from "./support/database";
 import { type FakePhoton, startFakePhoton } from "./support/fake-photon";
 import { hostWithUser, imessageHarness } from "./support/imessage";
-import { kakaotalkRelay, newKakaoTalkRoom, RELAY_INBOUND_SECRET, RELAY_OUTBOX_SECRET, TEST_KAKAOTALK_ID } from "./support/kakaotalk-relay";
+import { kakaotalkRelay, newKakaoTalkRoom, RELAY_INBOUND_SECRET, RELAY_OUTBOX_SECRET, relayRoutes, TEST_KAKAOTALK_ID } from "./support/kakaotalk-relay";
 import { testTokenKey } from "./support/requests";
 
 // The Mac relay (host-kakaotalk-mac-relay task 3.4 and group 2) against the
@@ -48,26 +41,6 @@ afterAll(async () => {
   await db.end();
 });
 
-// The routes as the deployed service answers them, for the daemon's signed POSTs.
-function routes(deps: () => KakaoTalkOutboxDependencies): Post {
-  return async (path, body, secret) => {
-    const request = new Request(`http://127.0.0.1:2999${path}`, { body, headers: signedHeaders(secret, path, body, Date.now()), method: "POST" });
-    const result = /^\/kakaotalk\/outbox\/([^/]+)\/result$/.exec(path);
-    const response =
-      path === "/kakaotalk/webhook"
-        ? await receiveKakaoTalkWebhook(request, deps)
-        : path === "/kakaotalk/outbox/claim"
-          ? await receiveKakaoTalkClaim(request, deps)
-          : path === "/kakaotalk/heartbeat"
-            ? await receiveKakaoTalkHeartbeat(request, deps)
-            : result
-              ? await receiveKakaoTalkResult(request, decodeURIComponent(result[1]!), deps)
-              : new Response(null, { status: 404 });
-    const text = await response.text();
-    return { body: text ? (JSON.parse(text) as unknown) : null, status: response.status };
-  };
-}
-
 function macRelay(deps = mac.deps) {
   const kakao = new FakeKakao();
   const ui = new FakeUi(kakao);
@@ -79,7 +52,7 @@ function macRelay(deps = mac.deps) {
     landingStepMs: 10,
     messenger,
     now: Date.now,
-    post: routes(deps),
+    post: relayRoutes(deps),
     sleep: async () => {},
     store: { load: async () => null, save: async () => {} },
     ui,
@@ -235,7 +208,7 @@ describe("a host on the Mac relay", () => {
     expect(await current.relay.claimOnce()).toEqual({ status: "locked" });
     // A claim that says unlocked still gets nothing while the last heartbeat said locked.
     const body = JSON.stringify({ locked: false, memberRooms: [], postedRooms: [], relay: "mac", replyableRooms: [] });
-    const answer = await routes(mac.deps)("/kakaotalk/outbox/claim", body, RELAY_OUTBOX_SECRET);
+    const answer = await relayRoutes(mac.deps)("/kakaotalk/outbox/claim", body, RELAY_OUTBOX_SECRET);
     expect(answer.status).toBe(204);
     current.ui.probed = { ...current.ui.probed, locked: false };
     await current.relay.beatOnce();
@@ -295,7 +268,7 @@ describe("one active relay", () => {
 
   it("accepts the Mac's membership event and stores no receipt for it", async () => {
     const event = { activeMembersCount: 5, eventId: `${RECORDED.group}:members:3982014812382740481`, kind: "room_members", memberUserIds: ["900000003"], relay: "mac", roomId: RECORDED.group };
-    const answer = await routes(mac.deps)("/kakaotalk/webhook", JSON.stringify(event), RELAY_INBOUND_SECRET);
+    const answer = await relayRoutes(mac.deps)("/kakaotalk/webhook", JSON.stringify(event), RELAY_INBOUND_SECRET);
     expect(answer.status).toBe(200);
     const [receipt] = await db`select 1 from app.imessage_receipts where message_id = ${`kakaotalk:${event.eventId}`}`;
     expect(receipt).toBeUndefined();

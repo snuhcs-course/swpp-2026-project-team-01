@@ -128,6 +128,14 @@ WHERE m.chatId = ${decimal(chatId)} AND m.sentAt >= ${Math.floor(sinceSeconds)}
 ORDER BY m.logId LIMIT ${Math.trunc(limit)}`;
 }
 
+// The newest messages of one room, from anyone, newest first: what the room
+// check expects its chat window to show (group-chat-scheduling design 10).
+export function recentMessagesSql(chatId: string, limit: number) {
+  return `SELECT ${MESSAGE_COLUMNS} FROM NTChatMessage m
+WHERE m.chatId = ${decimal(chatId)}
+ORDER BY m.logId DESC LIMIT ${Math.trunc(limit)}`;
+}
+
 // The account's own messages after a log ID in any room, for the landing check (design 5).
 export function ownMessagesSql(myUserId: string, afterLogId: string) {
   return `SELECT ${MESSAGE_COLUMNS} FROM NTChatMessage m
@@ -164,6 +172,8 @@ export type KakaoReader = {
   messagesAfter(chatId: string, afterLogId: string): Promise<DbMessage[]>;
   messagesSince(chatId: string, sinceSeconds: number): Promise<DbMessage[]>;
   ownMessagesAfter(myUserId: string, afterLogId: string): Promise<DbMessage[]>;
+  // The room's newest messages from anyone, oldest first.
+  recentMessages(chatId: string, limit: number): Promise<DbMessage[]>;
 };
 
 export class KakaoDatabase implements KakaoReader {
@@ -201,5 +211,9 @@ export class KakaoDatabase implements KakaoReader {
 
   async ownMessagesAfter(myUserId: string, afterLogId: string) {
     return parseMessages(await this.#runner.query(ownMessagesSql(myUserId, afterLogId)));
+  }
+
+  async recentMessages(chatId: string, limit: number) {
+    return parseMessages(await this.#runner.query(recentMessagesSql(chatId, limit))).reverse();
   }
 }

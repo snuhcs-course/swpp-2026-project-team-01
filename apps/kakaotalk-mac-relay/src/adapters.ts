@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { LeaveAttempt, Messenger, Probe, SendAttempt, Ui } from "./delivery.ts";
+import type { LeaveAttempt, Messenger, Probe, ScannedWindow, SendAttempt, Ui } from "./delivery.ts";
 import type { QueryRunner } from "./kakao-db.ts";
 import type { RelayState, StateStore } from "./relay.ts";
+import type { WindowMessage } from "./room-check.ts";
 
 // The Mac's side of the relay: kakaocli for the database and for sending, the
 // kakao-ax helper for the chat list, the probe and leaving, and the state file
@@ -71,6 +72,22 @@ function parseJson(stdout: string): Record<string, unknown> | null {
   }
 }
 
+const DIGEST = /^[0-9a-f]{64}$/;
+
+// One window of a room-scan answer, or null when it is not one.
+function scannedWindow(value: unknown): ScannedWindow | null {
+  if (!value || typeof value !== "object") return null;
+  const { digest, messages } = value as Record<string, unknown>;
+  if (typeof digest !== "string" || !DIGEST.test(digest) || !Array.isArray(messages)) return null;
+  const read = messages.map((message: unknown) => {
+    const { sender, text } = (message ?? {}) as Record<string, unknown>;
+    return typeof text === "string" && (sender === null || typeof sender === "string") ? { sender, text } : null;
+  });
+  return read.every((message) => message !== null) ? { digest, messages: read as WindowMessage[] } : null;
+}
+
+const detailOf = (answer: Record<string, unknown> | null, fallback: string) => (typeof answer?.detail === "string" ? answer.detail : fallback);
+
 // The kakao-ax helper's read and leave commands (helper/KakaoAX.swift).
 export function helperUi(bin: string, runner: Run = run): Ui {
   return {
@@ -96,8 +113,44 @@ export function helperUi(bin: string, runner: Run = run): Ui {
         kakaoVersion: typeof answer?.kakaoVersion === "string" && answer.kakaoVersion ? answer.kakaoVersion.slice(0, 40) : null,
         // An unreadable probe counts as locked, so nothing is claimed.
         locked: answer ? answer.locked !== false : true,
+        // A helper built before the room check says nothing: no room check.
+        roomCheck: answer?.roomCheck === true,
         trusted: answer?.trusted === true,
       };
+    },
+    // The room check's three commands (group-chat-scheduling design 10). Each
+    // fails closed: an answer the relay cannot read is no scan, nothing typed
+    // only when the helper says so, and nothing pressed.
+    async scanRooms(label) {
+      const result = await runner(bin, ["room-scan", "--label", label], 120_000);
+      const answer = parseJson(result.stdout);
+      if (answer?.stage === "unrecorded") return { detail: detailOf(answer, "chat window not recorded"), status: "unrecorded" };
+      if (answer?.stage === "not_found") return { status: "scanned", windows: [] };
+      const windows = answer?.stage === "scanned" && Array.isArray(answer.windows) ? answer.windows.map(scannedWindow) : null;
+      if (!windows || windows.some((window) => window === null)) return { detail: detailOf(answer, `helper room-scan exit ${result.code}`), status: "unavailable" };
+      return { status: "scanned", windows: windows as ScannedWindow[] };
+    },
+    async postInRoom(label, index, digest, text) {
+      const result = await runner(bin, ["room-post", "--label", label, "--index", String(index), "--digest", digest, "--text", text], 60_000);
+      const answer = parseJson(result.stdout);
+      const stage = answer?.stage;
+      if (stage === "typed" && result.code === 0 && !result.timedOut) return { status: "sent" };
+      if (stage === "unrecorded") return { detail: detailOf(answer, "chat window not recorded"), status: "refused" };
+      // The helper stops at these before it touches the input field.
+      if (stage === "unavailable" || stage === "not_found" || stage === "no_window" || stage === "changed" || stage === "no_input") {
+        return { detail: detailOf(answer, String(stage)), status: "not_started" };
+      }
+      // Anything else, a crash or a timeout: the text may have been typed.
+      return { detail: result.timedOut ? "helper room-post timed out" : `helper room-post exit ${result.code}`, status: "error" };
+    },
+    async leaveInRoom(label, index, digest) {
+      const result = await runner(bin, ["room-leave", "--label", label, "--index", String(index), "--digest", digest], 60_000);
+      const answer = parseJson(result.stdout);
+      const stage = answer?.stage;
+      const stages: readonly LeaveAttempt["stage"][] = ["not_found", "no_menu", "no_item", "no_confirm", "pressed", "changed", "unrecorded"];
+      return stages.includes(stage as LeaveAttempt["stage"])
+        ? { detail: detailOf(answer, String(stage)), stage: stage as LeaveAttempt["stage"] }
+        : { detail: `helper room-leave exit ${result.code}`, stage: "no_menu" };
     },
   };
 }

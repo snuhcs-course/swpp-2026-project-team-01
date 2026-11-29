@@ -173,5 +173,10 @@ describe("the room's fixed lines", () => {
   it("tells the host in their own language, quoting the room's purpose cleaned", () => {
     expect(ROOM_HOST_NOTICES.ko.created("스터디 모임", "ABC123", LINK)).toBe(`카카오톡 단톡방에서 그룹 일정 "스터디 모임" (ABC123)을 시작했어요. 링크: ${LINK} 모두 답하면 후보를 보내 드릴게요.`);
     expect(ROOM_HOST_NOTICES.en.cancelled("www.evil.com", "ABC123")).toBe('The organizer cancelled "모임" (ABC123) in its KakaoTalk group. Its link is closed and nothing was booked.');
+    // A leave that did not happen (task 5.1): the host learns the account is still in the room, and how to try again.
+    expect(ROOM_HOST_NOTICES.ko.leaveFailed("스터디 모임", "ABC123")).toBe(
+      '"스터디 모임" (ABC123) 단톡방에서 결국 나가지 못해서 아직 그 방에 있어요. 모임 이야기는 그 방에 더 올리지 않아요. 누구든 그 방에서 /kickout을 다시 보내면 돼요.',
+    );
+    expect(ROOM_HOST_NOTICES.en.leaveFailed("www.evil.com", "ABC123")).toContain('KakaoTalk group of "모임" (ABC123)');
   });
 });

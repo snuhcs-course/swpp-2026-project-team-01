@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eventsFor } from "./events.ts";
-import { newRoomMessagesSql, parseMessages, parseRooms, roomKind, roomMessagesSql, type Room } from "./kakao-db.ts";
-import { chatListName, chatListPicks, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms, sortedIds } from "./rooms.ts";
+import { newRoomMessagesSql, parseMessages, parseRooms, recentMessagesSql, roomKind, roomMessagesSql, type Room } from "./kakao-db.ts";
+import { chatListLabel, chatListName, chatListPicks, checkableGroupRooms, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms, sortedIds } from "./rooms.ts";
 import { codeHash } from "./signer.ts";
 import { RECORDED } from "./testing.ts";
 
@@ -73,6 +73,23 @@ describe("room rules", () => {
     expect(sendableRooms(withNames)).toEqual([]);
     // With its recorded title the group is listed under the title alone, as on the Mac mini.
     expect(sendableRooms(parseRooms(RECORDED.rooms(), users)).map((candidate) => candidate.chatId)).toEqual([RECORDED.hostRoom]);
+  });
+
+  it("labels a group for the room check by its title, or by its members' names, and lists only the groups the name rule cannot address", () => {
+    const users = new Map([[RECORDED.host, ["Test Host"]], ["900000003", ["Kim"]], ["900000004", ["Park"]], ["900000005", ["Lee", "Lee nickname"]]]);
+    const untitled = parseRooms(RECORDED.rooms().map((row) => (row[0] === RECORDED.group ? [...row.slice(0, 3), "", ...row.slice(4)] : row)), users);
+    const group = untitled.find((candidate) => candidate.chatId === RECORDED.group)!;
+    // The recorded group's display members, in the database's order, by their first names.
+    expect(chatListLabel(group, users)).toBe("Kim, Park, Test Host, Lee");
+    expect(chatListLabel(room(RECORDED.group), users)).toBe("테스트 그룹");
+    // A member with no name gives no label to look for.
+    expect(chatListLabel(group, new Map([["900000003", ["Kim"]]]))).toBe("");
+    expect(checkableGroupRooms(untitled, users).map((candidate) => candidate.chatId)).toEqual([RECORDED.group]);
+    // A titled group the name rule addresses is not listed; an open chat never is.
+    expect(checkableGroupRooms(rooms, users)).toEqual([]);
+    expect(checkableGroupRooms(untitled.map((candidate) => ({ ...candidate, openChat: true })), users)).toEqual([]);
+    expect(recentMessagesSql(RECORDED.group, 30)).toContain(`m.chatId = ${RECORDED.group}`);
+    expect(() => recentMessagesSql("1 OR 1=1", 30)).toThrow();
   });
 
   it("caps and filters the listed room IDs", () => {
