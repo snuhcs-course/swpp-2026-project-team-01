@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
-import { channelReplies, groupSlotText } from "./channel-texts";
+import { channelReplies, groupSlotText, ROOM_HOST_NOTICES } from "./channel-texts";
 import type { Database, Transaction } from "./database";
 import { bindingContext } from "./imessage-links";
 import { SAMPLE_NOTICE_PREFIX } from "./imessage-notices";
@@ -18,7 +18,10 @@ import {
 import { authenticateRelay, type RelayDependencies, relayAnswer, relayDependenciesFromEnvironment } from "./kakaotalk-receiver";
 import type { PhotonContent } from "./photon";
 import { GROUP_REPLY_PREFIX, GROUP_ROOM_LINE_PREFIX } from "./kakaotalk-groups";
+import { noticeRoomHost, type RoomPostKeys } from "./kakaotalk-room-posts";
+import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { channelHash } from "./photon-receiver";
+import { requestRef } from "./request-ref";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
 
 // The KakaoTalk relay outbox (host-kakaotalk-channel design 5 and 7, D5 and
@@ -75,6 +78,10 @@ export type ClaimedMessage = {
   readonly roomId: string;
   readonly displayName: string | null;
   readonly text: string;
+  // To the Mac relay, for a room line or a leave that answers a room message:
+  // that message's log ID, which the room check looks for (group-chat-scheduling
+  // design 10). A relay built before it ignores the field.
+  readonly answersLogId?: string;
 };
 
 export type KakaoTalkOutboxDependencies = RelayDependencies & {
@@ -106,6 +113,7 @@ const ROOMS = z.array(z.string().regex(/^\d{1,40}$/)).max(3000);
 const RELAY = z.enum(["android", "mac"]).default("android");
 const claimBody = z
   .object({
+    checkedRooms: ROOMS.optional(),
     groupRooms: ROOMS.optional(),
     locked: z.boolean().optional(),
     memberRooms: ROOMS.optional(),
@@ -163,14 +171,39 @@ async function suppress(tx: Transaction, id: string, category: string) {
   `;
 }
 
-// Leases that ended with no report: the message may have gone out (D5).
+type EndedRow = { readonly id: string; readonly kind: OutboxKind; readonly recipient_hash: string };
+
+// Leases that ended with no report: the message may have gone out (D5). The rows it ended.
 export async function expireKakaoTalkLeases(q: Database | Transaction) {
-  await q`
+  return q<EndedRow[]>`
     update app.imessage_outbox
     set state = 'uncertain', failure_category = 'lease_expired', lease_token_hash = null, lease_expires_at = null,
         recipient_ciphertext = null, text_ciphertext = null, completed_at = now(), updated_at = now()
     where channel = 'kakaotalk' and state = 'dispatching' and lease_expires_at <= now()
+    returning id, kind, recipient_hash
   `;
+}
+
+// A leave that ended without leaving, reported failed or uncertain, out of
+// retries, or with its lease run out (group-chat-scheduling design 9): the
+// host of the room's meeting that is not over, live or detached, is told once
+// in their linked conversation that the account is still in the room, and a
+// member's next /kickout queues a new leave. A room with no such meeting has
+// no host to tell. Nothing while room meetings are off.
+async function tellFailedLeaves(tx: Transaction, keys: RoomPostKeys | undefined, rows: readonly EndedRow[]) {
+  if (!keys || !roomMeetingsEnabled()) return;
+  for (const row of rows) {
+    if (row.kind !== "leave_room") continue;
+    const [meeting] = await tx<{ id: string; host_account_id: string; purpose: string }[]>`
+      select m.id, m.host_account_id, m.purpose from app.kakaotalk_room_meetings r
+      join app.kakaotalk_groups g on g.id = r.group_id
+      join app.group_meetings m on m.id = r.group_meeting_id
+      where g.room_hash = ${row.recipient_hash} and r.ended_at is null
+    `;
+    if (!meeting) continue;
+    const language = await hostConversationLanguage(tx, meeting.host_account_id);
+    await noticeRoomHost(tx, keys, meeting.host_account_id, `${row.id}:leave-failed`, ROOM_HOST_NOTICES[language].leaveFailed(meeting.purpose, requestRef(meeting.id)));
+  }
 }
 
 // An awaiting-approval summary of a version that a later proposal replaced.
@@ -224,6 +257,10 @@ export type ClaimRooms = {
   // From the Mac relay: the group rooms it may send to, whose title picks them
   // and no other room (kakaotalk-group-conversations design 4).
   readonly group?: ReadonlySet<string>;
+  // From a Mac relay whose helper can do the room check: the group rooms only
+  // it reaches (no title, or one another room contains), for a room meeting's
+  // fixed lines (group-chat-scheduling design 10).
+  readonly checked?: ReadonlySet<string>;
 };
 
 // The open rows that head their chat, oldest first: one per chat, skipping a
@@ -291,7 +328,7 @@ export async function claimKakaoTalkMessage(
     // After a switch of relays, nothing goes out before the new relay's first heartbeat.
     if (health?.relay_kind !== relay) return null;
     const locked = phoneLocked || health?.locked === true;
-    await expireKakaoTalkLeases(tx);
+    await tellFailedLeaves(tx, deps, await expireKakaoTalkLeases(tx));
     // A locked Mac exposes no windows, so it can send nothing (host-kakaotalk-mac-relay design 8).
     if (relay === "mac" && locked) return null;
 
@@ -312,7 +349,7 @@ export async function claimKakaoTalkMessage(
     type Checked =
       | { readonly status: "suppressed" }
       | { readonly status: "blocked" }
-      | { readonly status: "ready"; readonly roomId: string; readonly sealed: string; readonly binding: Binding | undefined };
+      | { readonly status: "ready"; readonly roomId: string; readonly sealed: string; readonly binding: Binding | undefined; readonly answers: string | null };
     // The claim-time checks of one row: suppressed (and the chat's next row
     // decides), blocked (the chat waits), or ready to hand out.
     const check = async (row: OpenRow): Promise<Checked> => {
@@ -356,9 +393,12 @@ export async function claimKakaoTalkMessage(
       const open = (ciphertext: string | null) =>
         ciphertext && row.sealed_key_id ? openToken(deps.tokenKeys, { ciphertext, keyId: row.sealed_key_id }, outboxSealContext(row.id)) : null;
       let roomId = "";
+      let answers: string | null = null;
       let sealed: string | null = null;
       try {
-        roomId = (JSON.parse(open(row.recipient_ciphertext) ?? "null") as { address?: string } | null)?.address ?? "";
+        const recipient = JSON.parse(open(row.recipient_ciphertext) ?? "null") as { address?: string; answers?: unknown } | null;
+        roomId = recipient?.address ?? "";
+        answers = typeof recipient?.answers === "string" && /^\d{1,20}$/.test(recipient.answers) ? recipient.answers : null;
         sealed = open(row.text_ciphertext);
       } catch {
         roomId = "";
@@ -372,8 +412,10 @@ export async function claimKakaoTalkMessage(
         `;
         return { status: "suppressed" };
       }
-      return { binding, roomId, sealed, status: "ready" };
+      return { answers, binding, roomId, sealed, status: "ready" };
     };
+    // The answered message goes only to the Mac relay, which alone does the room check.
+    const answering = (answers: string | null) => (relay === "mac" && answers ? { answersLogId: answers } : {});
 
     for (const head of heads) {
       // A suppressed row lets the chat's next row decide; a blocked one holds the chat.
@@ -385,7 +427,7 @@ export async function claimKakaoTalkMessage(
         checked = await check(row);
       }
       if (!row || checked.status !== "ready") continue;
-      const { binding, roomId, sealed } = checked;
+      const { answers, binding, roomId, sealed } = checked;
 
       if (row.kind === "leave_room") {
         // The account already left a room the Mac relay no longer lists.
@@ -393,7 +435,7 @@ export async function claimKakaoTalkMessage(
           await suppress(tx, row.id, "not_member");
           continue;
         }
-        return { displayName: null, id: row.id, leaseToken: await lease(tx, [row.id]), mode: "leave" as const, roomId, text: "" };
+        return { displayName: null, id: row.id, leaseToken: await lease(tx, [row.id]), mode: "leave" as const, roomId, text: "", ...answering(answers) };
       }
 
       let name: string | null = null;
@@ -410,8 +452,13 @@ export async function claimKakaoTalkMessage(
         await suppress(tx, row.id, "stale");
         continue;
       }
-      const toGroup = groupReply || row.dedupe_key.startsWith(GROUP_ROOM_LINE_PREFIX);
-      if (toGroup ? rooms.group?.has(roomId) : rooms.posted.has(roomId) || rooms.replyable.has(roomId)) {
+      const roomLine = row.dedupe_key.startsWith(GROUP_ROOM_LINE_PREFIX);
+      const toGroup = groupReply || roomLine;
+      // A room meeting's line also goes to a group only the room check reaches
+      // (group-chat-scheduling design 10), while room meetings are on; a
+      // group's reply only to one the name rule addresses.
+      const groupRoom = rooms.group?.has(roomId) || (roomLine && roomMeetingsEnabled() && rooms.checked?.has(roomId));
+      if (toGroup ? groupRoom : rooms.posted.has(roomId) || rooms.replyable.has(roomId)) {
         // The host wrote again, so a nudge still waiting for this chat has no point.
         await tx`
           update app.imessage_outbox
@@ -421,7 +468,7 @@ export async function claimKakaoTalkMessage(
         `;
         const ids = [row.id];
         const text = await textOf(tx, deps, row, sealed);
-        return { displayName: name, id: row.id, leaseToken: await lease(tx, ids), mode: "reply" as const, roomId, text };
+        return { displayName: name, id: row.id, leaseToken: await lease(tx, ids), mode: "reply" as const, roomId, text, ...(roomLine ? answering(answers) : {}) };
       }
 
       // No notification of this chat is posted: at most the fixed nudge, which
@@ -469,8 +516,9 @@ export type ReportOutcome = "accepted" | "failed" | "uncertain" | "not_started";
 // unless it carries the current token while the lease holds. An uncertain
 // report with reason wrong_room means the message landed in another room
 // (host-kakaotalk-mac-relay design 5): it is recorded as relay_wrong_room, which
-// the operator snapshot lists, and logged as an error.
-export async function reportKakaoTalkResult(db: Database, id: string, token: string, outcome: ReportOutcome, reason?: "wrong_room") {
+// the operator snapshot lists, and logged as an error. With keys, a leave that
+// ends without leaving tells the room's host (tellFailedLeaves).
+export async function reportKakaoTalkResult(db: Database, id: string, token: string, outcome: ReportOutcome, reason?: "wrong_room", keys?: RoomPostKeys) {
   return db.begin(async (tx) => {
     const [row] = await tx<{ state: string; kind: OutboxKind; lease_token_hash: string | null; live: boolean; claim_attempts: number; recipient_hash: string }[]>`
       select state, kind, lease_token_hash, lease_expires_at > now() as live, claim_attempts, recipient_hash
@@ -480,7 +528,7 @@ export async function reportKakaoTalkResult(db: Database, id: string, token: str
     if (!row) return { accepted: false as const, state: "missing" };
     if (row.state !== "dispatching" || !row.lease_token_hash) return { accepted: false as const, state: row.state };
     if (!row.live) {
-      await expireKakaoTalkLeases(tx);
+      await tellFailedLeaves(tx, keys, await expireKakaoTalkLeases(tx));
       return { accepted: false as const, state: "uncertain" };
     }
     if (!timingSafeEqual(Buffer.from(leaseTokenHash(token), "hex"), Buffer.from(row.lease_token_hash, "hex"))) {
@@ -525,6 +573,7 @@ export async function reportKakaoTalkResult(db: Database, id: string, token: str
     // waits for that room goes, so nothing stale is sent if it is invited back,
     // and the group is marked left, its context with it.
     if (row.kind === "leave_room" && state === "accepted") await leftRoom(tx, row.recipient_hash);
+    if (row.kind === "leave_room" && state !== "accepted") await tellFailedLeaves(tx, keys, [{ id, kind: row.kind, recipient_hash: row.recipient_hash }]);
     return { accepted: true as const, state };
   });
 }
@@ -532,7 +581,7 @@ export async function reportKakaoTalkResult(db: Database, id: string, token: str
 export type RelayHeartbeat = z.infer<typeof heartbeatBody>;
 
 // Records the relay's latest heartbeat and answers whether the relay is up.
-export async function recordKakaoTalkHeartbeat(db: Database, beat: RelayHeartbeat) {
+export async function recordKakaoTalkHeartbeat(db: Database, beat: RelayHeartbeat, keys?: RoomPostKeys) {
   return db.begin(async (tx) => {
     const healthy = beat.listenerEnabled && beat.accessibilityEnabled;
     await tx`
@@ -548,7 +597,7 @@ export async function recordKakaoTalkHeartbeat(db: Database, beat: RelayHeartbea
           down_cause = case when ${healthy} then null else h.down_cause end,
           down_alerted_at = case when ${healthy} then null else h.down_alerted_at end
     `;
-    await expireKakaoTalkLeases(tx);
+    await tellFailedLeaves(tx, keys, await expireKakaoTalkLeases(tx));
     const [health] = await tx<{ cause: string | null }[]>`select app.check_kakaotalk_relay() as cause`;
     return { cause: health?.cause ?? null };
   });
@@ -575,6 +624,7 @@ export async function receiveKakaoTalkClaim(request: Request, load: () => KakaoT
 
   // A reply may go to a room with a posted notification or one whose reply action the relay still holds.
   const rooms = {
+    checked: new Set(body.checkedRooms ?? []),
     group: new Set(body.groupRooms ?? []),
     member: new Set(body.memberRooms ?? []),
     posted: new Set(body.postedRooms ?? []),
@@ -601,7 +651,7 @@ export async function receiveKakaoTalkResult(request: Request, id: string, load:
   const body = parse(resultBody, verified.body);
   if (!body) return relayAnswer(400);
 
-  const result = await reportKakaoTalkResult(deps.db, id.toLowerCase(), body.leaseToken, body.outcome, body.reason);
+  const result = await reportKakaoTalkResult(deps.db, id.toLowerCase(), body.leaseToken, body.outcome, body.reason, deps);
   if (result.state === "missing") return relayAnswer(404);
   return relayAnswer(result.accepted ? 200 : 409, { state: result.state });
 }
@@ -614,7 +664,7 @@ export async function receiveKakaoTalkHeartbeat(request: Request, load: () => Re
   if (!body) return relayAnswer(400);
   if (body.relay !== deps.config.activeRelay) return relayAnswer(409, { status: "standby" });
 
-  const { cause } = await recordKakaoTalkHeartbeat(deps.db, body);
+  const { cause } = await recordKakaoTalkHeartbeat(deps.db, body, deps);
   if (cause) console.warn("kakaotalk relay down", { cause });
   return relayAnswer(200, cause ? { cause, status: "down" } : { status: "up" });
 }
@@ -649,16 +699,18 @@ export async function queueKakaoTalkLeave(
   tokenKey: TokenKey,
   roomId: string,
   dedupeKey: string,
-  options: { readonly after?: string | null } = {},
+  options: { readonly after?: string | null; readonly answersLogId?: string | null } = {},
 ) {
   if (!/^\d{1,40}$/.test(roomId)) throw new Error("A KakaoTalk room ID is a decimal number.");
   const [created] = await db<{ id: string }[]>`select gen_random_uuid() as id`;
   const id = created!.id;
   const context = outboxSealContext(id);
+  // The /kickout it answers, for the room check of a group the name rule cannot address.
+  const recipient = { address: roomId, spaceId: roomId, ...(options.answersLogId ? { answers: options.answersLogId } : {}) };
   const [row] = await db<{ id: string }[]>`
     insert into app.imessage_outbox (id, channel, kind, dedupe_key, recipient_hash, recipient_ciphertext, text_ciphertext, sealed_key_id, created_at)
     values (${id}, 'kakaotalk', 'leave_room', ${dedupeKey}, ${channelHash(tokenKey, "kakaotalk", "space", roomId)},
-            ${sealToken(tokenKey, JSON.stringify({ address: roomId, spaceId: roomId }), context).ciphertext},
+            ${sealToken(tokenKey, JSON.stringify(recipient), context).ciphertext},
             ${sealToken(tokenKey, LEAVE_MARKER, context).ciphertext}, ${tokenKey.id},
             coalesce((select created_at + interval '1 millisecond' from app.imessage_outbox where id = ${options.after ?? null}::uuid), now()))
     on conflict (kind, dedupe_key) do nothing

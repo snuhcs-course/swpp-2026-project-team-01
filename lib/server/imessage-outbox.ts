@@ -178,6 +178,10 @@ export type RecordOutbound = {
   // Holds the send this long. Rows of one transaction have no order of their
   // own, so a message that must follow another waits (the card after linking).
   readonly delaySeconds?: number;
+  // A KakaoTalk room line's answered message: the Mac relay's log ID of the
+  // room message it answers, sealed with the recipient and handed out with the
+  // claim for the room check (group-chat-scheduling design 10).
+  readonly answersLogId?: string | null;
 } & (
   | { readonly kind: "image"; readonly image: SlotImage; readonly reviewHash: string; readonly schedule?: never }
   // The host's schedule picture (messenger-schedule-image design 1): never a settings review.
@@ -199,7 +203,8 @@ export async function recordOutbound(tx: Transaction, message: RecordOutbound): 
   const id = row!.id;
   const context = outboxSealContext(id);
   const suppressed = message.suppressedAs ?? null;
-  const recipient = suppressed ? null : sealToken(message.tokenKey, JSON.stringify(message.recipient), context);
+  const sealedRecipient = message.answersLogId ? { ...message.recipient, answers: message.answersLogId } : message.recipient;
+  const recipient = suppressed ? null : sealToken(message.tokenKey, JSON.stringify(sealedRecipient), context);
   const turn = message.kind === "turn";
   const channel = message.channel ?? (await ownerChannel(tx, message));
   const buttons = channel === "whatsapp" && BUTTON_KINDS.has(message.kind) && message.buttons?.items.length ? message.buttons : null;

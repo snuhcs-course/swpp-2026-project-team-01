@@ -16,7 +16,10 @@ import { openToken, type TokenKey } from "./token-encryption";
 // to the Mac relay for a room it may post in, and keeps it waiting while the
 // phone is active (design 10). A line recorded for a call's input (inputId)
 // stands in for the model's own reply to that call: the send job suppresses
-// the reply (imessage-outbox.ts, fixed_reply).
+// the reply (imessage-outbox.ts, fixed_reply). A line that answers a room
+// message (a call or a command) keeps that message's log ID with its sealed
+// recipient, so the Mac relay can post it in a room the name rule cannot
+// address only in the window that shows that message (the room check).
 
 export type RoomPostKeys = {
   // The key new rows are sealed with.
@@ -58,16 +61,42 @@ export const ROOM_LIMITED_LINES = 3;
 export const ROOM_LIMITED_MINUTES = 10;
 const LIMITED_KEY = "limited:";
 
+// The Mac relay's log ID of the room message a line or a leave answers, for
+// the room check (group-chat-scheduling design 10): the receipt's message ID
+// is the relay's event ID, kakaotalk:<room ID>:log:<log ID>. From a receipt
+// (answers), or from the receipt a call's input was accepted for (inputId).
+// Null when neither names one of this room's messages; the line then answers
+// no message, and the relay checks the room's newest messages instead.
+export async function answeredLogId(q: Queryable, roomId: string, from: { readonly answers?: string | null; readonly inputId?: string | null }) {
+  const [row] = from.answers
+    ? await q<{ message_id: string }[]>`select message_id from app.imessage_receipts where id = ${from.answers}`
+    : from.inputId
+      ? await q<{ message_id: string }[]>`
+          select r.message_id from app.conversation_inputs i join app.imessage_receipts r on r.id = i.client_input_id where i.id = ${from.inputId}
+        `
+      : [];
+  const match = /^kakaotalk:(\d{1,40}):log:(\d{1,20})$/.exec(row?.message_id ?? "");
+  return match && match[1] === roomId ? match[2]! : null;
+}
+
 // Records one fixed line for the group's room, once per key; nothing for a
 // group the account left. With inputId, the line replaces the model's reply to
-// that call. now is the clock the limited budget is counted by.
+// that call. answers is the receipt of the room message the line answers (a
+// command's); a line for a call's input answers that call. now is the clock
+// the limited budget is counted by.
 export async function postRoomLine(
   tx: Transaction,
   keys: RoomPostKeys,
   groupId: string,
   key: string,
   text: string,
-  options: { readonly inputId?: string | null; readonly suppressedAs?: string; readonly limited?: boolean; readonly now?: () => number } = {},
+  options: {
+    readonly inputId?: string | null;
+    readonly answers?: string | null;
+    readonly suppressedAs?: string;
+    readonly limited?: boolean;
+    readonly now?: () => number;
+  } = {},
 ) {
   // Room meetings off (KAKAOTALK_ROOM_MEETINGS): no room line at all.
   if (!roomMeetingsEnabled()) return false;
@@ -84,6 +113,7 @@ export async function postRoomLine(
     if ((recent?.count ?? 0) >= ROOM_LIMITED_LINES) suppressedAs = "room_budget";
   }
   await recordOutbound(tx, {
+    answersLogId: suppressedAs ? null : await answeredLogId(tx, room.roomId, options),
     channel: "kakaotalk",
     dedupeKey: `${ROOM_LINE_KEY}${options.limited ? LIMITED_KEY : ""}${key}`,
     ...(options.inputId ? { inputId: options.inputId } : {}),

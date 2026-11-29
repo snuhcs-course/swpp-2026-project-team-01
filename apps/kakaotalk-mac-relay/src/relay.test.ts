@@ -119,6 +119,133 @@ describe("leaving", () => {
   });
 });
 
+// The room check (group-chat-scheduling design 10) for groups the name rule
+// cannot address: two groups titled "스터디방" and an untitled group of Kim and
+// Park, whose chat-list label lists them.
+const KIM = "900000007";
+const PARK = "900000008";
+
+function checkRooms() {
+  const kakao = new FakeKakao();
+  kakao.users_.set(KIM, ["김민지"]);
+  kakao.users_.set(PARK, ["박서준"]);
+  kakao.addRoom({ activeMembersCount: 4, chatId: "700", chatName: "스터디방", kind: "group", memberUserIds: [KIM, PARK] });
+  kakao.addRoom({ activeMembersCount: 4, chatId: "701", chatName: "스터디방", kind: "group", memberUserIds: [KIM, PARK] });
+  kakao.addRoom({ activeMembersCount: 3, chatId: "702", kind: "group", memberNames: ["김민지", "박서준"], memberUserIds: [KIM, PARK] });
+  for (const room of ["700", "701", "702"]) {
+    kakao.add(room, PARK, `${room} 첫 말`);
+    kakao.add(room, KIM, `${room} 둘째 말`);
+  }
+  return delivery(kakao);
+}
+
+describe("the room check", () => {
+  it("posts an answer only in the window that shows the message, of two rooms with the same title", async () => {
+    const { deps, kakao, messenger, ui } = checkRooms();
+    const call = kakao.add("700", KIM, "타임래빗, 스터디 잡아줘");
+    kakao.add("701", PARK, "여기는 다른 방");
+    expect(await sendToRoom(deps, "700", "링크예요", call.logId)).toMatchObject({ detail: "landed", outcome: "accepted" });
+    expect(ui.scanned).toEqual(["스터디방"]);
+    expect(ui.roomPosts).toEqual([{ chatId: "700", text: "링크예요" }]);
+    // kakaocli, which picks the first row containing the name, is never used.
+    expect(messenger.sent).toEqual([]);
+  });
+
+  it("posts in, and leaves, an untitled group by its members' names, in the window that shows its /kickout", async () => {
+    const { deps, kakao, ui } = checkRooms();
+    const kickout = kakao.add("702", PARK, "/kickout");
+    expect(await sendToRoom(deps, "702", "타임래빗이 이 방에서 나갈게요.", kickout.logId)).toMatchObject({ outcome: "accepted" });
+    expect(await leaveRoom(deps, "702", kickout.logId)).toMatchObject({ detail: "left", outcome: "accepted" });
+    expect(ui.scanned).toEqual(["김민지, 박서준", "김민지, 박서준"]);
+    expect(ui.roomLeaves).toEqual(["702"]);
+    expect((await kakao.rooms()).map((room) => room.chatId)).toEqual(expect.arrayContaining(["700", "701"]));
+    expect(ui.left).toEqual([]);
+  });
+
+  it("posts and leaves nothing when no window shows the message", async () => {
+    const { deps, kakao, ui } = checkRooms();
+    const kickout = kakao.add("700", KIM, "/kickout");
+    // The room's window shows older messages only, as one scrolled away would.
+    ui.shown.set("700", [{ sender: "김민지", text: "700 둘째 말" }]);
+    expect(await sendToRoom(deps, "700", "안녕히", kickout.logId)).toMatchObject({ detail: "no window shows the room's messages", outcome: "failed" });
+    expect(await leaveRoom(deps, "700", kickout.logId)).toMatchObject({ outcome: "failed" });
+    expect(ui.roomPosts).toEqual([]);
+    expect(ui.roomLeaves).toEqual([]);
+  });
+
+  it("acts in no room when two windows show the same messages, and in the right one when the other copies only the newest", async () => {
+    const { deps, kakao, ui } = checkRooms();
+    const kickout = kakao.add("700", KIM, "/kickout");
+    // Another room with the same title whose newest message copies the /kickout, from a member of the same name.
+    ui.shown.set("701", [
+      { sender: "박서준", text: "701 첫 말" },
+      { sender: "김민지", text: "701 둘째 말" },
+      { sender: "김민지", text: "/kickout" },
+    ]);
+    expect(await leaveRoom(deps, "700", kickout.logId)).toMatchObject({ detail: "left", outcome: "accepted" });
+    expect(ui.roomLeaves).toEqual(["700"]);
+
+    const again = checkRooms();
+    const copied = again.kakao.add("700", KIM, "/kickout");
+    // A copy of the whole run: the two windows cannot be told apart.
+    again.ui.shown.set("701", [
+      { sender: "박서준", text: "700 첫 말" },
+      { sender: "김민지", text: "700 둘째 말" },
+      { sender: "김민지", text: "/kickout" },
+    ]);
+    expect(await leaveRoom(again.deps, "700", copied.logId)).toMatchObject({ detail: "2 windows show the room's messages", outcome: "failed" });
+    expect(again.ui.roomLeaves).toEqual([]);
+  });
+
+  it("posts what answers no message where the room's three newest messages show", async () => {
+    const { deps, kakao, ui } = checkRooms();
+    kakao.add("700", RECORDED.account, "주최자가 정해졌어요");
+    // The other room ends with the same line of the account's.
+    kakao.add("701", RECORDED.account, "주최자가 정해졌어요");
+    expect(await sendToRoom(deps, "700", "안녕하세요, 타임래빗이에요.", null)).toMatchObject({ outcome: "accepted" });
+    expect(ui.roomPosts).toEqual([{ chatId: "700", text: "안녕하세요, 타임래빗이에요." }]);
+  });
+
+  it("tries again later when a message arrives while the check runs, or the window changes before the post", async () => {
+    const { deps, kakao, ui } = checkRooms();
+    const call = kakao.add("700", KIM, "타임래빗, 스터디 잡아줘");
+    kakao.afterRecentRead = () => void kakao.add("700", PARK, "방금 온 말");
+    expect(await sendToRoom(deps, "700", "링크예요", call.logId)).toMatchObject({ detail: "the room changed during the check", outcome: "not_started" });
+    ui.afterScan = () => void ui.shown.set("700", [{ sender: "박서준", text: "바뀐 창" }]);
+    expect(await sendToRoom(deps, "700", "링크예요", call.logId)).toMatchObject({ detail: "window changed", outcome: "not_started" });
+    expect(ui.roomPosts).toEqual([]);
+  });
+
+  it("never leaves a room outside the name rule without the message that asked, nor an open chat", async () => {
+    const { deps, kakao, ui } = checkRooms();
+    expect(await leaveRoom(deps, "700", null)).toMatchObject({ detail: "name not unique and no message to check the room by", outcome: "failed" });
+    kakao.addRoom({ chatId: "703", kind: "group", memberNames: ["김민지"], memberUserIds: [KIM], openChat: true });
+    const kickout = kakao.add("703", KIM, "/kickout");
+    expect((await leaveRoom(deps, "703", kickout.logId)).outcome).toBe("failed");
+    expect((await sendToRoom(deps, "703", "안녕", kickout.logId)).detail).toBe("room not sendable");
+    expect(ui.scanned).toEqual([]);
+  });
+
+  it("fails closed while the helper cannot read a chat window", async () => {
+    const { deps, kakao, ui } = checkRooms();
+    ui.probed = { ...ui.probed, roomCheck: false };
+    const kickout = kakao.add("702", PARK, "/kickout");
+    expect(await sendToRoom(deps, "702", "안녕히", kickout.logId)).toMatchObject({ detail: "chat window not recorded", outcome: "failed" });
+    expect(await leaveRoom(deps, "702", kickout.logId)).toMatchObject({ detail: "chat window not recorded", outcome: "failed" });
+    expect(ui.roomLeaves).toEqual([]);
+  });
+
+  it("is uncertain with wrong_room when a post in the checked window lands in another room", async () => {
+    const { deps, kakao, ui } = checkRooms();
+    const call = kakao.add("700", KIM, "타임래빗, 스터디 잡아줘");
+    ui.postInRoom = async (_label, _index, _digest, text) => {
+      kakao.add("701", kakao.account, text);
+      return { status: "sent" };
+    };
+    expect(await sendToRoom(deps, "700", "링크예요", call.logId)).toMatchObject({ outcome: "uncertain", reason: "wrong_room" });
+  });
+});
+
 type Sent = { readonly path: string; readonly body: Record<string, unknown>; readonly secret: string };
 
 function relay(answers: (sent: Sent) => HttpAnswer = () => ({ body: null, status: 200 }), kakao = new FakeKakao()) {
@@ -264,6 +391,27 @@ describe("claims and heartbeat", () => {
     expect(results).toBe(3);
   });
 
+  it("lists the groups only the room check reaches while the helper can do it, and passes the answered message on", async () => {
+    const { kakao } = checkRooms();
+    const kickout = kakao.add("702", PARK, "/kickout");
+    const { instance, sent, ui } = relay(
+      (entry) =>
+        entry.path === "/kakaotalk/outbox/claim"
+          ? { body: { answersLogId: kickout.logId, id: "m4", leaseToken: "token-0123456789abcdef", mode: "leave", roomId: "702", text: "" }, status: 200 }
+          : { body: null, status: 200 },
+      kakao,
+    );
+    await instance.start();
+    expect(await instance.claimOnce()).toMatchObject({ outcome: { detail: "left", outcome: "accepted" } });
+    expect(sent[0]!.body).toMatchObject({ checkedRooms: ["700", "701", "702"], groupRooms: [RECORDED.group] });
+    expect(ui.roomLeaves).toEqual(["702"]);
+    // A helper that cannot read a chat window: no checkedRooms, so the service hands out nothing for those rooms.
+    ui.probed = { ...ui.probed, roomCheck: false };
+    await instance.claimOnce();
+    expect(sent.at(-2)!.path).toBe("/kakaotalk/outbox/claim");
+    expect(sent.at(-2)!.body).not.toHaveProperty("checkedRooms");
+  });
+
   it("reads idle and standby answers", async () => {
     let status = 204;
     const { instance } = relay(() => ({ body: status === 409 ? { status: "standby" } : null, status }));
@@ -324,12 +472,51 @@ describe("adapters", () => {
       rows: JSON.stringify(RECORDED.rows()),
     };
     const ui = helperUi("/bin/kakao-ax", async (_file, args) => ({ code: 0, stderr: "", stdout: answers[args[0]!] ?? "", timedOut: false }));
-    expect(await ui.probe()).toEqual({ kakaoRunning: true, kakaoVersion: "26.10.0", locked: true, trusted: true });
+    // A helper built before the room check says nothing of it: no room check.
+    expect(await ui.probe()).toEqual({ kakaoRunning: true, kakaoVersion: "26.10.0", locked: true, roomCheck: false, trusted: true });
     expect(await ui.chatListNames()).toEqual(["Test Host", "테스트 그룹", "카카오계정"]);
     expect(await ui.leave("테스트 그룹")).toEqual({ detail: "pressed", stage: "pressed" });
     const broken = helperUi("/bin/kakao-ax", async () => ({ code: 2, stderr: "", stdout: '{"available":false,"names":null}', timedOut: false }));
     expect(await broken.chatListNames()).toBeNull();
     expect((await broken.probe()).locked).toBe(true);
+  });
+
+  it("reads the helper's room check answers, and fails closed on anything else", async () => {
+    const digest = "a".repeat(64);
+    const answers: Record<string, string> = {
+      "room-leave": '{"detail":"pressed","stage":"pressed"}',
+      "room-post": '{"detail":"typed","stage":"typed"}',
+      "room-scan": JSON.stringify({ stage: "scanned", windows: [{ digest, messages: [{ sender: "김민지", text: "/kickout" }, { sender: null, text: "안녕히" }] }] }),
+    };
+    const calls: (readonly string[])[] = [];
+    const ui = helperUi("/bin/kakao-ax", async (_file, args) => {
+      calls.push(args);
+      return { code: 0, stderr: "", stdout: answers[args[0]!] ?? "", timedOut: false };
+    });
+    expect(await ui.scanRooms("스터디방")).toEqual({ status: "scanned", windows: [{ digest, messages: [{ sender: "김민지", text: "/kickout" }, { sender: null, text: "안녕히" }] }] });
+    expect(await ui.postInRoom("스터디방", 0, digest, "안녕히")).toEqual({ status: "sent" });
+    expect(await ui.leaveInRoom("스터디방", 0, digest)).toEqual({ detail: "pressed", stage: "pressed" });
+    expect(calls).toEqual([
+      ["room-scan", "--label", "스터디방"],
+      ["room-post", "--label", "스터디방", "--index", "0", "--digest", digest, "--text", "안녕히"],
+      ["room-leave", "--label", "스터디방", "--index", "0", "--digest", digest],
+    ]);
+
+    const answer = (stdout: string, code = 0, timedOut = false) => helperUi("/bin/kakao-ax", async () => ({ code, stderr: "", stdout, timedOut }));
+    expect(await answer('{"stage":"unrecorded","detail":"message list not recorded"}', 3).scanRooms("x")).toEqual({ detail: "message list not recorded", status: "unrecorded" });
+    expect(await answer('{"stage":"not_found","detail":"0 rows"}', 3).scanRooms("x")).toEqual({ status: "scanned", windows: [] });
+    // A window with a bad digest or a message without text is no scan.
+    expect((await answer(JSON.stringify({ stage: "scanned", windows: [{ digest: "x", messages: [] }] })).scanRooms("x")).status).toBe("unavailable");
+    expect((await answer(JSON.stringify({ stage: "scanned", windows: [{ digest, messages: [{ sender: "a" }] }] })).scanRooms("x")).status).toBe("unavailable");
+    expect((await answer("", 1).scanRooms("x")).status).toBe("unavailable");
+    expect((await answer('{"stage":"unrecorded"}', 3).postInRoom("x", 0, digest, "t")).status).toBe("refused");
+    expect((await answer('{"stage":"changed"}', 4).postInRoom("x", 0, digest, "t")).status).toBe("not_started");
+    // A crash or a timeout may come after typing.
+    expect((await answer("", 134).postInRoom("x", 0, digest, "t")).status).toBe("error");
+    expect((await answer('{"stage":"typed"}', 0, true).postInRoom("x", 0, digest, "t")).status).toBe("error");
+    expect((await answer('{"stage":"changed","detail":"window changed"}', 4).leaveInRoom("x", 0, digest)).stage).toBe("changed");
+    expect((await answer("", 1).leaveInRoom("x", 0, digest)).stage).toBe("no_menu");
+    expect((await answer('{"kakaoRunning":true,"locked":false,"roomCheck":true,"trusted":true}').probe()).roomCheck).toBe(true);
   });
 
   it("writes the state file only for its owner", async () => {

@@ -137,19 +137,19 @@ async function confirmFromRoom(tx: Transaction, deps: RoomCommandDependencies, r
   const group = await readGroup(tx, row.group_meeting_id);
   if (!group) return false;
   if (group.state === "collecting") {
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:not-closed:${key}`, ROOM_LINES.notClosed(), { limited: true });
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:not-closed:${key}`, ROOM_LINES.notClosed(), { answers: key, limited: true });
     return true;
   }
   if (group.state !== "closed" && group.state !== "booking") return false;
   if (group.state === "closed") {
     const shown = (await readOptions(tx, group.id)).slice(0, Math.max(group.notice_shown, 0));
     if (!shown.some((option) => option.position === position)) {
-      await postRoomLine(tx, deps, row.group_id, `${row.id}:no-option:${key}`, ROOM_LINES.noSuchOption(position), { limited: true });
+      await postRoomLine(tx, deps, row.group_id, `${row.id}:no-option:${key}`, ROOM_LINES.noSuchOption(position), { answers: key, limited: true });
       return true;
     }
   }
   if (await choiceInFlight(tx, group.id)) {
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:in-flight:${key}`, ROOM_LINES.bookingPending(), { limited: true });
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:in-flight:${key}`, ROOM_LINES.bookingPending(), { answers: key, limited: true });
     return true;
   }
   await queueChoice(tx, row, group.id, key, { position });
@@ -197,7 +197,7 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
     // and cancels only when no event exists (design 6, as built).
     if (cancelled === "booking_stuck" && row.group_meeting_id) {
       if (!(await choiceInFlight(tx, row.group_meeting_id))) await queueChoice(tx, row, row.group_meeting_id, key, { mode: "cancel" });
-      else await postRoomLine(tx, deps, row.group_id, `${row.id}:in-flight:${key}`, ROOM_LINES.bookingPending(), { limited: true });
+      else await postRoomLine(tx, deps, row.group_id, `${row.id}:in-flight:${key}`, ROOM_LINES.bookingPending(), { answers: key, limited: true });
     }
     return cancelled ? "command" : null;
   }
@@ -207,7 +207,7 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
 
   // The organizer's call in a room whose meeting was detached re-attaches it (design 8).
   if (row.group_meeting_id && row.detached && callsAssistant(message.text, deps.names)) {
-    await reattachRoom(tx, deps, row, key, null);
+    await reattachRoom(tx, deps, row, key, null, key);
     return "command";
   }
   return null;
@@ -256,13 +256,13 @@ export function createRoomChoiceHandler(load: () => RoomChoiceDependencies = roo
         const row = await lockRoomRow(tx, groupId);
         const group = await readGroup(tx, groupMeetingId, { lock: true });
         if (row?.group_meeting_id === groupMeetingId && group && (group.state === "collecting" || group.state === "closed")) {
-          await cancelMeeting(tx, room, row, group);
+          await cancelMeeting(tx, room, row, group, key);
           return { cancelled: true };
         }
         return { cancelled: false };
       }
       if (settled !== "booked" && (await stillBound(tx, groupMeetingId, bindingId))) {
-        await postRoomLine(tx, deps.keys, groupId, `${bindingId}:choice:${key}`, ROOM_LINES.bookingPending(), { limited: true });
+        await postRoomLine(tx, deps.keys, groupId, `${bindingId}:choice:${key}`, ROOM_LINES.bookingPending(), { answers: key, limited: true });
       }
       return { cancelled: false, settled };
     }
@@ -293,7 +293,7 @@ export function createRoomChoiceHandler(load: () => RoomChoiceDependencies = roo
           : outcome.problem === "booking_in_progress" || outcome.problem === "calendar_uncertain"
             ? ROOM_LINES.bookingPending()
             : ROOM_LINES.bookingFailed();
-    await postRoomLine(tx, deps.keys, groupId, `${bindingId}:choice:${key}`, text, { limited: true });
+    await postRoomLine(tx, deps.keys, groupId, `${bindingId}:choice:${key}`, text, { answers: key, limited: true });
     return { booked: false, problem: outcome.problem };
   };
 }

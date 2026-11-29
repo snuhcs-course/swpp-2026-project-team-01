@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { LeaveAttempt, Messenger, Probe, SendAttempt, Ui } from "./delivery.ts";
+import type { LeaveAttempt, Messenger, Probe, SendAttempt, Ui, WindowScan } from "./delivery.ts";
 import { type DbMessage, type KakaoReader, logIdAfter, parseMessages, parseRooms, type Room } from "./kakao-db.ts";
-import { chatListName } from "./rooms.ts";
+import { RECENT_MESSAGES, type WindowMessage } from "./room-check.ts";
+import { chatListLabel, chatListName } from "./rooms.ts";
 
 // Test doubles for the Mac relay, shared by its unit tests and the integration
 // test (tests/integration/kakaotalk-mac-relay.test.ts). FakeKakao starts from the
@@ -109,21 +111,47 @@ export class FakeKakao implements KakaoReader {
     return this.#sorted(this.messages_.filter((message) => message.authorId === myUserId && logIdAfter(message.logId, afterLogId)));
   }
 
+  // Runs once after each read of a room's newest messages, as a message that
+  // arrives while the room check runs would.
+  afterRecentRead: (() => void) | null = null;
+
+  async recentMessages(chatId: string, limit: number) {
+    const all = this.messages_.filter((message) => message.chatId === chatId).sort((a, b) => (BigInt(a.logId) < BigInt(b.logId) ? -1 : 1));
+    const read = all.slice(-limit);
+    const after = this.afterRecentRead;
+    this.afterRecentRead = null;
+    after?.();
+    return read;
+  }
+
   #sorted(messages: DbMessage[]) {
     return [...messages].sort((a, b) => (BigInt(a.logId) < BigInt(b.logId) ? -1 : 1)).slice(0, 100);
   }
 }
 
 // The chat list and probe as the helper reports them; labels default to the rooms' names.
+//
+// For the room check, each row of the chat list opens a window that shows its
+// room's newest text messages, oldest first, the account's own with no sender
+// and a member's under their first name: what the helper is to read from a
+// real window once one is recorded (README, "Before the room check runs").
+// `shown` replaces what a room's window shows, as a window scrolled away from
+// the newest messages, or a hostile room's copy of another's, would.
 export class FakeUi implements Ui {
   labels: string[] | null;
-  probed: Probe = { kakaoRunning: true, kakaoVersion: "26.10.0", locked: false, trusted: true };
+  probed: Probe = { kakaoRunning: true, kakaoVersion: "26.10.0", locked: false, roomCheck: true, trusted: true };
   leaveStage: LeaveAttempt["stage"] = "pressed";
   // Leaves this room instead of the one named, as a stray window would.
   leaveInstead: string | null = null;
   // The helper could not read the chat list (a locked screen, a hidden window).
   unavailable = false;
   readonly left: string[] = [];
+  // What a room's window shows instead of its newest messages, by room ID.
+  readonly shown = new Map<string, WindowMessage[]>();
+  // The labels each scan looked for, and the posts and leaves in a scanned window.
+  readonly scanned: string[] = [];
+  readonly roomPosts: { readonly chatId: string; readonly text: string }[] = [];
+  readonly roomLeaves: string[] = [];
   readonly #kakao: FakeKakao;
 
   constructor(kakao: FakeKakao, labels: string[] | null = null) {
@@ -148,7 +176,66 @@ export class FakeUi implements Ui {
     }
     return { detail: this.leaveStage, stage: this.leaveStage };
   }
+
+  // The rooms whose chat-list row shows exactly this label, in the list's order.
+  async #rows(label: string) {
+    const users = await this.#kakao.users();
+    return this.#kakao.rooms_.filter((room) => chatListLabel(room, users) === label);
+  }
+
+  #window(room: Room): WindowMessage[] {
+    const replaced = this.shown.get(room.chatId);
+    if (replaced) return replaced;
+    return this.#kakao.messages_
+      .filter((message) => message.chatId === room.chatId && message.type === 1 && message.text.trim() !== "")
+      .sort((a, b) => (BigInt(a.logId) < BigInt(b.logId) ? -1 : 1))
+      .slice(-RECENT_MESSAGES)
+      .map((message) => ({
+        sender: message.authorId === this.#kakao.account ? null : (this.#kakao.users_.get(message.authorId)?.[0] ?? ""),
+        text: message.text,
+      }));
+  }
+
+  // Runs once after a scan, as a window that changes before the post would.
+  afterScan: (() => void) | null = null;
+
+  async scanRooms(label: string): Promise<WindowScan> {
+    this.scanned.push(label);
+    if (this.unavailable) return { detail: "chat list unavailable", status: "unavailable" };
+    if (!this.probed.roomCheck) return { detail: "chat window not recorded", status: "unrecorded" };
+    const windows = (await this.#rows(label)).map((room) => ({ digest: digestOf(this.#window(room)), messages: this.#window(room) }));
+    const after = this.afterScan;
+    this.afterScan = null;
+    after?.();
+    return { status: "scanned", windows };
+  }
+
+  // The scanned row again, if its window still shows what the scan read.
+  async #reopened(label: string, index: number, digest: string) {
+    const room = (await this.#rows(label))[index];
+    return room && digestOf(this.#window(room)) === digest ? room : null;
+  }
+
+  async postInRoom(label: string, index: number, digest: string, text: string): Promise<SendAttempt> {
+    if (!this.probed.roomCheck) return { detail: "chat window not recorded", status: "refused" };
+    const room = await this.#reopened(label, index, digest);
+    if (!room) return { detail: "window changed", status: "not_started" };
+    this.roomPosts.push({ chatId: room.chatId, text });
+    this.#kakao.add(room.chatId, this.#kakao.account, text);
+    return { status: "sent" };
+  }
+
+  async leaveInRoom(label: string, index: number, digest: string): Promise<LeaveAttempt> {
+    if (!this.probed.roomCheck) return { detail: "chat window not recorded", stage: "unrecorded" };
+    const room = await this.#reopened(label, index, digest);
+    if (!room) return { detail: "window changed", stage: "changed" };
+    this.roomLeaves.push(room.chatId);
+    this.#kakao.removeRoom(room.chatId);
+    return { detail: "pressed", stage: "pressed" };
+  }
 }
+
+const digestOf = (messages: readonly WindowMessage[]) => createHash("sha256").update(JSON.stringify(messages), "utf8").digest("hex");
 
 // kakaocli send: types into the first room whose name contains the given name, as
 // kakaocli does, unless `into` sends it somewhere else or `attempt` fails it.

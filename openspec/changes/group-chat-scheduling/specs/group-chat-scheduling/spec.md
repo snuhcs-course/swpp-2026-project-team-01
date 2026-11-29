@@ -260,7 +260,7 @@ A whole message `/kickout` from any member of any group SHALL make the account p
 - **THEN** the account stays in the room
 
 ### Requirement: Confirming the room before posting or leaving
-Before the Mac relay posts in or leaves a group whose name is missing or contained in another room's name, it SHALL open each chat-list row with that room's label in turn and act only in the window that shows the message being answered, with the same sender name and text. A post that answers no message SHALL need the window to show the room's three newest messages from the database, in order. When no window or more than one window matches, nothing SHALL be posted or left. The Mac relay's check after every send, and its check that only this room left the database after a leave, SHALL still apply.
+Before the Mac relay posts in or leaves a group whose name is missing or contained in another room's name, it SHALL open each chat-list row with that room's label in turn and act only in the window that shows the message being answered, with the same sender name and text, and, as the room's database holds them, the two messages before it and every message after it. A post that answers no message SHALL need the window to show the room's three newest messages from the database, in order. When no window or more than one window matches, nothing SHALL be posted or left. A leave in such a group SHALL need the message that asked for it. The Mac relay's check after every send, and its check that only this room left the database after a leave, SHALL still apply.
 
 #### Scenario: Untitled group
 - **WHEN** a member types `/kickout` in a group with no name of its own
@@ -269,6 +269,14 @@ Before the Mac relay posts in or leaves a group whose name is missing or contain
 #### Scenario: No window matches
 - **WHEN** no opened window shows the message being answered
 - **THEN** nothing is posted or left, and the outcome is reported as failed
+
+#### Scenario: Another room copies the message
+- **WHEN** another group with the same label ends with a copy of the `/kickout` being answered, from a member of the same name
+- **THEN** the relay leaves only the room whose window also shows the messages before that `/kickout` as its database holds them
+
+#### Scenario: Leave that fails
+- **WHEN** the leave of a bound room is reported failed
+- **THEN** the account stays in the room, the meeting's host is told in their linked conversation, and a member's next `/kickout` tries again
 
 ### Requirement: Room meetings switched on per deployment
 Everything this capability adds to a KakaoTalk group SHALL run only while the deployment switches room meetings on, and the switch SHALL be off by default. Switched off, a group message SHALL be handled as `kakaotalk-group-conversations` specifies, with no room command, no tool for the group conversation, no call's facts kept and no room line.
