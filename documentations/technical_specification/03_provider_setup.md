@@ -327,6 +327,7 @@ KakaoTalk is the transport of the proposed host KakaoTalk channel in the [`host-
   - `KAKAOTALK_GROUP_NAMES`: comma-separated names that call the assistant, with or without `@` in front. The default is `TimeRabbit,타임래빗`, the account's KakaoTalk name.
   - `KAKAOTALK_GROUP_DAILY_REPLIES` and `KAKAOTALK_GROUPS_DAILY_REPLIES`: calls answered per group and across groups in 24 hours, by default 30 and 300.
   - The relay's `config.json` takes `"groupMessages": false` to keep group text on the Mac.
+  - Membership events are on unless the relay's `config.json` sets `"groupEvents": false`, and each group message also says the room's member count and whether it is an open chat; the service keeps both on the group's row ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md#2-recognizing-the-organizer-and-the-host) task 2.3). The relay on the Mac mini sends neither until it is redeployed from a checkout with that change, so until then no room has a known member count.
 - **Terms.** Kakao's terms prohibit programs that use the service in ways Kakao has not authorized, and the account may be suspended (Q1). Hosts keep `/app` and email.
 
 Never sign the product's KakaoTalk account in, set the relay secrets, or send a KakaoTalk message from an agent session without the user's approval.

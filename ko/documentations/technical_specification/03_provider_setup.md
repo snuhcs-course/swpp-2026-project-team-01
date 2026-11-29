@@ -328,6 +328,7 @@ KakaoTalk은 [`host-kakaotalk-channel` 변경](../../openspec/changes/host-kakao
   - `KAKAOTALK_GROUP_NAMES`: 앞에 `@`가 있든 없든 어시스턴트를 부르는 이름을 쉼표로 구분한 목록입니다. 기본값은 `TimeRabbit,타임래빗`입니다.
   - `KAKAOTALK_GROUP_DAILY_REPLIES`와 `KAKAOTALK_GROUPS_DAILY_REPLIES`: 24시간 동안 그룹별, 그리고 전체 그룹에 걸쳐 답하는 호출 수이며 기본값은 30과 300입니다.
   - 릴레이의 `config.json`에 `"groupMessages": false`를 넣으면 그룹 텍스트를 Mac 안에만 둡니다.
+  - 멤버십 이벤트는 릴레이의 `config.json`에서 `"groupEvents": false`로 설정하지 않는 한 켜져 있으며, 각 그룹 메시지는 방의 멤버 수와 오픈채팅 여부도 함께 알린다. 서비스는 이 둘을 그룹의 행에 보관한다([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md#2-recognizing-the-organizer-and-the-host) 작업 2.3). Mac mini의 릴레이는 해당 변경이 포함된 체크아웃에서 다시 배포하기 전까지 둘 다 보내지 않으므로, 그때까지는 어떤 방도 멤버 수가 알려져 있지 않다.
 - **약관.** Kakao의 약관은 Kakao가 허용하지 않은 방식으로 서비스를 이용하는 프로그램을 금지하며, 계정이 정지될 수 있습니다(Q1). 호스트는 `/app`과 이메일을 계속 사용할 수 있습니다.
 
 에이전트 세션에서는 사용자의 승인 없이 제품의 KakaoTalk 계정에 로그인하거나, 릴레이 시크릿을 설정하거나, KakaoTalk 메시지를 보내지 마십시오.
