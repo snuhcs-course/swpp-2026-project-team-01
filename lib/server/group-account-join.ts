@@ -4,7 +4,7 @@ import { type ConfirmedSettings, SETUP_FIELD_SCHEMAS, type WeeklyWindow } from "
 import type { SlotPreview } from "../contracts/slot-preview";
 import { type ChannelLanguage, hostConversationLanguage, textLanguage } from "./channel-language";
 import { linkedMessagingTurn } from "./channel-selection";
-import { TRAVEL_MODE_TEXTS, weeklyHoursText, weekText } from "./channel-texts";
+import { weekText } from "./channel-texts";
 import { canonicalJson, CommandError } from "./commands";
 import type { Transaction } from "./database";
 import { emailSourceHash } from "./email-receipts";
@@ -226,6 +226,8 @@ async function joinedRequest(q: Transaction | GroupToolDependencies["db"], group
     join app.group_participants p on p.request_id = r.id
     join app.requester_host_profiles h on h.request_id = r.id
     where r.group_meeting_id = ${groupId} and h.host_account_id = ${me}
+      -- One who withdrew, or whose request expired, can answer again.
+      and (r.closed_at is null or r.state = 'booked')
   `;
   return row ?? null;
 }
@@ -378,6 +380,9 @@ async function confirmJoin(
       if (error.category === "request_closed") return { joined: false, problem: "The group meeting filled up or closed just now, so nothing was sent. Say so." };
       if (error.category === "stale_revision") return { joined: false, problem: "The host already answered this group meeting." };
       if (error.category === "rate_limited") return { joined: false, problem: "Too many requests were started just now; nothing was sent. Ask them to try again later." };
+      if (error.reason === "group_already_joined") {
+        return { joined: false, problem: "Their email address already joined this group meeting from the web, so nothing was sent again. Say so." };
+      }
       if (error.category === "forbidden") return { joined: false, problem: "This group meeting is not taking answers now; nothing was sent." };
     }
     throw error;

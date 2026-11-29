@@ -53,6 +53,19 @@ Soft preferences order the options, and the spreading rule ("Offered times sprea
 
 The host names an option from the notice, a time with a place or online, or asks for more. The host may name an option that not everyone can make when it is the best there is (D12); contacting those people is the host's own choice. Booking reads the host's conflict calendars again for that time; a time that no longer fits the host books nothing and the host is told. A time that fits becomes one booking of the group: one event in the host's booking destination at the chosen place, or with a Google Meet link when online, with each participant's confirmed email as an attendee and Google's invitations sent. Each participant request then closes as booked, which ends its grant and binding as today.
 
+## 7. Review fixes (2026-11-29)
+
+Two reviews of the pull request found the following, fixed on top of the account assistant session (#499).
+
+- **Migration.** The hand-dated migration sorted before migrations already on the shared project. It is regenerated with pg-delta after #499's (`20261129071800_group_meetings.sql`); apart from the new index below it is the same SQL.
+- **Account session.** #499 replaced per-request host conversations with one account session. The group tools are registered there as deferred tools (called through `eve__tool`), the account messenger fragment carries their rules in short form, and the host setup fragment lists their names and inputs under Deferred tools. A group participation is never an ordinary request: the account's state snapshot, sent-request list, sent-request access check, the start-request "continue the open one" lookup and the linked-sender match all leave it out.
+- **One participation per address.** `requests_group_email_idx` allows one open participant request per lower-cased contact address in a group, and the identify step refuses a second one (`group_already_joined`) under the group's row lock. A group is joined only with Google or from a host's own chat, so the address is a verified one. A Google return that hits it goes back to the shared link with a notice. A participant who withdrew can join again.
+- **Withdrawn participants.** A done participant counts only while their request is open or booked (`ACTIVE_PARTICIPANT`). One who withdrew, or whose request expired or was cancelled, takes no place, is named in no progress answer, is in no option and gets no invitation. After a group closes, done participants' requests expire in seven days like any request, so a host who chooses later than that books without them.
+- **Retried choice.** `CreatedEvent` now carries the event's start. A choice is reserved as `booking` in one transaction, the event is written with no transaction open, and the result is recorded in another. A rejected write returns the group to `closed`. An unknown result leaves it `booking`: naming the same option resumes it, and naming another reads the event by its ID first. If it exists, the option at the event's time is recorded as booked and the host is told it was already booked; if it is absent, the group returns to `closed` and the new option is booked.
+- **No lock while Google is called.** The close job finds the options before it locks the group row and locks it only to store them. A participant's confirmation reads their calendar while holding only their own request row, and locks the group afterwards. Its transaction stays open during that read, because the command framework runs a command in one transaction.
+- **KakaoTalk.** A group join's picture rows are sent on KakaoTalk as the week's open times and the question in text, not the setup review's link to /app, because the answer is given in the chat.
+- **Not done.** Revoking a finished participant's Calendar grant, which the review raised, is left out by the product owner's decision (2026-11-27).
+
 ## Open questions
 
 None. D11–D18 settled the questions of the earlier drafts.

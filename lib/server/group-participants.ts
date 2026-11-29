@@ -268,11 +268,21 @@ export function confirmGroupReviewCommand(deps: GroupReviewDependencies): Comman
     operation: "request.group.confirm",
     async run(tx, context) {
       if (context.actor.kind !== "requester_request" || context.actor.id !== context.resourceId) throw new CommandError("forbidden");
-      const { group, participant } = await lockAnswering(tx, context.resourceId);
-      if (participantStep(participant) !== "review") throw new CommandError("invalid_input");
-
-      const times = await listTimes(tx, deps, group, participant);
+      // The Calendar read runs before the group row is locked, so a slow
+      // Google answer holds only this participant's own request, never the
+      // other participants of the group. recordGroupAnswers locks the same
+      // request first, so the stated commitments cannot change in between.
+      const request = await lockOpenRequest(tx, context.resourceId);
+      assertIdentified(request);
+      const seen = await groupOfRequest(tx, context.resourceId);
+      const answering = seen ? await readParticipant(tx, context.resourceId) : null;
+      if (!seen || !answering) throw new CommandError("forbidden");
+      if (answering.done_at) throw new CommandError("forbidden", { reason: "group_participant_done" });
+      if (participantStep(answering) !== "review") throw new CommandError("invalid_input");
+      const times = await listTimes(tx, deps, seen, answering);
       if (fingerprintOf(times) !== context.input.fingerprint) throw new CommandError("stale_revision", { reason: "group_review_changed" });
+
+      const { group, participant } = await lockAnswering(tx, context.resourceId);
       if ((await doneCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
 
       for (const time of times) {

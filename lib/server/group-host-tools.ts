@@ -172,14 +172,16 @@ export async function chooseGroupOptionForTool(deps: GroupToolDependencies, call
   if (group.state === "closed" && !shown.some((option) => option.position === input.position)) return { booked: false, problem: "no_such_option" };
 
   const language = await hostConversationLanguage(deps.db, actor.id);
-  const outcome = await deps.db.begin(async (tx) => chooseGroupOption(tx, deps.close(), (await readGroup(tx, group.id, { lock: true }))!, input.position));
+  const outcome = await chooseGroupOption(deps.close(), group.id, input.position);
   return outcome.booked
     ? {
         already: outcome.already,
         attendees: outcome.attendees,
         booked: true,
         option: optionLine(outcome.option, group.timezone, language),
-        message: "Booked as one event in your booking calendar. Google emails each participant the invitation.",
+        message: outcome.already
+          ? "This is the option that is booked; nothing changed now. If the host named another one, say that this one was already booked."
+          : "Booked as one event in your booking calendar. Google emails each participant the invitation.",
       }
     : { booked: false, problem: outcome.problem };
 }

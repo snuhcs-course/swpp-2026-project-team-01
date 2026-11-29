@@ -207,6 +207,48 @@ describe("link, reply and a notice the service starts", () => {
     expect(review?.text).toBe("Next week's open times: Mon 10-12.\n\nKakaoTalk can't show the picture, so check the open times and confirm them on the web: http://localhost:3000/app");
   });
 
+  it("sends a group join's open times as text with its question, not a link to /app", async () => {
+    const host = await linkedHost();
+    await relay.replied((await relay.claim())!);
+    const question = "This is your group meeting with Dana. Shall I send it like this, as you've set things up?";
+    const preview = {
+      days: (["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const).map((weekday, i) => ({
+        date: `2026-12-${String(7 + i).padStart(2, "0")}`,
+        open: i === 1 ? [{ end: "17:00", start: "13:00" }] : [],
+        weekday,
+      })),
+      durationMinutes: 60,
+      grid: { end: "20:00", start: "10:00" },
+      group: true as const,
+      meetingMode: "in_person" as const,
+      place: "Seongsu",
+      reviewRef: "abcdef012345",
+      timezone: "Asia/Seoul",
+      travelMode: "transit" as const,
+      weekStart: "2026-12-07",
+    };
+    await db.begin((tx) =>
+      recordOutbound(tx, {
+        bindingId: host.bindingId,
+        dedupeKey: `group-join:${randomUUID()}:0`,
+        hostAccountId: host.hostAccountId,
+        image: { language: "en", preview, summary: question },
+        kind: "image",
+        recipient: { address: host.roomId, spaceId: host.roomId },
+        recipientHash: relay.hash(host.roomId),
+        reviewHash: "b".repeat(64),
+        tokenKey: testTokenKey,
+      }),
+    );
+    await prepare(host.roomId);
+    relay.posted.add(host.roomId);
+    const text = (await relay.claim())?.text ?? "";
+    expect(text.startsWith("Dec 7–13: Tue ")).toBe(true);
+    expect(text.endsWith(`\n\n${question}`)).toBe(true);
+    expect(text).not.toContain("/app");
+    expect(text).not.toContain("on the web");
+  });
+
   it("ends a Telegram binding when the host links KakaoTalk, suppressing what it still had queued", async () => {
     const { hostAccountId } = await hostWithUser(db);
     const chatId = String(newTelegramUser());

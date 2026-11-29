@@ -209,11 +209,17 @@ export function startGroupParticipantCommand(options: {
 // ---------------------------------------------------------------------------
 // Progress and closing
 
+// A done participant still counts while their request is open, or once the
+// group's booking closed it as booked. One who withdrew, or whose request
+// expired or was cancelled, no longer takes a seat, is in no option and gets
+// no invitation.
+export const ACTIVE_PARTICIPANT = "p.done_at is not null and (r.closed_at is null or r.state = 'booked')";
+
 export async function doneCount(q: Queryable, groupId: string) {
   const [row] = await q<{ count: number }[]>`
     select count(*)::int as count from app.group_participants p
     join app.requests r on r.id = p.request_id
-    where r.group_meeting_id = ${groupId} and p.done_at is not null
+    where r.group_meeting_id = ${groupId} and ${q.unsafe(ACTIVE_PARTICIPANT)}
   `;
   return row?.count ?? 0;
 }
@@ -235,7 +241,7 @@ export async function readGroupProgress(q: Queryable, hostAccountId: string): Pr
     select g.id, g.purpose, g.state, g.participant_limit,
            (select array_agg(r.requester_name order by p.done_at) from app.requests r
             join app.group_participants p on p.request_id = r.id
-            where r.group_meeting_id = g.id and p.done_at is not null) as done_names
+            where r.group_meeting_id = g.id and ${q.unsafe(ACTIVE_PARTICIPANT)}) as done_names
     from app.group_meetings g
     where g.host_account_id = ${hostAccountId} and g.state in ('collecting', 'closed', 'booking')
     order by g.created_at desc

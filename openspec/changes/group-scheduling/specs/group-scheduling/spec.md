@@ -16,7 +16,7 @@ A set-up host SHALL be able to create a group meeting in words, only from their 
 - **THEN** nothing is created and the reply says group meetings start in the linked messenger
 
 ### Requirement: Shared link admits participants until full
-Opening an open group link SHALL start that person's own participant request in the group, holding the group's terms, and SHALL continue a returning person's own request. The group SHALL count only participants who are done. When the count reaches the set number, or the host closes the group, the link SHALL show that the meeting is closed and SHALL start nothing; a participant still in progress SHALL be told the meeting is full and SHALL NOT be counted. The link SHALL have no expiry of its own and SHALL stay open until it is full or the host closes it, and its participant requests SHALL NOT expire while it is open.
+Opening an open group link SHALL start that person's own participant request in the group, holding the group's terms, and SHALL continue a returning person's own request. The group SHALL count only participants who are done and whose request is still open or booked: one who withdraws, or whose request expires or is cancelled, SHALL give up their place, SHALL be in no option and SHALL get no invitation. An address SHALL hold at most one open participation in a group: the same Google account joining again SHALL be returned to the shared link and told it has already joined, and SHALL take no second place. When the count reaches the set number, or the host closes the group, the link SHALL show that the meeting is closed and SHALL start nothing; a participant still in progress SHALL be told the meeting is full and SHALL NOT be counted. The link SHALL have no expiry of its own and SHALL stay open until it is full or the host closes it, and its participant requests SHALL NOT expire while it is open.
 
 #### Scenario: Last place filled
 - **WHEN** the fourth of four participants finishes
@@ -25,6 +25,14 @@ Opening an open group link SHALL start that person's own participant request in 
 #### Scenario: Someone opens and leaves
 - **WHEN** a person opens the link and never finishes
 - **THEN** they take no place and the group can still fill
+
+#### Scenario: Same account in another tab
+- **WHEN** a done participant opens the link in another tab and continues with the same Google account
+- **THEN** no second participation is made, and the link says the account has already joined
+
+#### Scenario: Done participant withdraws
+- **WHEN** one of two done participants withdraws before the host closes the group
+- **THEN** the host's progress shows one done, the options are found without them and the booked event does not invite them
 
 #### Scenario: Group still open after weeks
 - **WHEN** two of four participants are done, ten days pass and the host has not closed the group
@@ -57,11 +65,15 @@ A participant request SHALL proceed in this order: Google identity and Calendar;
 - **THEN** 신촌 is stored as their usual place and public transit as their travel mode
 
 ### Requirement: A host joins another host's group from their own chat
-A host with saved settings who sends another host's group link in their linked messenger SHALL be asked nothing their settings answer. The service SHALL send their open times within the group's date range, from their meeting hours and conflict calendars, as a picture with one question whether that is right, naming their usual place, travel mode, hours and calendars. A correction in words SHALL send a new picture. Only a yes to the picture last sent SHALL make them a done participant, with everything in the range outside those open times stored as times they cannot meet. Their own group link, a full or closed group, or a second answer SHALL change nothing.
+A host with saved settings who sends another host's group link in their linked messenger SHALL be asked nothing their settings answer. The service SHALL send their open times within the group's date range, from their meeting hours and conflict calendars, as a picture with one question whether that is right, naming their usual place, travel mode, hours and calendars. A correction in words SHALL send a new picture. Only a yes to the picture last sent SHALL make them a done participant, with everything in the range outside those open times stored as times they cannot meet. Their own group link, a full or closed group, or a second answer SHALL change nothing. On a channel that cannot carry pictures (KakaoTalk), the open times and the question SHALL be sent as text in the same chat, with no link to the web.
 
 #### Scenario: Link sent in the host's chat
 - **WHEN** a host whose meeting hours are weekdays 13:00–19:00 sends a group link in their linked iMessage
 - **THEN** nothing is asked first, and they get a picture of their open times in the group's dates with "… 님과의 그룹 미팅이군요. 원래 정해두신 대로 이렇게 전달하면 될까요? 캘린더에 없는 고정 일정이 있으면 알려 주세요."
+
+#### Scenario: Link sent in KakaoTalk
+- **WHEN** a host sends a group link in their linked KakaoTalk
+- **THEN** they get the week's open times and the same question as text, and no link to /app
 
 #### Scenario: Fixed commitment added
 - **WHEN** they answer "목요일 5시부터는 과외 있어"
@@ -117,7 +129,7 @@ The host SHALL be able to close an open group in words from the linked conversat
 - **THEN** the group closes and the host gets the options for themselves and those two
 
 ### Requirement: Host's choice books one group event
-The host SHALL choose by naming one of the options offered, including one that does not fit every participant. The service SHALL read the host's conflict calendars again for that option; an option that no longer fits the host SHALL book nothing and the host SHALL be told. Participant calendars SHALL NOT be read again. An option that fits SHALL be booked once as one event in the host's booking destination, at the chosen place or with a Google Meet link when online, with every done participant's email as an attendee, and Google's invitation SHALL be sent to them. Every participant request of the group SHALL then close as booked.
+The host SHALL choose by naming one of the options offered, including one that does not fit every participant. The service SHALL read the host's conflict calendars again for that option; an option that no longer fits the host SHALL book nothing and the host SHALL be told. Participant calendars SHALL NOT be read again. An option that fits SHALL be booked once as one event in the host's booking destination, at the chosen place or with a Google Meet link when online, with every done participant's email as an attendee, and Google's invitation SHALL be sent to them. Every counted participant request of the group SHALL then close as booked. No database lock SHALL be held while Google is called. When a write's result is unknown, the choice SHALL stay as being booked and naming the same option SHALL resume it; naming another option SHALL first ask the calendar whether the earlier event exists, and what is recorded as booked SHALL be the option whose time the event holds.
 
 #### Scenario: Host picks the second option
 - **WHEN** the host writes "두 번째로 해줘" and it still fits the host
@@ -130,6 +142,14 @@ The host SHALL choose by naming one of the options offered, including one that d
 #### Scenario: Host picks an option one participant cannot make
 - **WHEN** no option fits everyone and the host picks one that fits three of four participants
 - **THEN** the event is booked with all four as attendees
+
+#### Scenario: Earlier write landed after all
+- **WHEN** the write for option 1 got no answer, its event exists, and the host then names option 2
+- **THEN** option 1 is recorded and reported as booked, no second event is made, and the host is told option 1 was already booked
+
+#### Scenario: Earlier write never happened
+- **WHEN** the write for option 1 got no answer, no event exists, and the host then names option 2
+- **THEN** option 2 is booked as one event
 
 #### Scenario: Time became busy for the host
 - **WHEN** the host's calendar became busy at the chosen time

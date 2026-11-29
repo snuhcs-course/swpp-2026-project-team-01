@@ -262,6 +262,20 @@ export function weeklyHoursText(windows: readonly WeeklyWindow[], language: Chan
 }
 
 // The meeting the slots are for: "대면 30분, 역삼동 근처, 대중교통", "30 min, in person, …, by transit".
+// A group join's picture as text, for a channel that cannot carry pictures
+// (KakaoTalk): the week and its open times, then the one line that goes under
+// the picture. The answer is given in the chat, so no web link is added. The
+// earlier pictures of a range of several weeks carry only "1/2 · week".
+export function groupSlotText(preview: SlotPreview, summary: string | null, language: ChannelLanguage) {
+  const week = weekText(preview.weekStart, language);
+  const open = hasOpenTime(preview)
+    ? `${week}: ${openSummary(preview, language)}`
+    : language === "ko"
+      ? `${week}: 비어 있는 시간이 없어요`
+      : `${week}: no open time`;
+  return summary && !/^\d+\/\d+ · /.test(summary) ? `${open}\n\n${summary}` : open;
+}
+
 function meetingDetails(preview: SlotPreview, language: ChannelLanguage) {
   const mode = MEETING_MODE_TEXTS[language][preview.meetingMode];
   const travel = preview.travelMode ? TRAVEL_MODE_TEXTS[language][preview.travelMode] : null;

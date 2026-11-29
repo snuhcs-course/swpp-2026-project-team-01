@@ -24,6 +24,7 @@
 - [x] 4.2 Find points between participants' places with Google Geocoding and Places. Verify unit tests with a stubbed lookup and a failed lookup.
 - [ ] 4.3 Send the host's close notice and answer requests for more times. Verify integration tests through the messenger stand-in.
 - [ ] 4.4 Book the chosen option as one event at its place or with Google Meet, with every participant as an attendee, rechecking only the host's calendars, and close the participant requests. Verify integration tests for a fitting time, a time one participant cannot make, a host-busy time and a repeated choice.
+- [x] 4.5 Review fixes (design 7): regenerate the migration after #499's, register the group tools in the account session as deferred tools, leave group participations out of the account's sent-request reads, allow one open participation per address, leave withdrawn participants out of counts, options and invitations, record a retried choice from what the calendar holds, call Google with no group lock held, and send a KakaoTalk join as text. Verified by `group-meetings.test.ts` (5), `kakaotalk-relay.test.ts`, pgTAP `group_meetings.test.sql` (14) and unit tests.
 
 ## 5. Documents
 

@@ -14,8 +14,10 @@ import {
   moreGroupOptionsForTool,
 } from "../../lib/server/group-host-tools";
 import { joinGroupForTool } from "../../lib/server/group-account-join";
-import { GROUP_CLOSE_JOB, readGroup } from "../../lib/server/group-meetings";
-import { startRequestForTool } from "../../lib/server/host-sent-requests";
+import { doneCount, GROUP_CLOSE_JOB, readGroup } from "../../lib/server/group-meetings";
+import { eventIdFor } from "../../lib/server/calendar-events";
+import { openHostCalendar } from "../../lib/server/google-calendar";
+import { listSentRequests, startRequestForTool } from "../../lib/server/host-sent-requests";
 import { outboxSealContext } from "../../lib/server/imessage-outbox";
 import { openToken } from "../../lib/server/token-encryption";
 import { assignHandle } from "../../lib/server/handles";
@@ -487,6 +489,34 @@ async function joinWithGoogle(token: string, person: Person, nonce = randomUUID(
   return { bookingId, calendarIds: ids, email, person, refreshToken, requestId: row!.id };
 }
 
+// The same person opens the link in another tab and comes back from Google
+// with the same account; returns where the return sends them.
+async function joinAgain(token: string, joined: Joined) {
+  const started = await startGroup(token, randomUUID());
+  expect(started.status).toBe(201);
+  const { bookingId } = (await started.json()) as { bookingId: string };
+  google.setConsent({
+    decision: "approve",
+    identity: { email: joined.email.toUpperCase(), email_verified: true, name: joined.person.name, sub: `sub-${randomUUID()}` },
+    refreshToken: joined.refreshToken,
+    scopes: ALL_SCOPES,
+  });
+  const consentStart = await createGoogleStartHandler(() => googleDeps)(
+    new Request(`${ORIGIN}/connections/google/start`, {
+      body: new URLSearchParams({ bookingId, language: "ko", purpose: "request", timezone: "Asia/Seoul" }),
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: ORIGIN, "x-forwarded-for": sourceAddress() },
+      method: "POST",
+    }),
+  );
+  const cookie = (consentStart.headers.get("set-cookie") ?? "").split(";")[0]!;
+  const screen = await fetch(consentStart.headers.get("location")!, { redirect: "manual" });
+  const back = await createGoogleCallbackHandler(() => googleDeps)(
+    new Request(screen.headers.get("location")!, { headers: { cookie, "x-forwarded-for": sourceAddress() } }),
+  );
+  expect(back.status).toBe(303);
+  return back.headers.get("location");
+}
+
 async function chooseCalendars(joined: Joined) {
   const listed = await call(createRequesterCalendarsHandler(() => guest), { bookingId: joined.bookingId }, "/calendars");
   expect(listed.status).toBe(200);
@@ -846,6 +876,8 @@ describe("a five-person group meeting over the web and the host's messenger", ()
     const progress = await groupProgressForTool(toolDeps(), await hostSays(host, "몇 명 했어?"));
     expect(JSON.stringify(progress)).toContain("한지수");
     expect(await listHostRequests(db, host.hostAccountId)).toEqual([]);
+    // For the joiner it is no sent request either: none of the sent actions apply to a group.
+    expect(await listSentRequests(db, joiner.hostAccountId, null)).toEqual([]);
 
     // A web participant fills the group; the options fit both.
     const web = await joinWithGoogle(new URL(link).pathname.split("/").at(-1)!, PEOPLE[0]!);
@@ -865,5 +897,116 @@ describe("a five-person group meeting over the web and the host's messenger", ()
       expect(option.start.getTime() < Date.parse(at(0, "16:00")) && option.end.getTime() > Date.parse(at(0, "14:00"))).toBe(false);
       expect(option.start.getTime()).toBeLessThan(Date.parse(`${day(4)}T00:00:00+09:00`));
     }
+  });
+
+  // A group of three with two done, one of whom then withdraws; closed early
+  // with its options found.
+  async function closedGroupAfterAWithdrawal() {
+    const host = await linkedHost();
+    const created = await createGroupForTool(toolDeps(), await hostSays(host, "3명 회의 잡아줘"), {
+      durationMinutes: 60,
+      participants: 3,
+      purpose: "회의",
+      rangeEnd: day(4),
+      rangeStart: day(0),
+    });
+    const { groupId, link } = created;
+    if (!groupId || !link) throw new Error("not created");
+    const token = new URL(link).pathname.split("/").at(-1)!;
+    const done = async (person: Person) => {
+      const joined = await joinWithGoogle(token, person);
+      await chooseCalendars(joined);
+      await answer(joined);
+      expect((await confirm(joined.bookingId, (await review(joined.bookingId)).fingerprint)).status).toBe(200);
+      return joined;
+    };
+    const stays = await done(PEOPLE[3]!);
+    const leaves = await done(PEOPLE[0]!);
+    return { groupId, host, leaves, stays, token };
+  }
+
+  const hostFixture = (host: { email: string }, extra: Record<string, unknown> = {}) => ({
+    calendars: [{ accessRole: "owner", conferenceSolutionTypes: ["hangoutsMeet"], id: host.email, primary: true, summary: "Work" }],
+    events: { [host.email]: HOST_EVENTS.map((ev) => fakeEvent(ev, host.email)) },
+    ...extra,
+  });
+
+  it("takes one answer per address, leaves a withdrawn participant out, and books another option once the first write is known to be absent", async () => {
+    const { groupId, host, leaves, stays, token } = await closedGroupAfterAWithdrawal();
+
+    // The same Google account in another tab takes no second seat, whatever the address's case.
+    expect(await joinAgain(token, stays)).toBe(`${ORIGIN}/g/${token}?google=joined`);
+    const seats = await db<{ state: string }[]>`select state from app.requests where group_meeting_id = ${groupId} and lower(contact_email) = ${stays.email.toLowerCase()}`;
+    expect(seats).toHaveLength(1);
+
+    // A done participant who withdraws no longer counts, is named nowhere and is in no option.
+    expect(await doneCount(db, groupId)).toBe(2);
+    const [{ revision }] = await db<{ revision: number }[]>`select revision from app.requests where id = ${leaves.requestId}`;
+    const withdrawn = await call(createRequesterCommandHandler(() => guest), { bookingId: leaves.bookingId }, "/commands", {
+      body: { expectedRevision: revision, input: {}, operation: "request.withdraw", retryKey: randomUUID() },
+    });
+    expect(withdrawn.status).toBe(200);
+    expect(await doneCount(db, groupId)).toBe(1);
+    const progress = await groupProgressForTool(toolDeps(), await hostSays(host, "몇 명 했어?"));
+    expect(progress).toMatchObject({ groups: [{ done: 1, doneNames: [stays.person.name] }] });
+
+    expect(await closeGroupForTool(toolDeps(), await hostSays(host, "이제 마감해줘"), {})).toMatchObject({ closed: true });
+    const job = (await jobFor(db, GROUP_CLOSE_JOB, `group:${groupId}`))!;
+    expect(await runJob(db, job.id, createGroupCloseHandler(() => closeDeps()))).toBe("completed");
+    const options = await readOptions(db, groupId);
+    expect(options.length).toBeGreaterThan(1);
+    expect(options.every((option) => option.missing.length === 0)).toBe(true);
+    const notices = (await im.outbox({ hostAccountId: host.hostAccountId, kind: "notice" })).filter((row) => row.state !== "cancelled");
+    expect(textOf((await im.send(notices.at(-1)!.id)).sent).join("\n")).toContain("1명이 답했어요");
+
+    // Google never answers and nothing is created: the choice stays as being booked.
+    google.setFixture(host.refreshToken!, hostFixture(host, { insertBehavior: { [host.email]: "lost_before_create" } }));
+    expect(await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 })).toMatchObject({ booked: false, problem: "calendar_uncertain" });
+    expect(await readGroup(db, groupId)).toMatchObject({ chosen_position: 1, state: "booking" });
+    expect(google.createdEvents(host.email)).toHaveLength(0);
+
+    // Naming another option asks the calendar first; the first event is absent, so the second is booked.
+    google.setFixture(host.refreshToken!, hostFixture(host));
+    const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "아니 2번으로 해줘"), { position: 2 });
+    expect(choice).toMatchObject({ already: false, attendees: 1, booked: true });
+    expect(await readGroup(db, groupId)).toMatchObject({ chosen_position: 2, state: "booked" });
+    const events = google.createdEvents(host.email);
+    expect(events).toHaveLength(1);
+    const event = events[0]! as FakeEvent & { attendees: { email: string }[] };
+    expect(Date.parse(event.start.dateTime!)).toBe(options[1]!.start.getTime());
+    // The one who withdrew gets no invitation and stays withdrawn.
+    expect(event.attendees.map((attendee) => attendee.email)).toEqual([stays.email]);
+    const states = await db<{ id: string; state: string }[]>`select id, state from app.requests where id in ${db([stays.requestId, leaves.requestId])}`;
+    expect(Object.fromEntries(states.map((row) => [row.id, row.state]))).toEqual({ [leaves.requestId]: "withdrawn", [stays.requestId]: "booked" });
+  });
+
+  it("records the option the calendar holds when the first write landed after all", async () => {
+    const { groupId, host } = await closedGroupAfterAWithdrawal();
+    expect(await closeGroupForTool(toolDeps(), await hostSays(host, "이제 마감해줘"), {})).toMatchObject({ closed: true });
+    const job = (await jobFor(db, GROUP_CLOSE_JOB, `group:${groupId}`))!;
+    expect(await runJob(db, job.id, createGroupCloseHandler(() => closeDeps()))).toBe("completed");
+    const options = await readOptions(db, groupId);
+    expect(options.length).toBeGreaterThan(1);
+
+    google.setFixture(host.refreshToken!, hostFixture(host, { insertBehavior: { [host.email]: "lost_before_create" } }));
+    expect(await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 })).toMatchObject({ booked: false, problem: "calendar_uncertain" });
+
+    // The first write reached Google after all: its event is there, at option 1's time.
+    google.setFixture(host.refreshToken!, hostFixture(host));
+    const calendar = await openHostCalendar({ config: fakeGoogleConfig(google), db, tokenKeys: [testTokenKey, calendarKey] }, host.hostAccountId);
+    const landed = await calendar.insertEvent(host.email, {
+      end: { dateTime: options[0]!.end.toISOString() },
+      id: eventIdFor(groupId),
+      start: { dateTime: options[0]!.start.toISOString() },
+      summary: "회의",
+    });
+    expect(landed.outcome).toBe("created");
+
+    // The host names option 2: what is recorded is what the calendar holds, option 1.
+    const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "2번으로 해줘"), { position: 2 });
+    expect(choice).toMatchObject({ already: true, booked: true });
+    expect((choice as { option: string }).option.startsWith("1. ")).toBe(true);
+    expect(await readGroup(db, groupId)).toMatchObject({ chosen_position: 1, state: "booked" });
+    expect(google.createdEvents(host.email)).toHaveLength(1);
   });
 });
