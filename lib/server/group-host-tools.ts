@@ -182,7 +182,9 @@ export async function moreGroupOptionsForTool(deps: GroupToolDependencies, call:
   if (named.kind === "none") return { options: [], problem: "no_closed_group" };
   const { group } = named;
   const language = await hostConversationLanguage(deps.db, actor.id);
-  const more = await deps.db.begin(async (tx) => showMoreOptions(tx, (await readGroup(tx, group.id, { lock: true }))!));
+  const keys = deps.close().tokenKeys;
+  // A room meeting's live room gets the same new options (group-chat-scheduling design 6).
+  const more = await deps.db.begin(async (tx) => showMoreOptions(tx, (await readGroup(tx, group.id, { lock: true }))!, { tokenKey: keys[0]!, tokenKeys: keys }));
   return {
     options: more.options.map((option) => optionLine(option, group.timezone, language)),
     ref: groupRef(group.id),

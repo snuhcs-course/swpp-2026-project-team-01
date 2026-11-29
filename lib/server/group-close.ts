@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ConfirmedSettings } from "../contracts/setup";
 import { buildEventPayload, eventIdFor } from "./calendar-events";
 import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
-import { locale, PAINTED_NAME } from "./channel-texts";
+import { locale, PAINTED_NAME, ROOM_LINES, type RoomOption, roomTimeText } from "./channel-texts";
 import { database, type Database, type Transaction } from "./database";
 import { type BusyInterval, evaluateFeasibility, legQueryKey, normalizeBusy, travelQueries } from "./feasibility";
 import {
@@ -14,13 +14,14 @@ import {
   type HostCalendar,
   openHostCalendar,
 } from "./google-calendar";
-import { ACTIVE_PARTICIPANT, doneCount, type GroupRow, readGroup } from "./group-meetings";
+import { ACTIVE_PARTICIPANT, doneCount, type GroupRow, groupUrl, openGroupToken, readGroup } from "./group-meetings";
 import { findGroupOptions, type GroupOption, type GroupSearch, OPTIONS_SHOWN, type PlaceRef } from "./group-options";
 import { groupRange } from "./group-participants";
 import { hostPlaces, hostRulesOf } from "./evaluation";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
 import { recordOutbound } from "./imessage-outbox";
 import { type JobHandler, publishJob } from "./jobs";
+import { endRoomBinding, postRoomLine, type RoomPostKeys, roomBindingOf } from "./kakaotalk-room-posts";
 import { placeBetween, type PlaceLookupConfig, placeLookupConfigFromEnvironment } from "./place-lookup";
 import { closeRequest, GROUP_LAPSE_JOB } from "./request-lifecycle";
 import { requestRef } from "./request-ref";
@@ -39,6 +40,14 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 // repeated choice cannot make a second event (groupEventId). A closed group
 // whose done participants all left ends as cancelled with one notice to the
 // host (the group_lapse job, group-scheduling-follow-ups design 4).
+//
+// A meeting started from a KakaoTalk group (group-chat-scheduling design 5
+// and 6) also tells its room, while the room's binding is live: the same
+// options with the same numbers when it closes and when the host asks for more
+// (only there for a host with no linked conversation), with how many of the
+// done participants can make each from three done up and never who cannot;
+// and one confirmation when it is booked, whoever chose. Booking, and the
+// lapse of a closed meeting, end the binding.
 
 export type GroupCloseDependencies = {
   readonly db: Database;
@@ -47,12 +56,15 @@ export type GroupCloseDependencies = {
   readonly routes: RoutesConfig;
   readonly places: PlaceLookupConfig;
   readonly now?: () => number;
+  // The canonical origin a room's confirmation links its calendar file on.
+  readonly origin?: string;
 };
 
 export function groupCloseDependenciesFromEnvironment(): GroupCloseDependencies {
   return {
     calendar: googleCalendarConfigFromEnvironment(),
     db: database(),
+    origin: appOrigin(),
     places: placeLookupConfigFromEnvironment(),
     routes: routesConfigFromEnvironment(),
     tokenKeys: [tokenKeyFromEnvironment()],
@@ -298,7 +310,52 @@ async function lapseGroup(tx: Transaction, deps: GroupCloseDependencies, group: 
   await tx`update app.group_meetings set state = 'cancelled', updated_at = now() where id = ${group.id}`;
   const language = await hostConversationLanguage(tx, group.host_account_id);
   await sendHostMessage(tx, deps, group, lapseNoticeText(group, language), `group-lapse:${group.id}`);
+  // A room meeting that ends this way frees its room.
+  const binding = await endRoomBinding(tx, group.id);
+  if (binding && !binding.detached) await postRoomLine(tx, roomKeys(deps), binding.group_id, `${binding.id}:lapsed`, ROOM_LINES.meetingLapsed(group.purpose));
   return true;
+}
+
+// The canonical origin, as the outbox reads it, for a link in a room line.
+function appOrigin() {
+  return process.env.APP_ORIGIN?.trim() || "https://findmeatime.com";
+}
+
+function roomKeys(deps: Pick<GroupCloseDependencies, "tokenKeys">): RoomPostKeys {
+  return { tokenKey: deps.tokenKeys[0]!, tokenKeys: deps.tokenKeys };
+}
+
+// The options as the room reads them: the time in the meeting's zone, the
+// place or online, and how many of the done participants can make each.
+export function roomOptions(group: Pick<GroupRow, "timezone">, options: readonly StoredOption[], done: number): RoomOption[] {
+  return options.map((option) => ({
+    canMake: done - option.missing.length,
+    online: option.mode === "online",
+    place: option.place,
+    position: option.position,
+    when: roomTimeText(option.start, option.end, group.timezone),
+  }));
+}
+
+// Posts options of a room meeting to its room, while its binding is live: the
+// ones from position from to to (inclusive), once per range. Whether it posted.
+// A call that asks again names its own key and input, so its post replaces
+// the model's reply (kakaotalk-room-posts.ts).
+export async function postRoomOptions(
+  tx: Transaction,
+  keys: RoomPostKeys,
+  group: GroupRow,
+  from: number,
+  to: number,
+  options: { readonly key?: string; readonly inputId?: string | null } = {},
+) {
+  const binding = await roomBindingOf(tx, group.id);
+  if (!binding || binding.detached) return false;
+  const stored = await readOptions(tx, group.id);
+  const shown = stored.filter((option) => option.position >= from && option.position <= to);
+  const done = await doneCount(tx, group.id);
+  const text = ROOM_LINES.options(group.purpose, roomOptions(group, shown, done), done, stored.length > to);
+  return postRoomLine(tx, keys, binding.group_id, options.key ?? `${binding.id}:options:${from}-${to}`, text, { inputId: options.inputId ?? null });
 }
 
 // The group_lapse job, published whenever a done participant leaves a group.
@@ -345,7 +402,10 @@ export function createGroupCloseHandler(load: () => GroupCloseDependencies = gro
     const participants = await doneParticipants(tx, group.id);
     const painted = participants.length - invitees(participants).length;
     const language = await hostConversationLanguage(tx, group.host_account_id);
-    return { sent: await sendHostMessage(tx, deps, group, closeNoticeText(group, participants.length, stored, language, painted), `group-close:${group.id}`) };
+    const sent = await sendHostMessage(tx, deps, group, closeNoticeText(group, participants.length, stored, language, painted), `group-close:${group.id}`);
+    // The room gets the same numbered options (group-chat-scheduling design 6).
+    const room = await postRoomOptions(tx, roomKeys(deps), group, 1, Math.min(OPTIONS_SHOWN, stored.length));
+    return { room, sent };
   };
 }
 
@@ -353,11 +413,14 @@ export function createGroupCloseHandler(load: () => GroupCloseDependencies = gro
 // More options, and the host's choice
 
 // The next OPTIONS_SHOWN options after those shown, for the host's request in
-// words; it remembers how far the host has seen.
-export async function showMoreOptions(tx: Transaction, group: GroupRow) {
+// words or the organizer's in the room; it remembers how far the host has
+// seen. With room keys, a room meeting's live room gets them too, continuing
+// the numbering (group-chat-scheduling design 6).
+export async function showMoreOptions(tx: Transaction, group: GroupRow, room?: RoomPostKeys) {
   const options = await readOptions(tx, group.id);
   const next = options.slice(group.notice_shown, group.notice_shown + OPTIONS_SHOWN);
   await tx`update app.group_meetings set notice_shown = ${group.notice_shown + next.length}, updated_at = now() where id = ${group.id}`;
+  if (room && next.length > 0) await postRoomOptions(tx, room, group, next[0]!.position, next.at(-1)!.position);
   return { options: next, remaining: Math.max(0, options.length - group.notice_shown - next.length) };
 }
 
@@ -536,7 +599,14 @@ export async function releaseChoice(tx: Transaction, groupId: string, attempt: s
 // whatever was named now, even when the reservation that wrote it was undone
 // meanwhile. Every other result changes only the caller's own reservation
 // (attempt); a caller whose reservation is gone changes nothing.
-async function recordChoice(tx: Transaction, groupId: string, position: number, attempt: string | null, written: Written): Promise<ChoiceOutcome> {
+async function recordChoice(
+  tx: Transaction,
+  deps: Pick<GroupCloseDependencies, "origin" | "tokenKeys">,
+  groupId: string,
+  position: number,
+  attempt: string | null,
+  written: Written,
+): Promise<ChoiceOutcome> {
   const group = await readGroup(tx, groupId, { lock: true });
   if (!group) return { booked: false, problem: "not_closed" };
   const options = await readOptions(tx, group.id);
@@ -558,6 +628,7 @@ async function recordChoice(tx: Transaction, groupId: string, position: number, 
     `;
     const participants = await doneParticipants(tx, group.id);
     for (const participant of participants) await closeRequest(tx, participant.request_id, "booked");
+    await confirmInRoom(tx, deps, group, option, event.joinUrl ?? null);
     const attendees = invitees(participants).length;
     return { already: option.position !== position, attendees, booked: true, option, painted: participants.length - attendees };
   }
@@ -569,6 +640,26 @@ async function recordChoice(tx: Transaction, groupId: string, position: number, 
   // the group waits for a choice again.
   await releaseChoice(tx, group.id, attempt, written.kind === "removed");
   return { booked: false, problem: "calendar_rejected" };
+}
+
+// A booked room meeting's binding ends, and a live room gets the one
+// confirmation (group-chat-scheduling design 6): the time, the place or the
+// Meet link, and the calendar file on the shared link (/g/<token>/calendar),
+// which a member who painted their times uses instead of an invitation.
+async function confirmInRoom(tx: Transaction, deps: Pick<GroupCloseDependencies, "origin" | "tokenKeys">, group: GroupRow, option: StoredOption, joinUrl: string | null) {
+  const binding = await endRoomBinding(tx, group.id);
+  if (!binding || binding.detached) return false;
+  const origin = deps.origin ?? appOrigin();
+  const calendarUrl = `${groupUrl(origin, openGroupToken(deps.tokenKeys, group))}/calendar`;
+  const text = ROOM_LINES.confirmation({
+    calendarUrl,
+    joinUrl,
+    online: option.mode === "online",
+    place: option.place,
+    purpose: group.purpose,
+    when: roomTimeText(option.start, option.end, group.timezone),
+  });
+  return postRoomLine(tx, roomKeys(deps), binding.group_id, `${binding.id}:confirmed`, text);
 }
 
 // The host's choice. No transaction and no row lock is held while Google is
@@ -595,7 +686,7 @@ export async function chooseGroupOption(deps: GroupCloseDependencies, groupId: s
   if (reserved.kind === "done") return reserved.outcome;
   if (reserved.kind === "write") {
     const written = await writeGroupEvent(deps, reserved);
-    const outcome = await deps.db.begin((tx) => recordChoice(tx, groupId, position, reserved.attempt, written));
+    const outcome = await deps.db.begin((tx) => recordChoice(tx, deps, groupId, position, reserved.attempt, written));
     // A deleted event freed the group under its next event ID: book again, once.
     return written.kind === "removed" && !retried ? chooseGroupOption(deps, groupId, position, true) : outcome;
   }
@@ -605,7 +696,7 @@ export async function chooseGroupOption(deps: GroupCloseDependencies, groupId: s
   if (!group.calendar_id || !group.event_id || !group.choice_attempt) return { booked: false, problem: "calendar_uncertain" };
   const calendar = await openHostCalendar({ config: deps.calendar, db: deps.db, tokenKeys: deps.tokenKeys }, group.host_account_id);
   const read = await readGroupEvent(calendar, { calendarId: group.calendar_id, eventId: group.event_id });
-  if (read.kind === "event") return deps.db.begin((tx) => recordChoice(tx, groupId, position, null, read));
+  if (read.kind === "event") return deps.db.begin((tx) => recordChoice(tx, deps, groupId, position, null, read));
   if (read.kind === "uncertain" || read.kind === "rejected" || retried) return { booked: false, problem: "calendar_uncertain" };
   // Absent proves nothing while the earlier write may still be on its way.
   const age = (deps.now ?? Date.now)() - (group.choice_started_at?.getTime() ?? 0);
