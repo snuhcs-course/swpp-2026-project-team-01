@@ -130,7 +130,7 @@ Every row is settled. The owner's answers accept the extensions of `group-schedu
 
 | Alternative | Why it was rejected |
 |---|---|
-| **A product-held scheduling calendar for an organizer with no account, with 09:00 to 22:00 as meeting hours and no host places.** | The previous version's D14. The repository owner rejected it on 2026-11-30 (Q3): the service would hold a Google account that sends invitations nobody in the room knows, and would decide offered times with hours no one set. A claim link makes every room meeting a host's own instead (D14) |
+| **A product-held scheduling calendar for an organizer with no account, with 09:00 to 22:00 as meeting hours and no host places.** | The previous version's D14. The repository owner rejected it on 2026-11-30 (Q3) and chose a claim link, which makes every room meeting a host's own (D14). The draft's own risks point the same way: the service would hold a Google account that sends invitations nobody in the room knows, and would decide offered times with hours no one set |
 | **A poll page, participant records and option search of this change's own.** | The earlier drafts had them. `group-scheduling` already builds the same link, sign-in and search, on the same `/g/<token>` path. Two would split one product in two (D1) |
 | **Members answer in the room with numbers.** | Answers in the room would be a second, weaker way to give availability, and every member would see everyone's answer. Painting by hand happens on the link instead (D4, D15) |
 | **Remembered member grants across groups, and private notes in a 1:1 chat.** | `group-scheduling` keeps grants request-bound, and the grid collects what a calendar does not show, privately on the page |
