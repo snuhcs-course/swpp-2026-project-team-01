@@ -82,6 +82,24 @@ ALTER TABLE "app"."kakaotalk_groups"
 ALTER TABLE "app"."requests"
   ADD COLUMN "edit_token_hash" text;
 
+CREATE OR REPLACE FUNCTION app.check_kakaotalk_identity_binding()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SET search_path TO ''
+  AS $function$
+BEGIN
+  IF NEW.binding_id IS NOT NULL THEN
+    PERFORM 1 FROM app.imessage_bindings
+    WHERE id = NEW.binding_id AND channel = 'kakaotalk' AND state = 'active'
+    FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'A linked KakaoTalk identity needs an active KakaoTalk binding.' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION app.cleanup_retained_records (
   row_limit integer
 )
@@ -249,6 +267,9 @@ $function$;
 ALTER TABLE "app"."group_meetings"
   ADD CONSTRAINT "group_meetings_organizer_hash_check" CHECK ((organizer_hash ~ '^[0-9a-f]{64}$'::text));
 
+ALTER TABLE "app"."imessage_bindings"
+  ADD CONSTRAINT "imessage_bindings_id_host_key" UNIQUE (id, host_account_id);
+
 ALTER TABLE "app"."kakaotalk_groups"
   ADD CONSTRAINT "kakaotalk_groups_member_count_check" CHECK (((member_count >= 1) AND (member_count <= 10000)));
 
@@ -256,7 +277,7 @@ ALTER TABLE "app"."kakaotalk_groups"
   ADD CONSTRAINT "kakaotalk_groups_member_count" CHECK (((member_count IS NULL) = (member_count_at IS NULL)));
 
 ALTER TABLE "app"."kakaotalk_identities"
-  ADD CONSTRAINT "kakaotalk_identities_binding_id_fkey" FOREIGN KEY (binding_id) REFERENCES app.imessage_bindings(id) ON DELETE CASCADE;
+  ADD CONSTRAINT "kakaotalk_identities_binding_host_fkey" FOREIGN KEY (binding_id, host_account_id) REFERENCES app.imessage_bindings(id, host_account_id) ON DELETE CASCADE;
 
 ALTER TABLE "app"."kakaotalk_identities"
   ADD CONSTRAINT "kakaotalk_identities_host_account_id_fkey" FOREIGN KEY (host_account_id) REFERENCES app.host_accounts(id) ON DELETE CASCADE;
@@ -307,10 +328,21 @@ CREATE TRIGGER imessage_bindings_end_kakaotalk_identity
   WHEN ((new.state <> 'active'::text))
   EXECUTE FUNCTION app.end_kakaotalk_linked_identity();
 
+CREATE TRIGGER kakaotalk_identities_active_binding
+  BEFORE INSERT OR UPDATE OF binding_id, host_account_id ON app.kakaotalk_identities
+  FOR EACH ROW
+  EXECUTE FUNCTION app.check_kakaotalk_identity_binding();
+
 CREATE TRIGGER kakaotalk_room_meetings_claim_once
-  BEFORE UPDATE ON app.kakaotalk_room_meetings
+  BEFORE UPDATE OF claimed_at, host_account_id, claim_hash ON app.kakaotalk_room_meetings
   FOR EACH ROW
   EXECUTE FUNCTION app.keep_spent_claim();
+
+REVOKE ALL ON FUNCTION "app"."check_kakaotalk_identity_binding"() FROM PUBLIC;
+
+REVOKE ALL ON FUNCTION "app"."check_kakaotalk_identity_binding"() FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "app"."check_kakaotalk_identity_binding"() TO "postgres";
 
 REVOKE ALL ON FUNCTION "app"."end_kakaotalk_linked_identity"() FROM PUBLIC;
 

@@ -32,7 +32,10 @@ CREATE TABLE "app"."imessage_bindings" (
     "ended_at" IS NULL OR ("sender_ciphertext" IS NULL AND "space_ciphertext" IS NULL)
   ),
   CONSTRAINT "imessage_bindings_sender_name" CHECK ("sender_name_ciphertext" IS NULL OR "sender_ciphertext" IS NOT NULL),
-  CONSTRAINT "imessage_bindings_sealed" CHECK ("state" <> 'active' OR ("sender_ciphertext" IS NOT NULL AND "sealed_key_id" IS NOT NULL))
+  CONSTRAINT "imessage_bindings_sealed" CHECK ("state" <> 'active' OR ("sender_ciphertext" IS NOT NULL AND "sealed_key_id" IS NOT NULL)),
+  -- What a linked KakaoTalk identity's foreign key names, so the identity's
+  -- account is its binding's host (kakaotalk_identities).
+  CONSTRAINT "imessage_bindings_id_host_key" UNIQUE ("id", "host_account_id")
 );
 
 CREATE UNIQUE INDEX "imessage_bindings_active_host_key" ON "app"."imessage_bindings" ("host_account_id") WHERE "state" = 'active';

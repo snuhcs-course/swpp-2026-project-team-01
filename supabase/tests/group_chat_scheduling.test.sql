@@ -1,7 +1,8 @@
 -- Group chat scheduling schema (group-chat-scheduling task 2.1): the Data API
 -- roles reach neither new table, which enable row-level security; a KakaoTalk
--- user ID hash maps to one account, an account holds one claimed identity, and
--- a linked identity ends with its binding and goes with the account; a room
+-- user ID hash maps to one account, an account holds one claimed identity, a
+-- linked identity names an active KakaoTalk binding of its own account, ends
+-- with it and goes with the account; hashes and counts keep their form; a room
 -- holds one start or meeting that is not over, bound or detached; a claim link
 -- is spent once; one painted answer per edit token; and room bindings are
 -- deleted 30 days after they end. Everything runs in a rolled-back transaction.
@@ -9,7 +10,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(32);
+select plan(46);
 
 select is_empty(
   $$
@@ -28,12 +29,49 @@ select ok(
 );
 
 insert into app.host_accounts (id) values
-  ('00000000-0000-4000-8000-0000000000c1'), ('00000000-0000-4000-8000-0000000000c2'), ('00000000-0000-4000-8000-0000000000c3');
+  ('00000000-0000-4000-8000-0000000000c1'), ('00000000-0000-4000-8000-0000000000c2'), ('00000000-0000-4000-8000-0000000000c3'),
+  ('00000000-0000-4000-8000-0000000000c4'), ('00000000-0000-4000-8000-0000000000c5'), ('00000000-0000-4000-8000-0000000000c6');
 insert into app.imessage_bindings (id, host_account_id, channel, sender_hash, sender_ciphertext, sealed_key_id) values
   ('00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-0000000000c1', 'kakaotalk', repeat('1', 64), 'sealed', 'k'),
-  ('00000000-0000-4000-8000-0000000000b2', '00000000-0000-4000-8000-0000000000c2', 'kakaotalk', repeat('2', 64), 'sealed', 'k');
+  ('00000000-0000-4000-8000-0000000000b2', '00000000-0000-4000-8000-0000000000c2', 'kakaotalk', repeat('2', 64), 'sealed', 'k'),
+  ('00000000-0000-4000-8000-0000000000b3', '00000000-0000-4000-8000-0000000000c4', 'telegram', repeat('6', 64), 'sealed', 'k'),
+  ('00000000-0000-4000-8000-0000000000b5', '00000000-0000-4000-8000-0000000000c5', 'kakaotalk', repeat('7', 64), 'sealed', 'k'),
+  ('00000000-0000-4000-8000-0000000000b7', '00000000-0000-4000-8000-0000000000c6', 'kakaotalk', repeat('9', 64), 'sealed', 'k');
+insert into app.imessage_bindings (id, host_account_id, channel, sender_hash, sealed_key_id, state, ended_at)
+values ('00000000-0000-4000-8000-0000000000b6', '00000000-0000-4000-8000-0000000000c5', 'kakaotalk', repeat('8', 64), 'k', 'unlinked', now());
 
 -- Identities
+
+select throws_ok(
+  $$ insert into app.kakaotalk_identities (user_hash, host_account_id, kind, binding_id)
+     values (repeat('1', 64), '00000000-0000-4000-8000-0000000000c4', 'linked', '00000000-0000-4000-8000-0000000000b5') $$,
+  '23503', null, 'a linked identity cannot name another host''s binding'
+);
+
+select throws_ok(
+  $$ insert into app.kakaotalk_identities (user_hash, host_account_id, kind, binding_id)
+     values (repeat('2', 64), '00000000-0000-4000-8000-0000000000c4', 'linked', '00000000-0000-4000-8000-0000000000b3') $$,
+  '23514', 'A linked KakaoTalk identity needs an active KakaoTalk binding.', 'a linked identity cannot name a binding of another channel'
+);
+
+select throws_ok(
+  $$ insert into app.kakaotalk_identities (user_hash, host_account_id, kind, binding_id)
+     values (repeat('3', 64), '00000000-0000-4000-8000-0000000000c5', 'linked', '00000000-0000-4000-8000-0000000000b6') $$,
+  '23514', 'A linked KakaoTalk identity needs an active KakaoTalk binding.', 'a linked identity cannot name an unlinked binding'
+);
+
+insert into app.kakaotalk_identities (user_hash, host_account_id, kind, binding_id)
+values (repeat('4', 64), '00000000-0000-4000-8000-0000000000c6', 'linked', '00000000-0000-4000-8000-0000000000b7');
+
+select throws_ok(
+  $$ update app.kakaotalk_identities set host_account_id = '00000000-0000-4000-8000-0000000000c4' where user_hash = repeat('4', 64) $$,
+  '23503', null, 'a linked identity cannot move to another account without that account''s binding'
+);
+
+select throws_ok(
+  $$ insert into app.kakaotalk_identities (user_hash, host_account_id, kind) values ('93652019', '00000000-0000-4000-8000-0000000000c1', 'claimed') $$,
+  '23514', null, 'a user ID is kept only as a 64-digit hash'
+);
 
 insert into app.kakaotalk_identities (user_hash, host_account_id, kind, binding_id)
 values (repeat('a', 64), '00000000-0000-4000-8000-0000000000c1', 'linked', '00000000-0000-4000-8000-0000000000b1');
@@ -90,7 +128,10 @@ select ok(
   'a write that leaves the binding active keeps its linked identity'
 );
 
-delete from app.imessage_bindings where id = '00000000-0000-4000-8000-0000000000b2';
+select lives_ok(
+  $$ delete from app.imessage_bindings where id = '00000000-0000-4000-8000-0000000000b2' $$,
+  'a binding that gave a linked identity can be deleted'
+);
 
 select ok(
   not exists (select 1 from app.kakaotalk_identities where user_hash = repeat('e', 64)),
@@ -116,6 +157,43 @@ values
    repeat('5', 64), 'sealed', 'k', repeat('f', 64)),
   ('00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-0000000000c1', 'Kickoff', 60, '2026-12-01', '2026-12-05', 'Asia/Seoul', 'ko', 4,
    repeat('6', 64), 'sealed', 'k', repeat('f', 64));
+
+select throws_ok(
+  $$ update app.group_meetings set organizer_hash = 'caller' where id = '00000000-0000-4000-8000-0000000000a1' $$,
+  '23514', null, 'a meeting''s organizer is a 64-digit hash'
+);
+
+select throws_ok(
+  $$ insert into app.kakaotalk_room_meetings (group_id, organizer_hash, expires_at)
+     values ('00000000-0000-4000-8000-0000000000e2', '93652019', now() + interval '1 hour') $$,
+  '23514', null, 'a start''s organizer is a 64-digit hash'
+);
+
+select throws_ok(
+  $$ insert into app.kakaotalk_room_meetings (group_id, organizer_hash, purpose, duration_minutes, range_start, range_end, participant_limit, claim_hash, expires_at)
+     values ('00000000-0000-4000-8000-0000000000e2', repeat('9', 64), 'Kickoff', 60, '2026-12-01', '2026-12-02', 3, 'token', now() + interval '1 day') $$,
+  '23514', null, 'a claim link is kept only as a 64-digit hash'
+);
+
+select throws_ok(
+  $$ update app.kakaotalk_groups set member_count = 0, member_count_at = now() where id = '00000000-0000-4000-8000-0000000000e1' $$,
+  '23514', null, 'a room counts at least one member, the account'
+);
+
+select throws_ok(
+  $$ update app.kakaotalk_groups set member_count = 10001, member_count_at = now() where id = '00000000-0000-4000-8000-0000000000e1' $$,
+  '23514', null, 'a room counts at most 10,000 members'
+);
+
+select throws_ok(
+  $$ update app.kakaotalk_groups set member_count = 5 where id = '00000000-0000-4000-8000-0000000000e1' $$,
+  '23514', null, 'a room''s count has the time it arrived'
+);
+
+select lives_ok(
+  $$ update app.kakaotalk_groups set member_count = 5, member_count_at = now(), open_chat = false where id = '00000000-0000-4000-8000-0000000000e1' $$,
+  'a room keeps its latest count and whether it is an open chat'
+);
 
 -- A pending start: the caller, the terms so far, its lapse.
 insert into app.kakaotalk_room_meetings (id, group_id, organizer_hash, organizer_name_ciphertext, sealed_key_id, duration_minutes, expires_at)
@@ -264,6 +342,12 @@ select throws_ok(
   $$ insert into app.requests (host_account_id, requester_name, expires_at, edit_token_hash)
      values ('00000000-0000-4000-8000-0000000000c1', '서준', '9999-12-31T00:00:00Z', repeat('b', 64)) $$,
   '23514', null, 'a painted answer belongs to a group meeting'
+);
+
+select throws_ok(
+  $$ insert into app.requests (host_account_id, requester_name, expires_at, group_meeting_id, edit_token_hash)
+     values ('00000000-0000-4000-8000-0000000000c1', '서준', '9999-12-31T00:00:00Z', '00000000-0000-4000-8000-0000000000a1', 'device-token') $$,
+  '23514', null, 'an edit token is kept only as a 64-digit hash'
 );
 
 select throws_ok(
