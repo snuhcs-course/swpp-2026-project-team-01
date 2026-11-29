@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect } from "vitest";
 import type { ConfirmedSettings } from "../../../lib/contracts/setup";
 import { createGrantedScopesFetcher } from "../../../lib/server/google-token-info";
 import { type GroupCloseDependencies, createGroupCloseHandler, readOptions } from "../../../lib/server/group-close";
-import { closeGroupForTool, createGroupForTool, type GroupToolDependencies } from "../../../lib/server/group-host-tools";
+import { closeGroupForTool, createGroupForTool, groupRef, type GroupToolDependencies } from "../../../lib/server/group-host-tools";
 import { GROUP_CLOSE_JOB } from "../../../lib/server/group-meetings";
 import { assignHandle } from "../../../lib/server/handles";
 import { sessionIdHash } from "../../../lib/server/model-limits";
@@ -292,7 +292,7 @@ export const HOST_SETTINGS: Partial<ConfirmedSettings> = {
 
 export const ALL_SCOPES = ["openid", "email", "profile", ...REQUESTER_CALENDAR_SCOPES];
 
-export type Joined = { person: Person; bookingId: string; requestId: string; email: string; refreshToken: string; calendarIds: Record<string, string> };
+export type Joined = { person: Person; bookingId: string; requestId: string; email: string; subject: string; refreshToken: string; calendarIds: Record<string, string> };
 
 // ---------------------------------------------------------------------------
 // An independent check of an option against the raw schedules.
@@ -476,18 +476,10 @@ export function groupMeetingHarness() {
     };
   }
 
-  // Opens the shared link, presses Continue with Google and comes back identified.
-  async function joinWithGoogle(token: string, person: Person, nonce = randomUUID()): Promise<Joined> {
-    const started = await startGroup(token, nonce);
-    expect(started.status).toBe(201);
-    const { bookingId } = (await started.json()) as { bookingId: string };
-
-    const email = `${person.key}-${randomUUID().slice(0, 8)}@example.test`;
-    const refreshToken = `1//participant-${randomUUID()}`;
-    const { fixture, ids } = fixtureOf(person, email);
-    google.setConsent({ decision: "approve", identity: { email, email_verified: true, name: person.name, sub: `sub-${randomUUID()}` }, refreshToken, scopes: ALL_SCOPES });
-    google.setFixture(refreshToken, fixture());
-
+  // Presses Continue with Google for a booking link and answers the consent
+  // screen as last set; returns the return to the app, still to be made, so a
+  // test can make two at once.
+  async function googleReturn(bookingId: string) {
     const consentStart = await createGoogleStartHandler(() => googleDeps)(
       new Request(`${ORIGIN}/connections/google/start`, {
         body: new URLSearchParams({ bookingId, language: "ko", purpose: "request", timezone: "Asia/Seoul" }),
@@ -498,9 +490,25 @@ export function groupMeetingHarness() {
     expect(consentStart.status).toBe(303);
     const cookie = (consentStart.headers.get("set-cookie") ?? "").split(";")[0]!;
     const screen = await fetch(consentStart.headers.get("location")!, { redirect: "manual" });
-    const back = await createGoogleCallbackHandler(() => googleDeps)(
-      new Request(screen.headers.get("location")!, { headers: { cookie, "x-forwarded-for": sourceAddress() } }),
-    );
+    return () =>
+      createGoogleCallbackHandler(() => googleDeps)(new Request(screen.headers.get("location")!, { headers: { cookie, "x-forwarded-for": sourceAddress() } }));
+  }
+
+  // Opens the shared link, presses Continue with Google and comes back
+  // identified, with Calendar granted unless scopes leave it out.
+  async function joinWithGoogle(token: string, person: Person, nonce = randomUUID(), scopes: readonly string[] = ALL_SCOPES): Promise<Joined> {
+    const started = await startGroup(token, nonce);
+    expect(started.status).toBe(201);
+    const { bookingId } = (await started.json()) as { bookingId: string };
+
+    const email = `${person.key}-${randomUUID().slice(0, 8)}@example.test`;
+    const subject = `sub-${randomUUID()}`;
+    const refreshToken = `1//participant-${randomUUID()}`;
+    const { fixture, ids } = fixtureOf(person, email);
+    google.setConsent({ decision: "approve", identity: { email, email_verified: true, name: person.name, sub: subject }, refreshToken, scopes });
+    google.setFixture(refreshToken, fixture());
+
+    const back = await (await googleReturn(bookingId))();
     expect(back.status).toBe(303);
     expect(back.headers.get("location")).toBe(`${ORIGIN}/booking/${bookingId}?google=identified`);
 
@@ -508,7 +516,21 @@ export function groupMeetingHarness() {
       select r.id from app.requests r join app.booking_links l on l.request_id = r.id
       where l.link_hash = encode(sha256(convert_to(${bookingId}, 'UTF8')), 'hex')
     `;
-    return { bookingId, calendarIds: ids, email, person, refreshToken, requestId: row!.id };
+    return { bookingId, calendarIds: ids, email, person, refreshToken, requestId: row!.id, subject };
+  }
+
+  // An identified participant connects Calendar from the Calendar card with
+  // the same Google account, all scopes granted.
+  async function connectCalendar(joined: Joined) {
+    google.setConsent({
+      decision: "approve",
+      identity: { email: joined.email, email_verified: true, name: joined.person.name, sub: joined.subject },
+      refreshToken: joined.refreshToken,
+      scopes: ALL_SCOPES,
+    });
+    const back = await (await googleReturn(joined.bookingId))();
+    expect(back.status).toBe(303);
+    expect(back.headers.get("location")).toBe(`${ORIGIN}/booking/${joined.bookingId}?google=connected`);
   }
 
   // The same person opens the link in another tab and comes back from Google
@@ -570,6 +592,45 @@ export function groupMeetingHarness() {
     return command(bookingId, "request.group.confirm", { fingerprint });
   }
 
+  // A group the host creates from iMessage over the test week, with its token and ref.
+  async function newGroup(host: { hostAccountId: string; sender: string }, participants: number, purpose = "회의") {
+    const created = await createGroupForTool(toolDeps(), await hostSays(host, `${participants}명 ${purpose} 잡아줘`), {
+      durationMinutes: 60,
+      participants,
+      purpose,
+      rangeEnd: day(4),
+      rangeStart: day(0),
+    });
+    const { groupId, link } = created;
+    if (!groupId || !link) throw new Error(JSON.stringify(created));
+    return { groupId, link, ref: groupRef(groupId), token: new URL(link).pathname.split("/").at(-1)! };
+  }
+
+  // A participant who joined, chose calendars and answered, with the review on screen.
+  async function atReview(token: string, person: Person) {
+    const joined = await joinWithGoogle(token, person);
+    await chooseCalendars(joined);
+    await answer(joined);
+    return { joined, shown: await review(joined.bookingId) };
+  }
+
+  // A participant who confirmed their review.
+  async function doneParticipant(token: string, person: Person) {
+    const { joined, shown } = await atReview(token, person);
+    expect((await confirm(joined.bookingId, shown.fingerprint)).status).toBe(200);
+    return joined;
+  }
+
+  // The host types in /app: the session's current input has no messenger receipt.
+  async function webTurn(host: { hostAccountId: string; sender: string }, text: string) {
+    const turn = await hostSays(host, text);
+    await db`
+      update app.conversation_inputs set client_input_id = ${randomUUID()}
+      where id = (select current_input_id from app.agent_sessions where session_id = ${turn.sessionId})
+    `;
+    return turn;
+  }
+
   // A group of three with two done, one of whom then withdraws; closed early
   // with its options found.
   async function closedGroupAfterAWithdrawal() {
@@ -615,13 +676,16 @@ export function groupMeetingHarness() {
 
   return {
     answer,
+    atReview,
     chooseCalendars,
     closeDeps,
     closedGroupAfterAWithdrawal,
     closedWithOptions,
     command,
     confirm,
+    connectCalendar,
     db,
+    doneParticipant,
     fixtureOf,
     get geo() {
       return geo;
@@ -630,6 +694,7 @@ export function groupMeetingHarness() {
       return google;
     },
     googleDeps: () => googleDeps,
+    googleReturn,
     guest,
     hostFixture,
     hostSays,
@@ -637,10 +702,12 @@ export function groupMeetingHarness() {
     joinAgain,
     joinWithGoogle,
     linkedHost,
+    newGroup,
     openCards,
     review,
     startGroup,
     threadOf,
     toolDeps,
+    webTurn,
   };
 }

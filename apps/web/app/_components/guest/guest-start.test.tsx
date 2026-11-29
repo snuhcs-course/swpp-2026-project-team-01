@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { GuestStart } from "./guest-start";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { GroupStart, GuestStart } from "./guest-start";
 
 // The booking-link landing for a signed-in account (host-as-guest-session).
 const host = { displayName: "Barbara Liskov", handle: "barbara" };
@@ -39,5 +40,33 @@ describe("GuestStart landing", () => {
     expect(html).toContain("This is your own booking link");
     expect(html).toContain('href="/app"');
     expect(html).not.toContain("You&#x27;re signed in as");
+  });
+});
+
+// A group meeting's shared link (group-scheduling: Shared link admits
+// participants until full).
+const group = { durationMinutes: 60, hostName: "Barbara Liskov", purpose: "킥오프", range: "Dec 7 to Dec 11 (Asia/Seoul)", token: "a".repeat(43) };
+
+describe("GroupStart landing", () => {
+  it("shows a full or closed group as closed, with nothing to start", () => {
+    const html = renderToStaticMarkup(<GroupStart group={{ ...group, open: false }} />);
+
+    expect(html).toContain('data-screen="group-closed"');
+    expect(html).toContain("킥오프");
+    expect(html).toContain("This group meeting is closed: it is full, or Barbara Liskov is already choosing a time.");
+    expect(html).not.toContain("Continue with Google");
+  });
+
+  it("does not show an open group as closed", () => {
+    // The app's root layout provides the tooltips the start chat uses.
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <GroupStart group={{ ...group, open: true }} />
+      </TooltipProvider>,
+    );
+
+    // Its Google card follows the opening messages, which reveal in the browser.
+    expect(html).not.toContain('data-screen="group-closed"');
+    expect(html).not.toContain("This group meeting is closed");
   });
 });
