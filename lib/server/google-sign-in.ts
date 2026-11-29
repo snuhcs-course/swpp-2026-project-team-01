@@ -7,7 +7,7 @@ import { isLiveHostTransaction } from "./agent-authorize";
 import { type Database, database } from "./database";
 import { createGrantedScopesFetcher, type FetchGrantedScopes } from "./google-token-info";
 import { ensureHostAccount, type HostAccount } from "./host-accounts";
-import { claimIsLive, claimRoomStart } from "./kakaotalk-room-meetings";
+import { claimIsLive, claimRoomStart, fromClaimPage } from "./kakaotalk-room-meetings";
 import { claimContinuedLink, claimStartedLink, clearStartCookie, startSecretOf } from "./imessage-start";
 import { continuationCookie, continuationOf } from "./imessage-continuation";
 import { resumeImessageOnboarding } from "./imessage-links";
@@ -15,7 +15,7 @@ import { readDefaultRoleCalendars } from "./calendar-roles";
 import { googleCalendarConfigFromEnvironment } from "./google-calendar";
 import { recordGoogleGrant } from "./provider-grants";
 import { calendarUsable } from "./readiness";
-import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin, sameOriginNavigation, unknownHost } from "./same-origin";
+import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin, unknownHost } from "./same-origin";
 import { admitSignUp, SIGNUP_LIMITS, SignUpLimitError, type SignUpLimits, sourceHash } from "./signup-limits";
 import { createRequestAuthClient, type SupabaseAuthConfig, supabaseAuthConfigFromEnvironment } from "./supabase-auth";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -132,10 +132,11 @@ export async function completeGoogleSignIn(
 // /app, as /app?calendar=connected once the Calendar grant is usable, so the
 // link step says Calendar is connected rather than confirming the link again.
 // Sign-in started from a KakaoTalk room's claim page (`return=claim&token=`,
-// group-chat-scheduling design 3a) records "claim:<token>" only when that page
-// of this origin started it and the claim is still live; the callback then
-// claims the start for the signed-in account and returns to the claim page. A
-// link on another site cannot start a sign-in that claims.
+// group-chat-scheduling design 3a) records "claim:<token>" only when that very
+// page of this origin started it (fromClaimPage) and the claim is still live;
+// the callback then claims the start for the signed-in account and returns to
+// the claim page. A link anywhere else, on another site or on this one, cannot
+// start a sign-in that claims.
 export const RETURN_COOKIE = "fmat_auth_return";
 const RETURN_IMESSAGE = "imessage";
 const RETURN_SECONDS = 10 * 60;
@@ -236,7 +237,7 @@ export function createGoogleSignInHandler(load: () => GoogleSignInDependencies =
     const linkToken = params.get("return") === "link" ? params.get("token") : null;
     const linkAttempt = linkToken ? await readConnectAttempt(deps.db, [deps.tokenKey], linkToken) : null;
     const claimToken = params.get("return") === "claim" ? params.get("token") : null;
-    const claimReturn = claimToken && sameOriginNavigation(request, origin) && (await claimIsLive(deps.db, claimToken)) ? `claim:${claimToken}` : null;
+    const claimReturn = claimToken && fromClaimPage(request, origin, claimToken) && (await claimIsLive(deps.db, claimToken)) ? `claim:${claimToken}` : null;
     const returnTo =
       linkAttempt?.role === "host" ? `link:${linkToken}` : claimReturn ?? consentReturn ?? (params.get("return") === RETURN_IMESSAGE ? RETURN_IMESSAGE : null);
     return auth.redirect(data.url, [

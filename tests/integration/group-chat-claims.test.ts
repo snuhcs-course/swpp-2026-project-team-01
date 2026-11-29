@@ -5,6 +5,7 @@ import { localDate } from "../../lib/contracts/timezone";
 import { runCommand } from "../../lib/server/commands";
 import { createGoogleCallbackHandler, createGoogleSignInHandler, type GoogleSignInDependencies } from "../../lib/server/google-sign-in";
 import { createGrantedScopesFetcher } from "../../lib/server/google-token-info";
+import { imessageCommands, readImessageStatus } from "../../lib/server/imessage-links";
 import { outboxSealContext } from "../../lib/server/imessage-outbox";
 import { groupOfRoom } from "../../lib/server/kakaotalk-groups";
 import { kakaotalkUserHash } from "../../lib/server/kakaotalk-identities";
@@ -30,8 +31,8 @@ import { completeGoogleLeg, cookieHeader, createGoogleUser, localAuthConfig, sig
 import { testDatabase } from "./support/database";
 import { type FakeGoogle, startFakeGoogle } from "./support/fake-google";
 import { type FakePhoton, startFakePhoton } from "./support/fake-photon";
-import { imessageHarness } from "./support/imessage";
-import { kakaotalkRelay, newKakaoTalkRoom, RELAY_OUTBOX_SECRET } from "./support/kakaotalk-relay";
+import { hostWithUser, imessageHarness } from "./support/imessage";
+import { kakaotalkRelay, newKakaoTalkRoom, RELAY_OUTBOX_SECRET, TEST_KAKAOTALK_ID } from "./support/kakaotalk-relay";
 import { holdLock, inOrder } from "./support/locks";
 import { makeHostReady } from "./support/ready-host";
 import { runJob, testTokenKey } from "./support/requests";
@@ -166,7 +167,8 @@ async function accountOf(userId: string) {
 }
 
 // Signs in through the real routes from the claim page's button: only Google's
-// leg is simulated. The page's own link is a same-origin navigation.
+// leg is simulated. The page's own link is a same-origin navigation whose
+// referrer is the page.
 async function signInFromClaim(
   token: string,
   userId: string,
@@ -174,7 +176,7 @@ async function signInFromClaim(
 ) {
   const deps = () => ({ ...signInDeps, ...(options.limits ? { signUpLimits: options.limits } : {}) });
   const signIn = await createGoogleSignInHandler(deps)(
-    new Request(`${origin}/auth/sign-in?return=claim&token=${token}`, { headers: options.headers ?? { "sec-fetch-site": "same-origin" } }),
+    new Request(`${origin}/auth/sign-in?return=claim&token=${token}`, { headers: options.headers ?? { referer: `${origin}/g/claim/${token}`, "sec-fetch-site": "same-origin" } }),
   );
   const authorize = new URL(signIn.headers.get("location")!);
   await fetch(authorize, { redirect: "manual" });
@@ -185,6 +187,34 @@ async function signInFromClaim(
     }),
   );
   return { callback, cookie: cookieHeader(signIn, callback), location: callback.headers.get("location") };
+}
+
+// Links the host's KakaoTalk by code from their own 1:1 chat through the Mac
+// relay, which records their user ID as a linked identity (task 2.2).
+async function linkKakaoTalk(hostAccountId: string, userId: string) {
+  const commands = imessageCommands({
+    kakaotalkAccountId: TEST_KAKAOTALK_ID,
+    lineNumber: "",
+    origin,
+    telegramUsername: "findmeatime_test_bot",
+    tokenKey: testTokenKey,
+    tokenKeys: [testTokenKey],
+  });
+  const created = await runCommand({ authenticate: async () => ({ id: hostAccountId, kind: "host_account" }), db }, commands["imessage.link.create"]!, {
+    input: { channel: "kakaotalk" },
+    resourceId: hostAccountId,
+    retryKey: randomUUID(),
+  });
+  expect(created.ok).toBe(true);
+  const status = await readImessageStatus(db, [testTokenKey], hostAccountId, { imessage: null, kakaotalk: TEST_KAKAOTALK_ID, telegram: null, whatsapp: null });
+  if (status.state !== "pending") throw new Error(`Expected a pending code, got ${status.state}.`);
+  const roomId = newKakaoTalkRoom();
+  const logId = String(BigInt(Date.now()) * 1_000_000n + BigInt(Math.floor(Math.random() * 1_000_000)));
+  const event = { eventId: `${roomId}:log:${logId}`, isGroup: false, logId, postedAt: new Date().toISOString(), relay: "mac", roomId, senderName: "Test Host", senderUserId: userId, text: status.code };
+  const mac = kakaotalkRelay(db, { KAKAOTALK_ACTIVE_RELAY: "mac" });
+  expect((await mac.post(event)).status).toBe(200);
+  const [receipt] = await db<{ id: string }[]>`select id from app.imessage_receipts where message_id = ${`kakaotalk:${event.eventId}`}`;
+  await im.runReceipt(receipt!.id);
 }
 
 function tap(token: string, cookie: string, headers: Record<string, string> = { origin }) {
@@ -301,12 +331,23 @@ describe("claiming a room start (task 2.4)", () => {
     expect(await roomLines(room)).toEqual([]);
   });
 
-  it("claims only from a sign-in this origin's claim page started", async () => {
+  it("claims only from a sign-in this token's claim page started", async () => {
     const room = await newRoom();
     const start = await startIn(room, newCaller());
+    const other = await startIn(await newRoom(), newCaller());
 
-    // A link on another site, or one with no fetch metadata and another site's referrer, signs in and claims nothing.
-    const refused: Record<string, string>[] = [{ "sec-fetch-site": "cross-site" }, { referer: "https://evil.example/claim" }, {}];
+    // A link on another site, or one with no fetch metadata and another site's referrer, signs in and claims
+    // nothing; so does a same-origin navigation from anywhere but this token's claim page, such as a link shown
+    // on /app or another start's claim page.
+    const refused: Record<string, string>[] = [
+      { "sec-fetch-site": "cross-site" },
+      { referer: "https://evil.example/claim" },
+      {},
+      { referer: `${origin}/app`, "sec-fetch-site": "same-origin" },
+      { "sec-fetch-site": "same-origin" },
+      { referer: `${origin}/g/claim/${other.token}`, "sec-fetch-site": "same-origin" },
+      { referer: `${origin}/g/claim/${start.token}`, "sec-fetch-site": "cross-site" },
+    ];
     for (const headers of refused) {
       const user = await namedGoogleUser(null);
       const signedIn = await signInFromClaim(start.token, user.userId, { headers });
@@ -422,6 +463,55 @@ describe("claiming a room start (task 2.4)", () => {
     expect(await claimRoomStart(roomDeps, (await startIn(await newRoom(), next)).token, second.hostAccountId)).toMatchObject({ outcome: "claimed" });
     expect(await identityOf(next)).toEqual({ host_account_id: second.hostAccountId, kind: "claimed" });
     expect(await identityOf(earlier)).toBeNull();
+  });
+});
+
+describe("claim fixes from the security review", () => {
+  it("starts nothing for a purpose that reads as a link, and keeps a purpose cleaned", async () => {
+    const room = await newRoom();
+    for (const purpose of ["공지 https://evil.example/login", "www.evil.com 확인", "evil.com 이벤트"]) {
+      const created = await db.begin((tx) =>
+        createClaimableStart(tx, roomDeps, { groupId: room.groupId, organizerHash: newCaller().hash, organizerName: "김민수", terms: { ...TERMS, purpose } }),
+      );
+      expect(created, purpose).toEqual({ problem: "invalid_terms" });
+    }
+    expect(await db`select 1 from app.kakaotalk_room_meetings where group_id = ${room.groupId}`).toHaveLength(0);
+
+    const start = await startIn(room, newCaller(), { ...TERMS, purpose: "스터디\u202E\u2028모임" });
+    const [stored] = await db<{ purpose: string }[]>`select purpose from app.kakaotalk_room_meetings where id = ${start.startId}`;
+    expect(stored!.purpose).toBe("스터디 모임");
+  });
+
+  it("records no claimed identity for an account whose own KakaoTalk is linked, and still claims the start", async () => {
+    const room = await newRoom();
+    const caller = newCaller();
+    const start = await startIn(room, caller);
+    const host = await hostWithUser(db);
+    const own = newCaller();
+    await linkKakaoTalk(host.hostAccountId, own.userId);
+    expect(await identityOf(own)).toMatchObject({ host_account_id: host.hostAccountId, kind: "linked" });
+
+    expect(await claimRoomStart(roomDeps, start.token, host.hostAccountId)).toEqual({ created: false, outcome: "claimed" });
+    expect(await startRow(start.startId)).toMatchObject({ host_account_id: host.hostAccountId });
+    expect(await identityOf(caller)).toBeNull();
+    expect(await identityOf(own)).toMatchObject({ host_account_id: host.hostAccountId, kind: "linked" });
+  });
+
+  it("treats a start that already has a host but no claim as closed", async () => {
+    const room = await newRoom();
+    const start = await startIn(room, newCaller());
+    const waitingFor = await signInHost(db);
+    const claimer = await signInHost(db);
+    // A recognized caller's start waits for their host and has no claim; the row may still carry a claim hash.
+    await db`update app.kakaotalk_room_meetings set host_account_id = ${waitingFor.hostAccountId} where id = ${start.startId}`;
+
+    expect(await claimRoomStart(roomDeps, start.token, claimer.hostAccountId)).toEqual({ outcome: "closed" });
+    expect(await startRow(start.startId)).toMatchObject({ claimed_at: null, host_account_id: waitingFor.hostAccountId });
+    expect(await readClaimPage(start.token, claimer.cookie, routeDeps)).toEqual({ state: "closed" });
+    const user = await namedGoogleUser(null);
+    expect((await signInFromClaim(start.token, user.userId)).location).toBe(`${origin}/app`);
+    expect(await startRow(start.startId)).toMatchObject({ claimed_at: null, host_account_id: waitingFor.hostAccountId });
+    expect(await roomLines(room)).toEqual([]);
   });
 });
 

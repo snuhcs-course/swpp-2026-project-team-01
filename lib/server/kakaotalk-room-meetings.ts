@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { localDate } from "../contracts/timezone";
-import { ROOM_LINES } from "./channel-texts";
+import { linkLike, ROOM_LINES, roomText } from "./channel-texts";
 import { type Database, database, type Queryable, type Transaction } from "./database";
 import {
   createGroupMeetingForHost,
@@ -18,7 +18,7 @@ import { readHostStanding } from "./host-eligibility";
 import { recordOutbound } from "./imessage-outbox";
 import { type JobHandler, publishJob } from "./jobs";
 import { GROUP_ROOM_LINE_PREFIX, groupContext } from "./kakaotalk-groups";
-import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin, unknownHost } from "./same-origin";
+import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin, sameOriginNavigation, unknownHost } from "./same-origin";
 import { type SupabaseAuthConfig, supabaseAuthConfigFromEnvironment, verifiedUserId } from "./supabase-auth";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 
@@ -173,8 +173,10 @@ export async function createClaimableStart(
   start: ClaimableStart,
 ): Promise<{ readonly startId: string; readonly claimUrl: string; readonly expiresAt: Date } | { readonly problem: ClaimableStartProblem }> {
   const parsed = groupTermsSchema.safeParse(start.terms);
-  if (!parsed.success) return { problem: "invalid_terms" };
-  const terms = parsed.data;
+  // The purpose is posted in the room in the account's voice: it is kept cleaned
+  // (roomText), and one that reads as a link starts nothing.
+  if (!parsed.success || linkLike(parsed.data.purpose) || !roomText(parsed.data.purpose)) return { problem: "invalid_terms" };
+  const terms = { ...parsed.data, purpose: roomText(parsed.data.purpose) };
   const problem = groupTermsProblem(terms, localDate(new Date(), ROOM_TIMEZONE));
   if (problem) return { problem };
   const [group] = await tx`select 1 from app.kakaotalk_groups where id = ${start.groupId} and left_at is null`;
@@ -208,9 +210,22 @@ export async function claimIsLive(db: Queryable, token: string) {
   if (!isClaimToken(token)) return false;
   const [row] = await db`
     select 1 from app.kakaotalk_room_meetings
-    where claim_hash = ${hashGroupToken(token)} and claimed_at is null and group_meeting_id is null and expires_at > now()
+    where claim_hash = ${hashGroupToken(token)} and claimed_at is null and host_account_id is null and group_meeting_id is null
+      and expires_at > now()
   `;
   return row !== undefined;
+}
+
+// Whether a sign-in request was started from this token's own claim page: a
+// same-origin navigation whose referrer is /g/claim/<token> on this origin. A
+// same-origin link anywhere else, such as one shown on /app, starts a sign-in
+// that claims nothing; the person sees the page and taps instead.
+export function fromClaimPage(request: Request, origin: string, token: string) {
+  if (!sameOriginNavigation(request, origin)) return false;
+  const referrer = request.headers.get("referer");
+  if (!referrer || !URL.canParse(referrer)) return false;
+  const url = new URL(referrer);
+  return url.origin === origin && url.pathname === `/g/claim/${token}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -261,10 +276,15 @@ export type ClaimOutcome = "claimed" | "mine" | "closed" | "refused";
 
 // Records the caller's user ID as the claiming account's claimed identity when
 // no account holds it: a link or an earlier claim of the same ID stays as it
-// is (design 3a). An account holds one claimed identity, so its earlier one goes.
+// is (design 3a). An account whose own KakaoTalk user is linked records none:
+// its user is known and is someone else, so the claimer is not the caller, and
+// the caller gets no standing power over the account. An account holds one
+// claimed identity, so its earlier one goes.
 async function recordClaimedIdentity(tx: Transaction, userHash: string, hostAccountId: string) {
   const [held] = await tx`select 1 from app.kakaotalk_identities where user_hash = ${userHash}`;
   if (held) return;
+  const [linked] = await tx`select 1 from app.kakaotalk_identities where host_account_id = ${hostAccountId} and kind = 'linked'`;
+  if (linked) return;
   await tx`delete from app.kakaotalk_identities where host_account_id = ${hostAccountId} and kind = 'claimed'`;
   await tx`
     insert into app.kakaotalk_identities (user_hash, host_account_id, kind) values (${userHash}, ${hostAccountId}, 'claimed')
@@ -284,7 +304,8 @@ export async function claimRoomStart(deps: RoomMeetingDependencies, token: strin
     `;
     if (!row) return { outcome: "closed" as const };
     if (row.claimed_at) return { outcome: row.host_account_id === hostAccountId ? ("mine" as const) : ("closed" as const) };
-    if (row.group_meeting_id || row.expired) return { outcome: "closed" as const };
+    // A start that already waits for a host (a recognized caller's) has nothing to claim.
+    if (row.group_meeting_id || row.host_account_id || row.expired) return { outcome: "closed" as const };
 
     const [account] = await tx<{ status: string; deleted_at: Date | null; display_name: string | null }[]>`
       select status, deleted_at, display_name from app.host_accounts where id = ${hostAccountId} for no key update
@@ -340,7 +361,7 @@ export async function readClaimView(db: Queryable, deps: Pick<RoomMeetingDepende
     const link = group.state === "collecting" ? groupUrl(deps.origin, openGroupToken(deps.tokenKeys, group)) : null;
     return { link, meetingState: group.state, purpose: group.purpose, state: "meeting" };
   }
-  if (row.group_meeting_id || row.expired) return CLOSED;
+  if (row.group_meeting_id || row.host_account_id || row.expired) return CLOSED;
   return {
     callerName: callerName(deps.tokenKeys, row),
     state: "open",
