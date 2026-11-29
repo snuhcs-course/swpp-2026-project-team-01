@@ -1,6 +1,6 @@
 # Proposal
 
-Tracking issue: #334 (testing baseline R01 M-2.1, M-7 and P-8). Follows [`host-as-guest-messenger`](../archive/2026-11-23-host-as-guest-messenger/proposal.md), which left these rows open.
+Tracking issue: #334 (testing baseline R01 M-2.1, M-7 and P-8). Follows [`host-as-guest-messenger`](../../archive/2026-11-23-host-as-guest-messenger/proposal.md), which left these rows open.
 
 ## Why
 
