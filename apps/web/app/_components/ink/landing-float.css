@@ -8,10 +8,10 @@
 .ink .lg-top { position: relative; z-index: 2; }
 .ink .lg-pitch { position: relative; z-index: 2; display: flex; flex: 1; flex-direction: column; justify-content: center; align-items: center; gap: 26px; width: 100%; max-width: 720px;
   margin: 0 auto; padding-block: 56px 24px; text-align: center; }
-.ink .lg-pitch h1 { font-family: var(--serif); font-weight: 400; font-variation-settings: normal; font-size: clamp(44px, 5.6cqi, 92px); line-height: 0.98; letter-spacing: -0.02em; color: var(--ink); }
+.ink .lg-pitch h1 { font-family: var(--display-face); font-weight: 785; font-size: clamp(44px, 5.6cqi, 92px); line-height: 0.98; letter-spacing: -0.03em; color: var(--ink); }
 .ink .lg-pitch h1 span { display: block; }
-.ink .lg-pitch h1 span:nth-child(2) { font-style: italic; color: var(--primary); }
-.ink:lang(ko) .lg-pitch h1 { font-weight: 500; font-size: clamp(36px, 4.4cqi, 72px); line-height: 1.2; letter-spacing: -0.03em; word-break: keep-all; }
+.ink .lg-pitch h1 span:nth-child(2) { font-style: normal; color: var(--primary); }
+.ink:lang(ko) .lg-pitch h1 { font-size: clamp(36px, 4.4cqi, 72px); line-height: 1.2; letter-spacing: -0.03em; word-break: keep-all; }
 .ink:lang(ko) .lg-pitch h1 span:nth-child(2) { font-style: normal; }
 .ink .lg-pitch .ld-lede { text-wrap: balance; }
 .ink:lang(ko) .lg-pitch .ld-lede { word-break: keep-all; }
