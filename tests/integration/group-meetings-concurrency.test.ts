@@ -8,7 +8,7 @@ import { createRequesterStateHandler } from "../../lib/server/requester-routes";
 import type { FakeGoogle } from "./support/fake-google";
 import { ALL_SCOPES, groupMeetingHarness, type Joined, PEOPLE } from "./support/group-meetings";
 import { call, ORIGIN } from "./support/guests";
-import { holdLock, waitForWaiters, within } from "./support/locks";
+import { holdLock, inOrder, within } from "./support/locks";
 import { jobFor, runJob } from "./support/requests";
 import { indexRequesterSession } from "./support/scheduling";
 
@@ -72,22 +72,6 @@ async function noticesTo(hostAccountId: string) {
   return (await im.outbox({ hostAccountId, kind: "notice" })).filter((row) => row.state !== "cancelled");
 }
 
-// Starts first, waits until it queues behind the held lock, then starts
-// second and waits until it queues too; releases the lock whatever happens.
-async function inOrder<A, B>(held: Awaited<ReturnType<typeof holdLock>>, first: () => Promise<A>, second: () => Promise<B>) {
-  let a: Promise<A> | undefined;
-  let b: Promise<B> | undefined;
-  try {
-    a = first();
-    await waitForWaiters(db, held.pid, 1);
-    b = second();
-    await waitForWaiters(db, held.pid, 2);
-  } finally {
-    await held.release();
-  }
-  return Promise.all([a, b]) as Promise<[A, B]>;
-}
-
 describe("the host's choice made twice at once", () => {
   it("books one event when the same option is chosen twice at once", async () => {
     const { groupId, host, leaves, stays } = await closedWithOptions();
@@ -97,17 +81,22 @@ describe("the host's choice made twice at once", () => {
 
     const hold = google.holdInserts(host.email);
     const choices = turns.map((turn) => chooseGroupOptionForTool(toolDeps(), turn, { group: ref, position: 1 }));
-    // Both writes reach Google, under the group's one event ID, before either is answered.
-    const held = await within(hold.arrived(2));
-    hold.release();
-    expect(held === "pending" ? held : held.map((event) => event.id)).toEqual([eventId, eventId]);
+    for (const choice of choices) choice.catch(() => {});
+    try {
+      // Both writes reach Google, under the group's one event ID, before either is answered.
+      const held = await within(hold.arrived(2));
+      expect(held === "pending" ? held : held.map((event) => event.id)).toEqual([eventId, eventId]);
+    } finally {
+      hold.release();
+    }
 
     const results = await Promise.all(choices);
     expect(results).toEqual(
       expect.arrayContaining([expect.objectContaining({ already: false, booked: true }), expect.objectContaining({ already: true, booked: true })]),
     );
-    expect(google.createdEvents(host.email)).toHaveLength(1);
-    expect(await readGroup(db, groupId)).toMatchObject({ chosen_position: 1, state: "booked" });
+    const events = google.createdEvents(host.email);
+    expect(events).toHaveLength(1);
+    expect(await readGroup(db, groupId)).toMatchObject({ chosen_position: 1, event_id: events[0]!.id, state: "booked" });
     expect([await stateOf(stays.requestId), await stateOf(leaves.requestId)]).toEqual(["booked", "booked"]);
   });
 
@@ -118,17 +107,20 @@ describe("the host's choice made twice at once", () => {
 
     const hold = google.holdInserts(host.email);
     const choices = [1, 2].map((position, index) => chooseGroupOptionForTool(toolDeps(), turns[index]!, { group: ref, position }));
-    const held = await within(hold.arrived(1));
-    if (held === "pending") {
+    for (const choice of choices) choice.catch(() => {});
+    let winner: number;
+    let other: Awaited<(typeof choices)[number]> | "pending";
+    try {
+      const held = await within(hold.arrived(1));
+      if (held === "pending") throw new Error("No event write reached Google.");
+      // The write in flight is the reserved option's.
+      winner = (await readGroup(db, groupId))!.chosen_position!;
+      expect(Date.parse(held[0]!.start.dateTime!)).toBe(options.find((option) => option.position === winner)!.start.getTime());
+      // The other caller is answered while it is in flight, and writes nothing.
+      other = await within(choices[winner === 1 ? 1 : 0]!);
+    } finally {
       hold.release();
-      throw new Error("No event write reached Google.");
     }
-    // The write in flight is the reserved option's.
-    const winner = (await readGroup(db, groupId))!.chosen_position!;
-    expect(Date.parse(held[0]!.start.dateTime!)).toBe(options.find((option) => option.position === winner)!.start.getTime());
-    // The other caller is answered while it is in flight, and writes nothing.
-    const other = await within(choices[winner === 1 ? 1 : 0]!);
-    hold.release();
     expect(other).toEqual({ booked: false, note: expect.any(String), problem: "booking_in_progress" });
 
     expect(await choices[winner - 1]).toMatchObject({ already: false, booked: true });
@@ -148,6 +140,7 @@ describe("a participant's step during a close or a booking", () => {
     const lateAnswers = await answering(late);
 
     const [confirmed, answered] = await inOrder(
+      db,
       await holdGroup(groupId),
       () => confirm(last.joined.bookingId, last.shown.fingerprint),
       () => lateAnswers({ travelMode: "transit", usualPlace: "잠실 롯데월드타워" }),
@@ -159,6 +152,9 @@ describe("a participant's step during a close or a booking", () => {
     expect(await readGroup(db, groupId)).toMatchObject({ state: "closed" });
     expect(await doneCount(db, groupId)).toBe(2);
     expect(await stateOf(late.requestId)).toBe("expired");
+    expect(await db`select usual_place, travel_mode, answered_at from app.group_participants where request_id = ${late.requestId}`).toEqual([
+      { answered_at: null, travel_mode: null, usual_place: null },
+    ]);
   });
 
   it("books while a done participant writes again, without a deadlock", async () => {
@@ -170,16 +166,21 @@ describe("a participant's step during a close or a booking", () => {
     // The choice is reserved and its event is being written ...
     const hold = google.holdInserts(host.email);
     const choosing = chooseGroupOptionForTool(toolDeps(), turn, { group: ref, position: 1 });
-    const arrived = await within(hold.arrived(1));
-    // ... and the group is held, so the booking waits to be recorded while the participant writes.
-    const held = await holdGroup(groupId);
-    hold.release();
-    expect(arrived).not.toBe("pending");
-    const [choice, answered] = await inOrder(held, () => choosing, () => staysAnswers({ usualPlace: "어딘가" }));
+    choosing.catch(() => {});
+    let held: Awaited<ReturnType<typeof holdGroup>>;
+    try {
+      expect(await within(hold.arrived(1))).not.toBe("pending");
+      // ... and the group is held, so the booking waits to be recorded while the participant writes.
+      held = await holdGroup(groupId);
+    } finally {
+      hold.release();
+    }
+    const [choice, answered] = await inOrder(db, held, () => choosing, () => staysAnswers({ usualPlace: "어딘가" }));
 
     expect(choice).toMatchObject({ already: false, attendees: 2, booked: true });
     expect(answered).toEqual({ message: "The request is closed; nothing changed.", recorded: false });
     expect([await stateOf(stays.requestId), await stateOf(leaves.requestId)]).toEqual(["booked", "booked"]);
+    expect(await readGroup(db, groupId)).toMatchObject({ chosen_position: 1, state: "booked" });
     expect(google.createdEvents(host.email)).toHaveLength(1);
   });
 
@@ -192,6 +193,7 @@ describe("a participant's step during a close or a booking", () => {
 
     // Their own answers are held, so the host's close arrives while they finish.
     const [finished, closed] = await inOrder(
+      db,
       await holdLock(db, (tx) => tx`select request_id from app.group_participants where request_id = ${joined.requestId} for update`),
       () => confirm(joined.bookingId, shown.fingerprint),
       () => closeGroupForTool(toolDeps(), closeTurn, { group: ref }),
@@ -217,7 +219,7 @@ describe("a participant's step during a close or a booking", () => {
       const finish = () => confirm(joined.bookingId, shown.fingerprint);
 
       const held = await holdGroup(groupId);
-      const [closed, finished] = order === "host first" ? await inOrder(held, close, finish) : (await inOrder(held, finish, close)).reverse() as [Awaited<ReturnType<typeof close>>, Response];
+      const [closed, finished] = order === "host first" ? await inOrder(db, held, close, finish) : (await inOrder(db, held, finish, close)).reverse() as [Awaited<ReturnType<typeof close>>, Response];
 
       if (order === "host first") {
         expect(closed).toMatchObject({ closed: true });
@@ -257,6 +259,7 @@ describe("the shared link opened at once", () => {
     }
 
     const [first, second] = await inOrder(
+      db,
       await holdGroup(groupId),
       () => confirm(ready[0]!.joined.bookingId, ready[0]!.shown.fingerprint),
       () => confirm(ready[1]!.joined.bookingId, ready[1]!.shown.fingerprint),
@@ -279,6 +282,7 @@ describe("the shared link opened at once", () => {
     const { joined, shown } = await atReview(token, PEOPLE[0]!);
 
     const [confirmed, opened] = await inOrder(
+      db,
       await holdGroup(groupId),
       () => confirm(joined.bookingId, shown.fingerprint),
       () => startGroup(token, randomUUID()),
@@ -302,7 +306,7 @@ describe("the shared link opened at once", () => {
     google.setFixture(refreshToken, fixtureOf(person, email).fixture());
     const returns = [await googleReturn(tabs[0]!), await googleReturn(tabs[1]!)];
 
-    const backs = await inOrder(await holdGroup(groupId), returns[0]!, returns[1]!);
+    const backs = await inOrder(db, await holdGroup(groupId), returns[0]!, returns[1]!);
     expect(backs.map((back) => back.headers.get("location"))).toEqual([`${ORIGIN}/booking/${tabs[0]}?google=identified`, `${ORIGIN}/g/${token}?google=joined`]);
     expect(await db`select state from app.requests where group_meeting_id = ${groupId} and lower(contact_email) = ${email}`).toEqual([{ state: "gathering" }]);
     expect(await db`select count(*)::int as count from app.requests where group_meeting_id = ${groupId} and state = 'draft'`).toEqual([{ count: 1 }]);
