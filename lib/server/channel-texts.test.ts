@@ -83,6 +83,14 @@ describe("channel replies", () => {
 // Setup in the chat (setup-chat-guidance): each step's question under its
 // progress line, and the calendar step's one question about other calendars.
 describe("chat setup guidance", () => {
+  it("explains a familiar-time pick by category without a calendar title", () => {
+    const preview: SlotPreview = { ...PREVIEW, recommended: [
+      { date: "2026-11-17", start: "10:30", end: "11:00", reason: "coffee_chat_pattern" },
+    ] };
+    expect(CHANNEL_REPLIES.ko.onboarding.slotSummary(preview)).toContain("이 시간대에 가벼운 대화를 자주 하셨어요");
+    expect(CHANNEL_REPLIES.en.onboarding.slotSummary(preview)).toContain("you often have casual chats around this time");
+  });
+
   it("shows a compact meeting pattern with the first question only when the calendar has evidence", () => {
     const pattern = { sampleSize: 5, cells: [
       { weekday: "tuesday" as const, hour: 15, count: 4 },

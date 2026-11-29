@@ -263,8 +263,8 @@ function recommendedText(preview: SlotPreview, language: ChannelLanguage) {
   const slots = preview.recommended ?? [];
   if (!slots.length) return "";
   const reason = {
-    en: { room_around: "room around it", another_day: "another day to choose from", available: "fits your meeting hours" },
-    ko: { room_around: "앞뒤로 빈 시간이 남아요", another_day: "다른 날에도 선택지를 남겼어요", available: "설정한 미팅 시간 안이에요" },
+    en: { room_around: "room around it", another_day: "another day to choose from", available: "fits your meeting hours", coffee_chat_pattern: "you often have casual chats around this time", meeting_pattern: "you often meet around this time" },
+    ko: { room_around: "앞뒤로 빈 시간이 남아요", another_day: "다른 날에도 선택지를 남겼어요", available: "이 시간에 미팅이 가능해요", coffee_chat_pattern: "이 시간대에 가벼운 대화를 자주 하셨어요", meeting_pattern: "이 시간대에 미팅을 자주 하셨어요" },
   }[language];
   return slots.map((slot, index) => {
     const day = preview.days.find(value => value.date === slot.date)!;

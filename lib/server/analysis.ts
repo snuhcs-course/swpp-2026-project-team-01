@@ -53,6 +53,16 @@ const RANGE_DAYS = 28;
 // The overall read budget, inside the job's 120-second lease.
 const ANALYSIS_BUDGET_MS = 30_000;
 const MAX_NOTE_ENTRIES = 100;
+const TITLE_PATTERN_KIND = {
+  coffee_chat: /(?:\bcoffee(?:[\s-]*(?:chat|catch[\s-]*up))?\b|\b(?:tea[\s-]*time|catch[\s-]*up)\b|커피[\s-]*(?:챗|채팅|약속)?|티[\s-]*타임)/iu,
+  meeting: /(?:\b(?:meetings?|sync|one[\s-]*on[\s-]*one|1[\s-]*(?:on[\s-]*)?1|consultation|interview|call)\b|미팅|회의|상담|면담|인터뷰|통화)/iu,
+} as const;
+
+function meetingTitleKind(title: string): keyof typeof TITLE_PATTERN_KIND | null {
+  if (TITLE_PATTERN_KIND.coffee_chat.test(title)) return "coffee_chat";
+  if (TITLE_PATTERN_KIND.meeting.test(title)) return "meeting";
+  return null;
+}
 // A scan still pending after this long was lost (its job exhausted or its lease
 // expired); the state reports it failed so the host can analyze again.
 export const ANALYSIS_STALE_AFTER_MINUTES = 15;
@@ -219,6 +229,11 @@ export function computeEvidence(events: readonly CalendarEvent[], ctx: EvidenceC
   };
   const cells = new Map<string, { weekday: Weekday; hour: number; count: number }>();
   const samples: { weekday: Weekday; startMinute: number; endMinute: number }[] = [];
+  const titlePatterns = new Map<"coffee_chat" | "meeting", {
+    count: number;
+    weeks: Set<string>;
+    cells: Map<string, { weekday: Weekday; startMinute: number; count: number; weeks: Set<string> }>;
+  }>();
   const locations = new Map<string, { name: string; count: number }>();
   const spans = new Map<Weekday, { startMinute: number; endMinute: number }>();
   const weeks = new Map<string, { internal: number; external: number }>();
@@ -304,6 +319,26 @@ export function computeEvidence(events: readonly CalendarEvent[], ctx: EvidenceC
     const endMinute = dayOffset * 1440 + endLocal.minute;
     samples.push({ weekday: local.weekday, startMinute: local.minute, endMinute });
 
+    // The title is only a hint once the event has passed the same counted-
+    // meeting checks as preferredTimes. Future plans must not become a habit.
+    if (ctx.now && end <= ctx.now) {
+      const kind = meetingTitleKind(event.summary ?? "");
+      if (kind) {
+        const pattern = titlePatterns.get(kind) ?? { count: 0, weeks: new Set<string>(), cells: new Map() };
+        const startMinute = Math.round(local.minute / 30) * 30;
+        const key = `${local.weekday}:${startMinute}`;
+        const week = weekStart(local.date, local.weekday);
+        const cell = pattern.cells.get(key);
+        if (cell) {
+          cell.count += 1;
+          cell.weeks.add(week);
+        } else pattern.cells.set(key, { weekday: local.weekday, startMinute, count: 1, weeks: new Set([week]) });
+        pattern.count += 1;
+        pattern.weeks.add(week);
+        titlePatterns.set(kind, pattern);
+      }
+    }
+
     if (span) {
       span.startMinute = Math.min(span.startMinute, local.minute);
       span.endMinute = Math.max(span.endMinute, endMinute);
@@ -350,6 +385,14 @@ export function computeEvidence(events: readonly CalendarEvent[], ctx: EvidenceC
         return span ? [{ endMinute: span.endMinute, startMinute: span.startMinute, weekday }] : [];
       }),
     },
+    titlePatterns: [...titlePatterns].map(([kind, pattern]) => ({
+      kind,
+      sampleSize: pattern.count,
+      distinctWeeks: pattern.weeks.size,
+      cells: [...pattern.cells.values()].map(cell => ({
+        weekday: cell.weekday, startMinute: cell.startMinute, count: cell.count, distinctWeeks: cell.weeks.size,
+      })),
+    })),
     primaryTimeZone: ctx.primaryTimeZone ?? null,
     scannedCalendars: ctx.calendars.map((calendar) => ({ id: calendar.id, ok: calendar.ok, summary: calendar.summary })),
     timezone: ctx.timezone,

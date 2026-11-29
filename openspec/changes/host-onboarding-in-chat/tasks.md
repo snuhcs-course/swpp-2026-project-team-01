@@ -22,6 +22,7 @@
 - [ ] 4.2 Send the image as an attachment over iMessage and WhatsApp, and in the stand-in. Verify integration tests through the stand-in.
 - [ ] 4.3 Make `confirm_settings` require the current review's image and accept its stated answers. Verify integration tests for yes to the image, a change after it and a web turn.
 - [ ] 4.4 For a new host, select this week when three meeting starts fit or explain the next-week fallback; number and color up to three host-feasible suggestions in the image and localized summary. Keep possible notes busy without blocking a first preview, preserving already-sent review links. Verify the chat integration tests on a local stack and inspect the rendered image on a phone-sized screen.
+- [x] 4.5 Reduce past counted titles to broad conversation/meeting time buckets and favor repeated matching feasible starts in the first preview. Keep raw titles out of retained ranking evidence and the model projection; verify repeated, sparse, future and blocked cases with unit tests.
 
 ## 5. Documents
 

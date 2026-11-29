@@ -312,11 +312,14 @@ export async function composeNextWeekPreview(deps: SetupDependencies, db: Querya
     bufferAfterMinutes: SETUP_FIELD_SCHEMAS.bufferAfterMinutes.parse(fields.bufferAfterMinutes?.value),
     reviewRef: settingsRef(proposal.proposalHash),
   };
+  const patterns = proposal.records.confirmed === null && proposal.analysis?.state === "completed"
+    && proposal.analysis.evidence?.timezone === timezone
+    ? proposal.analysis.evidence.titlePatterns ?? [] : [];
   const forWeek = async (selected: "this_week" | "next_week") => {
     const range = nextWeekRange(timezone, now, selected);
     const events = (await Promise.all(proposal.roles!.conflictCalendars.map(entry => calendar.listEvents(entry.id, range)))).flat();
     const busy = normalizeBusy(events, { timezone, selfEmail: proposal.records.email, endpointKey: text => text, noteExclusions });
-    return computeSlotPreview(settings, busy, now, selected);
+    return computeSlotPreview(settings, busy, now, selected, patterns);
   };
   let preview = await forWeek(week === "auto" ? "this_week" : week);
   if (week === "auto" && (preview.recommended?.length ?? 0) < 3) preview = { ...(await forWeek("next_week")), fallbackFromThisWeek: true };

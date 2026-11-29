@@ -24,7 +24,7 @@ export type RecommendedSlot = {
   readonly date: string;
   readonly start: string;
   readonly end: string;
-  readonly reason: "room_around" | "another_day" | "available";
+  readonly reason: "room_around" | "another_day" | "available" | "coffee_chat_pattern" | "meeting_pattern";
 };
 
 // Next week's open slots for one settings review, as the image and its summary show them (design 5).

@@ -58,6 +58,8 @@ From the linked conversation, settings SHALL be saved only after the service sen
 
 For a new host the image SHALL first use the remaining part of this week when at least three meeting-length starts are feasible; otherwise it SHALL show next week and say why. It SHALL distinguish all open ranges from up to three numbered, highlighted host-feasible recommendations spread across days, and SHALL not imply those are the only bookable times or that a guest can necessarily make them. The localized summary SHALL give the recommended times and short reasons. Possible note-like calendar entries that have not been confirmed free SHALL remain busy but SHALL not block this first image behind a review page unless the host explicitly asks to review notes first. A previously sent note-review link SHALL continue its existing wait, confirmation and skip behavior.
 
+For the first preview, the service SHALL use repeated past counted meeting titles only as a broad conversation or meeting type hint for ranking feasible starts. It SHALL retain counts by type and weekday/half-hour start, plus a distinct-week count, without retaining titles or event identities for this hint. A type with fewer than three past events or fewer than two distinct weeks, or a weekday/start bucket with fewer than two events in different weeks, SHALL NOT affect ranking. Matching open starts SHALL be preferred before the open-range room score while recommendations remain spread across days. The localized reason SHALL name the broad type without quoting a calendar title. If no supported matching start exists, ranking SHALL keep the open-range rule. This hint SHALL NOT affect guest-facing evaluation.
+
 #### Scenario: Slot preview in chat
 - **WHEN** Thyme previews the selected week's open times in iMessage, WhatsApp or Telegram
 - **THEN** the service sends a captionless timetable followed by one localized message with the open times and any settings just recorded, ending with the booking question for a first-time setup with open times or the booking status when the shown times are already open to guests
@@ -65,6 +67,14 @@ For a new host the image SHALL first use the remaining part of this week when at
 #### Scenario: Current week has enough time
 - **WHEN** a new host has three feasible meeting starts remaining in the current week
 - **THEN** the image shows this week, highlights three starts within open ranges, and the host may confirm that image
+
+#### Scenario: A familiar conversation time is open
+- **WHEN** the scan finds three past coffee chats, tea times or catch-ups across three weeks, with at least two on Tuesday at 15:00, and that start is feasible in the preview week
+- **THEN** Tuesday at 15:00 ranks ahead of a roomier unfamiliar start, with a short reason about the host's usual conversation time
+
+#### Scenario: Sparse or blocked title pattern
+- **WHEN** a title type appears only twice, or its usual start is busy in the preview week
+- **THEN** the service uses the existing open-range ranking and never presents a busy start as a recommendation
 
 #### Scenario: Current week is nearly over
 - **WHEN** fewer than three meeting starts remain this week

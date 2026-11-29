@@ -15,6 +15,7 @@ The kickoff asked for a shorter conversation that reads the host's calendar firs
 - **Two questions.** Thyme asks only about hours and places. Hours are suggested from the counted events of the scan, four weeks before and after, under a new rule (weekdays 10:00–20:00 adjusted to the host's repeated times). Places are suggested from the host's calendar locations at the level of a neighborhood or a station, and the same message asks how the host meets and how they usually travel. Every other field takes its inferred value or starter default without a question.
 - **Slots as one image.** Thyme sends a week of open slots and their place as one timetable image and asks whether to open the settings. The host's yes saves the settings, accepting the answers the image shows, and Thyme sends the booking link. The full settings read-back before saving is removed.
 - **First proof of understanding.** The hours message includes a compact weekday-by-day meeting-activity heatmap when the scan has enough evidence. The final chat image first tries this week, then next week when fewer than three meeting-length starts remain, and highlights up to three host-feasible suggestions within all open time. New hosts see this result without an intervening note-review page; possible notes stay busy and can be reviewed later. These are host-side suggestions, not a promise that a particular guest can make them.
+- **Familiar meeting times.** Repeated past coffee chats and similar conversations, or meetings and similar appointments, give the first preview a reason to favor a familiar open time. Sparse title evidence leaves the open-range ranking in place; only broad type counts, never titles, are retained for this ranking.
 
 ## Decisions
 
@@ -31,6 +32,7 @@ D1–D7 were taken by the user on 2026-11-09 in the session that wrote this chan
 | D7 | Before saving ([design 5](design.md#5-the-slot-image-and-saving)) | One image of open slots and their place replaces the settings read-back; the host's yes to it saves and the booking link follows |
 | D8 | No inferred weekly limit | The weekly limit is never inferred; null unless the host sets one |
 | D9 | Faster proof in chat (draft, 2026-11-29) | Show an activity heatmap inside the first hours message without another question. Highlight three feasible, spread meeting starts in the final image. Use this week when it has three, otherwise state that the image shows next week. Keep unanswered possible notes busy and make their review non-blocking for a new host. The three picks do not limit which open times guests may request. |
+| D10 | Familiar times (draft, 2026-11-29) | In the first preview, use repeated past title categories such as coffee chat, tea time, catch-up, meeting, sync, 1:1 and their Korean equivalents as a ranking hint. Require repeated evidence across weeks at the same weekday and half-hour start; never override feasibility, expose titles or apply this hint to guest-facing ranking. |
 
 ## Capabilities
 
