@@ -250,6 +250,14 @@ export async function doneCount(q: Queryable, groupId: string) {
   return row?.count ?? 0;
 }
 
+/** Whether a group meeting was started from a KakaoTalk room: it has a room binding, live, detached or ended. */
+export async function roomBound(q: Queryable, groupId: string) {
+  const [row] = await q<{ bound: boolean }[]>`
+    select exists (select 1 from app.kakaotalk_room_meetings where group_meeting_id = ${groupId}) as bound
+  `;
+  return row?.bound ?? false;
+}
+
 // The done participants who take one of the set number of places, which
 // closes the group when they are all taken. A painted answer of a room
 // meeting (requests.edit_token_hash, group-chat-scheduling D15) is done and in
@@ -271,17 +279,24 @@ export type GroupProgress = {
   readonly done: number;
   readonly participants: number;
   readonly doneNames: readonly string[];
+  // For each of doneNames, whether that participant painted their times
+  // without Google (a room meeting's, group-chat-scheduling D15): the name is
+  // typed and nothing verifies it.
+  readonly donePainted: readonly boolean[];
 };
 
 // The host's groups that have not been booked or cancelled, newest first, with
 // how many participants are done and their names (D18). In-progress people are
 // not counted or named.
 export async function readGroupProgress(q: Queryable, hostAccountId: string): Promise<GroupProgress[]> {
-  const rows = await q<{ done_names: string[] | null; id: string; participant_limit: number; purpose: string; state: GroupRow["state"] }[]>`
+  const rows = await q<{ done_names: string[] | null; done_painted: boolean[] | null; id: string; participant_limit: number; purpose: string; state: GroupRow["state"] }[]>`
     select g.id, g.purpose, g.state, g.participant_limit,
-           (select array_agg(r.requester_name order by p.done_at) from app.requests r
+           (select array_agg(r.requester_name order by p.done_at, r.id) from app.requests r
             join app.group_participants p on p.request_id = r.id
-            where r.group_meeting_id = g.id and ${q.unsafe(ACTIVE_PARTICIPANT)}) as done_names
+            where r.group_meeting_id = g.id and ${q.unsafe(ACTIVE_PARTICIPANT)}) as done_names,
+           (select array_agg(r.edit_token_hash is not null order by p.done_at, r.id) from app.requests r
+            join app.group_participants p on p.request_id = r.id
+            where r.group_meeting_id = g.id and ${q.unsafe(ACTIVE_PARTICIPANT)}) as done_painted
     from app.group_meetings g
     where g.host_account_id = ${hostAccountId} and g.state in ('collecting', 'closed', 'booking')
     order by g.created_at desc
@@ -290,6 +305,7 @@ export async function readGroupProgress(q: Queryable, hostAccountId: string): Pr
   return rows.map((row) => ({
     done: row.done_names?.length ?? 0,
     doneNames: row.done_names ?? [],
+    donePainted: row.done_painted ?? [],
     groupId: row.id,
     participants: row.participant_limit,
     purpose: row.purpose,

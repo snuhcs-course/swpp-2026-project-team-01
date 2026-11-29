@@ -2,18 +2,33 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { parseCookieHeader } from "@supabase/ssr";
 import { z } from "zod";
 import { GROUP_OPEN_EXPIRY, type RoomAnswerView, type RoomMeetingTerms, type RoomPaintedAnswer, type RoomProgress } from "../contracts/group-meeting";
-import { complementSpans, MAX_ROOM_SPANS, mergeSpans, type MsSpan, ROOM_SLOT_MS } from "../contracts/room-grid";
+import { bandWindows, complementSpans, MAX_ROOM_SPANS, mergeSpans, type MsSpan, ROOM_SLOT_MS } from "../contracts/room-grid";
+import { linkLike, roomText } from "./channel-texts";
 import { type CommandDefinition, CommandError } from "./commands";
 import { REQUESTER_HEADERS, requesterJson } from "./confirmation-routes";
 import { database, type Database, type Queryable, type Transaction } from "./database";
-import { closeGroup, doneCount, findGroupByToken, groupOfRequest, type GroupRow, MAX_GROUP_PARTICIPANTS, readGroup, seatedCount } from "./group-meetings";
+import {
+  closeGroup,
+  doneCount,
+  findGroupByToken,
+  groupOfRequest,
+  type GroupRow,
+  MAX_GROUP_PARTICIPANTS,
+  openGroupToken,
+  readGroup,
+  roomBound,
+  seatedCount,
+} from "./group-meetings";
 import { fingerprintOf, groupRange, type GroupReviewDependencies, type ListedTime, listTimes, readParticipant } from "./group-participants";
+import { captureServerEvent } from "./product-analytics";
 import { admitCreation, insertDraftRequest, NETWORK_CREATION_LIMITS, openRequestBookingId } from "./request-start";
 import { assertIdentified, hostAcceptsRequests, lockOpenRequest } from "./request-guard";
 import type { RequesterGoogleIdentity } from "./requester-grants";
 import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin } from "./same-origin";
 import { sourceHash } from "./signup-limits";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+
+export { roomBound };
 
 // The participant flow of a room meeting (group-chat-scheduling task 2.5;
 // design 4, D4, D15): a group meeting with a room binding, a
@@ -43,14 +58,32 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 // closes. The page shows only the done count against the set number, never
 // who is done or what anyone answered. A group meeting with no room binding
 // keeps group-scheduling's flow: nothing here admits it.
+//
+// Every write that holds the meeting's row (and, for a new painted answer,
+// the service-wide creation lock) is short: the spans are checked and their
+// gaps found before any lock, they are bounded by what the grid can paint
+// (MAX_ROOM_SPANS), they are written in one statement, a lock that cannot be
+// had within LOCK_WAIT answers "busy, try again" instead of queueing, and one
+// answer changes at most once every EDIT_INTERVAL_SECONDS.
 
 export const PAINT_COOKIE = "fmat_paint";
+// Set on a browser that answered a room meeting with Google, on the link's
+// path, so the same browser is not offered painting there too.
+export const ROOM_GOOGLE_COOKIE = "fmat_room_google";
+// Set on a browser that painted an answer, on the Google consent's path, so
+// the same browser's Google return does not add a second answer.
+const PAINTED_COOKIE_PREFIX = "fmat_painted_";
+const PAINTED_COOKIE_PATH = "/connections/google";
 export const ROOM_ANSWER_OPERATION = "request.group.room_answer";
-// A room meeting takes at most this many painted answers, as many as the
-// largest meeting has places, so the link cannot be filled with names nobody
-// signed for beyond the option search's size.
-export const MAX_PAINTED_ANSWERS = MAX_GROUP_PARTICIPANTS;
+export const ROOM_PAINT_OPERATION = "group.room_paint";
+// New painted answers from one network for one host in a day: three meetings
+// of the largest size. Loose, since people on one campus or office network
+// share an address (NETWORK_CREATION_LIMITS, 2026-11-23).
+export const PAINTED_PER_SOURCE_HOST_DAY = 3 * MAX_GROUP_PARTICIPANTS;
+export const EDIT_INTERVAL_SECONDS = 2;
+const LOCK_WAIT = "2s";
 const PAINT_COOKIE_SECONDS = 60 * 86_400;
+const NAME_LIMIT = 60;
 const EDIT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 export function hashEditToken(token: string) {
@@ -64,12 +97,30 @@ function sameHash(a: string, b: string) {
   return left.length === 32 && right.length === 32 && timingSafeEqual(left, right);
 }
 
-/** Whether a group meeting was started from a KakaoTalk room: it has a room binding, live, detached or ended. */
-export async function roomBound(q: Queryable, groupId: string) {
-  const [row] = await q<{ bound: boolean }[]>`
-    select exists (select 1 from app.kakaotalk_room_meetings where group_meeting_id = ${groupId}) as bound
+function lockTimedOut(error: unknown) {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "55P03";
+}
+
+// Runs the part of a write that waits for locks with a bounded wait: a lock
+// not had within LOCK_WAIT is refused as busy, so the caller can try again,
+// instead of a queue of writers piling up behind the meeting's row.
+async function boundedWait<T>(tx: Transaction, write: () => Promise<T>) {
+  await tx`select set_config('lock_timeout', ${LOCK_WAIT}, true)`;
+  try {
+    return await write();
+  } catch (error) {
+    if (lockTimedOut(error)) throw new CommandError("rate_limited", { reason: "answer_busy" });
+    throw error;
+  }
+}
+
+// One answer changes at most once every EDIT_INTERVAL_SECONDS.
+async function assertNotChangedRecently(q: Queryable, requestId: string) {
+  const [row] = await q<{ recent: boolean }[]>`
+    select updated_at > now() - make_interval(secs => ${EDIT_INTERVAL_SECONDS}) as recent
+    from app.group_participants where request_id = ${requestId}
   `;
-  return row?.bound ?? false;
+  if (row?.recent) throw new CommandError("rate_limited", { reason: "answer_changed_recently" });
 }
 
 export async function roomTerms(q: Queryable, group: GroupRow): Promise<RoomMeetingTerms> {
@@ -103,30 +154,46 @@ export async function roomProgress(q: Queryable, group: Pick<GroupRow, "id" | "s
 const spanInput = z.object({ end: z.iso.datetime({ offset: true }), start: z.iso.datetime({ offset: true }) }).strict();
 export const roomSpansInput = z.array(spanInput).max(MAX_ROOM_SPANS);
 
-// Spans a member painted, checked against the meeting's range: each inside it
-// and on its 30-minute slots, counted from the range's first local midnight.
-// Returns them merged.
-export function checkedSpans(spans: readonly z.infer<typeof spanInput>[], range: { readonly start: Date; readonly end: Date }): MsSpan[] {
-  const from = range.start.getTime();
-  const to = range.end.getTime();
+// Spans a member painted, checked against the meeting's grid: each inside one
+// day's drawn hours (08:00 to midnight) and on its 30-minute slots, counted
+// from the range's first local midnight. Returns them merged, so at most 16 a
+// day.
+export function checkedSpans(spans: readonly z.infer<typeof spanInput>[], group: Pick<GroupRow, "range_start" | "range_end" | "timezone">): MsSpan[] {
+  const from = groupRange(group).start.getTime();
+  const windows = bandWindows(group.range_start, group.range_end, group.timezone);
   const parsed = spans.map((span) => ({ end: Date.parse(span.end), start: Date.parse(span.start) }));
   for (const span of parsed) {
     const aligned = (span.start - from) % ROOM_SLOT_MS === 0 && (span.end - from) % ROOM_SLOT_MS === 0;
-    if (!(span.start < span.end) || span.start < from || span.end > to || !aligned) throw new CommandError("invalid_input");
+    const drawn = windows.some((window) => window.start <= span.start && span.end <= window.end);
+    if (!(span.start < span.end) || !aligned || !drawn) throw new CommandError("invalid_input");
   }
   return mergeSpans(parsed);
+}
+
+type StoredTime = { readonly source: "calendar" | "stated"; readonly start: number; readonly end: number; readonly allDay: boolean; readonly place: string | null };
+
+// Writes a request's unavailable times in one statement. The booleans travel
+// as text, since the driver sends a boolean array as one boolean.
+async function insertTimes(tx: Transaction, requestId: string, times: readonly StoredTime[]) {
+  if (times.length === 0) return;
+  await tx`
+    insert into app.group_unavailable_times (request_id, source, starts_at, ends_at, all_day, place)
+    select ${requestId}, t.source, t.starts_at, t.ends_at, t.all_day, t.place
+    from unnest(
+      ${times.map((time) => time.source)}::text[],
+      ${times.map((time) => new Date(time.start).toISOString())}::timestamptz[],
+      ${times.map((time) => new Date(time.end).toISOString())}::timestamptz[],
+      ${times.map((time) => String(time.allDay))}::text[]::boolean[],
+      ${times.map((time) => time.place) as string[]}::text[]
+    ) as t(source, starts_at, ends_at, all_day, place)
+  `;
 }
 
 // Replaces the request's stated unavailable times. Its calendar times, if any,
 // stay as they were sent.
 async function replaceStated(tx: Transaction, requestId: string, spans: readonly MsSpan[]) {
   await tx`delete from app.group_unavailable_times where request_id = ${requestId} and source = 'stated'`;
-  for (const span of spans) {
-    await tx`
-      insert into app.group_unavailable_times (request_id, source, starts_at, ends_at, all_day)
-      values (${requestId}, 'stated', ${new Date(span.start)}, ${new Date(span.end)}, false)
-    `;
-  }
+  await insertTimes(tx, requestId, spans.map((span) => ({ allDay: false, end: span.end, place: null, source: "stated", start: span.start })));
 }
 
 async function storedTimes(q: Queryable, requestId: string) {
@@ -183,8 +250,9 @@ export const roomAnswerInput = z
 // request.group.room_answer: **이대로 보내기** on the grid, and every later
 // change until the close. The first send reads the calendar again, before any
 // row is locked, and must find the busy times shown (their fingerprint); a
-// later one changes only the painted times. The last place taken closes the
-// meeting, as the review's confirmation does.
+// later one changes only the painted times, at most once every
+// EDIT_INTERVAL_SECONDS. The last place taken closes the meeting, as the
+// review's confirmation does.
 export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinition<z.infer<typeof roomAnswerInput>, { readonly done: true; readonly closed: boolean; readonly progress: RoomProgress }> {
   return {
     input: roomAnswerInput,
@@ -196,42 +264,46 @@ export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinit
       // Only a room meeting's participant skips group-scheduling's question.
       if (!seen || !answering || !(await roomBound(tx, seen.id))) throw new CommandError("forbidden");
       if (seen.state !== "collecting") throw new CommandError("request_closed");
+      // Everything slow happens before a lock: the painted spans, the
+      // calendar read on the first send, and the refusal of a change too soon.
+      const painted = checkedSpans(context.input.unavailable, seen);
       let times: ListedTime[] | null = null;
       if (!answering.done_at) {
         if (!context.input.fingerprint) throw new CommandError("stale_revision", { reason: "group_review_changed" });
         times = await listTimes(tx, deps, seen, answering);
         if (fingerprintOf(times) !== context.input.fingerprint) throw new CommandError("stale_revision", { reason: "group_review_changed" });
-      }
-
-      // The group, then the request, then its answers: closeGroup's order.
-      const group = await groupOfRequest(tx, context.resourceId, { lock: true });
-      assertIdentified(await lockOpenRequest(tx, context.resourceId));
-      const participant = await readParticipant(tx, context.resourceId, { lock: true });
-      if (!group || !participant || group.state !== "collecting") throw new CommandError("request_closed");
-      const painted = checkedSpans(context.input.unavailable, groupRange(group));
-
-      const first = !participant.done_at;
-      if (first) {
-        if (!times) throw new CommandError("stale_revision", { reason: "group_review_changed" });
-        if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
-        for (const time of times) {
-          await tx`
-            insert into app.group_unavailable_times (request_id, source, starts_at, ends_at, all_day, place)
-            values (${participant.request_id}, 'calendar', ${new Date(time.startAt)}, ${new Date(time.endAt)}, ${time.allDay}, ${time.place})
-          `;
-        }
-        await tx`
-          update app.group_participants set answered_at = coalesce(answered_at, now()), done_at = now(), updated_at = now()
-          where request_id = ${participant.request_id}
-        `;
       } else {
-        await tx`update app.group_participants set updated_at = now() where request_id = ${participant.request_id}`;
+        await assertNotChangedRecently(tx, answering.request_id);
       }
-      await replaceStated(tx, participant.request_id, painted);
 
-      const closed = first && (await seatedCount(tx, group.id)) >= group.participant_limit ? await closeGroup(tx, group.id) : false;
-      const now = closed ? await readGroup(tx, group.id) : group;
-      return { closed, done: true, progress: await roomProgress(tx, now ?? group) };
+      return boundedWait(tx, async () => {
+        // The group, then the request, then its answers: closeGroup's order.
+        const group = await groupOfRequest(tx, context.resourceId, { lock: true });
+        assertIdentified(await lockOpenRequest(tx, context.resourceId));
+        const participant = await readParticipant(tx, context.resourceId, { lock: true });
+        if (!group || !participant || group.state !== "collecting") throw new CommandError("request_closed");
+
+        const first = !participant.done_at;
+        if (first) {
+          if (!times) throw new CommandError("stale_revision", { reason: "group_review_changed" });
+          if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
+          // Each time keeps its own source (a room meeting takes no stated
+          // commitments, since its participants are never asked the question).
+          await insertTimes(tx, participant.request_id, times.map((time) => ({ allDay: time.allDay, end: time.endAt, place: time.place, source: time.source, start: time.startAt })));
+          await tx`
+            update app.group_participants set answered_at = coalesce(answered_at, now()), done_at = now(), updated_at = now()
+            where request_id = ${participant.request_id}
+          `;
+        } else {
+          await assertNotChangedRecently(tx, participant.request_id);
+          await tx`update app.group_participants set updated_at = now() where request_id = ${participant.request_id}`;
+        }
+        await replaceStated(tx, participant.request_id, painted);
+
+        const closed = first && (await seatedCount(tx, group.id)) >= group.participant_limit ? await closeGroup(tx, group.id) : false;
+        const now = closed ? await readGroup(tx, group.id) : group;
+        return { closed, done: true as const, progress: await roomProgress(tx, now ?? group) };
+      });
     },
   };
 }
@@ -264,6 +336,44 @@ export async function roomOfRequest(q: Queryable, requestId: string) {
 }
 
 // ---------------------------------------------------------------------------
+// One browser, one answer (where the browser says which it is)
+//
+// A browser that answered with Google gets ROOM_GOOGLE_COOKIE on the link's
+// path, and the link then offers it no painting and the paint route refuses
+// it. A browser that painted gets a marker named for the meeting on the
+// Google consent's path, and its Google return then adds no participation.
+// Neither proves who is at the keyboard: another browser or profile, a
+// private window, cleared cookies or a client that drops them looks like
+// another person, and can add one answer each way.
+
+function cookie(name: string, value: string, path: string, origin: string) {
+  const secure = origin.startsWith("https:") ? "; Secure" : "";
+  return `${name}=${value}; Path=${path}; Max-Age=${PAINT_COOKIE_SECONDS}; HttpOnly; SameSite=Lax${secure}`;
+}
+
+function paintedCookieName(groupId: string) {
+  return `${PAINTED_COOKIE_PREFIX}${createHash("sha256").update(`room-painted:${groupId}`, "utf8").digest("hex").slice(0, 16)}`;
+}
+
+function cookieValue(cookieHeader: string | null, name: string) {
+  return parseCookieHeader(cookieHeader ?? "").find((entry) => entry.name === name)?.value;
+}
+
+/** Whether this browser painted an answer for the room meeting of this draft, so its Google return must not add another. */
+export async function paintedOnThisBrowser(q: Queryable, requestId: string, cookieHeader: string | null) {
+  const group = await groupOfRequest(q, requestId);
+  if (!group || !cookieValue(cookieHeader, paintedCookieName(group.id))) return false;
+  return roomBound(q, group.id);
+}
+
+/** The cookie that marks a browser as having answered this request's room meeting with Google, or null for any other request. */
+export async function roomGoogleCookie(q: Queryable, keys: readonly TokenKey[], requestId: string, origin: string) {
+  const group = await groupOfRequest(q, requestId);
+  if (!group || !(await roomBound(q, group.id))) return null;
+  return cookie(ROOM_GOOGLE_COOKIE, "1", `/g/${openGroupToken(keys, group)}`, origin);
+}
+
+// ---------------------------------------------------------------------------
 // Painted without Google: the shared link itself
 
 /** The edit token a cookie value holds, or null for anything else. */
@@ -272,7 +382,16 @@ export function paintToken(value: string | undefined) {
 }
 
 export function paintTokenOf(cookieHeader: string | null) {
-  return paintToken(parseCookieHeader(cookieHeader ?? "").find((cookie) => cookie.name === PAINT_COOKIE)?.value);
+  return paintToken(cookieValue(cookieHeader, PAINT_COOKIE));
+}
+
+// A typed name as the host will read it: cleaned of control, format and
+// separator characters (roomText), at most NAME_LIMIT characters, and never
+// one that reads as a link; anything else is refused.
+export function paintedName(value: string) {
+  const name = roomText(value);
+  if (!name || Array.from(name).length > NAME_LIMIT || linkLike(name)) throw new CommandError("invalid_input", { reason: "painted_name_invalid" });
+  return name;
 }
 
 // The painted answer this device holds in the meeting, or null.
@@ -290,7 +409,8 @@ export async function readPaintedAnswer(q: Queryable, group: GroupRow, token: st
 
 export const paintInput = z
   .object({
-    name: z.string().trim().min(1).max(60),
+    // Cleaned and checked by paintedName.
+    name: z.string().max(200),
     // The times painted as ones the member can make.
     available: roomSpansInput.min(1),
     // The answer the page showed as this device's own, when changing it.
@@ -298,83 +418,108 @@ export const paintInput = z
   })
   .strict();
 
-type PaintOutcome = { readonly answerId: string; readonly token: string | null; readonly progress: RoomProgress };
+type PaintOutcome = { readonly answerId: string; readonly token: string | null; readonly progress: RoomProgress; readonly created: boolean };
 
-// Saves a painted answer under the meeting's lock. The device's own answer,
-// found by its edit token, is changed; a device with none adds one, with a
-// new token. Naming an answer the device does not hold changes nothing.
+// Saves a painted answer. The spans and the name are checked, the gaps found
+// and the device's own answer looked up before the meeting's row is locked;
+// then, within LOCK_WAIT, the device's own answer, found by its edit token, is
+// changed (at most once every EDIT_INTERVAL_SECONDS), or a device with none
+// adds one with a new token, while the meeting has fewer painted answers than
+// people and the network is under PAINTED_PER_SOURCE_HOST_DAY for this host.
+// Naming an answer the device does not hold, or painting from a browser that
+// answered with Google, changes nothing.
 export async function savePaintedAnswer(
   tx: Transaction,
-  options: { readonly groupId: string; readonly input: z.infer<typeof paintInput>; readonly token: string | null; readonly source: string; readonly tokenKey: TokenKey },
+  options: {
+    readonly group: GroupRow;
+    readonly input: z.infer<typeof paintInput>;
+    readonly token: string | null;
+    readonly answeredWithGoogle: boolean;
+    readonly source: string;
+    readonly tokenKey: TokenKey;
+  },
 ): Promise<PaintOutcome> {
-  const group = await readGroup(tx, options.groupId, { lock: true });
-  if (!group || group.state !== "collecting") throw new CommandError("request_closed");
-  if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
-  if (!(await hostAcceptsRequests(tx, group.host_account_id))) throw new CommandError("request_closed");
-  const range = groupRange(group);
-  const unavailable = complementSpans(checkedSpans(options.input.available, range), range.start.getTime(), range.end.getTime());
+  if (options.answeredWithGoogle) throw new CommandError("forbidden", { reason: "answered_with_google" });
+  const name = paintedName(options.input.name);
+  const range = groupRange(options.group);
+  const unavailable = complementSpans(checkedSpans(options.input.available, options.group), range.start.getTime(), range.end.getTime());
 
   const held = options.token ? hashEditToken(options.token) : null;
   const [mine] = held
     ? await tx<{ id: string }[]>`
         select id from app.requests
-        where group_meeting_id = ${group.id} and edit_token_hash = ${held} and closed_at is null
-        for update
+        where group_meeting_id = ${options.group.id} and edit_token_hash = ${held} and closed_at is null
       `
     : [];
   if (options.input.answer) {
     const [named] = await tx<{ edit_token_hash: string }[]>`
       select edit_token_hash from app.requests
-      where id = ${options.input.answer} and group_meeting_id = ${group.id} and closed_at is null and edit_token_hash is not null
+      where id = ${options.input.answer} and group_meeting_id = ${options.group.id} and closed_at is null and edit_token_hash is not null
     `;
     if (!named || !held || !sameHash(named.edit_token_hash, held)) throw new CommandError("forbidden", { reason: "painted_answer_not_yours" });
   }
+  if (mine) await assertNotChangedRecently(tx, mine.id);
 
-  if (mine) {
-    await tx`
-      update app.requests set requester_name = ${options.input.name}, revision = revision + 1, updated_at = now()
-      where id = ${mine.id}
+  return boundedWait(tx, async () => {
+    const group = await readGroup(tx, options.group.id, { lock: true });
+    if (!group || group.state !== "collecting") throw new CommandError("request_closed");
+    if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
+    if (!(await hostAcceptsRequests(tx, group.host_account_id))) throw new CommandError("request_closed");
+
+    if (mine) {
+      const [still] = await tx<{ id: string }[]>`select id from app.requests where id = ${mine.id} and closed_at is null for update`;
+      if (!still) throw new CommandError("request_closed");
+      await assertNotChangedRecently(tx, mine.id);
+      await tx`update app.requests set requester_name = ${name}, revision = revision + 1, updated_at = now() where id = ${mine.id}`;
+      await tx`update app.group_participants set updated_at = now() where request_id = ${mine.id}`;
+      await replaceStated(tx, mine.id, unavailable);
+      return { answerId: mine.id, created: false, progress: await roomProgress(tx, group), token: null };
+    }
+
+    // A meeting takes as many painted answers as it has people.
+    const [painted] = await tx<{ count: number }[]>`
+      select count(*)::int as count from app.requests where group_meeting_id = ${group.id} and edit_token_hash is not null and closed_at is null
     `;
-    await tx`update app.group_participants set updated_at = now() where request_id = ${mine.id}`;
-    await replaceStated(tx, mine.id, unavailable);
-    return { answerId: mine.id, progress: await roomProgress(tx, group), token: null };
-  }
+    if ((painted?.count ?? 0) >= group.participant_limit) throw new CommandError("request_closed", { reason: "painted_answers_full" });
+    await admitCreation(tx, options.source, NETWORK_CREATION_LIMITS);
+    // Under the source's creation lock admitCreation holds.
+    const [fromSource] = await tx<{ count: number }[]>`
+      select count(*)::int as count from app.request_creations
+      where source_hash = ${options.source} and host_account_id = ${group.host_account_id} and created_at > now() - interval '24 hours'
+    `;
+    if ((fromSource?.count ?? 0) >= PAINTED_PER_SOURCE_HOST_DAY) throw new CommandError("rate_limited");
 
-  const [painted] = await tx<{ count: number }[]>`
-    select count(*)::int as count from app.requests where group_meeting_id = ${group.id} and edit_token_hash is not null and closed_at is null
-  `;
-  if ((painted?.count ?? 0) >= MAX_PAINTED_ANSWERS) throw new CommandError("request_closed", { reason: "painted_answers_full" });
-  await admitCreation(tx, options.source, NETWORK_CREATION_LIMITS);
-  const token = randomBytes(32).toString("base64url");
-  const requestId = await insertDraftRequest(tx, {
-    group: {
-      durationMinutes: group.duration_minutes,
-      id: group.id,
-      purpose: group.purpose,
-      rangeEnd: group.range_end,
-      rangeStart: group.range_start,
+    const token = randomBytes(32).toString("base64url");
+    const requestId = await insertDraftRequest(tx, {
+      group: {
+        durationMinutes: group.duration_minutes,
+        id: group.id,
+        purpose: group.purpose,
+        rangeEnd: group.range_end,
+        rangeStart: group.range_start,
+        timezone: group.timezone,
+      },
+      hostAccountId: group.host_account_id,
+      language: group.language,
+      sourceHash: options.source,
       timezone: group.timezone,
-    },
-    hostAccountId: group.host_account_id,
-    language: group.language,
-    sourceHash: options.source,
-    timezone: group.timezone,
-    tokenKey: options.tokenKey,
+      tokenKey: options.tokenKey,
+    });
+    // Identified at once with the typed name: no email, no grant, and no
+    // expiry while the meeting collects, as for any participant.
+    await tx`
+      update app.requests
+      set state = 'gathering', requester_name = ${name}, edit_token_hash = ${hashEditToken(token)},
+          identified_at = now(), identity_requested_at = now(), calendar_settled_at = now(),
+          expires_at = ${GROUP_OPEN_EXPIRY}, revision = revision + 1, updated_at = now()
+      where id = ${requestId}
+    `;
+    await tx`
+      update app.group_participants set answered_at = now(), done_at = now(), updated_at = now() where request_id = ${requestId}
+    `;
+    await replaceStated(tx, requestId, unavailable);
+    return { answerId: requestId, created: true, progress: await roomProgress(tx, group), token };
   });
-  // Identified at once with the typed name: no email, no grant, and no
-  // expiry while the meeting collects, as for any participant.
-  await tx`
-    update app.requests
-    set state = 'gathering', requester_name = ${options.input.name}, edit_token_hash = ${hashEditToken(token)},
-        identified_at = now(), identity_requested_at = now(), calendar_settled_at = now(),
-        expires_at = ${GROUP_OPEN_EXPIRY}, revision = revision + 1, updated_at = now()
-    where id = ${requestId}
-  `;
-  await tx`
-    update app.group_participants set answered_at = now(), done_at = now(), updated_at = now() where request_id = ${requestId}
-  `;
-  await replaceStated(tx, requestId, unavailable);
-  return { answerId: requestId, progress: await roomProgress(tx, group), token };
 }
 
 export type RoomRouteDependencies = AppOrigins & {
@@ -386,14 +531,18 @@ export function roomRouteDependenciesFromEnvironment(): RoomRouteDependencies {
   return { ...appOriginsFromEnvironment(), db: database(), tokenKey: tokenKeyFromEnvironment };
 }
 
-function paintCookie(token: string, groupToken: string, origin: string) {
-  const secure = origin.startsWith("https:") ? "; Secure" : "";
-  return `${PAINT_COOKIE}=${token}; Path=/g/${groupToken}; Max-Age=${PAINT_COOKIE_SECONDS}; HttpOnly; SameSite=Lax${secure}`;
+// What happened to a painted answer, for product analytics as commands report
+// theirs: the outcome and any refusal, never the edit token, the name or the
+// times. The subject is the meeting, by a hash of its ID.
+function paintEvent(groupId: string, properties: Readonly<Record<string, string | null>>, failed: boolean) {
+  captureServerEvent({
+    event: failed ? "command_failed" : ROOM_PAINT_OPERATION,
+    properties: failed ? { actor_kind: "room_painter", operation: ROOM_PAINT_OPERATION, ...properties } : properties,
+    subject: { id: groupId, kind: "anonymous", scope: "group_meeting" },
+  });
 }
 
-function closedAnswer() {
-  return requesterJson({ code: "group_closed", error: "This group meeting is no longer taking answers." }, 409);
-}
+const RETRY_AFTER = { "retry-after": String(EDIT_INTERVAL_SECONDS) };
 
 // POST /g/{token}/answer: **보내기** on the painting grid. Same-origin JSON
 // only. The edit token travels only in its cookie, never in a URL or a body.
@@ -412,23 +561,45 @@ export function createRoomPaintHandler(load: () => RoomRouteDependencies = roomR
     if (!group || !(await roomBound(deps.db, group.id))) return requesterJson({ code: "group_closed", error: "This group meeting is no longer taking answers." }, 404);
 
     const tokenKey = deps.tokenKey();
+    const cookies = request.headers.get("cookie");
     try {
       const outcome = await deps.db.begin((tx) =>
-        savePaintedAnswer(tx, { groupId: group.id, input: body.data, source: sourceHash(tokenKey, request), token: paintTokenOf(request.headers.get("cookie")), tokenKey }),
+        savePaintedAnswer(tx, {
+          answeredWithGoogle: cookieValue(cookies, ROOM_GOOGLE_COOKIE) !== undefined,
+          group,
+          input: body.data,
+          source: sourceHash(tokenKey, request),
+          token: paintTokenOf(cookies),
+          tokenKey,
+        }),
       );
-      return Response.json(
-        { answerId: outcome.answerId, progress: outcome.progress },
-        { headers: { ...REQUESTER_HEADERS, ...(outcome.token ? { "set-cookie": paintCookie(outcome.token, groupToken, origin) } : {}) } },
-      );
+      paintEvent(group.id, { outcome: outcome.created ? "created" : "changed" }, false);
+      const headers = new Headers(REQUESTER_HEADERS);
+      if (outcome.token) {
+        headers.append("set-cookie", cookie(PAINT_COOKIE, outcome.token, `/g/${groupToken}`, origin));
+        headers.append("set-cookie", cookie(paintedCookieName(group.id), "1", PAINTED_COOKIE_PATH, origin));
+      }
+      return Response.json({ answerId: outcome.answerId, progress: outcome.progress }, { headers });
     } catch (error) {
       if (!(error instanceof CommandError)) throw error;
-      if (error.reason === "painted_answer_not_yours") {
-        return requesterJson({ code: "not_your_answer", error: "This answer can be changed only from the device that sent it." }, 403);
+      paintEvent(group.id, { category: error.category, reason: error.reason ?? null }, true);
+      switch (error.reason) {
+        case "painted_answer_not_yours":
+          return requesterJson({ code: "not_your_answer", error: "This answer can be changed only from the device that sent it." }, 403);
+        case "answered_with_google":
+          return requesterJson({ code: "answered_with_google", error: "This browser already answered with Google." }, 409);
+        case "painted_answers_full":
+          return requesterJson({ code: "painted_full", error: "This meeting takes no more painted answers." }, 409);
+        case "painted_name_invalid":
+          return requesterJson({ code: "invalid_name", error: "Type a name without links." }, 400);
+        case "answer_changed_recently":
+          return Response.json({ code: "too_soon", error: "Wait a moment before changing the answer again." }, { headers: { ...REQUESTER_HEADERS, ...RETRY_AFTER }, status: 429 });
+        case "answer_busy":
+          return Response.json({ code: "busy", error: "Many answers are arriving at once. Try again." }, { headers: { ...REQUESTER_HEADERS, ...RETRY_AFTER }, status: 503 });
       }
-      if (error.reason === "painted_answers_full") return requesterJson({ code: "painted_full", error: "This meeting takes no more painted answers." }, 409);
       if (error.category === "rate_limited") return requesterJson({ code: "rate_limited", error: "Too many new answers right now. Try again later." }, 429);
       if (error.category === "invalid_input") return requesterJson({ code: "invalid_request", error: "Paint times inside the meeting's dates." }, 400);
-      return closedAnswer();
+      return requesterJson({ code: "group_closed", error: "This group meeting is no longer taking answers." }, 409);
     }
   };
 }

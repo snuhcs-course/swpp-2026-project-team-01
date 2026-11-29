@@ -14,8 +14,20 @@ export const ROOM_SLOT_MS = ROOM_SLOT_MINUTES * 60_000;
 // The drawn hours. A painted answer leaves every time outside them unpainted,
 // so it counts as one the member cannot make.
 export const ROOM_GRID_HOURS: readonly [number, number] = [8, 24];
-// At most one span per slot of the longest range (31 days of 48 slots).
-export const MAX_ROOM_SPANS = 31 * 48;
+// The most separate runs a real answer can paint: the grid draws 32 slots a
+// day (08:00 to midnight), whose runs, merged, number at most 16 (every other
+// slot), over the longest range of 31 days. The gaps between them, which a
+// painted answer stores, are at most one more.
+export const MAX_ROOM_SPANS = 31 * 16;
+
+/** Each day's drawn hours as instants, from 08:00 to the next local midnight; a span must lie inside one. */
+export function bandWindows(rangeStartDay: string, rangeEndDay: string, timeZone: string): MsSpan[] {
+  return rangeDays(rangeStartDay, rangeEndDay).flatMap((day) => {
+    const start = slotStart(day, `${String(ROOM_GRID_HOURS[0]).padStart(2, "0")}:00`, timeZone);
+    const end = slotStart(addDays(day, 1), "00:00", timeZone);
+    return start && end ? [{ end: Date.parse(end), start: Date.parse(start) }] : [];
+  });
+}
 
 export type RoomSpan = { readonly start: string; readonly end: string };
 export type MsSpan = { readonly start: number; readonly end: number };

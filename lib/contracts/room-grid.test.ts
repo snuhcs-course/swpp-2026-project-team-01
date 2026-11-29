@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { complementSpans, gridClocks, mergeSpans, rangeDays, slotOverlaps, slotStart, spansOfSlots } from "./room-grid";
+import { bandWindows, complementSpans, gridClocks, MAX_ROOM_SPANS, mergeSpans, rangeDays, slotOverlaps, slotStart, spansOfSlots } from "./room-grid";
 
 describe("the room meeting's grid", () => {
   it("draws the range's days and 30-minute rows from 08:00 to midnight", () => {
@@ -23,5 +23,14 @@ describe("the room meeting's grid", () => {
     expect(complementSpans([], 0, 10)).toEqual([{ end: 10, start: 0 }]);
     expect(slotOverlaps("2026-12-07T10:00:00.000Z", [{ end: Date.parse("2026-12-07T10:10:00.000Z"), start: Date.parse("2026-12-07T09:00:00.000Z") }])).toBe(true);
     expect(slotOverlaps("2026-12-07T10:00:00.000Z", [{ end: Date.parse("2026-12-07T10:00:00.000Z"), start: Date.parse("2026-12-07T09:00:00.000Z") }])).toBe(false);
+  });
+
+  it("bounds an answer by what the grid can paint", () => {
+    expect(bandWindows("2026-12-07", "2026-12-08", "Asia/Seoul")).toEqual([
+      { end: Date.parse("2026-12-07T15:00:00.000Z"), start: Date.parse("2026-12-06T23:00:00.000Z") },
+      { end: Date.parse("2026-12-08T15:00:00.000Z"), start: Date.parse("2026-12-07T23:00:00.000Z") },
+    ]);
+    // Every other slot of 31 days of 08:00 to midnight.
+    expect(MAX_ROOM_SPANS).toBe(31 * (gridClocks().length / 2));
   });
 });

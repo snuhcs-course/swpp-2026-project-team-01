@@ -12,7 +12,7 @@ import { createGrantedScopesFetcher, type FetchGrantedScopes, GOOGLE_TOKEN_INFO_
 import { internalSigningKey } from "./internal-bearer";
 import { lockOpenRequest } from "./request-guard";
 import { groupOfRequest, groupUrl, openGroupToken } from "./group-meetings";
-import { returningRoomParticipant } from "./group-room-answers";
+import { paintedOnThisBrowser, returningRoomParticipant, roomGoogleCookie } from "./group-room-answers";
 import { identifyDraft, openRequestBookingId, settleCalendarStep } from "./request-start";
 import { REQUESTER_CALENDAR_SCOPES } from "./requester-calendar";
 import { recordRequesterGrants, type RequesterGoogleIdentity } from "./requester-grants";
@@ -353,6 +353,11 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
 
     if (!identity) return failurePage(handle);
 
+    // A browser that painted an answer for this room meeting starts no Google
+    // participation in it as well (group-chat-scheduling design 4).
+    const [current] = await deps.db<{ state: string }[]>`select state from app.requests where id = ${requestId}`;
+    if (current?.state === "draft" && (await paintedOnThisBrowser(deps.db, requestId, request.headers.get("cookie")))) return returnTo("painted");
+
     // The request, still open with its link unexpired, under its lock: a
     // draft is identified with the Google name and email, an identified request
     // records the grants.
@@ -394,10 +399,18 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
     // On a room meeting's shared link, the same verified address leads back to
     // its own answer, which can change until the close (group-chat-scheduling
     // design 4).
+    // Either way the browser is marked as a Google member of the room meeting,
+    // so its shared link offers it no painting.
+    const member = async (response: Response) => {
+      const marker = await roomGoogleCookie(deps.db, [deps.tokenKey], requestId, origin);
+      if (marker) response.headers.append("set-cookie", marker);
+      return response;
+    };
     if (recorded === "joined") {
       const own = await returningRoomParticipant(deps.db, [deps.tokenKey], requestId, identity);
-      if (own) return redirect(`${bookingUrl(origin, own)}?google=returned`, clear);
+      if (own) return member(redirect(`${bookingUrl(origin, own)}?google=returned`, clear));
     }
+    if (recorded === "identified" || recorded === "connected") return member(await returnTo(recorded));
     if (recorded) return returnTo(recorded);
 
     // A group's draft that could not be identified, most often because the
