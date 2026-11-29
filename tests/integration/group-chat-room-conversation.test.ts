@@ -331,6 +331,19 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect(extracted.at(-1)).toBe(`타임래빗, ${day(4)} 2시간 회식 잡아줘`);
   });
 
+  it("answers a second start in the same turn with nothing more", async () => {
+    const organizer = member("두번");
+    await claimedReadyHost(organizer);
+    const room = newRoom();
+    const results: unknown[] = [];
+    await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, async (turn) => {
+      results.push(await startGroupMeetingForTool(toolDeps(), turn.call, {}));
+      results.push(await startGroupMeetingForTool(toolDeps(), turn.call, {}));
+    });
+    expect(results).toMatchObject([{ outcome: "created" }, { outcome: "answered", started: false }]);
+    expect(await texts(room)).toHaveLength(1);
+  });
+
   it("creates it for a host recognized by a claimed identity, with that host's settings", async () => {
     const organizer = member("김민수");
     const hostAccountId = await claimedReadyHost(organizer);

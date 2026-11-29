@@ -88,11 +88,23 @@ async function callingMessage(deps: Pick<RoomMeetingDependencies, "db" | "tokenK
   return call ? { name: call.name, organizerHash: call.userHash, roomName: call.roomName, text: call.text } : null;
 }
 
-type StartResult = { readonly started: boolean; readonly outcome: StartOutcome | "not_asked" | "unread" | "unavailable"; readonly note: string };
+type StartResult = { readonly started: boolean; readonly outcome: StartOutcome | "not_asked" | "unread" | "unavailable" | "answered"; readonly note: string };
+
+// Whether this call already has its fixed line: a second tool call in the same
+// turn changes and posts nothing more.
+async function answeredAlready(q: Queryable, groupId: string, inputId: string) {
+  const [row] = await q`
+    select 1 from app.imessage_outbox o join app.kakaotalk_groups g on g.room_hash = o.recipient_hash
+    where g.id = ${groupId} and o.input_id = ${inputId} and o.kind = 'notice' and o.dedupe_key like 'group-room:%'
+    limit 1
+  `;
+  return row !== undefined;
+}
 
 export async function startGroupMeetingForTool(deps: RoomToolDependencies, call: RoomToolCall, input: z.infer<typeof startGroupMeetingToolInput>): Promise<StartResult> {
   const turn = await groupTurn(deps.db, call);
   if (!turn) return { note: NOTHING, outcome: "unavailable", started: false };
+  if (await answeredAlready(deps.db, turn.groupId, turn.inputId)) return { note: POSTED, outcome: "answered", started: false };
   // Meetings start from a room only while the Mac relay is active (design 10).
   if (deps.activeRelay !== "mac") return { note: NOTHING, outcome: "unavailable", started: false };
   const [room] = await deps.db<{ open_chat: boolean | null }[]>`select open_chat from app.kakaotalk_groups where id = ${turn.groupId} and left_at is null`;

@@ -415,9 +415,13 @@ async function releaseGroupCall(db: Database, inputId: string) {
 // the model's reply (kakaotalk-room-posts.ts). The prefixes are
 // kakaotalk-groups.ts's, spelled out here as the group reply's own is, since
 // that module records through this one.
-async function fixedRoomLine(db: Database, inputId: string) {
+async function fixedRoomLine(db: Database, outboxId: string, inputId: string) {
+  // The line is the reply's room's: its recipient hash narrows the lookup.
   const [row] = await db`
-    select 1 from app.imessage_outbox where input_id = ${inputId} and kind = 'notice' and dedupe_key like 'group-room:%' limit 1
+    select 1 from app.imessage_outbox l
+    where l.recipient_hash = (select recipient_hash from app.imessage_outbox where id = ${outboxId})
+      and l.input_id = ${inputId} and l.kind = 'notice' and l.dedupe_key like 'group-room:%'
+    limit 1
   `;
   return row !== undefined;
 }
@@ -532,7 +536,7 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
         // fixed room line a tool posted for this call stands in for the
         // model's reply (group-chat-scheduling design 3 and 7).
         await releaseGroupCall(deps.db, peek.input_id);
-        if (await fixedRoomLine(deps.db, peek.input_id)) {
+        if (await fixedRoomLine(deps.db, outboxId, peek.input_id)) {
           await finish(deps.db, outboxId, "waiting", "suppressed", { category: "fixed_reply" });
           return { outboxId, state: "suppressed" };
         }

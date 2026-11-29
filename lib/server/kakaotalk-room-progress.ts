@@ -21,9 +21,13 @@ export const PROGRESS_INTERVAL_MINUTES = 30;
 
 // The done-count lines a binding has had, posted or not: the next line's number.
 async function linesSoFar(q: Queryable, bindingId: string) {
+  // The room's own lines, by its recipient hash.
   const [row] = await q<{ count: number }[]>`
     select count(*)::int as count from app.imessage_outbox
-    where kind = 'notice' and dedupe_key like ${`${ROOM_LINE_KEY}${bindingId}:done:%`}
+    where recipient_hash = (
+        select g.room_hash from app.kakaotalk_room_meetings r join app.kakaotalk_groups g on g.id = r.group_id where r.id = ${bindingId}
+      )
+      and kind = 'notice' and dedupe_key like ${`${ROOM_LINE_KEY}${bindingId}:done:%`}
   `;
   return row?.count ?? 0;
 }
