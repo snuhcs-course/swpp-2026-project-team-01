@@ -279,6 +279,7 @@ test("no page shows who is done, only how many", async ({ browser, db, page }) =
   const visit = await visitor.newPage();
   await visit.goto(`/g/${token}`);
   await expect(visit.getByText("3명 중 2명 완료")).toBeVisible();
+  for (const secret of ["김민지", "박서연", member.email]) expect(await visit.content()).not.toContain(secret);
   await visit.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
   await expect(visit.getByRole("grid")).toBeVisible();
   const html = await visit.content();

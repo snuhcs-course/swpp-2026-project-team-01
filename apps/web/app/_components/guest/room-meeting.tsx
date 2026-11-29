@@ -70,17 +70,11 @@ function covered(slots: readonly string[], spans: readonly RoomSpan[]) {
   return new Set(slots.filter((slot) => slotOverlaps(slot, ms)));
 }
 
-function usePaint(initial: () => Set<string>) {
+function usePaint(initial: () => ReadonlySet<string>) {
   const [painted, setPainted] = useState(initial);
   const [dirty, setDirty] = useState(false);
-  const paint = useCallback((slot: string, value: boolean) => {
-    setPainted((current) => {
-      if (current.has(slot) === value) return current;
-      const next = new Set(current);
-      if (value) next.add(slot);
-      else next.delete(slot);
-      return next;
-    });
+  const paint = useCallback((next: ReadonlySet<string>) => {
+    setPainted(next);
     setDirty(true);
   }, []);
   return { dirty, paint, painted, setDirty, setPainted };
@@ -280,7 +274,7 @@ function PaintAnswer({
           labels={copy}
           locked={none}
           mode="free"
-          onPaint={paint}
+          onChange={paint}
           painted={painted}
           rangeEnd={terms.rangeEnd}
           rangeStart={terms.rangeStart}
@@ -309,10 +303,13 @@ function PaintAnswer({
 
 export function RoomAnswer({
   bookingId,
+  done: sentBefore,
   progress: initialProgress,
   terms,
 }: {
   readonly bookingId: string;
+  // Whether the member had already sent, so the heading is right before the grid loads.
+  readonly done: boolean;
   readonly progress: RoomProgress;
   readonly terms: RoomMeetingTerms;
 }) {
@@ -325,7 +322,7 @@ export function RoomAnswer({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ readonly error: boolean; readonly text: string } | null>(null);
-  const { dirty, paint, painted, setDirty, setPainted } = usePaint(() => new Set());
+  const { dirty, paint, painted, setDirty, setPainted } = usePaint(() => new Set<string>());
   // Until the first answer arrives the grid is drawn whole and empty, so the
   // busy times only change its colours.
   const progress = view?.progress ?? initialProgress;
@@ -394,7 +391,7 @@ export function RoomAnswer({
     );
   }
 
-  const done = view?.done ?? false;
+  const done = view?.done ?? sentBefore;
   const ready = Boolean(view && view.calendar === "read");
 
   return (
@@ -413,7 +410,7 @@ export function RoomAnswer({
             labels={copy}
             locked={locked}
             mode="busy"
-            onPaint={paint}
+            onChange={paint}
             painted={painted}
             rangeEnd={terms.rangeEnd}
             rangeStart={terms.rangeStart}

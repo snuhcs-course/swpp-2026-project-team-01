@@ -15,25 +15,30 @@ import "./room-grid.css";
 // and free.
 //
 // It is a phone first: a tap toggles one slot; pressing and holding a slot,
-// then dragging, paints every slot the finger crosses, while a swipe still
-// scrolls; a mouse paints as soon as it is pressed and dragged. Nothing
-// depends on hover. The keyboard reaches it as one grid (one tab stop): the
-// arrow keys move, Space or Enter toggles, and Shift with an arrow paints the
-// slot it moves to as the one it leaves. Every slot is named with its day,
-// time and state. The geometry never depends on what is painted, so busy
-// times arriving change colours, not the layout.
+// then dragging, paints the block from that slot to the one under the finger
+// (as when2meet does), while a swipe still scrolls; a mouse paints as soon as
+// it is pressed and dragged. A drag that shrinks back gives the slots it
+// leaves their earlier state, and a fast pointer that skips slots still
+// paints the whole block. Nothing depends on hover. The keyboard reaches it as
+// one grid (one tab stop): the arrow keys move, Space or Enter toggles, and
+// Shift with an arrow paints the slot it moves to as the one it leaves. Every
+// slot is named with its day, time and state. The geometry never depends on
+// what is painted, so busy times arriving change colours, not the layout.
 
 const LONG_PRESS_MS = 350;
 const SLOP_PX = 8;
 
+type Cell = { readonly row: number; readonly column: number };
+
 type Drag = {
   readonly id: number;
-  readonly slot: string;
+  readonly anchor: Cell;
   readonly value: boolean;
   readonly x: number;
   readonly y: number;
   painting: boolean;
-  last: string;
+  // The painted slots when the drag began, which the block is drawn over.
+  origin: ReadonlySet<string>;
   timer?: ReturnType<typeof setTimeout>;
 };
 
@@ -61,7 +66,7 @@ export function RoomGrid({
   labels,
   locked,
   mode,
-  onPaint,
+  onChange,
   painted,
   rangeEnd,
   rangeStart,
@@ -76,7 +81,7 @@ export function RoomGrid({
   readonly mode: "busy" | "free";
   readonly locked: ReadonlySet<string>;
   readonly painted: ReadonlySet<string>;
-  readonly onPaint: (slot: string, value: boolean) => void;
+  readonly onChange: (painted: ReadonlySet<string>) => void;
   readonly disabled?: boolean;
   readonly describedBy?: string;
 }) {
@@ -85,10 +90,14 @@ export function RoomGrid({
   const dayLabels = useMemo(() => days.map((day) => labels.day(day)), [days, labels]);
   // slots[row][column], null where a clock change skips the time.
   const slots = useMemo(() => clocks.map((clock) => days.map((day) => slotStart(day, clock, timeZone))), [clocks, days, timeZone]);
-  const [focus, setFocus] = useState({ column: 0, row: 0 });
+  const [focus, setFocus] = useState<Cell>({ column: 0, row: 0 });
   const cells = useRef(new Map<string, HTMLTableCellElement>());
   const table = useRef<HTMLTableElement>(null);
   const drag = useRef<Drag | null>(null);
+  // The latest painted slots and change handler, for a long press that turns
+  // into painting after this render.
+  const latest = useRef({ onChange, painted });
+  latest.current = { onChange, painted };
   const stateNames = labels.cell[mode];
 
   // Once a long press has turned into painting, the finger paints instead of
@@ -106,28 +115,45 @@ export function RoomGrid({
     };
   }, []);
 
+  const slotOf = (cell: Cell) => slots[cell.row]?.[cell.column] ?? null;
   const canPaint = (slot: string | null | undefined): slot is string => Boolean(slot) && !locked.has(slot!) && !disabled;
   const stateOf = (slot: string): CellState => (locked.has(slot) ? "locked" : painted.has(slot) ? "painted" : "free");
 
-  function slotCellAt(x: number, y: number) {
+  // The painted slots with the block from the drag's anchor to a cell set to
+  // the drag's value, over what was painted when it began.
+  function block(current: Drag, to: Cell) {
+    const next = new Set(current.origin);
+    for (let row = Math.min(current.anchor.row, to.row); row <= Math.max(current.anchor.row, to.row); row += 1) {
+      for (let column = Math.min(current.anchor.column, to.column); column <= Math.max(current.anchor.column, to.column); column += 1) {
+        const slot = slotOf({ column, row });
+        if (!canPaint(slot)) continue;
+        if (current.value) next.add(slot);
+        else next.delete(slot);
+      }
+    }
+    return next;
+  }
+
+  function cellAt(x: number, y: number): Cell | null {
     const element = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-slot]");
-    return element && table.current?.contains(element) ? element : null;
+    if (!element || !table.current?.contains(element)) return null;
+    return { column: Number(element.dataset.column), row: Number(element.dataset.row) };
   }
 
   function begin(event: PointerEvent<HTMLTableElement>) {
     if (disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
-    const cell = slotCellAt(event.clientX, event.clientY);
-    const slot = cell?.dataset.slot;
-    if (!cell || !canPaint(slot)) return;
-    setFocus({ column: Number(cell.dataset.column), row: Number(cell.dataset.row) });
-    const value = !painted.has(slot);
-    const base = { id: event.pointerId, last: slot, slot, value, x: event.clientX, y: event.clientY };
+    const anchor = cellAt(event.clientX, event.clientY);
+    const slot = anchor ? slotOf(anchor) : null;
+    if (!anchor || !canPaint(slot)) return;
+    setFocus(anchor);
+    const base = { anchor, id: event.pointerId, origin: painted, value: !painted.has(slot), x: event.clientX, y: event.clientY };
     if (event.pointerType === "touch") {
       const pressed: Drag = { ...base, painting: false };
       pressed.timer = setTimeout(() => {
         if (drag.current !== pressed) return;
         pressed.painting = true;
-        onPaint(slot, value);
+        pressed.origin = latest.current.painted;
+        latest.current.onChange(block(pressed, anchor));
       }, LONG_PRESS_MS);
       drag.current = pressed;
       return;
@@ -135,9 +161,10 @@ export function RoomGrid({
     // A mouse or pen paints at once, and keeps painting outside the grid.
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    cell.focus({ preventScroll: true });
-    drag.current = { ...base, painting: true };
-    onPaint(slot, value);
+    cells.current.get(`${anchor.row}:${anchor.column}`)?.focus({ preventScroll: true });
+    const pressed: Drag = { ...base, painting: true };
+    drag.current = pressed;
+    onChange(block(pressed, anchor));
   }
 
   function move(event: PointerEvent<HTMLTableElement>) {
@@ -151,11 +178,8 @@ export function RoomGrid({
       }
       return;
     }
-    const slot = slotCellAt(event.clientX, event.clientY)?.dataset.slot;
-    if (slot && slot !== current.last && canPaint(slot)) {
-      current.last = slot;
-      onPaint(slot, current.value);
-    }
+    const to = cellAt(event.clientX, event.clientY);
+    if (to) onChange(block(current, to));
   }
 
   function end(event: PointerEvent<HTMLTableElement>) {
@@ -163,16 +187,24 @@ export function RoomGrid({
     if (!current || current.id !== event.pointerId) return;
     clearTimeout(current.timer);
     // A quick tap toggles the one slot it touched.
-    if (!current.painting && event.type === "pointerup") onPaint(current.slot, current.value);
+    if (!current.painting && event.type === "pointerup") onChange(block(current, current.anchor));
     drag.current = null;
   }
 
+  function toggle(cell: Cell, value: boolean) {
+    const slot = slotOf(cell);
+    if (!canPaint(slot) || painted.has(slot) === value) return;
+    const next = new Set(painted);
+    if (value) next.add(slot);
+    else next.delete(slot);
+    onChange(next);
+  }
+
   function key(event: KeyboardEvent<HTMLTableElement>) {
-    const { column, row } = focus;
-    const here = slots[row]?.[column] ?? null;
+    const here = slotOf(focus);
     if (event.key === " " || event.key === "Enter") {
       event.preventDefault();
-      if (canPaint(here)) onPaint(here, !painted.has(here));
+      if (here) toggle(focus, !painted.has(here));
       return;
     }
     const clamp = (value: number, size: number) => Math.min(Math.max(value, 0), size - 1);
@@ -184,16 +216,15 @@ export function RoomGrid({
       PageDown: [4, 0],
       PageUp: [-4, 0],
     };
-    let next: { column: number; row: number } | null = null;
+    let next: Cell | null = null;
     if (steps[event.key]) {
       const [down, across] = steps[event.key]!;
-      next = { column: clamp(column + across, days.length), row: clamp(row + down, clocks.length) };
-    } else if (event.key === "Home") next = { column: event.ctrlKey ? 0 : column, row: 0 };
-    else if (event.key === "End") next = { column: event.ctrlKey ? days.length - 1 : column, row: clocks.length - 1 };
+      next = { column: clamp(focus.column + across, days.length), row: clamp(focus.row + down, clocks.length) };
+    } else if (event.key === "Home") next = { column: event.ctrlKey ? 0 : focus.column, row: 0 };
+    else if (event.key === "End") next = { column: event.ctrlKey ? days.length - 1 : focus.column, row: clocks.length - 1 };
     if (!next) return;
     event.preventDefault();
-    const target = slots[next.row]?.[next.column];
-    if (event.shiftKey && here && !locked.has(here) && canPaint(target)) onPaint(target, painted.has(here));
+    if (event.shiftKey && here && !locked.has(here)) toggle(next, painted.has(here));
     setFocus(next);
     cells.current.get(`${next.row}:${next.column}`)?.focus();
   }

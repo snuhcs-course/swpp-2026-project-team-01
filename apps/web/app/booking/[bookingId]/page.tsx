@@ -82,7 +82,7 @@ async function Booking({ params }: { readonly params: Params }) {
   // A room meeting's member answers on its grid, with no conversation
   // (group-chat-scheduling design 4).
   const room = await roomOfRequest(db, link.requestId);
-  if (room) return <RoomAnswer bookingId={bookingId.toLowerCase()} progress={room.progress} terms={room.terms} />;
+  if (room) return <RoomAnswer bookingId={bookingId.toLowerCase()} done={room.done} progress={room.progress} terms={room.terms} />;
 
   // Opens the request session if a request from before D13 has none yet (and
   // delivers its intake summary); the page still renders when the agent is

@@ -255,11 +255,12 @@ export async function returningRoomParticipant(q: Queryable, keys: readonly Toke
   return own ? openRequestBookingId(q, keys, own.id) : null;
 }
 
-/** The terms and done count of the room meeting whose participant this request is, or null for any other request. */
+/** The terms and done count of the room meeting whose participant this request is, and whether they are done; null for any other request. */
 export async function roomOfRequest(q: Queryable, requestId: string) {
   const group = await groupOfRequest(q, requestId);
   if (!group || !(await roomBound(q, group.id))) return null;
-  return { progress: await roomProgress(q, group), terms: await roomTerms(q, group) };
+  const participant = await readParticipant(q, requestId);
+  return { done: Boolean(participant?.done_at), progress: await roomProgress(q, group), terms: await roomTerms(q, group) };
 }
 
 // ---------------------------------------------------------------------------

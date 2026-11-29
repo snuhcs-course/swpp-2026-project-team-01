@@ -79,7 +79,7 @@ const ko = {
     title: "안 되는 시간이 맞나요?",
   },
   painted: {
-    doneLede: "보냈어요. 마감 전까지 이 기기에서 이 링크를 다시 열면 바꿀 수 있어요. 구글 초대는 가지 않고, 정해진 시간은 방에 올라와요.",
+    doneLede: "마감 전까지 이 기기에서 이 링크를 다시 열면 바꿀 수 있어요. 구글 초대는 가지 않고, 정해진 시간은 방에 올라와요.",
     doneTitle: "보냈어요",
     failed: "보내지 못했어요. 다시 해 주세요.",
     full: "이 모임은 직접 칠한 답을 더 받지 않아요.",
@@ -147,7 +147,7 @@ const en: RoomCopy = {
   paint: "Paint without Google",
   paintNote: "No sign-in: type your name and paint the times you can make.",
   painted: {
-    doneLede: "Sent. Until answers close, open this link again on this device to change it. No Google invitation comes; the chosen time is posted in the room.",
+    doneLede: "Until answers close, open this link again on this device to change it. No Google invitation comes; the chosen time is posted in the room.",
     doneTitle: "Sent",
     failed: "That didn't go through. Try again.",
     full: "This meeting takes no more painted answers.",

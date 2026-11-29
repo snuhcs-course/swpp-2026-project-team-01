@@ -54,7 +54,7 @@ describe("the room meeting's link", () => {
     const busy = "2026-12-07T10:00:00.000Z";
     const painted = "2026-12-07T10:30:00.000Z";
     const html = renderToStaticMarkup(
-      <RoomGrid labels={ROOM_COPY.ko} locked={new Set([busy])} mode="busy" onPaint={() => {}} painted={new Set([painted])} rangeEnd={terms.rangeEnd} rangeStart={terms.rangeStart} timeZone={terms.timezone} />,
+      <RoomGrid labels={ROOM_COPY.ko} locked={new Set([busy])} mode="busy" onChange={() => {}} painted={new Set([painted])} rangeEnd={terms.rangeEnd} rangeStart={terms.rangeStart} timeZone={terms.timezone} />,
     );
     expect(html.match(/role="gridcell"/g)).toHaveLength(5 * 32);
     expect(html).toContain('aria-disabled="true" aria-label="12월 7일 월요일 19:00–19:30, 캘린더 일정이 있어요"');
