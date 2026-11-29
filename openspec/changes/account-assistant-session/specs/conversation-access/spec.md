@@ -48,11 +48,15 @@ The host account discussion SHALL be opened and continued only from its linked m
 ## ADDED Requirements
 
 ### Requirement: Sent requests within the account assistant
-An account holder SHALL read and act on their verified account-associated sent requests in the same account conversation through the requester projection. This SHALL NOT expose the receiving host's private schedule, settings, ledger, memory or requester conversation history. A typed contact email SHALL NOT establish account ownership. Guests without an account SHALL retain per-request requester sessions on web, email and messenger.
+An account holder SHALL read and act on their verified account-associated sent requests in the same account conversation through the requester projection. This SHALL NOT expose the receiving host's private schedule, settings, ledger, memory or requester conversation history. A typed contact email SHALL NOT establish account ownership. A messenger sender linked to the account is a verified identity: a request of another host whose guest link the same sender holds SHALL become the account's sent request when that sender next writes. Guests without an account SHALL retain per-request requester sessions on web, email and messenger.
 
 #### Scenario: Host is also a guest
 - **WHEN** an account holder asks for their sent request's current times and their own schedule
 - **THEN** one account conversation reads that request as its requester and the account's own schedule as its owner
+
+#### Scenario: Linked sender holds a guest link
+- **WHEN** a sender linked to a host account also holds a guest link to another host's request and sends a message
+- **THEN** the message goes to the account conversation, that request is listed among the account's sent requests, and a request the account itself hosts is not
 
 #### Scenario: Wrong direction
 - **WHEN** the account tries to approve its sent request as the receiving host

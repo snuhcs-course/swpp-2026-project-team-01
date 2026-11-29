@@ -39,6 +39,7 @@ import { IMESSAGE_RECEIPT_JOB, receiptSealContext } from "./photon-receiver";
 import { emailSourceHash } from "./email-receipts";
 import { requesterBindingContext, stopRequesterChannelBindings } from "./requester-imessage-bindings";
 import { type CreationLimits } from "./request-start";
+import { recordHostSenderMatch } from "./requester-host-profiles";
 import { isRevisable, readRevisedSummary, reviseClosedRequest } from "./revised-requests";
 import { type SetupDependencies, setupDependenciesFromEnvironment } from "./setup";
 import { type KakaoTalkDetails, openKakaoTalkText } from "./kakaotalk";
@@ -468,8 +469,13 @@ async function guestRoute(tx: Transaction, receipt: OpenedReceipt, _origin: stri
   const guests = all.filter((binding) => !here.includes(binding));
 
   // An authenticated account holder always uses the account assistant,
-  // including when the same sender has standalone guest bindings.
-  if (host) return null;
+  // including when the same sender has standalone guest bindings. Those
+  // requests become the account's sent requests, so the assistant can read
+  // and act on them by ref instead of leaving them out of reach.
+  if (host) {
+    if (all.length) await recordHostSenderMatch(tx, receipt.senderHash, host.host_account_id);
+    return null;
+  }
 
   // A standalone guest link may have several requests on this channel. STOP
   // applies to all of them before the picker or assistant sees the text; a

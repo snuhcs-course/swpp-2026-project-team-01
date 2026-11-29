@@ -47,6 +47,23 @@ export async function recordHostSessionMatch(tx: Transaction, requestId: string,
   `;
 }
 
+// A linked messenger sender is a verified account identity too. When the same
+// sender also holds a guest link to another host's request, that request is
+// the account's sent request: every message from an account holder goes to the
+// account assistant, which reaches a sent request only through this match.
+export async function recordHostSenderMatch(tx: Transaction, senderHash: string, hostAccountId: string) {
+  await tx`
+    insert into app.requester_host_profiles (request_id, host_account_id)
+    select r.id, a.id
+    from app.requester_imessage_bindings b
+    join app.requests r on r.id = b.request_id
+    join app.host_accounts a on a.id = ${hostAccountId} and a.status = 'active'
+    where b.sender_hash = ${senderHash} and b.state = 'active'
+      and r.state <> 'draft' and r.host_account_id <> a.id
+    on conflict (request_id) do nothing
+  `;
+}
+
 type ProfileRow = { host_account_id: string; items: HostProfileItem[]; decided_at: Date | null };
 
 async function profileOf(q: Queryable, requestId: string, lock = false) {

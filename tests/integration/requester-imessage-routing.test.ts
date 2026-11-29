@@ -14,6 +14,8 @@ import {
   unlinkRequesterImessageCommand,
 } from "../../lib/server/requester-imessage-links";
 import { approveCommand } from "../../lib/server/bookings";
+import { readAccountSentAccess } from "../../lib/server/account-requests";
+import { listSentRequests } from "../../lib/server/host-sent-requests";
 import { agreedRequest, asHost, bookingDeps, runBooking } from "./support/booking";
 import { revisionOf } from "./support/scheduling";
 import { testDatabase } from "./support/database";
@@ -362,37 +364,38 @@ describe("routing a guest's message", () => {
     expect(await guestInputs(guest.requestId)).toHaveLength(0);
   });
 
-  it("keeps a host's commands and host notices on the host side for a host who is also a guest", async () => {
+  it("makes another host's request the account's sent request for a host who is also a guest", async () => {
     const host = await hostWithUser(db);
     await makeHostReady(db, host.hostAccountId, { displayName: "Dana Scully" });
     const { sender } = await im.link(host.hostAccountId);
     const other = await createTestRequest(db);
     await makeHostReady(db, other.hostAccountId, { displayName: "Fox Mulder" });
     const guest = await linkedGuest(sender, "Fox Mulder", other.hostAccountId);
+    // The host booked with themself too: that request is theirs as its host, never a sent one.
+    const self = await linkedGuest(sender, "Dana Scully", host.hostAccountId);
+    expect(await listSentRequests(db, host.hostAccountId, null)).toEqual([]);
 
-    // Select the guest request before sending free text.
-    await im.deliver({ sender, text: `request ${requestRef(guest.requestId)}` });
-    await im.deliver({ sender, text: "Is Friday possible?" });
-    expect((await guestInputs(guest.requestId)).map((input) => input.message)).toEqual(["[iMessage] Is Friday possible?"]);
-    expect(await hostInputs(host.hostAccountId)).toEqual([]);
+    // The account holder's message goes to the account assistant, which now
+    // reaches the other host's request as a sent request, by ref.
+    expect((await im.deliver({ sender, text: "Is Friday possible?" })).outcome).toBe("forwarded");
+    expect(await hostInputs(host.hostAccountId)).toEqual(["[iMessage] Is Friday possible?"]);
+    expect(await guestInputs(guest.requestId)).toHaveLength(0);
+    expect((await listSentRequests(db, host.hostAccountId, null)).map((item) => item.requestId)).toEqual([guest.requestId]);
+    expect(await readAccountSentAccess(db, host.hostAccountId, guest.requestId)).toMatchObject({ host_account_id: other.hostAccountId, closed: false });
+    expect(await readAccountSentAccess(db, host.hostAccountId, self.requestId)).toBeNull();
+    // The receiving host gains nothing: the match is the guest's side only.
+    expect(await listSentRequests(db, other.hostAccountId, null)).toEqual([]);
 
     // An exact command is the host's.
     const since = await outboxOf(sender);
     expect((await im.deliver({ sender, text: "help" })).outcome).toBe("command");
-    // A command gets the read mark beside its reply, in no set order, and the
-    // mark moves no selection (D20).
+    // A command gets the read mark beside its reply, in no set order (D20).
     expect((await sentTo(sender, since)).sort()).toEqual(["[signal]", helpText("http://localhost:3000", "en")].sort());
 
-    // Select the host conversation before sending free text.
-    const own = await createTestRequest(db, { hostAccountId: host.hostAccountId });
-    await db.begin((tx) => enqueueHostNotice(tx, own.requestId, { kind: "new_request" }));
-    const job = await jobFor(db, IMESSAGE_NOTICE_JOB, `notice:new_request:${own.requestId}`);
-    await runJob(db, job.id, noticeHandler);
-    expect((await im.deliver({ sender, text: `request ${requestRef(own.requestId)}` })).outcome).toBe("command");
-    // Not "Thanks", which gets a tapback and no turn (D21).
+    // A later message stays in the account conversation and records nothing twice.
     await im.deliver({ sender, text: "Mornings are best" });
-    expect(await hostInputs(host.hostAccountId)).toEqual(["[iMessage] Mornings are best"]);
-    expect(await guestInputs(guest.requestId)).toHaveLength(1);
+    expect(await hostInputs(host.hostAccountId)).toEqual(["[iMessage] Is Friday possible?", "[iMessage] Mornings are best"]);
+    expect(await db`select request_id from app.requester_host_profiles where host_account_id = ${host.hostAccountId}`).toHaveLength(1);
   });
 });
 
