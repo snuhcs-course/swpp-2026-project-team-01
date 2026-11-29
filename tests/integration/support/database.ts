@@ -18,3 +18,12 @@ export async function clearServiceWindow(db: ReturnType<typeof testDatabase>) {
     where window_start = date_bin('24 hours', statement_timestamp(), timestamptz '2026-01-01 00:00:00+00')
   `;
 }
+
+// Suites that open many shared links count against the service-wide bound of
+// new requests a day (CREATION_LIMITS.serviceDay), which repeated local runs
+// fill. They clear the last 24 hours of the disposable local database's
+// creation records first; integration files run one at a time, so no other
+// suite is counting meanwhile.
+export async function clearCreationWindow(db: ReturnType<typeof testDatabase>) {
+  await db`delete from app.request_creations where created_at > now() - interval '24 hours'`;
+}

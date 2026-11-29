@@ -20,7 +20,7 @@ import {
   createRequesterStateHandler,
 } from "../../../lib/server/requester-routes";
 import { createCalendarHost, fakeGoogleConfig } from "./calendar-host";
-import { testDatabase } from "./database";
+import { clearCreationWindow, testDatabase } from "./database";
 import { type FakeEvent, type FakeGoogle, startFakeGoogle } from "./fake-google";
 import { type FakePhoton, startFakePhoton } from "./fake-photon";
 import { call, guestDependencies, ORIGIN, SIGNING_KEY, sourceAddress } from "./guests";
@@ -347,6 +347,7 @@ export function groupMeetingHarness() {
   const saved: Record<string, string | undefined> = {};
 
   beforeAll(async () => {
+    await clearCreationWindow(db);
     google = await startFakeGoogle();
     photon = await startFakePhoton();
     geo = await startGeo();
