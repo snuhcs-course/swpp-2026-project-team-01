@@ -52,6 +52,11 @@ export type FakeGoogleFixture = {
 
 export type PatchBehavior = "applied" | "lost_before_patch" | "lost_after_patch" | { readonly status: number; readonly reason?: string };
 
+export type InsertHold = {
+  arrived(count?: number): Promise<FakeEvent[]>;
+  release(): void;
+};
+
 // The consent screen's answer for the next requester round trip: approve with
 // this identity and these granted scopes (all requested ones by default), or
 // deny as a cancelled consent does.
@@ -82,6 +87,11 @@ export type FakeGoogle = {
   createdEvents(calendarId: string): FakeEvent[];
   // Marks a created event cancelled, as a host deleting it does.
   cancelEvent(calendarId: string, eventId: string): void;
+  // Holds every events.insert to this calendar before anything is created, so
+  // a test can act while a write is in flight. arrived(n) resolves with the
+  // held bodies once n inserts wait; release() lets them all go on as the
+  // fixture says, and later inserts are no longer held.
+  holdInserts(calendarId: string): InsertHold;
   // The transparency an events.patch set on an event or a series, if any.
   patched(calendarId: string, eventId: string): { readonly transparency: string; readonly updated: string } | null;
   close(): Promise<void>;
@@ -124,6 +134,7 @@ export async function startFakeGoogle(
     return created.get(calendarId)!;
   };
   let issued = 0;
+  const holds = new Map<string, { bodies: FakeEvent[]; released: Promise<void>; notify: () => void }>();
   // events.patch changes by calendar and event (or series) ID, applied when events
   // are listed: an occurrence takes its own change, else its series' change.
   const patches = new Map<string, { transparency: string; updated: string }>();
@@ -278,6 +289,12 @@ export async function startFakeGoogle(
       if (!fixture.calendars.some((calendar) => calendar.id === calendarId)) {
         json(response, 404, { error: { code: 404, message: "Not Found" } });
         return;
+      }
+      const hold = holds.get(calendarId);
+      if (hold) {
+        hold.bodies.push(JSON.parse(raw) as FakeEvent);
+        hold.notify();
+        await hold.released;
       }
       if (typeof behavior === "object") {
         json(response, behavior.status, { error: { code: behavior.status, message: "Refused" } });
@@ -466,6 +483,32 @@ export async function startFakeGoogle(
       if (index >= 0) store[index] = { ...store[index]!, status: "cancelled" };
     },
     createdEvents: (calendarId) => [...(created.get(calendarId) ?? [])],
+    holdInserts: (calendarId) => {
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const waiters: { count: number; resolve: (bodies: FakeEvent[]) => void }[] = [];
+      const hold = {
+        bodies: [] as FakeEvent[],
+        notify: () => {
+          for (const waiter of waiters.filter((entry) => hold.bodies.length >= entry.count)) waiter.resolve([...hold.bodies]);
+        },
+        released,
+      };
+      holds.set(calendarId, hold);
+      return {
+        arrived: (count = 1) =>
+          new Promise<FakeEvent[]>((resolve) => {
+            waiters.push({ count, resolve });
+            hold.notify();
+          }),
+        release: () => {
+          if (holds.get(calendarId) === hold) holds.delete(calendarId);
+          release();
+        },
+      };
+    },
     patched: (calendarId, eventId) => patches.get(patchKey(calendarId, eventId)) ?? null,
     revocations,
     revokeUrl: `${origin}/revoke`,

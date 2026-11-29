@@ -4,7 +4,7 @@ Tracking issue: #486 (the Google Geocoding and Places setup is #487)
 
 ## Why
 
-Find Me a Time books one guest with one host: a request has one requester ([`meeting-requests`](../../specs/meeting-requests/spec.md), "Complete account-free intake") and the booked event has the requester as its only attendee ([`calendar-booking`](../../specs/calendar-booking/spec.md), "Host-owned event with stable identity"). A host who wants to meet several people at once has to collect everyone's free times by hand.
+Find Me a Time books one guest with one host: a request has one requester ([`meeting-requests`](../../../specs/meeting-requests/spec.md), "Complete account-free intake") and the booked event has the requester as its only attendee ([`calendar-booking`](../../../specs/calendar-booking/spec.md), "Host-owned event with stable identity"). A host who wants to meet several people at once has to collect everyone's free times by hand.
 
 This is a new idea, first stated by the user on 2026-11-26. No product document or user story covers it yet; this change adds them.
 
