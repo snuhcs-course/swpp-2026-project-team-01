@@ -45,11 +45,16 @@ describe("GuestStart landing", () => {
 
 // A group meeting's shared link (group-scheduling: Shared link admits
 // participants until full).
+// The app's root layout provides the tooltips the start chat uses.
 const group = { durationMinutes: 60, hostName: "Barbara Liskov", purpose: "킥오프", range: "Dec 7 to Dec 11 (Asia/Seoul)", token: "a".repeat(43) };
 
 describe("GroupStart landing", () => {
   it("shows a full or closed group as closed, with nothing to start", () => {
-    const html = renderToStaticMarkup(<GroupStart group={{ ...group, open: false }} />);
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <GroupStart group={{ ...group, open: false }} />
+      </TooltipProvider>,
+    );
 
     expect(html).toContain('data-screen="group-closed"');
     expect(html).toContain("킥오프");
@@ -58,7 +63,6 @@ describe("GroupStart landing", () => {
   });
 
   it("does not show an open group as closed", () => {
-    // The app's root layout provides the tooltips the start chat uses.
     const html = renderToStaticMarkup(
       <TooltipProvider>
         <GroupStart group={{ ...group, open: true }} />

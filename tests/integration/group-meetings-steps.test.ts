@@ -15,7 +15,7 @@ import {
 import { doneCount, GROUP_CLOSE_JOB, hashGroupToken, readGroup } from "../../lib/server/group-meetings";
 import { GROUP_TERMS_MESSAGE } from "../../lib/server/group-participants";
 import { draftRequestReviewForTool, evaluateCandidatesForTool, recordGroupAnswersForTool } from "../../lib/server/request-tools";
-import { createRequesterStateHandler } from "../../lib/server/requester-routes";
+import { createRequesterCommandHandler, createRequesterStateHandler } from "../../lib/server/requester-routes";
 import type { FakeEvent, FakeGoogle } from "./support/fake-google";
 import { at, day, fakeEvent, groupMeetingHarness, HOST_EVENTS, type Joined, type Person, PEOPLE } from "./support/group-meetings";
 import { call } from "./support/guests";
@@ -239,8 +239,11 @@ describe("a participant's Calendar and terms (task 3.2)", () => {
       recorded: false,
     });
     expect(await evaluateCandidatesForTool(db, tool())).toEqual({ message: GROUP_TERMS_MESSAGE, recorded: false });
-    // The meeting details card's command is refused as well.
-    expect((await command(joined.bookingId, "request.update_details", { details: { durationMinutes: 30 }, timezone: "Asia/Seoul" })).status).not.toBe(200);
+    // The meeting details card's command, at the current revision, is refused as well.
+    const saved = await call(createRequesterCommandHandler(() => guest), { bookingId: joined.bookingId }, "/commands", {
+      body: { expectedRevision: before.revision, input: { details: { durationMinutes: 30 }, timezone: "Asia/Seoul" }, operation: "request.update_details", retryKey: randomUUID() },
+    });
+    expect(saved.status).toBe(404);
 
     const after = (await db<{ details: { durationMinutes: number }; revision: number }[]>`select revision, details from app.requests where id = ${joined.requestId}`)[0]!;
     expect(after).toEqual(before);
