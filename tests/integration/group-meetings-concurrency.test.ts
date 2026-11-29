@@ -238,6 +238,35 @@ describe("a participant's step during a close or a booking", () => {
       expect(await noticesTo(host.hostAccountId)).toHaveLength(1);
     }
   });
+  it("leaves out a draft that signs in while the host closes the group, and does not identify it", async () => {
+    const host = await linkedHost();
+    const { groupId, ref, token } = await newGroup(host, 3);
+    await doneParticipant(token, PEOPLE[3]!);
+    const opened = await startGroup(token, randomUUID());
+    expect(opened.status).toBe(201);
+    const { bookingId } = (await opened.json()) as { bookingId: string };
+    const [draft] = await db<{ expires_at: Date; id: string }[]>`
+      select id, expires_at from app.requests where group_meeting_id = ${groupId} and state = 'draft'
+    `;
+    const person = PEOPLE[0]!;
+    const email = `${person.key}-${randomUUID().slice(0, 8)}@example.test`;
+    const refreshToken = `1//participant-${randomUUID()}`;
+    google.setConsent({ decision: "approve", identity: { email, email_verified: true, name: person.name, sub: `sub-${randomUUID()}` }, refreshToken, scopes: ALL_SCOPES });
+    google.setFixture(refreshToken, fixtureOf(person, email).fixture());
+    const signIn = await googleReturn(bookingId);
+    const closeTurn = await hostSays(host, "지금 있는 사람들로 정하자");
+
+    // The close holds the group; the sign-in holds its draft and waits for the group.
+    const [closed, back] = await inOrder(db, await holdGroup(groupId), () => closeGroupForTool(toolDeps(), closeTurn, { group: ref }), signIn);
+    expect(closed).toMatchObject({ closed: true });
+    // The sign-in then finds the group closed: the draft is not identified and takes no place.
+    expect(back.headers.get("location") ?? "").not.toContain("google=identified");
+    expect(await db`select state, contact_email from app.requests where id = ${draft!.id}`).toEqual([{ contact_email: null, state: "draft" }]);
+    expect(await doneCount(db, groupId)).toBe(1);
+    // The close skipped the draft it found locked; it expires on its own schedule, as any draft does.
+    const [after] = await db<{ expires_at: Date }[]>`select expires_at from app.requests where id = ${draft!.id}`;
+    expect(after!.expires_at).toEqual(draft!.expires_at);
+  });
 });
 
 describe("the shared link opened at once", () => {
