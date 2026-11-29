@@ -78,6 +78,12 @@ An independent review of section 7's fixes found the following.
 - **KakaoTalk open times.** The join's text lists every open range, one line for each run of days, and never shortens them to a total of hours, because the host confirms those times in words.
 - **Left for later.** An unfinished web participation still holds its address against an account join; the account-join fingerprint can change as the clock passes a slot; a group whose done participants all expired stays `closed`. Two choices at once, which no test ran then, now run in `group-meetings-concurrency.test.ts` with the other races these fixes guard.
 
+## 9. Found while closing the tasks (2026-11-29)
+
+The suites written to tick tasks 2.1 to 4.4 ran two callers at once and found one mismatch with the specification. A person at Google's consent screen when the group filled or closed came back to the generic sign-in failure page, which offers a start without Google; a group has none, and the specification says a participant still in progress is told the meeting is closed. A group draft that cannot be identified now returns to the shared link (`?google=failed`), which shows the closed screen, or a try-again notice if the group is still open. `group-meetings-concurrency.test.ts` pins the redirect.
+
+Task 6.1 stays open: #504 merged on the repository owner's word with no approval and the `Check` workflow disabled.
+
 ## Open questions
 
 None. D11–D18 settled the questions of the earlier drafts.

@@ -562,7 +562,9 @@ export function GroupStart({ group }: { readonly group: GroupStartView }) {
         ? "Google sign-in was cancelled. Nothing was changed; continue with Google to take part."
         : google === "joined"
           ? "This Google account has already joined this group meeting, so nothing was added. Open the link you were emailed to continue there."
-          : null,
+          : google === "failed"
+            ? "Google sign-in could not finish. Nothing was changed; continue with Google to try again."
+            : null,
     );
     window.history.replaceState(null, "", window.location.pathname);
   }, []);

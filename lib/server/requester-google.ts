@@ -390,6 +390,17 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
         throw error;
       });
 
-    return recorded ? returnTo(recorded) : failurePage(handle);
+    if (recorded) return returnTo(recorded);
+
+    // A group's draft that could not be identified, most often because the
+    // group filled or closed while the person was at Google: back to the
+    // shared link, which says the meeting is closed, or lets them try again
+    // if it is still open. The generic page would offer a start without
+    // Google, which a group does not have.
+    const [refused] = await deps.db<{ state: string }[]>`
+      select state from app.requests where id = ${requestId} and group_meeting_id is not null
+    `;
+
+    return refused?.state === "draft" ? returnTo("failed") : failurePage(handle);
   };
 }

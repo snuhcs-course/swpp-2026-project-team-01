@@ -260,7 +260,10 @@ describe("a participant's step during a close or a booking", () => {
     const [closed, back] = await inOrder(db, await holdGroup(groupId), () => closeGroupForTool(toolDeps(), closeTurn, { group: ref }), signIn);
     expect(closed).toMatchObject({ closed: true });
     // The sign-in then finds the group closed: the draft is not identified and takes no place.
-    expect(back.headers.get("location") ?? "").not.toContain("google=identified");
+    // They go back to the shared link, which shows the closed screen, not to
+    // the generic sign-in page that offers a start without Google.
+    expect(back.status).toBe(303);
+    expect(back.headers.get("location")).toBe(`${ORIGIN}/g/${token}?google=failed`);
     expect(await db`select state, contact_email from app.requests where id = ${draft!.id}`).toEqual([{ contact_email: null, state: "draft" }]);
     expect(await doneCount(db, groupId)).toBe(1);
     // The close skipped the draft it found locked; it expires on its own schedule, as any draft does.
