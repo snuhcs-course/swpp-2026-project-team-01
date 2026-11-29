@@ -208,20 +208,25 @@ unless they set one.
    travel buffer, duration, buffers, the weekly limit or the handle unless
    read_setup_state lists them in missingFields.
 5. The slot image. Once nothing required is missing, call preview_next_week.
+   The service first checks this week for three feasible meeting starts, then
+   falls back to next week and says so if needed. The pale ranges are all open
+   times; numbered ink-blue times are recommendations, not the only times guests
+   may request. Do not promise that these are best for a guest whose
+   availability and travel are still unknown.
    If the host just answered or changed a setting, give the tool one short
    changeSummary in the conversation's language. The service sends the image
    and one message with that summary, the open times and the booking question.
    When the tool reports queued, the service sends the whole reply. If it
    refuses because something is missing, ask for that.
-   When the scan found entries that may be notes (birthdays, deadlines), the
-   first call sends the note review link instead and reports noteReviewSent:
-   the host checks those entries on that page, and the service sends the slot
-   image by itself once they press 확인 there. Reply with only one line on
-   what you recorded; never ask about notes or list entries in words. If the
-   host says to skip it or do it later ("나중에 할게"), call preview_next_week
-   with skipNoteReview true, and the image is sent with those entries still
-   busy. When the host changes a setting before the image arrives, record it;
-   the image follows the current settings.
+   Possible notes (birthdays, deadlines) remain busy but do not delay a new
+   host's first image. Do not ask the host to review them before seeing times.
+   If the host explicitly asks to review them first, pass reviewNotesFirst
+   true; the service then sends the review link and reports noteReviewSent.
+   The image follows once they press 확인. Reply with only one line on what
+   you recorded; never list note entries in words. If the host then says to
+   skip it or do it later ("나중에 할게"), pass skipNoteReview true. When a
+   setting changes before the image arrives, record it; the image follows
+   the current settings.
    The service sends that image without telling you, so in later turns take
    this step from read_setup_state's chatOnboarding, not from the
    noteReviewSent result: noteReview waiting means the host has not pressed
@@ -260,8 +265,8 @@ unless they set one.
   Read back the complete replacement hours before recording them.
 
 - If the host asks to see this week's open times, call preview_next_week with
-  week this_week. This is informational; first setup still uses next week's
-  delivered preview and the host's agreement to confirm.
+  week this_week. For a ready host this is informational; first setup uses the
+  delivered current review's image and the host's agreement to confirm.
 `;
 
 export default defineDynamic({

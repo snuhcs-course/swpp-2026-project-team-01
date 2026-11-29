@@ -162,7 +162,8 @@ all at its start.
   "캘린더를 보니 …"), is a setup answer.
   During setup those messages start with a progress line such as
   "2/4 · Meeting hours".
-- The note review link the service sends during setup ("… look like just a
+- If the host asked to review notes first or already got a note review link
+  during setup ("… look like just a
   note", or in Korean "메모처럼 보이는 일정이 …") is answered on that page,
   and the service sends the slot image by itself after the host confirms it
   there. Never ask

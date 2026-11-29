@@ -1,4 +1,4 @@
-import type { SlotPreview } from "../contracts/slot-preview";
+import type { RecommendedSlot, SlotPreview, SlotPreviewDay } from "../contracts/slot-preview";
 import { WEEKDAYS, type WeeklyWindow } from "../contracts/setup";
 import { addDays, type BusyInterval, hostPreviewIntervals, localParts, startOfLocalDay } from "./feasibility";
 
@@ -8,6 +8,51 @@ type PreviewSettings = Pick<SlotPreview, "timezone" | "meetingMode" | "travelMod
   readonly bufferBeforeMinutes: number;
   readonly bufferAfterMinutes: number;
 };
+
+const clockMinutes = (clock: string) => {
+  const [hour, minute] = clock.split(":").map(Number);
+  return hour * 60 + minute;
+};
+const clock = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+
+// The preview has no requester yet. Recommend only host-feasible starts, with
+// room inside an open range and different days before a second time on one day.
+export function recommendSlots(days: readonly SlotPreviewDay[], durationMinutes: number): readonly RecommendedSlot[] {
+  const byDay = days.map(day => {
+    const choices = day.open.flatMap(range => {
+      const from = clockMinutes(range.start);
+      const until = clockMinutes(range.end);
+      const first = Math.ceil(from / 30) * 30;
+      const starts: { start: number; room: number }[] = [];
+      for (let start = first; start + durationMinutes <= until; start += 30) {
+        starts.push({ start, room: Math.min(start - from, until - start - durationMinutes) });
+      }
+      return starts;
+    });
+    choices.sort((a, b) => b.room - a.room || a.start - b.start);
+    return { date: day.date, choices };
+  });
+  byDay.sort((a, b) => (b.choices[0]?.room ?? -1) - (a.choices[0]?.room ?? -1) || a.date.localeCompare(b.date));
+  const picked: RecommendedSlot[] = [];
+  const seenDays = new Set<string>();
+  for (const day of byDay) {
+    const best = day.choices[0];
+    if (!best) continue;
+    picked.push({ date: day.date, start: clock(best.start), end: clock(best.start + durationMinutes),
+      reason: best.room >= 30 ? "room_around" : seenDays.size ? "another_day" : "available" });
+    seenDays.add(day.date);
+    if (picked.length === 3) return picked;
+  }
+  for (const day of byDay) {
+    for (const choice of day.choices.slice(1)) {
+      if (picked.length === 3) return picked;
+      if (picked.some(slot => slot.date === day.date && Math.abs(clockMinutes(slot.start) - choice.start) < durationMinutes)) continue;
+      picked.push({ date: day.date, start: clock(choice.start), end: clock(choice.start + durationMinutes),
+        reason: choice.room >= 30 ? "room_around" : "available" });
+    }
+  }
+  return picked;
+}
 
 export function nextWeekRange(timezone: string, now: Date, week: "this_week" | "next_week" = "next_week") {
   const today = localParts(now.getTime(), timezone).date;
@@ -36,7 +81,8 @@ export function computeSlotPreview(settings: PreviewSettings, busy: readonly Bus
   });
   const open = days.flatMap(day => day.open);
   return {
-    timezone, weekStart: range.weekStart, days, week,
+    timezone, weekStart: range.weekStart, days, week, informational: week === "this_week",
+    recommended: recommendSlots(days, settings.durationMinutes),
     grid: { start: open.length ? open.reduce((a, b) => a < b.start ? a : b.start, "24:00") : "10:00",
       end: open.length ? open.reduce((a, b) => a > b.end ? a : b.end, "00:00") : "20:00" },
     place: settings.place, meetingMode: settings.meetingMode, travelMode: settings.travelMode,

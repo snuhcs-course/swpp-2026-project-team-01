@@ -27,6 +27,8 @@ export const INK = {
   primary: "#2C3E63",
   softSurface: "#E7EAF0",
   panelMe: "#DCE3F1",
+  recommended: "#2C3E63",
+  recommendedInk: "#FFFFFF",
 } as const;
 
 export const WIDTH = 1080;
@@ -142,13 +144,25 @@ function week(preview: SlotPreview) {
       ];
     });
 
+    const picks = (preview.recommended ?? []).flatMap((slot, index) => {
+      if (slot.date !== day.date) return [];
+      const range = span(slot);
+      const height = top(range.end) - top(range.start);
+      return [box({
+        alignItems: "center", backgroundColor: INK.recommended,
+        borderRadius: 9, color: INK.recommendedInk, fontFamily: SANS, fontSize: 19, fontWeight: 700,
+        height: Math.max(30, height - 4), justifyContent: "center", left: 4, position: "absolute", right: 4,
+        top: top(range.start) + 2,
+      }, `${index + 1}  ${clockAt(range.start)}`)];
+    });
+
     return box(
       { flex: 1, flexDirection: "column", minWidth: 0 },
       box(
         { alignItems: "center", height: 62, justifyContent: "center", paddingBottom: 12, alignSelf: "stretch" },
         box({ color: INK.mutedInk, fontFamily: SANS, fontSize: 21, fontWeight: 600 }, `${dayShort(day.weekday, "en")} ${Number(day.date.slice(8))}`),
       ),
-      box({ backgroundColor: INK.canvas, borderRadius: 10, height: GRID_HEIGHT, position: "relative" }, ...blocks),
+      box({ backgroundColor: INK.canvas, borderRadius: 10, height: GRID_HEIGHT, position: "relative" }, ...blocks, ...picks),
     );
   });
 
@@ -188,7 +202,7 @@ export async function renderSlotPreviewPng(preview: SlotPreview): Promise<Buffer
     ),
     box(
       { flexDirection: "column", marginTop: 40 },
-      box({ ...headline, color: INK.ink }, "Your open times,"),
+      box({ ...headline, color: INK.ink }, "Time for a meeting,"),
       box({ ...headline, color: INK.primary, fontStyle: "italic" }, preview.week === "this_week" ? "this week." : "next week."),
     ),
     box(
@@ -198,7 +212,7 @@ export async function renderSlotPreviewPng(preview: SlotPreview): Promise<Buffer
     details(preview),
     box(
       { color: INK.mutedInk, fontFamily: SANS, fontSize: 20, justifyContent: "space-between", marginTop: "auto" },
-      box({}, "Say yes and Thyme opens these for booking."),
+      box({}, "Pale blue: open   Ink blue: Thyme's picks"),
       box({}, `Times in ${zone}`),
     ),
   );

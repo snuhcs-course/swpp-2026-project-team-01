@@ -202,7 +202,7 @@ describe("setup over Telegram", () => {
     const messages = previewCalls.filter((call) => call.method === "sendPhoto" || call.method === "sendMessage");
     expect(messages.map((call) => call.method)).toEqual(["sendPhoto", "sendMessage"]);
     expect(messages[0]!.params).not.toHaveProperty("caption");
-    expect(messages[1]!.params.text).toMatch(/^4\/4 · Open times\nNext week's open times[\s\S]*Shall I open these for booking\?$/);
+    expect(messages[1]!.params.text).toMatch(/^4\/4 · Open times\n[\s\S]*open times[\s\S]*Shall I open these settings for booking\?$/);
     await tg.deliver(telegramMessage({ text: "/review", userId: host.userId }));
     const [review] = (await tg.flush(host.userId)).filter((call) => call.method === "sendMessage");
     expect(review!.params.text).toContain("If these look right, tell me to save them.");

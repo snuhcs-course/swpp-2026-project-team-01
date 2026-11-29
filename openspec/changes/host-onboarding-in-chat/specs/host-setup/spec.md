@@ -54,11 +54,25 @@ The setup state given to the model SHALL include up to five of the most frequent
 - **THEN** it reaches the model only as a quoted string and no setting changes
 
 ### Requirement: Saving from the slot image
-From the linked conversation, settings SHALL be saved only after the service sent an image of next week's open slots for the current settings review, and only when the host agrees to it. That agreement SHALL count as the host's acceptance of the stated meeting mode, location and travel mode the image shows. A review that changed after its image SHALL NOT be saved until a new image is sent.
+From the linked conversation, settings SHALL be saved only after the service sent an image of the selected week's open slots for the current settings review, and only when the host agrees to it. That agreement SHALL count as the host's acceptance of the stated meeting mode, location and travel mode the image shows. A review that changed after its image SHALL NOT be saved until a new image is sent.
+
+For a new host the image SHALL first use the remaining part of this week when at least three meeting-length starts are feasible; otherwise it SHALL show next week and say why. It SHALL distinguish all open ranges from up to three numbered, highlighted host-feasible recommendations spread across days, and SHALL not imply those are the only bookable times or that a guest can necessarily make them. The localized summary SHALL give the recommended times and short reasons. Possible note-like calendar entries that have not been confirmed free SHALL remain busy but SHALL not block this first image behind a review page unless the host explicitly asks to review notes first. A previously sent note-review link SHALL continue its existing wait, confirmation and skip behavior.
 
 #### Scenario: Slot preview in chat
-- **WHEN** Thyme previews next week's open times in iMessage, WhatsApp or Telegram
+- **WHEN** Thyme previews the selected week's open times in iMessage, WhatsApp or Telegram
 - **THEN** the service sends a captionless timetable followed by one localized message with the open times and any settings just recorded, ending with the booking question for a first-time setup with open times or the booking status when the shown times are already open to guests
+
+#### Scenario: Current week has enough time
+- **WHEN** a new host has three feasible meeting starts remaining in the current week
+- **THEN** the image shows this week, highlights three starts within open ranges, and the host may confirm that image
+
+#### Scenario: Current week is nearly over
+- **WHEN** fewer than three meeting starts remain this week
+- **THEN** the image shows next week and the message explains the fallback
+
+#### Scenario: Possible notes do not postpone the first result
+- **WHEN** the scan has unanswered possible notes before a new host's first preview
+- **THEN** those entries stay busy and the preview is sent without waiting for note review
 
 #### Scenario: Rendering fails
 - **WHEN** Thyme cannot render the slot preview image

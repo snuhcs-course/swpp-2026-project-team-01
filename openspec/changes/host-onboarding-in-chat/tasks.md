@@ -14,16 +14,19 @@
 
 - [ ] 3.1 Send the hours question once when the analysis settles, in English and Korean. Verify integration tests for done, failed and a replayed job.
 - [ ] 3.2 Rewrite the setup and channel instructions for the two questions and the agreed tone.
+- [x] 3.3 Show a compact calendar meeting-activity heatmap in the existing hours message when analysis has enough evidence, without another question. Verify sparse evidence stays unlabeled as a pattern.
 
 ## 4. Slot image and saving
 
 - [ ] 4.1 Add `preview_next_week` from the feasibility rules, and the outbox `image` kind rendered with `next/og` and a bundled Korean font. Verify unit tests for the open ranges and a render test.
 - [ ] 4.2 Send the image as an attachment over iMessage and WhatsApp, and in the stand-in. Verify integration tests through the stand-in.
 - [ ] 4.3 Make `confirm_settings` require the current review's image and accept its stated answers. Verify integration tests for yes to the image, a change after it and a web turn.
+- [ ] 4.4 For a new host, select this week when three meeting starts fit or explain the next-week fallback; number and color up to three host-feasible suggestions in the image and localized summary. Keep possible notes busy without blocking a first preview, preserving already-sent review links. Verify the chat integration tests on a local stack and inspect the rendered image on a phone-sized screen.
 
 ## 5. Documents
 
 - [ ] 5.1 Update `documentations/user_experience/05_host_onboarding_flow.md`, `documentations/technical_specification/04_agent_configuration.md` and `THIRD_PARTY_NOTICES.md` (the font).
+- [x] 5.2 Reconcile the shorter first-result flow and recommendation meaning in the English product requirements, UX flow, technical setup tool description and active OpenSpec deltas.
 
 ## 6. Release
 

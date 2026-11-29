@@ -105,7 +105,7 @@ async function deliver(outboxId: string) {
 async function imageSentAfterReview(channel: Channel, options: { deliver?: boolean } = {}) {
   const { call, host, sender } = await placeAnswered(channel);
   const beforeLink = await readSetupStateForTool(deps, { ...call, callId: randomUUID() });
-  expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() })).toMatchObject({ queued: false, noteReviewSent: true });
+  expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true })).toMatchObject({ queued: false, noteReviewSent: true });
   const whileWaiting = await readSetupStateForTool(deps, { ...call, callId: randomUUID() });
 
   const review = await readNoteReview(db, host.hostAccountId);
@@ -147,7 +147,7 @@ describe.each<Channel>(["imessage", "whatsapp"])("on %s, after 확인 sent the s
 
   it("preview_next_week called again reports the image already sent and sends no copy", async () => {
     const { call, host, image, proposal } = await imageSentAfterReview(channel);
-    const again = await previewNextWeekForTool(deps, { ...call, callId: randomUUID() });
+    const again = await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true });
     expect(again).toMatchObject({ queued: false, alreadySent: true, delivery: "delivered", reviewRef: settingsRef(proposal.proposalHash), ranges: expect.stringContaining(BIRTHDAY_DAY) });
     expect(again).not.toHaveProperty("waitingForNoteReview");
     expect((await images(host.hostAccountId)).map(row => row.id)).toEqual([image.id]);

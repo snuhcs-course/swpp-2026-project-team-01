@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HoursSuggestion, SlotPreview } from "../contracts/slot-preview";
-import { calendarListText, CHANNEL_REPLIES, noteReadBack, noteWhenText, quotedTitle, type WeeklyListEntry } from "./channel-texts";
+import { calendarListText, CHANNEL_REPLIES, meetingHeatmap, noteReadBack, noteWhenText, quotedTitle, type WeeklyListEntry } from "./channel-texts";
 
 // No fixed reply asks the host to type a command or a reference
 // (channel-actions-in-words D3), in either language.
@@ -83,6 +83,15 @@ describe("channel replies", () => {
 // Setup in the chat (setup-chat-guidance): each step's question under its
 // progress line, and the calendar step's one question about other calendars.
 describe("chat setup guidance", () => {
+  it("shows a compact meeting pattern with the first question only when the calendar has evidence", () => {
+    const pattern = { sampleSize: 5, cells: [
+      { weekday: "tuesday" as const, hour: 15, count: 4 },
+      { weekday: "thursday" as const, hour: 15, count: 2 },
+    ], spans: [] };
+    expect(meetingHeatmap(pattern, "ko")).toContain("화  ·   ▓   ·");
+    expect(CHANNEL_REPLIES.ko.onboarding.hoursQuestion(HOURS, pattern)).toContain("캘린더 미팅 분포");
+    expect(meetingHeatmap({ ...pattern, sampleSize: 2 }, "ko")).toBe("");
+  });
   it("marks the calendar and hours steps with where they stand", () => {
     expect(CHANNEL_REPLIES.en.onboarding.rolesDefault("Me").split("\n")[0]).toBe("1/4 · Calendar");
     expect(CHANNEL_REPLIES.ko.onboarding.rolesNeeded.split("\n")[0]).toBe("1/4 · 캘린더");

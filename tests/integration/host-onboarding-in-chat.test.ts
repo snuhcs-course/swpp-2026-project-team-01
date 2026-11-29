@@ -162,7 +162,9 @@ describe("hours question", () => {
     })) } });
     await runJob(db, await analysisJob(host), handler());
     const [notice] = await db<{ id: string }[]>`select id from app.imessage_outbox where host_account_id = ${host.hostAccountId} and dedupe_key like 'onboarding-hours:%'`;
-    expect((await im.send(notice!.id, { ...im.sendDeps(), tokenKeys: deps.calendar.tokenKeys })).sent[0]?.content).toMatchObject({ text: channelReplies("en").onboarding.hoursQuestion({ weekdays: { start: "09:00", end: "22:00" }, weekend: [], source: "inferred", sampleSize: 5 }) });
+    const content = (await im.send(notice!.id, { ...im.sendDeps(), tokenKeys: deps.calendar.tokenKeys })).sent[0]?.content;
+    expect(content).toMatchObject({ text: expect.stringContaining("Calendar meeting pattern") });
+    expect(content).toMatchObject({ text: expect.stringContaining("Shall I set your meeting hours") });
   });
 
   it("uses the starter default after a failed analysis", async () => {
@@ -184,7 +186,7 @@ describe("slot preview and acceptance", () => {
     await sendPreview(call, host, `I recorded online meetings. ${randomUUID()}`);
     const image = photon.sends.find(send => send.content.kind === "image" && send.content.preview.reviewRef === ref && send.channel === channel);
     expect(image?.content).toMatchObject({ kind: "image", language: "en", preview: { meetingMode: "online", reviewRef: ref, days: expect.any(Array) } });
-    expect(image?.content).toMatchObject({ summary: expect.stringMatching(/^4\/4 · Open times\nI recorded online meetings\. \[removed credential\][\s\S]*Shall I open these for booking\?$/) });
+    expect(image?.content).toMatchObject({ summary: expect.stringMatching(/^4\/4 · Open times\nI recorded online meetings\. \[removed credential\][\s\S]*Shall I open these settings for booking\?$/) });
     const [reply] = await im.outbox({ hostAccountId: host.hostAccountId, kind: "turn" });
     expect(reply!.state).toBe("waiting");
     expect(await im.send(reply!.id)).toEqual({ result: "completed", sent: [] });
@@ -250,7 +252,7 @@ describe("slot preview and acceptance", () => {
     expect(await previewNextWeekForTool(deps, { ...change, callId: randomUUID() })).toMatchObject({ queued: true });
     const image = (await im.outbox({ hostAccountId: host.hostAccountId, kind: "image" })).at(-1);
     await im.send(image!.id, { ...im.sendDeps(), tokenKeys: deps.calendar.tokenKeys });
-    expect(photon.sends.at(-1)?.content).toMatchObject({ kind: "image", preview: { saved: true }, summary: expect.stringMatching(/(?:Guests can book these now\.|지금 게스트가 이 시간으로 예약할 수 있어요\.)$/) });
+    expect(photon.sends.at(-1)?.content).toMatchObject({ kind: "image", preview: { saved: true }, summary: expect.stringMatching(/(?:Guests can book available times now\.|지금 게스트가 가능한 시간으로 예약할 수 있어요\.)$/) });
   });
 
   it("saves a preferred place change from a request's conversation at once (#367)", async () => {

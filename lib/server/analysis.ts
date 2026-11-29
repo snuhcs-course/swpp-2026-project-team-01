@@ -822,7 +822,7 @@ export async function queueHoursQuestion(tx: Transaction, hostAccountId: string,
   `;
   if (!marked) return;
   const language = await hostConversationLanguage(tx, hostAccountId);
-  const question = channelReplies(language).onboarding.hoursQuestion(hoursSuggestion(evidence));
+  const question = channelReplies(language).onboarding.hoursQuestion(hoursSuggestion(evidence), evidence?.preferredTimes);
   // A host who saved settings before is not starting setup over (issue #368).
   const text = (await savedSettingsOnce(tx, hostAccountId)) ? withoutSetupStep(question) : question;
   await recordOutbound(tx, {
