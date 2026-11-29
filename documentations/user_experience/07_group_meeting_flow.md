@@ -49,7 +49,7 @@ The host never sees a participant's events or places. A participant's confirmed 
 
 ## Meetings started from a KakaoTalk room
 
-A group meeting started from a KakaoTalk group ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/proposal.md), #502, D4 and D15) keeps everything above except the participant's steps, which are shortened to when2meet's bar. As built in task 2.5, the room's own posts (the introduction, the done-count line, the options and the confirmation) arrive with the later tasks of that change; until then nothing outside tests creates such a meeting.
+A group meeting started from a KakaoTalk group ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/proposal.md), #502, D4 and D15) keeps everything above except the participant's steps, which are shortened to when2meet's bar. A member's call in the room starts it (tasks 3.1 to 4.2), and the room gets its fixed posts: the claim link or the introduction, a done-count line at most every 30 minutes, the options, the confirmation with a calendar file, and the organizer's commands' answers; the meeting's page still shows no options or confirmation after the close.
 
 ```mermaid
 sequenceDiagram

@@ -105,6 +105,16 @@ The call reaches the group conversation, whose model has the `start_group_meetin
 
 In each case the model's own reply text for that call is dropped, and only the fixed message is posted. The terms cannot change after the start has them all, and so cannot change after the link is sent, as `group-scheduling` requires.
 
+As built (task 3.2, `lib/server/kakaotalk-room-tools.ts` and `startFromCall` in `kakaotalk-room-meetings.ts`), with these departures:
+
+- **Where the calling message is read from.** The receipt that carried the call may hold no sealed value once processed (`imessage_receipts_processed_cleared`), and the conversation input holds the earlier messages. So the receipt job keeps the call's own facts (the message's text, its sender's KakaoTalk name, the keyed hash of the relay event's `senderUserId`, and the room's title) sealed beside the group's context in `kakaotalk_group_messages`, keyed by the call's receipt and starting with a mark no context line can start with, so they are never read as context. They are written before the input is delivered, so the turn's tools find them, and they go when the turn's reply is sent, or with the group's context after 24 hours. The webhook now seals a group message's sender hash with its receipt, as it does for a 1:1 message; the receipt drops it when processed.
+- **The extraction** is one small model call (`FMAT_RANKING_MODEL`) with the calling message, redacted as any input is, and today's date in Asia/Seoul, and nothing else; it is reserved as a `ranking_check` work item of the group's principal, so the group's allowances bound it (a work kind of its own needs a migration). "Its terms agree with the tool's arguments" is read as "they do not contradict them": the length and the number must be equal and the ranges must overlap when both give them. The terms used are the extraction's alone, so a term only the model gave (from an earlier message, say) is not used and is asked for. A failed reading posts a line that nothing started.
+- **Refusals the room must not or cannot hear post nothing:** the phone as the active relay (posts wait anyway), an open chat or a room whose open-chat flag is unknown (§10), and a call with no facts kept. The model's own reply then goes, and the tool tells it to say in one sentence that nothing can be started here.
+- **Lines beyond the text above**: the ask for missing terms names what is missing and gives an example; another member's call while the caller's start misses terms gets one line that the caller is setting it up; a call to a room bound to a closed meeting gets its options again, and one being booked gets that it is being booked. A start with missing terms lapses with no line.
+- **The number of people** has no default either when the count leaves more than 20, the most a meeting takes.
+- **The creation notice** (the delta to "Host follows the group's progress") is sent wherever the meeting is created: at a call, at a claim and by the job after setup confirmation, so a claimer who links a messenger first hears of it too.
+- **Locks**: the caller's advisory lock, then the room's row, so the three-start limit holds across rooms and the one-per-room rule across callers.
+
 ### 3a. Claiming the meeting
 
 The owner's answer of 2026-11-30: no product-held scheduling calendar and no default hours; instead "give a link with a random UUID, and whoever opens it and signs in becomes the host, since connecting Google Calendar needs a sign-in anyway". So a caller with no account does not stay account-less. The meeting they start is claimed on a link, and from then on it is an ordinary host-owned group meeting, booked in that host's own calendar with that host's settings.
@@ -157,7 +167,7 @@ As built (task 2.4), with these departures from the text above:
 - **The lapse sweep is a delayed job, not a schedule.** A schedule needs a pg_cron entry, and so a migration. Each start publishes `kakaotalk_room_lapse` to run at its expiry (again at the claim, for the new expiry), and each run deletes every start that is due, so a lost job is covered by the next one. The ready job, `kakaotalk_room_ready`, is published by every setup confirmation of a host who has a start waiting; a host who resumes paused intake publishes none, so that start lapses on schedule.
 - **The start's range is read in Asia/Seoul until it has a host.** A start has no host's zone, so its expiry at the range's end is the end of `range_end` in Korean time; the meeting then uses its host's zone, as any group meeting does.
 - **Room lines are outbox notices with a `group-room:` key.** The relay claim hands them, like a group reply, only to the Mac relay for a room it may post in, with no hour limit, and keeps them waiting while the phone is active (§10). The claimed line names the account's display name, which every sign-in sets from the Google profile; the one-tap claim uses the name from the account's last sign-in.
-- **Not built in 2.4:** the creation notice in a linked host's conversation (the delta to "Host follows the group's progress"), which the start from a call (task 3.2) needs and tests.
+- **Not built in 2.4:** the creation notice in a linked host's conversation (the delta to "Host follows the group's progress"), which the start from a call (task 3.2) needs and tests. Built in task 3.2, for every way a room meeting is created.
 
 **What a claim records, after the security review of task 2.4.** A claim makes its account the start's host, and the claimed identity then lets every later call from the caller's KakaoTalk user ID open meetings on that account, with its calendars, settings and name, until the identity is removed. That is standing organizer power over the claimer's account, given to whoever called, on the strength of one sign-in that cannot prove the claimer is the caller (Trust, above). Where the code can tell the two apart, it gives nothing: an account that has a linked identity has its own KakaoTalk user known, and it is someone else's user ID than the caller's, so a claim by that account records no claimed identity, and the start is still claimed and created as usual. Where it cannot tell, the claim page says it, in one sentence before either way of claiming: from now on a call from that member in a room opens meetings on the claiming account. The host needs a way to undo it that does not depend on the caller cancelling in the room: Settings showing the claimed KakaoTalk identity and removing it is task 2.6, required before task 3.2 reads claimed identities.
 
@@ -205,7 +215,9 @@ As built (task 2.5), in `lib/server/group-room-answers.ts`, `apps/web/app/_compo
 - **Replay and autocapture.** The board that holds the grid carries `ph-no-capture`, which the installed `posthog-js` (1.447.6) blocks from session replay (its recorder's default `blockClass`, which the app does not override) and leaves out of autocapture, heatmaps and dead clicks, so the slots' states never reach the analytics processor. A painted answer's outcome (created, changed, refused with its reason) is a server event under a hash of the meeting's ID, with no token, name or times.
 - **The places a painted answer takes.** `seatedCount` counts done participants with no edit token, and every check of whether the meeting is full uses it: admission, the Google send's close, the account join from a host's chat and the shared link's page. Counts shown and "nobody done" keep counting every done participant.
 - **A painted answer's request** is written through the ordinary participant start, so it also holds a sealed booking link and a requester discussion that are never shown; the request lock reads its link.
-- **Not built in 2.5:** the room's done-count line (D16) and its "everyone has answered" line (task 4.1), and the options and confirmation on the page after the close and the booking (with tasks 4.1 and 4.2); until then the page says the meeting takes no more answers.
+- **Not built in 2.5:** the room's done-count line (D16) and its "everyone has answered" line (task 4.1), and the options and confirmation on the page after the close and the booking (with tasks 4.1 and 4.2); until then the page says the meeting takes no more answers. Task 4.1 built the two lines; the page's options and confirmation are still not built, so the page still says that after the close.
+
+As built (task 4.1, `lib/server/kakaotalk-room-progress.ts`): **the done count is a trailing window.** A finish (a Google member's first send, a new painted answer, or a host's join from their chat) schedules one line 30 minutes later, unless one is already scheduled since the last line, and the line gives the count at that moment. So a burst of finishes gives one line with the count it reached ("three finish within ten minutes", one line "4/6명"), and lines are at least 30 minutes apart. A line the room cannot get (detached, closed) is recorded suppressed, so the next finish schedules the next one. When the done count reaches the number with painted answers among them, the "everyone has answered" line goes at once, once per binding. Both lines say "모임을 부른 분" instead of the organizer's name, which the binding no longer holds (2.1's checks clear it).
 
 ### 5. What the room sees
 
@@ -245,6 +257,15 @@ Either way, booking is `group-scheduling`'s "Host's choice books one group event
 
 **The trust trade-off.** A confirmation in the room is believed because the relay reports its sender's user ID. A 1:1 approval is believed because the relay reports its room ID, and the room is bound to the host. Both rest on the relay secrets, and someone who held them could forge either. "Only from the Mac relay" is not a separate trust boundary: the Android and Mac relays sign with the same two secrets (`host-kakaotalk-mac-relay` design 1), and `"relay": "mac"` is a field inside the signed body, so a holder of the secrets can claim to be either. The Mac relay matters here only because it is the one that reports user IDs. A copy of the command from another user ID books nothing. The repository owner accepted this on 2026-11-30 (proposal Q1).
 
+As built (tasks 4.1 and 4.2, `group-close.ts`), with these departures:
+
+- **The options line** is one fixed message with the options shown so far, each with its time, its place (cleaned, "장소 미정" when it reads as a link) or "온라인", and from three done participants "<done>명 중 <n>명 가능"; it ends with how to confirm and, when more remain, how to ask for them. It says "모임을 부른 분" for the organizer (§4). A close with no option says so and that the organizer can cancel.
+- **More options from the organizer** is the fixed command `<account name> 더` (also `더 보여줘` and `다른 시간`), handled before the model (§7), since the conversation has no tool for it. It and the host's request in their chat both post the next options to a live room and keep `notice_shown`, so the numbering goes on in both places; the organizer's also go to the host's chat.
+- **The organizer's confirmation** is checked in the receipt job (a closed meeting, an option the room was shown) and booked by the job `kakaotalk_room_choice`, which calls `group-scheduling`'s `chooseGroupOption`, since the choice calls Google. A confirmation before the close gets one line that there are no options yet and how to close; a number the room was not shown gets one line; a busy option one line with no reason; a choice still being written one line that it is being booked.
+- **Booking ends the binding wherever the choice was made**: `recordChoice` ends it and posts the confirmation in the booking's own transaction, so the host's choice in their chat confirms in the room too. A later confirmation finds no live binding and is an ordinary message. A closed meeting that lapses (everyone who answered left) ends its binding and tells a live room.
+- **The calendar file** is `GET /g/<token>/calendar` (`lib/server/group-calendar-file.ts`), on the shared link's own token, so no top-level route is added: it is served only for a booked room meeting and holds the purpose, the time and the place or Meet link, with no organizer, attendee or email. The confirmation names a Meet link only when it is `https://meet.google.com/…`.
+- The host of a room meeting confirmed in the room is told in their linked conversation that the organizer confirmed it, with the option.
+
 ### 7. The group conversation
 
 **Commands before the model.** The service checks every group message from the Mac relay before the call rule runs, whether or not the message names the account:
@@ -270,6 +291,15 @@ Every tool takes its sender from the relay event and has no sender argument. The
 
 **Fixed messages stay fixed.** The claim lines, the introduction, the done-count line, the options, the confirmation, the lapse line and the goodbye are templates. Only replies to calls come from the model. The group instructions gain a short section on the tools.
 
+As built (tasks 3.1 and 3.2, `lib/server/kakaotalk-room-commands.ts`, `agent/lib/group-chat-tools.ts`), with these departures:
+
+- **The sender** of every command is the keyed hash of the relay event's `senderUserId` (§3, as built); a display name never counts. The account's name is taken off the front of a message (`@`, a particle such as `아`, and punctuation allowed); the rest must be exactly the command, so "타임래빗 마감해줘" is an ordinary call. Ordinary messages are read without the room's row lock.
+- **A sixth command**, the organizer's `<account name> 더`, asks for more options (§6).
+- **Re-attaching** happens in the same place: the organizer's call in a room whose meeting is detached re-attaches it and reposts the link, or the options that came in meanwhile, and is not passed to the model.
+- **Nothing here runs** in an open chat, in a room whose open-chat flag is unknown (the relay build on the Mac mini sends none until it is redeployed), or while the phone is the active relay; such a message is an ordinary group message.
+- **The tools** come and go with the binding: a group's session outlives its meetings, so the tool set is resolved at the session's start and again at every turn (`turn.started`). `group_meeting_status` holds the projection of §5 without any link, so the model never writes one; `group_meeting_link` posts the shared link as a fixed line that replaces the reply. A call that asks in words to close or book gets the command to send from the model, as the group instructions say, rather than a fixed line.
+- **A fixed line replaces the reply** by naming the call's input: the send job of the group's reply suppresses it (`fixed_reply`) when a room line for that input exists.
+
 ### 8. Consent, stop and cancel
 
 The introduction is fixed text, with the host's display name, the terms and the link filled in:
@@ -284,6 +314,8 @@ It says nothing about what the account reads in a group in general. `kakaotalk-g
 - The account never starts a 1:1 chat with a member.
 - The room binding is deleted 30 days after it ends. It holds the two row IDs, the times it started, was detached and ended, and, for a claimed start, the spent claim's hash and the claiming account, which §3a needs so that the account that claimed the link still sees where its meeting stands. A start is deleted when it lapses or is cancelled; when it becomes a meeting it becomes the binding (§1), and its claim token's hash goes with the binding.
 
+As built (task 3.1): `stop` posts one acknowledgement, "알겠어요. 이 방에서는 더 말하지 않을게요.", which names no meeting, and then nothing more about the meeting; with no live binding it is consumed and posts nothing. A cancel closes the meeting's open participant requests as expired, the closing state `group-scheduling` has, expires its drafts as the close does, ends the binding, and removes the organizer's identity only when it is claimed for that meeting's host. A meeting being booked is not cancelled; the room is told it is being booked.
+
 ### 9. Leaving the room
 
 Any member may type `/kickout` in a group. An exact `/kickout` is handled before the model, in any group. The account then leaves:
@@ -293,6 +325,8 @@ Any member may type `/kickout` in a group. An exact `/kickout` is handled before
 3. The service queues a `leave_room` row for the room, and the Mac relay carries it out.
 
 The goodbye and the leave go through the room check of §10. The account never leaves on its own, booked or not. When the leave fails or its retries run out, the host, if there is one, is told, and a later `/kickout` tries again.
+
+As built (task 3.1): `/kickout` detaches a live binding (the host is told), deletes a start with no meeting, posts the goodbye and queues `leave_room` for the Mac relay, recorded a millisecond after the goodbye so the room's queue hands the goodbye out first. The room check of §10 for groups the name rule cannot address, its relay stand-in tests, and the host's notice of a failed leave are still task 5.1's; until then such a group's goodbye waits and its leave is refused by the relay's name check.
 
 ### 10. The Mac relay
 
@@ -353,7 +387,16 @@ None. The owner's answers of 2026-11-30 settled Q1 to Q3, and the choices they l
 
 **Follow-ups from the security review of task 2.5, recorded and not built.**
 
-- A room meeting is told apart by its `kakaotalk_room_meetings` row, which retention deletes 30 days after the binding ends. A meeting still collecting then would fall back to `group-scheduling`'s link. Nothing ends a binding yet (tasks 3.1 and 4.2 do, at a cancel or a booking, when the meeting no longer collects); a flag on `group_meetings` would keep it for good, and needs a migration.
-- A meeting answered mostly by painting never closes on its own, since painted answers take no place; the organizer's `마감` or the host closes it. Tasks 4.1 (the "everyone has answered" line) and 3.1 (the close command) own that.
+- A room meeting is told apart by its `kakaotalk_room_meetings` row, which retention deletes 30 days after the binding ends. A meeting still collecting then would fall back to `group-scheduling`'s link. Tasks 3.1 and 4.2 end a binding only at a cancel, a booking or a lapse, when the meeting no longer collects, so this cannot happen now; a flag on `group_meetings` would keep it for good, and needs a migration.
+- A meeting answered mostly by painting never closes on its own, since painted answers take no place; the organizer's `마감` or the host closes it. Task 4.1 tells the room when everyone has answered, and task 3.1 adds the close command.
+
+**Follow-ups from tasks 3.1 to 4.2, recorded and not built.**
+
+- The CHECK of the trust limits above (an unclaimed start has no host) still needs a migration. A recognized host's waiting start has a host and no claim hash, so the CHECK holds for it, and the claim treats a start with a host as closed.
+- The meeting's page shows no options after the close and no confirmation after the booking (§4).
+- A call's facts sit among the group's 30 newest context rows; a room that writes 30 messages while one turn runs drops them, and that start is refused as unread.
+- The privacy policy does not yet say that a member who calls the account to schedule is kept as the meeting's organizer by a hash of their KakaoTalk user ID, nor what the room is told (task 5.2).
+- If the organizer leaves the room or KakaoTalk, only the host can close or choose, from their own chat; a host with no linked conversation then has no way to, until they link one.
+
 
 **Directive for archiving.** `kakaotalk-group-conversations` and `host-kakaotalk-mac-relay` are open changes, so their requirements are not in the main specs and this change carries no deltas for them. Whichever of the three is archived last writes the deltas that remove the conflicts listed in the proposal (tools and commands in the group conversation, open chats, user ID hashes, member counts, `/kickout` and the room check).
