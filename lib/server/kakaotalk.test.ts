@@ -224,6 +224,26 @@ describe("Mac relay events", () => {
     expect(event).toMatchObject({ kind: "message", message: { messageId: "kakaotalk:486083133936417:log:3982372862361772034", sender: "486083133936417", text: "hello" } });
   });
 
+  it("hands the sender's user ID to the webhook outside the receipt, which seals only its hash (group-chat-scheduling design 2)", () => {
+    const event = parseKakaoTalkEvent(macMessage);
+    expect(event).toMatchObject({ kind: "message", senderUserId: "93652019" });
+    expect(JSON.stringify(event && "message" in event ? event.message : null)).not.toContain("93652019");
+    const { senderUserId: _user, ...phoneShaped } = macMessage;
+    const fromPhone = parseKakaoTalkEvent({ ...phoneShaped, relay: undefined, eventId: "486083133936417:1764126000000:0" });
+    expect(fromPhone).toMatchObject({ kind: "message" });
+    expect(fromPhone).not.toHaveProperty("senderUserId");
+
+    const hash = "a".repeat(64);
+    expect(openKakaoTalkText(sealedKakaoTalkText("hello", { displayName: "Test Host", userHash: hash }))).toEqual({
+      details: { displayName: "Test Host", userHash: hash },
+      text: "hello",
+    });
+    expect(openKakaoTalkText(JSON.stringify({ displayName: "Test Host", text: "hello", userHash: "93652019" }))).toEqual({
+      details: { displayName: "Test Host" },
+      text: "hello",
+    });
+  });
+
   it("refuses the log-form ID from the phone, a log ID for another room, and a malformed user ID", () => {
     const { relay: _relay, senderUserId: _user, ...phoneShaped } = macMessage;
     expect(parseKakaoTalkEvent(phoneShaped)).toBeNull();

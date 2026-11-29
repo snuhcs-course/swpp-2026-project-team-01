@@ -222,7 +222,7 @@ Every Mac body (webhook, claim, result and heartbeat) carries `"relay": "mac"`. 
 
 - `roomId` is `NTChatRoom.chatId`, the same number as the phone's room ID for the same chat.
 - `eventId` is `<roomId>:log:<logId>`, accepted only with `"relay": "mac"`. `logId` has up to 20 digits and is a string.
-- `senderUserId` is `NTChatMessage.authorId`, the sender's Kakao user ID, as a decimal string. The service checks its form and stores nothing new for it.
+- `senderUserId` is `NTChatMessage.authorId`, the sender's Kakao user ID, as a decimal string. The service checks its form and keeps only a keyed hash of it: in a room bound to a host, it becomes the host's linked identity ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 2).
 - `nonText: true` and `"text": ""` mark anything but plain text.
 
 ### Group events from the Mac
