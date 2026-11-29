@@ -1,16 +1,17 @@
 # Design
 
-This design is a draft. The user accepted it in scope on 2026-11-26 and asked the same day for the simplest flow. It is re-scoped onto `group-scheduling` (PR #504), and no teammate has reviewed it yet. The [proposal](proposal.md#answers-from-the-user-2026-11-26) lists the answers.
+The user accepted this change in scope on 2026-11-26 and asked the same day for the simplest flow. It is built on `group-scheduling`, merged in #504 and archived on 2026-11-29. The repository owner settled its open questions on 2026-11-30, which replaced the product-held scheduling calendar with a claim link (§3a). No teammate has reviewed it yet. The [proposal](proposal.md#answers-from-the-user-2026-11-30) lists the answers; choices the answers left open are marked **proposed** there and here.
 
 ## Context
 
-`group-scheduling` (PR [#504](https://github.com/snuhcs-course/swpp-2026-project-team-01/pull/504), branch `feat/group-scheduling`) adds group meetings:
+`group-scheduling` (contract: [`group-scheduling` spec](../../specs/group-scheduling/spec.md); record: [archived change](../archive/2026-11-29-group-scheduling/design.md)) adds group meetings:
 
-- A `group_meetings` row holds the host, the terms (purpose, length, date range, number of people), a shared link token and a state (`collecting`, `closed`, `booking`, `booked`, `cancelled`).
-- Opening `/g/<token>` gives each person their own participant request in the group, which reuses the booking link, request-bound Google grants and guest thread.
+- A `group_meetings` row holds the host (`host_account_id`, not null), the terms (purpose, length, date range, number of people), a shared link token stored by hash and a state (`collecting`, `closed`, `booking`, `booked`, `cancelled`).
+- Opening `/g/<token>` gives each person their own participant request in the group, a `requests` row of the meeting's host, which reuses the booking link, request-bound Google grants and guest thread. The link admits someone only while the host can take requests (`hostAcceptsRequests`: active, accepting requests and ready).
 - A participant connects Google with Calendar (required), answers one question about commitments their calendar does not show and where they usually are, confirms the times they cannot meet, and is done. Nobody picks a time.
-- The group closes when the set number are done, or when the host closes it in words. The host then gets up to three time-and-place or online options in their linked messenger, with the names of who cannot make each when none fits everyone.
-- The host names an option, the host's calendars are rechecked, and one event is booked with every done participant as an attendee.
+- The group closes when the set number are done, or when the host closes it in words. The close reads the host's confirmed settings (conflict calendars, hours, places, booking destination; `hostContext` in `lib/server/group-close.ts` finds nothing without them) and sends up to three time-and-place or online options to the host's linked messenger, with the names of who cannot make each when none fits everyone.
+- The host names an option, the host's calendars are rechecked, and one event is booked in the host's booking destination with every done participant as an attendee.
+- It has no cancel: the `cancelled` state is reached only when the host's account goes.
 
 Its D7 lets a host create a group meeting only in their linked messenger, and its D1 leaves KakaoTalk rooms for later.
 
@@ -18,45 +19,58 @@ The KakaoTalk for Mac relay (`host-kakaotalk-mac-relay`) reads KakaoTalk for Mac
 
 `kakaotalk-group-conversations` gives every group a `kakaotalk_group` principal and one `group_chat` conversation owned by no host. A message that names the account (`KAKAOTALK_GROUP_NAMES`, by default `타임래빗` and `TimeRabbit`) calls it, with up to 30 earlier messages as context. The session has no tools, and replies reach only titled groups that the name rule can address.
 
+A new host signs in with Google, which creates an active account through open sign-up (`host-admission`), links a messenger on `/app` and sets up in that conversation in about two minutes ([host onboarding flow](../../../documentations/user_experience/05_host_onboarding_flow.md)). Scheduling reads only confirmed settings (`host-setup`, "Drafts are not policy").
+
 ## Goals / Non-Goals
 
 **Goals**
 
-- Anyone in a KakaoTalk group, with or without an account, starts a `group-scheduling` meeting with one message and confirms an option with another. The organizer's whole job is to invite the account, call it and confirm.
+- Anyone in a KakaoTalk group, with or without an account, starts a group meeting with one message and confirms an option with another. The organizer's whole job is to invite the account, call it, claim the meeting on a link if the service does not know them yet, and confirm.
+- Every room meeting is an ordinary `group-scheduling` meeting of one host account, booked in that host's calendar with that host's settings.
 - Members get the link where they already talk, and see the options and the result there.
-- The room learns nothing private about the organizer or any participant.
-- Only the organizer can book.
+- The room learns nothing private about the host or any participant.
+- Only the organizer can close, cancel or confirm from the room.
 
 **Non-Goals**
 
 - A second poll page, participant table, search or booking: `group-scheduling` owns them. This change only shortens the participant flow for room meetings (§4).
+- A calendar, account or default hours held by the service for people with no account (owner, 2026-11-30).
 - Answers in the room, remembered grants across groups and private notes, which the earlier drafts had.
 - Open chats (오픈채팅): nothing in this change applies to them (§10). Telegram, iMessage and WhatsApp groups.
 - The group conversation itself: its context, limits, cost and retention. `kakaotalk-group-conversations` owns them.
+- A new setup flow. A new host sets up as every new host does.
 
 ## Decisions
 
 ### 1. A layer on group-scheduling
 
-Everything about the meeting is `group-scheduling`'s: its row, its link, its participant requests, its close, its option search, its notice to the host, and its booking. This change adds, and stores:
+Everything about the meeting is `group-scheduling`'s: its row, its host, its link, its participant requests, its close, its option search, its notice to the host, and its booking. This change adds, and stores:
 
+- **KakaoTalk user identities**: a keyed hash of a KakaoTalk user ID mapped to one host account, linked or claimed (§2).
+- A **room start**: what a room has before its meeting exists. It holds the room, the caller's user ID hash, the terms given so far, and, once a claim link is posted, the claim token's hash and sealed copy, its expiry, and the account that claimed it (§3, §3a).
 - A **room binding** that ties one `group_meetings` row to one `kakaotalk_groups` row, with the times it started and ended.
-- An **organizer ID** on the meeting: a keyed hash of the caller's KakaoTalk user ID (§2).
+- An **organizer ID** on the meeting: the caller's user ID hash, copied from the start (§2).
 - **Painted answers**, as participant requests of the meeting with no grant and no email (§4).
 - The room's **last known member count** on its `kakaotalk_groups` row (§2).
-- A **host user ID hash** on a linked host's KakaoTalk binding (§2).
 
-It also adds what the room needs around these: the start, the posts and the commands.
+It also adds what the room needs around these: the claim page, the posts and the commands.
 
-A meeting has at most one room, and a room has at most one meeting that is not booked, cancelled or expired, whether its binding is live or detached. The binding is detached when someone stops the bot (§8) or the account leaves (§9), and ends when the meeting is booked, cancelled or expired. A detached meeting stays open on its link. For a linked host it goes on in their chat exactly as `group-scheduling` describes, and either organizer can re-attach the room by calling the account there.
+A room has at most one start or meeting that is not booked, cancelled, lapsed or expired, whether its binding is live or detached. A meeting has at most one room. The binding is detached when someone stops the bot (§8) or the account leaves (§9), and ends when the meeting is booked or cancelled. A detached meeting stays open on its link and goes on in the host's chat exactly as `group-scheduling` describes, and the organizer can re-attach the room by calling the account there.
 
-### 2. Recognizing the organizer
+### 2. Recognizing the organizer and the host
 
-A host binds KakaoTalk by sending their link code in a 1:1 chat with the account (`host-kakaotalk-channel`). On the Mac relay, that room's `directChatMemberUserId`, which is also the `senderUserId` of every message the host writes there, is the host's KakaoTalk user ID. The service stores a keyed hash of it on the host's KakaoTalk binding, in a `kakaotalk-user:` namespace. It does so when the code arrives through the Mac relay, or with the host's next 1:1 message through it. A host bound while the phone was active is recognized after they write once in their 1:1 chat while the Mac relay is active. The hash is deleted with the binding.
+**The organizer** is whoever calls. The start, and then the meeting, keeps a keyed hash of the caller's user ID (`senderUserId` from the relay event, in a `kakaotalk-user:` namespace) as its **organizer ID**. It is the only thing that can fill missing terms, close early, cancel, re-attach or confirm in the room. No other member's user ID is stored by this change. A profile name never counts: two members can show the same name, and anyone can rename themselves.
 
-A group message's sender is a linked host exactly when the hash of its `senderUserId` matches a binding. A profile name never counts: two members can show the same name, and anyone can rename themselves.
+**The host** is the account the meeting belongs to. A user ID hash maps to at most one host account, in one of two ways:
 
-Whoever calls, the meeting keeps a keyed hash of the caller's user ID as its **organizer ID**. It is the only thing that can fill missing terms, close early, cancel, re-attach or confirm in the room. No other member's user ID is stored by this change.
+| | Linked | Claimed |
+|---|---|---|
+| Comes from | The host's own KakaoTalk binding (`host-kakaotalk-channel`). On the Mac relay, the bound 1:1 room's `directChatMemberUserId`, which is also the `senderUserId` of every message the host writes there, is hashed when the link code arrives through the Mac relay, or with the host's next 1:1 message through it | A claim of a room start (§3a): the start's caller hash, recorded for the account that claimed it |
+| Proves | That the KakaoTalk user sent the host's link code from their own 1:1 chat | Only that this account signed in first on a link posted in a room where that user called |
+| Gives | The host's linked conversation (notices, host tools, approvals) and recognition in rooms | Recognition in rooms only: a later call from that ID starts a meeting for this account with no claim link. No conversation: a 1:1 message from that ID is not the host's, and nothing is sent to it because of the claim |
+| Ends | With the binding (unlinking, `stop`, another link) | When a linked identity for the same ID is made on any account (the link is the stronger proof and replaces it), when the organizer cancels in a room (§8), when the account claims another ID (an account holds one claimed ID), or with the account |
+
+A host bound while the phone was active is recognized after they write once in their 1:1 chat while the Mac relay is active. A group message's sender is a host exactly when the hash of its `senderUserId` matches an identity.
 
 **The room's member count.** The Mac relay's membership event (`room_members`, with `activeMembersCount`) is off unless `FMAT_RELAY_GROUP_EVENTS=1`, fires only when a group's member list changes, and is stored nowhere today (`host-kakaotalk-mac-relay` design 4). This change asks for three things: the Mac relay adds `activeMembersCount` to each `group_message` event, as it already reads `NTChatRoom` for the room; the service keeps the latest count on the room's `kakaotalk_groups` row, from either event; and the membership event is turned on for the active Mac relay. When no count is known for a room, the number of people has no default and is asked for like a missing term (§3).
 
@@ -70,49 +84,76 @@ The call reaches the group conversation, whose model has the `start_group_meetin
 
 **The calling message must ask.** A call's context holds up to 30 earlier messages, and any of them can say "타임래빗한테 잡으라고 해". So before anything is created, the service reads the terms again from the calling message's text alone, with a separate structured extraction that sees no earlier messages and no room context. It goes on only when that extraction finds a request for a meeting and its terms agree with the tool's arguments. Otherwise the tool returns a refusal and the bot posts nothing about a meeting.
 
-The service, not the model, then decides:
-
-- **The sender is a linked, set-up host** and the room has no meeting. A `group-scheduling` meeting is created for that host with the given terms, exactly as their linked messenger would create it, and the room is bound to it. The bot posts the introduction (§8). The organizer is also told in their linked conversation that the meeting was created from the room, with the same link, so `group-scheduling`'s chat tools work there as usual. This one message at creation is an exception to `group-scheduling`'s rule that the host hears nothing before the close (proposal conflicts table).
-- **The sender has no account, or their setup is unfinished** (user, 2026-11-26: "연동 안된 사람도 부를 수 있게 해줘"). A meeting is created at once, with the caller's user ID as organizer and the defaults of §3a, and the room is bound to it. The bot posts the introduction. The caller does nothing more than any member: open the link and answer, then confirm in the room.
-- **The sender already organizes three live meetings.** Nothing is created, and the bot says so in one fixed line. This bounds what one person can open across groups.
-- **The room already has a meeting** that is not booked, cancelled or expired, or a pending start. Nothing new is created. When the meeting is bound, the bot reposts its link and names its organizer. When it is detached, the bot says in one fixed line that a meeting is already open in this room; when the caller is its organizer, the call re-attaches it instead (§8).
-- **The phone is the active relay, or the room is an open chat.** Nothing is created (§10).
-
-In each case the model's own reply text for that call is dropped, and only the fixed message is posted. The earlier version refused callers with no account and posted a sign-up link; the user dropped that on 2026-11-26.
-
 `group-scheduling` needs a purpose, a length, a date range and a number of people, and leaves mode and place open. Here:
 
 - **Purpose** defaults to the room's title, or to "모임" for a room with no title.
-- **Number of people** defaults to the room's last known member count (§2) less the account and, for a linked host, the organizer. An organizer with no account answers on the link like anyone else (§3a), so they count as one of the people. The organizer can give another number in the message ("5명이서"). With no known count, there is no default.
+- **Number of people** defaults to the room's last known member count (§2) less the account and the organizer. The organizer becomes the meeting's host, whose own calendars count, so they are not one of the participants who answer on the link. The caller can give another number in the message ("5명이서"). With no known count, or a count that leaves no one (a room of the caller and the account alone), there is no default (**proposed**: such a room is asked for the number, not refused, since the caller may mean people outside the room).
 - **Length and date range** have no default.
 
-**A pending start.** When the message leaves out the length, the date range, or a number with no default, nothing is created. The service keeps a **pending start** for the room: the caller's user ID hash, the terms given so far and the time. The tool returns what is missing, and the bot asks for it once in the room with a fixed line. Only the same caller's next call in the room fills it, and the meeting is created when every term is there. A pending start lapses after one hour. While it exists, another member's start in the room is refused, as for a room with a meeting. It holds no message text.
+**A start with missing terms.** When the message leaves out the length, the date range, or a number with no default, the service keeps the room's start with the terms given so far. The tool returns what is missing, and the bot asks for it once in the room with a fixed line. Only the same caller's next call in the room fills it. A start with missing terms lapses after one hour. It holds no message text.
 
-The terms cannot change after the link is sent, as `group-scheduling` requires.
+**When the terms are complete**, the service, not the model, decides:
 
-### 3a. An organizer with no account
+- **The caller maps to a host who can take requests** (active, set up, accepting requests: the check the shared link makes before admitting anyone). The meeting is created for that host at once through `group-scheduling`'s creation path, with the start's terms, and the room is bound to it. The bot posts the introduction (§8). The host is also told in their linked conversation, if they have one, that the meeting was created from the room, with the same link, so `group-scheduling`'s chat tools work there as usual. This one message at creation is an exception to `group-scheduling`'s rule that the host hears nothing before the close; the delta to "Host follows the group's progress" carries it.
+- **The caller maps to a host who cannot take requests yet** (setup unfinished, intake paused). The start waits for that host as a claimed start does (§3a), with no claim link: the room gets one line that the meeting starts when its host is ready, and a linked host is told in their chat. A host whose account is suspended starts nothing, and the room gets one neutral line, which does not say why (`host-admission`).
+- **The caller maps to no host.** The start gets a claim link (§3a).
+- **The caller already organizes three live starts or meetings.** Nothing more is created, and the bot says so in one fixed line. This bounds what one person can open across groups.
+- **The room already has a start or a meeting** that is not booked, cancelled, lapsed or expired. Nothing new is created. When a meeting is bound, the bot reposts its link and names its host. When a start waits for its claim, the caller's own call reposts the claim link, and anyone else's call gets one line that the meeting waits for {caller}. When a meeting is detached, the bot says in one fixed line that a meeting is already open in this room; when the caller is its organizer, the call re-attaches it instead (§8).
+- **The phone is the active relay, or the room is an open chat.** Nothing is created (§10).
 
-A `group-scheduling` meeting needs a host: conflict calendars, meeting hours, places and a booking destination. A caller with no account has none of these. The user's bar is that everyone, the caller included, is done in one or two taps, as on when2meet ("when2meet처럼 쓰기 엄청쉬워야햐", user, 2026-11-26). So the caller is asked for nothing beyond what any member does.
+In each case the model's own reply text for that call is dropped, and only the fixed message is posted. The terms cannot change after the start has them all, and so cannot change after the link is sent, as `group-scheduling` requires.
 
-- **Identity.** The organizer is the caller's KakaoTalk user ID, kept as a hash on the meeting (§2). It is all the room commands need: filling missing terms, closing early and "n번으로 확정" are checked against it. No sign-in is tied to it.
-- **The caller's own times.** The caller opens the link and answers like any member (§4), and is counted as one of the participants.
-- **What stands in for a host's settings.** Meeting hours are 09:00 to 22:00 in the meeting's timezone, every day of the range. There are no host places, so `group-scheduling`'s place tiers start with the participants' known places, and online options fill in.
-- **The event.** It is created in the product's own scheduling calendar, a Google account the service holds for this purpose, with every done participant who signed in with Google as an attendee, so Google sends the invitations, and with guests unable to see each other. Nobody is invited who did not sign in on the link themselves. The cases:
-  - **The organizer signed in with Google:** they are an attendee like the others.
-  - **The organizer painted, or never opened the link:** they have no email on the meeting, so they get the room's confirmation and its calendar file, not an invitation. When they never opened it, the search ran without their times, and they confirm knowing the counts.
-  - **Painted members:** the same as a painted organizer.
-  - **No done participant signed in with Google:** no calendar event is created. The room's confirmation and its calendar file are the record.
-- **Expiry.** A meeting with no account that is neither booked nor cancelled expires when its date range has passed (§8).
-- **Only in the room.** An organizer with no account has no linked conversation, so the options and the confirmation happen in the room, and so do requests for more options and an early close.
+### 3a. Claiming the meeting
 
-No host account, `/app` workspace, settings, admission check or write grant is involved. A caller who is a linked, set-up host is handled as in §3 instead, with their own settings and booking destination. The defaults and the service calendar are proposal Q3.
+The owner's answer of 2026-11-30: no product-held scheduling calendar and no default hours; instead "give a link with a random UUID, and whoever opens it and signs in becomes the host, since connecting Google Calendar needs a sign-in anyway". So a caller with no account does not stay account-less. The meeting they start is claimed on a link, and from then on it is an ordinary host-owned group meeting, booked in that host's own calendar with that host's settings.
+
+**Where the link goes: in the room.** It cannot go to the caller alone: the account never starts a 1:1 chat (D13). It cannot be reached from the shared link either, because there is no shared link yet: a `group_meetings` row and its participants' `requests` rows both need a host account (`host_account_id` is not null on both), and the shared link admits no one until that host can take requests. So the bot posts one fixed line in the room, addressed to the caller by their KakaoTalk name:
+
+> {caller}님, 아래 링크에서 구글로 로그인하면 '{purpose}' 모임의 주최자가 돼요. 주최자 캘린더로 시간을 찾고 초대도 주최자 캘린더에서 보내요. {caller}님만 열어 주세요: {claim link}
+
+**The link.** The same rules the repository uses for its other bearer links:
+
+- **Token.** 32 random bytes in base64url, the form of the `/g/` shared link: the owner's "random UUID" read as an unguessable random identifier, with the group link's 256 bits instead of a UUID's 122, so one token format and one check serve both. It is stored by its SHA-256 hash, with a sealed copy (as `group_meetings.link_ciphertext`) only so the bot can post it again to the caller.
+- **Route.** `/g/claim/<token>`, under the group links' own path, so no top-level route is added and the reserved handle list (`host-admission`) is unchanged.
+- **No referrer, no indexing.** `referrer: same-origin` and `robots: { index: false, follow: false }`, as on `/g/[token]` and `/connect/link/[token]`. The token crosses Google sign-in only as the sign-in route's recorded return, in the short-lived `HttpOnly` return cookie scoped to `/auth`, after the route checks that the claim is live, as it does for `/connect/link/[token]` (`return=link`). The callback never reads a destination the caller supplies.
+- **Single use.** The first claim spends the token.
+- **Expiry.** 24 hours after it is posted, or when the start's date range has passed, whichever is first (**proposed**).
+- **Unknown, expired or spent.** The page says the link is no longer open and names no one. The account that claimed it is the exception: it sees where its meeting stands (waiting for setup, open, or the link to the room's meeting).
+
+**The page and the claim.** The page names the meeting's purpose, length and range and the caller's KakaoTalk name, and says that whoever continues becomes the host, that the room will be told the name of the Google account that claims, and that the caller can cancel in the room. Its button is **구글로 계속하기**: the ordinary host sign-in, with identity and Calendar on one consent screen. A person already signed in sees **이 계정으로 주최하기** instead; one tap stands in for the sign-in, so merely opening the link never claims. The claim locks the start, checks that it is still unclaimed and unexpired, and records the account as its host. When no account holds the caller's user ID hash, it is recorded as the account's claimed identity (§2), replacing the account's earlier claimed one; when another account claimed it meanwhile (two of the caller's starts claimed by two accounts), the mapping stays with the first and this claim still makes its claimer the host.
+
+**What signing in means for a person with no account.** Completing sign-in creates one active host account through open sign-up (`host-admission` "Open host sign-up"), counted as a sign-up attempt under the configured bounds like any first sign-in. A sign-in refused at a bound claims nothing, and the page shows the temporary-limit message the sign-in route already shows. A suspended account claims nothing.
+
+**Which settings the new host has when options are computed.** Only confirmed ones. The close reads the host's confirmed conflict calendars, hours, places and booking destination, and `host-setup` lets scheduling read nothing else; a draft or a starter default is not policy until the host confirms it. So after the claim a new host goes on from the page to `/app`, where the ordinary onboarding runs unchanged: link a messenger, then four steps in that conversation (calendar, hours, place, open times). The values it offers are the ones it offers any new host, such as the primary calendar as conflict calendar and destination, and weekdays 10:00 to 20:00 when the scan finds fewer than five events; they become the host's settings only through the host's own confirmation. The claim page says that the room's meeting starts when setup is done. This change invents no hours or places of its own.
+
+**When members can answer.** Only once the meeting exists, and it is created only when its host can take requests (**proposed**): at the claim, for a host who already can, or when the host's setup confirmation succeeds. Setup confirmation itself is unchanged; a job published after a host becomes ready creates their waiting room meetings through `group-scheduling`'s creation, with each start's terms, and posts their introductions. Until then the room has nothing to answer. The rejected alternative, posting the shared link at the claim and letting members answer while the host sets up, would need participant requests for a host who cannot take requests, and a close that waits on settings that may never be confirmed.
+
+**What the room is told.**
+
+1. At the call: the claim line above.
+2. At the claim, one line: "{name}님이 주최자가 됐어요. 준비가 끝나면 모두가 답할 링크를 올릴게요. {caller}님, 본인이 아니면 '타임래빗 취소'를 보내 주세요." The name is the one Google gives for the claiming account at sign-in, which setup also proposes as the display name (**proposed**). With no name from Google, the line says that an account with no name claimed it. When the claimer can already take requests, this line and the introduction are one post.
+3. When the meeting is created: the introduction (§8), naming the host by their confirmed display name, which the shared link's page also shows. Every member sees who will get their answers before giving them.
+4. When the start lapses: one line, and the room is free for a new start.
+
+**Lapse.** An unclaimed start lapses when its claim link expires. A claimed start whose host cannot take requests lapses seven days after the claim or when its date range has passed, whichever is first (**proposed**). The caller can end either sooner with `타임래빗 취소` (§8).
+
+**After the meeting exists.** Its host is the account that claimed it. `group-scheduling` applies as to any host: the close notice in the host's linked conversation, progress on request, the choice in their chat, and booking into their destination after their calendars are rechecked. The organizer ID stays the caller's: room commands for this meeting (`마감`, `<n>번으로 확정`, `취소`, re-attaching) are accepted only from it and act as the host's own close, choice or cancel. When the claimer was the caller, as intended, the two are one person.
+
+**Trust.** A web sign-in cannot prove that it is the KakaoTalk user who called: the relay reports a user ID, and Google reports a Google account. The owner chose that the first sign-in claims. What that means:
+
+- Any member of the room who opens the link before the caller and signs in becomes the host. So can anyone the link reaches outside the room within its 24 hours.
+- Before members answer, a wrong claimer learns only the terms and the caller's KakaoTalk name, which the room already saw. Once the meeting opens, the host learns what any `group-scheduling` host learns: the names of done participants, who cannot make each option, and the attendees' emails on the booked event. They never see a participant's events or places.
+- Seeing it: the room is told the claiming account's Google name at the claim, the introduction and the link's page name the host, and the invitation shows the host as organizer.
+- Undoing it: the caller's `타임래빗 취소` cancels the start or the meeting, and removes the claimed identity when the caller's ID maps to that account only by the claim (§8), so the next call posts a fresh claim link. The wrong account's other meetings and data are untouched.
+- What is not closed: a member who keeps claiming every new link in the room; a caller who never reads the claim line, whose later calls then start meetings for the wrong account until they cancel one (each introduction names that account's host); and anything a holder of the relay secrets can forge, as for D7.
+- The fix that would close it, if wrong claims are seen in practice: a short code that the claimer sends back in the room from the caller's KakaoTalk, checked against the organizer ID. It is the earlier draft's rejected step, and adds a step the owner's answer does not have.
 
 ### 4. Participants
 
 The link has to be as easy as when2meet (user, 2026-11-26): open it from the room and be done in one or two taps, with no account, profile, handle or onboarding, and no question before availability is in. For meetings started from a room, the participant flow on `group-scheduling`'s link is therefore shortened:
 
 1. **Google.** One tap on **구글로 계속하기**. One consent screen gives identity and read-only Calendar access. Name and email come from the Google account.
-2. **Check and send.** The page shows the date range as a grid, with the member's busy times already filled in, no titles, and the meeting's done count ("6명 중 4명 완료"). One tap on **이대로 보내기** makes them done. Before that tap they may paint extra times they cannot make, such as a class missing from the calendar. The painted grid is what `group-scheduling` stores as their confirmed unavailable times.
+2. **Check and send.** The page shows the date range as a grid, with the member's busy times already filled in, no titles, and the meeting's done count ("6명 중 4명 완료"). One tap on **이대로 보내기** makes them done. Before that tap they may paint extra times they cannot make, such as a class missing from the calendar. The grid is `group-scheduling`'s review, and the sent grid is what it stores as their confirmed unavailable times.
 
 `group-scheduling`'s one question (fixed commitments, usual place, travel mode) and messenger step are left out of this flow. The grid covers commitments, and place comes from the places of a member's events, where there are any. A member with no known place is checked for travel only between their known events.
 
@@ -120,52 +161,52 @@ The link has to be as easy as when2meet (user, 2026-11-26): open it from the roo
 
 - **Where it lives.** A painted answer is a participant request of the meeting, like any other, with no Google grant and no email. It holds the typed name, a hash of a device-bound edit token, and the unpainted times as confirmed unavailable intervals, so the option search reads it exactly as it reads a signed-in answer (`group-scheduling` D11 stores unavailable intervals).
 - **One per device.** The edit token is set in a cookie on the first send. A device that already holds a token for the meeting changes its earlier answer instead of adding one. Only that device can change it.
-- **It does not close the meeting.** A painted answer counts in the done count and in the options, but not toward the number that closes the meeting on its own. So answers with no sign-in cannot fill and close a meeting. When the done count reaches the number with painted answers among them, the room gets one fixed line ("모두 답했어요. {organizer}님이 '타임래빗 마감'을 보내면 후보를 올릴게요"), and the organizer closes it (§6).
+- **It does not close the meeting.** A painted answer counts in the done count and in the options, but not toward the number that closes the meeting on its own. So answers with no sign-in cannot fill and close a meeting. When the done count reaches the number with painted answers among them, the room gets one fixed line ("모두 답했어요. {organizer}님이 '타임래빗 마감'을 보내면 후보를 올릴게요"), and the organizer, or the host in their chat, closes it (§6).
 - **No invitation.** A painted member gets no Google invitation, only the room's confirmation and its calendar file.
 
 **Opening the link again.** The link keeps working. A member who comes back sees their own grid and the done count, and can change their stored answer until the meeting closes. A signed-in member's calendar is not read again (`group-scheduling` D11); the change edits only their stored intervals. After the close the page shows the options, and after booking the confirmation with its calendar file. The page never shows who else is done or what anyone answered.
 
 **Done count in the room.** When members finish, the room gets one short line, at most once every 30 minutes: "4/6명 완료했어요. 아직이면 링크에서 해 주세요: {link}". It never names anyone.
 
-A linked host in the room who would rather not open the page can send the link in their own messenger, as `group-scheduling`'s "A host joins another host's group from their own chat" already allows.
+A host in the room who would rather not open the page can send the link in their own messenger, as `group-scheduling`'s "A host joins another host's group from their own chat" already allows.
 
 ### 5. What the room sees
 
 Every post to the room, and the group conversation's context, is built from the **room projection**. It holds only:
 
-- The organizer's display name.
+- Before the claim, the caller's KakaoTalk name; at the claim, the name Google gives for the claiming account; from the introduction on, the host's display name.
 - The meeting's purpose, length and date range.
-- The shared link.
+- The claim link, until it is spent or expires, and then the shared link.
 - The number of done participants against the set number.
 - The numbered options, each with its time, its place or "online", and, when at least three participants are done, how many of them can make it. Below three, a count such as "2명 중 1명 가능" would tell the room who cannot come, so the options show no counts.
 - The confirmation: the time, the place or Meet link, and a calendar file link.
 
 It never holds:
 
-- Who is done, or who has opened the link.
-- Who cannot make an option. The organizer's notice from `group-scheduling` names them, and the room does not.
+- Who is done, or who has opened either link.
+- Who cannot make an option. The host's notice from `group-scheduling` names them, and the room does not.
 - Any participant's events, confirmed unavailable times, usual place or travel mode.
-- The organizer's rules, hours, notes, exceptions or other requests.
+- The host's rules, hours, notes, exceptions or other requests.
 - Any email, booking link or account-specific `/app` link.
 
 ### 6. Options and confirmation
 
-**Options.** When the meeting closes, because it is full or the organizer closed it, `group-scheduling` sends the organizer its notice. `group-scheduling` numbers the options in that notice, and the room gets the same options with the same numbers, as one fixed message. For an organizer with no account there is no notice, and the service numbers the options the same way for the room alone:
+**Options.** When the meeting closes, because it is full or the organizer or host closed it, `group-scheduling` sends the host its notice. `group-scheduling` numbers the options in that notice, and the room gets the same options with the same numbers, as one fixed message. A host with no linked conversation gets no notice (`group-scheduling` sends one only to a bound messenger), so the room is the only place the options go:
 
 > {purpose} 후보예요. 1) 12월 5일(금) 19:00 신촌역 — 5명 중 5명 가능 2) … {organizer}님이 번호로 확정하면 초대장이 가요.
 
-When the organizer asks for more options, in their chat or by calling the account, the new options go to both places and continue the numbering. A meeting that closes while detached posts its options to the room when the organizer re-attaches it.
+When the host asks for more options in their chat, or the organizer by calling the account, the new options go to both places and continue the numbering. A meeting that closes while detached posts its options to the room when the organizer re-attaches it.
 
 **Closing early** is a fixed command, not a tool: the organizer sends `타임래빗 마감`. It is handled before the model (§7), and closes the meeting, as `group-scheduling`'s "Host closes the group early" does, only when the message's `senderUserId` hashes to the meeting's organizer ID. A call that only asks in words ("지금 있는 사람들로 정하자") gets a fixed line naming the command. A fixed command keeps an instruction planted in earlier room messages from closing a meeting through the model.
 
-**Confirmation.** The organizer books in one of two ways:
+**Confirmation.** The meeting is booked in one of two ways:
 
 - **In the room**, with a fixed command: `2번으로 확정` or `2번 확정`, with or without the account's name. The service handles it before the model (§7). It books only when the message's `senderUserId` hashes to the meeting's organizer ID and the meeting is closed with that option offered. From anyone else it is not a command, and it passes on as an ordinary message.
-- **In their own chat**, for a linked host, by naming the option, as `group-scheduling` already allows.
+- **In the host's own chat**, by naming the option, as `group-scheduling` already allows.
 
-Either way, booking is `group-scheduling`'s "Host's choice books one group event", except that an organizer with no account books into the service's scheduling calendar (§3a). A linked host's calendars are rechecked, and one event is booked with every done participant who signed in with Google as an attendee, so Google sends the invitations. Painted answers have no email and are not invited. When the recheck fails, nothing is booked, and the room is told that the option is no longer open, with no reason. A second confirmation books nothing more. The room gets one fixed confirmation, and the binding ends.
+Either way, booking is `group-scheduling`'s "Host's choice books one group event": the host's calendars are rechecked, and one event is booked in the host's booking destination, with every done participant who signed in with Google as an attendee, so Google sends the invitations. Painted answers have no email and are not invited. When the recheck fails, nothing is booked, and the room is told that the option is no longer open, with no reason. A second confirmation books nothing more. The room gets one fixed confirmation, and the binding ends.
 
-**The trust trade-off.** A confirmation in the room is believed because the relay reports its sender's user ID. A 1:1 approval is believed because the relay reports its room ID, and the room is bound to the host. Both rest on the relay secrets, and someone who held them could forge either. "Only from the Mac relay" is not a separate trust boundary: the Android and Mac relays sign with the same two secrets (`host-kakaotalk-mac-relay` design 1), and `"relay": "mac"` is a field inside the signed body, so a holder of the secrets can claim to be either. The Mac relay matters here only because it is the one that reports user IDs. A copy of the command from another user ID books nothing. The team has not yet agreed to this (proposal Q1).
+**The trust trade-off.** A confirmation in the room is believed because the relay reports its sender's user ID. A 1:1 approval is believed because the relay reports its room ID, and the room is bound to the host. Both rest on the relay secrets, and someone who held them could forge either. "Only from the Mac relay" is not a separate trust boundary: the Android and Mac relays sign with the same two secrets (`host-kakaotalk-mac-relay` design 1), and `"relay": "mac"` is a field inside the signed body, so a holder of the secrets can claim to be either. The Mac relay matters here only because it is the one that reports user IDs. A copy of the command from another user ID books nothing. The repository owner accepted this on 2026-11-30 (proposal Q1).
 
 ### 7. The group conversation
 
@@ -175,7 +216,7 @@ Either way, booking is `group-scheduling`'s "Host's choice books one group event
 |---|---|---|
 | `<n>번으로 확정` or `<n>번 확정` | The sender is the organizer of the room's closed meeting | Booking starts (§6) |
 | `마감`, with the account's name | The sender is the organizer of the room's collecting meeting | The meeting closes (§6) |
-| `취소`, with the account's name | The sender is the organizer of the room's meeting | The meeting is cancelled (§8) |
+| `취소`, with the account's name | The sender is the organizer of the room's start or of its meeting that is not booked | The start or meeting is cancelled (§8) |
 | `stop` or `그만`, with the account's name and nothing else | The room has a live binding | The room is detached (§8) |
 | `/kickout`, as the whole message | Always | The account leaves (§9) |
 
@@ -186,35 +227,35 @@ A handled message is not passed on as a call. A bare `stop` or `그만` without 
 - `group_meeting_status`: the room projection of §5.
 - `group_meeting_link`: the shared link.
 
-Every tool takes its sender from the relay event and has no sender argument. The conversation has no tool that closes, books, cancels, or reads anyone's calendar, answers, rules or other requests. Only the start goes through the model, and the service checks it against the calling message alone (§3).
+Every tool takes its sender from the relay event and has no sender argument. The conversation has no tool that claims, closes, books, cancels, or reads anyone's calendar, answers, rules or other requests. Only the start goes through the model, and the service checks it against the calling message alone (§3). The claim link is posted only by the service's fixed line, never by the model.
 
 **What the model sees.** Only the room projection and the group's messages. It cannot repeat what it never had, however it is asked.
 
-**Fixed messages stay fixed.** The introduction, the done-count line, the options, the confirmation and the goodbye are templates. Only replies to calls come from the model. The group instructions gain a short section on the tools.
+**Fixed messages stay fixed.** The claim lines, the introduction, the done-count line, the options, the confirmation, the lapse line and the goodbye are templates. Only replies to calls come from the model. The group instructions gain a short section on the tools.
 
-### 8. Consent and stop
+### 8. Consent, stop and cancel
 
-The introduction is fixed text, with the organizer's display name, the terms and the link filled in:
+The introduction is fixed text, with the host's display name, the terms and the link filled in:
 
-> 안녕하세요, 타임래빗(Find Me a Time)이에요. {organizer}님이 {range}에 {length} '{purpose}' 시간을 정해 달라고 하셨어요. 아래 링크를 열고 구글로 계속하기만 누르면 끝이에요. 캘린더에서 바쁜 시간만 읽어요. 구글이 없으면 같은 링크에서 직접 칠해도 돼요: {link} 모두 되는 시간을 찾아 이 방에 올릴게요. 일정 내용은 방에 공유하지 않아요. 누구든 '타임래빗 그만'을 보내면 이 방에서는 더 말하지 않아요. 개인정보 안내: findmeatime.com/privacy
+> 안녕하세요, 타임래빗(Find Me a Time)이에요. {host}님이 {range}에 {length} '{purpose}' 시간을 정하려고 해요. 아래 링크를 열고 구글로 계속하기만 누르면 끝이에요. 캘린더에서 바쁜 시간만 읽고, 답은 {host}님에게만 가요. 구글이 없으면 같은 링크에서 직접 칠해도 돼요: {link} 모두 되는 시간을 찾아 이 방에 올릴게요. 일정 내용은 방에 공유하지 않아요. 누구든 '타임래빗 그만'을 보내면 이 방에서는 더 말하지 않아요. 개인정보 안내: findmeatime.com/privacy
 
 It says nothing about what the account reads in a group in general. `kakaotalk-group-conversations` states that, and this introduction must not contradict it.
 
-- Nothing is collected about a member until they open the link. On the link, `group-scheduling`'s own consent and storage rules apply, with the shorter flow of §4. A painted answer stores only the typed name and the painted times, and is deleted with the meeting's other answers.
-- `타임래빗 stop` or `타임래빗 그만` from anyone detaches the room. The bot posts nothing more about the meeting in the room, and the tools of §7 other than `start_group_meeting` leave the conversation. **It never cancels the meeting.** The meeting stays open on its link, so a member's dislike of the bot does not cancel it for participants who are done, and nobody can clear the room for a new meeting of their own by stopping someone else's. For a linked host, the organizer is told in their linked conversation, and the meeting goes on there. Any organizer can re-attach the room by calling the account in it; the bot then posts the link again, or the options if the meeting closed meanwhile.
-- **Only the organizer cancels**, with `타임래빗 취소` in the room, or, for a linked host, in their linked conversation as `group-scheduling` allows. A detached meeting of an organizer with no account that is never re-attached expires when its date range has passed, and is then cancelled through `group-scheduling`'s cancel. Until it is booked, cancelled or expired, no one can start another meeting in that room (§3).
+- Nothing is collected about a member until they open the shared link. On the link, `group-scheduling`'s own consent and storage rules apply, with the shorter flow of §4. A painted answer stores only the typed name and the painted times, and is deleted with the meeting's other answers. The claim link collects nothing about anyone but the person who signs in on it.
+- `타임래빗 stop` or `타임래빗 그만` from anyone detaches the room. The bot posts nothing more about the meeting in the room, and the tools of §7 other than `start_group_meeting` leave the conversation. **It never cancels the meeting.** The meeting stays open on its link, so a member's dislike of the bot does not cancel it for participants who are done, and nobody can clear the room for a new meeting of their own by stopping someone else's. The host is told in their linked conversation, and the meeting goes on there. The organizer can re-attach the room by calling the account in it; the bot then posts the link again, or the options if the meeting closed meanwhile. A start with no meeting yet has no binding; `stop` leaves it as it is.
+- **Only the organizer cancels**, with `타임래빗 취소` in the room (**proposed**). It ends the room's start, or its meeting that is not booked: the meeting moves to `group-scheduling`'s `cancelled` state, its shared link shows that it is closed, its participant requests close, nothing is booked, the room gets one fixed line, and the host is told in their linked conversation. When the organizer's user ID maps to the host only by a claimed identity, the cancel also removes that identity, so a wrong claim does not outlive the meeting (§3a). `group-scheduling` has no cancel of its own; a host's cancel in words, from their chat, would be its to add, so this change adds only the room's command. A booked meeting is not cancelled this way: its event is the host's.
 - The account never starts a 1:1 chat with a member.
-- The room binding is deleted 30 days after it ends. It holds only the two row IDs and the times it started and ended.
+- The room binding is deleted 30 days after it ends. It holds only the two row IDs and the times it started and ended. A start is deleted when it lapses, is cancelled, or becomes a meeting; its claim token's hash goes with it.
 
 ### 9. Leaving the room
 
 Any member may type `/kickout` in a group. An exact `/kickout` is handled before the model, in any group. The account then leaves:
 
-1. If the room has a live binding, it is detached as for `stop`, and the organizer is told. The meeting stays open on its link.
+1. If the room has a live binding, it is detached as for `stop`, and the host is told. The meeting stays open on its link. A start with no meeting lapses.
 2. The bot posts a fixed goodbye: "타임래빗이 이 방에서 나갈게요. 다시 부르려면 초대한 뒤 이름을 불러 주세요."
 3. The service queues a `leave_room` row for the room, and the Mac relay carries it out.
 
-The goodbye and the leave go through the room check of §10. The account never leaves on its own, booked or not. When the leave fails or its retries run out, the organizer, if there is one, is told, and a later `/kickout` tries again.
+The goodbye and the leave go through the room check of §10. The account never leaves on its own, booked or not. When the leave fails or its retries run out, the host, if there is one, is told, and a later `/kickout` tries again.
 
 ### 10. The Mac relay
 
@@ -222,7 +263,7 @@ Group meetings start from a room only while `KAKAOTALK_ACTIVE_RELAY` is `mac`. W
 
 This change asks five things of the Mac relay beyond its own change and the group conversation change:
 
-- A keyed hash of the host's user ID on their binding (§2).
+- A keyed hash of the host's user ID from their bound 1:1 room (§2).
 - The room's `activeMembersCount` on each `group_message` event, and the membership event turned on (§2).
 - Whether the room is an open chat (`linkId` not 0) on each `group_message` event. The Mac relay treats open chats as groups (`host-kakaotalk-mac-relay` design 2), and nothing in this change applies to them: no start, no command, no post and no leave.
 - `/kickout` from any group (§9).
@@ -232,28 +273,29 @@ This change asks five things of the Mac relay beyond its own change and the grou
 
 1. Reads the room's newest messages from the database and computes its chat-list label.
 2. Opens each chat-list row with that label, one at a time, after closing other chat windows.
-3. Reads the newest messages in the opened window. It goes on only in the window that shows the message being answered, such as the call, the confirmation or the `/kickout`, with the same sender name and text. A post that answers no message, such as the options when the last participant finishes, needs the window to show the room's three newest messages from the database, in order.
+3. Reads the newest messages in the opened window. It goes on only in the window that shows the message being answered, such as the call, the confirmation or the `/kickout`, with the same sender name and text. A post that answers no message, such as the options when the last participant finishes, or the introduction when a host's setup is confirmed, needs the window to show the room's three newest messages from the database, in order.
 4. Types the post, or runs the leave, in that window only.
 
 When no window matches, or more than one does, nothing is sent or left, and the outcome is `failed`. The Mac change's landing check still runs after every send, and its leave check still requires that this room, and no other, disappears from the database.
 
 ## Risks / Trade-offs
 
-- **Confirmation in the room.** A booking follows a group message, believed because of the relay's sender ID. Mitigation: only the organizer's hashed user ID confirms, the command is fixed and runs before the model, `group-scheduling` rechecks the organizer's calendars, and a forged ID needs the same relay secret a forged 1:1 approval would (proposal Q1).
-- **A model in the room.** The model reads calls and their context and can be asked anything, and earlier messages can carry instructions. Mitigation: its context holds only the room projection, it has no tool that closes, books, cancels or reads private data, those are fixed commands run before it, the start is checked against the calling message alone, and tools act only for the sender.
-- **Counts reveal a little.** "5명 중 4명 가능" tells the room that someone cannot make a time. Mitigation: no names and no reasons, no counts below three done participants, and the organizer alone sees who.
-- **Two places for one decision.** The organizer can confirm in the room or in their chat. Mitigation: one booking per meeting, and a second confirmation books nothing.
-- **Organizers without an account.** Anyone in a group can open a meeting. Mitigation: only the caller's user ID confirms, closes or cancels, each caller has at most three live meetings, the group conversation's own limits apply, and the service calendar invites only people who signed in on the link themselves.
-- **A service-owned event.** For an organizer with no account, the invitation comes from the product's calendar, not from someone the members know, and the event lives in a calendar the service holds. Every attendee's email would be visible to every other attendee, so the event is created with guests unable to see each other (`guestsCanSeeOtherGuests: false`). Mitigation: the invitation names the organizer and the room, and the service deletes nothing from it after booking. Proposal Q3 asks the team to accept it.
-- **Painted answers have no sign-in.** Anyone with the link can add a painted name, and a fake answer can sway the counts. Mitigation: painted answers never close a meeting on their own, one device holds one answer, the link is posted only in the room, the organizer closes and books, a linked host's notice lists names, and the room's counts are always "of the done". Clearing cookies or using several devices still adds answers; the organizer sees the done count against the room's size.
+- **A wrong claim.** The claim link sits in the room, and the first sign-in on it becomes the host (§3a, Trust). Mitigation: the line is addressed to the caller and the page says so, the link is single use and lives 24 hours, the room is told the claiming account's name and every member sees the host's name before answering, and the caller's `취소` ends the meeting and the claim. A persistent claimer in the room, or a caller who never reads the room, is not covered.
+- **The room waits for a new host's setup.** A caller with no account signs in, links a messenger and sets up before anyone can answer. Mitigation: setup takes about two minutes in the chat, the claim page says the meeting starts when it is done, and the start lapses after seven days rather than holding the room.
+- **The host's own hours decide the options.** A host whose confirmed hours are weekdays only gets no weekend options, whatever the room asked for; a new host with a sparse calendar starts from the onboarding's weekday starter hours unless they change them. This is `group-scheduling`'s behavior for every host.
+- **Confirmation in the room.** A booking follows a group message, believed because of the relay's sender ID. Mitigation: only the organizer's hashed user ID confirms, the command is fixed and runs before the model, `group-scheduling` rechecks the host's calendars, and a forged ID needs the same relay secret a forged 1:1 approval would (proposal Q1, accepted).
+- **A model in the room.** The model reads calls and their context and can be asked anything, and earlier messages can carry instructions. Mitigation: its context holds only the room projection, it has no tool that claims, closes, books, cancels or reads private data, those are fixed commands or the service's own lines, the start is checked against the calling message alone, and tools act only for the sender.
+- **Counts reveal a little.** "5명 중 4명 가능" tells the room that someone cannot make a time. Mitigation: no names and no reasons, no counts below three done participants, and the host alone sees who.
+- **Two places for one decision.** The meeting can be confirmed in the room or in the host's chat. Mitigation: one booking per meeting, and a second confirmation books nothing.
+- **Anyone can open a meeting.** Mitigation: only the caller's user ID confirms, closes or cancels in the room, each caller has at most three live starts and meetings, an unclaimed start lapses in a day, every meeting is a signed-in host's, and the group conversation's own limits apply.
+- **Painted answers have no sign-in.** Anyone with the link can add a painted name, and a fake answer can sway the counts. Mitigation: painted answers never close a meeting on their own, one device holds one answer, the link is posted only in the room, the organizer or host closes and books, the host's notice lists names, and the room's counts are always "of the done". Clearing cookies or using several devices still adds answers; the host sees the done count against the room's size.
 - **A shorter flow than `group-scheduling`'s.** Leaving out its one question means no usual place or travel mode for room meetings, so travel is checked only between known events. The user's when2meet bar outweighs it.
 - **Posting and leaving through the screen.** Leaving cannot be undone, and an untitled group is found by its members' names. Mitigation: the room check acts only in the window that shows the message being answered, and the Mac change checks the database after every send and leave.
 - **One Mac for every group.** A locked, asleep or signed-out Mac delays every post. Mitigation: posts wait in the outbox, and the Mac change's heartbeat reports a locked Mac.
-- **Depending on an unmerged change.** If `group-scheduling` changes its terms, its close or its choice, this layer follows. Mitigation: this change reuses its records and adds only the records of §1, so it has little to redo.
 - **Everything the KakaoTalk change risks.** The terms-of-service risk, the single relay Mac and app updates all apply, and a suspended account fails every room at once.
 
 ## Open Questions
 
-- Proposal Q1, Q2 and Q3.
-- Should a room whose only members are the organizer and the account be refused?
-- Can a member's 1:1 chat with the account start before they add it as a friend, or do they need the friend-add link first?
+None. The owner's answers of 2026-11-30 settled Q1 to Q3, and the choices they left open are marked **proposed** in the [proposal](proposal.md#recorded-outcomes). The draft's two other questions are settled the same way: a room of the caller and the account alone is asked for the number of people (§3), and a member who wants their own KakaoTalk linked does it by `host-kakaotalk-channel`'s friend-add and code, which no room meeting needs.
+
+**Directive for archiving.** `kakaotalk-group-conversations` and `host-kakaotalk-mac-relay` are open changes, so their requirements are not in the main specs and this change carries no deltas for them. Whichever of the three is archived last writes the deltas that remove the conflicts listed in the proposal (tools and commands in the group conversation, open chats, user ID hashes, member counts, `/kickout` and the room check).
