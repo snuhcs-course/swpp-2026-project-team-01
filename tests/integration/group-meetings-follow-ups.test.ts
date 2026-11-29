@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createGroupCloseHandler, createGroupLapseHandler } from "../../lib/server/group-close";
+import { createGroupCloseHandler, createGroupLapseHandler, releaseChoice } from "../../lib/server/group-close";
 import { chooseGroupOptionForTool, closeGroupForTool, groupProgressForTool, groupRef } from "../../lib/server/group-host-tools";
 import { joinGroupForTool } from "../../lib/server/group-account-join";
 import { doneCount, GROUP_CLOSE_JOB, readGroup } from "../../lib/server/group-meetings";
@@ -34,14 +34,15 @@ function joiningHost() {
 }
 
 // That host opens the shared link in a browser and continues with the Google
-// account of their own host account, then leaves.
-async function webStart(token: string, account: { email: string }): Promise<Joined> {
+// account of their own host account (its real subject, so the return records
+// them as a known host on the request, as it does in production), then leaves.
+async function webStart(token: string, account: { email: string; hostAccountId: string }): Promise<Joined> {
   const started = await startGroup(token, randomUUID());
   expect(started.status).toBe(201);
   const { bookingId } = (await started.json()) as { bookingId: string };
   const person = PEOPLE[3]!;
   const refreshToken = `1//participant-${randomUUID()}`;
-  const subject = `sub-${randomUUID()}`;
+  const [{ subject }] = await db<{ subject: string }[]>`select google_subject as subject from app.google_identities where host_account_id = ${account.hostAccountId}`;
   const { fixture, ids } = fixtureOf(person, account.email);
   harness.google.setConsent({ decision: "approve", identity: { email: account.email, email_verified: true, name: "한지수", sub: subject }, refreshToken, scopes: ALL_SCOPES });
   harness.google.setFixture(refreshToken, fixture());
@@ -51,6 +52,7 @@ async function webStart(token: string, account: { email: string }): Promise<Join
     select r.id from app.requests r join app.booking_links l on l.request_id = r.id
     where l.link_hash = encode(sha256(convert_to(${bookingId}, 'UTF8')), 'hex')
   `;
+  expect(await db`select host_account_id from app.requester_host_profiles where request_id = ${row!.id}`).toEqual([{ host_account_id: account.hostAccountId }]);
   return { bookingId, calendarIds: ids, email: account.email, person, refreshToken, requestId: row!.id, subject };
 }
 
@@ -269,5 +271,30 @@ describe("a closed group nobody is left in", () => {
     expect(notices.filter((text) => text.includes(groupRef(groupId)))).toHaveLength(1);
     expect(notices.at(-1)).toContain("일정을 잡지 않고 닫았어요");
     expect(notices.join("\n")).not.toContain("0명이 답했어요");
+  });
+
+  it("ends when a choice that was being booked is undone after everyone left", async () => {
+    const { groupId, host, leaves, stays } = await closedWithOptions();
+    // Google never answers and nothing is created: the choice stays as being booked.
+    harness.google.setFixture(host.refreshToken!, harness.hostFixture(host, { insertBehavior: { [host.email]: "lost_before_create" } }));
+    expect(await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 })).toMatchObject({ booked: false, problem: "calendar_uncertain" });
+    const reserved = (await readGroup(db, groupId))!;
+    expect(reserved.state).toBe("booking");
+
+    // Both leave meanwhile; their jobs leave a group being booked alone.
+    await withdraw(leaves);
+    await withdraw(stays);
+    expect(await lapse(groupId, leaves.requestId)).toBe("completed");
+    expect(await lapse(groupId, stays.requestId)).toBe("completed");
+    expect(await readGroup(db, groupId)).toMatchObject({ state: "booking" });
+
+    // The reservation is undone: the group would wait for a choice nobody can make.
+    expect(await db.begin((tx) => releaseChoice(tx, groupId, reserved.choice_attempt!, false))).toBe(true);
+    const job = await jobFor(db, GROUP_LAPSE_JOB, `${groupId}:released:${reserved.choice_attempt}`);
+    expect(job).not.toBeNull();
+    expect(await runJob(db, job!.id, createGroupLapseHandler(() => closeDeps()))).toBe("completed");
+    expect(await readGroup(db, groupId)).toMatchObject({ state: "cancelled" });
+    expect((await hostNotices(host.hostAccountId)).at(-1)).toContain("일정을 잡지 않고 닫았어요");
+    expect(harness.google.createdEvents(host.email)).toHaveLength(0);
   });
 });

@@ -232,14 +232,17 @@ async function joinedRequest(q: Transaction | GroupToolDependencies["db"], group
   return row ?? null;
 }
 
-// The open participations in the group under the account's address, whoever
-// started them: a group is joined only with Google or from a host's own chat,
-// so the address is a verified one and they are the same person's.
-async function participationsOf(q: Transaction | GroupToolDependencies["db"], groupId: string, email: string, options: { readonly lock?: boolean } = {}) {
+// The open participations in the group that are this account's: under its
+// address (a group is joined only with Google or from a host's own chat, so
+// the address is a verified one), or recorded as this host's when they
+// continued with Google on the web.
+async function participationsOf(q: Transaction | GroupToolDependencies["db"], groupId: string, account: { readonly me: string; readonly email: string }, options: { readonly lock?: boolean } = {}) {
   return q<{ request_id: string; done: boolean }[]>`
     select r.id as request_id, p.done_at is not null as done
     from app.requests r join app.group_participants p on p.request_id = r.id
-    where r.group_meeting_id = ${groupId} and r.closed_at is null and lower(r.contact_email) = ${email.toLowerCase()}
+    where r.group_meeting_id = ${groupId} and r.closed_at is null
+      and (lower(r.contact_email) = ${account.email.toLowerCase()}
+           or exists (select 1 from app.requester_host_profiles h where h.request_id = r.id and h.host_account_id = ${account.me}))
     ${options.lock ? q`for update of r` : q``}
   `;
 }
@@ -273,7 +276,7 @@ export async function joinGroupForTool(deps: GroupToolDependencies, call: SetupT
     return { joined: false, problem: "The host has not saved their settings yet, so there is nothing usual to use. Ask them to open the link in the browser instead; nothing was sent." };
   }
   const settings = account.settings;
-  if ((await participationsOf(deps.db, group.id, account.email)).some((row) => row.done)) {
+  if ((await participationsOf(deps.db, group.id, { email: account.email, me })).some((row) => row.done)) {
     return { joined: false, problem: "Their email address already answered this group meeting on the web, and answers cannot change now. Say so; the invitation comes from Google by email once its host picks a time." };
   }
   const [hostRow] = await deps.db<{ name: string | null }[]>`
@@ -341,13 +344,12 @@ async function confirmJoin(
     await deps.db.begin(async (tx) => {
       const locked = await readGroup(tx, group.id, { lock: true });
       if (!locked || locked.state !== "collecting" || (await doneCount(tx, group.id)) >= locked.participant_limit) throw new CommandError("request_closed");
-      if (await joinedRequest(tx, group.id, account.me)) throw new CommandError("stale_revision");
       // A participation they started on the web and never finished gives way
       // to this yes: it is withdrawn, which ends its grant, and its address is
-      // free for the one made here. One they finished there stands. The group
-      // is locked, so its requests are taken after it, as everywhere.
-      const earlier = await participationsOf(tx, group.id, account.email, { lock: true });
-      if (earlier.some((row) => row.done)) throw new CommandError("forbidden", { reason: "group_already_joined" });
+      // free for the one made here. One they finished, there or here, stands.
+      // The group is locked, so its requests are taken after it, as everywhere.
+      const earlier = await participationsOf(tx, group.id, account, { lock: true });
+      if (earlier.some((row) => row.done)) throw new CommandError("stale_revision");
       for (const row of earlier) await closeRequest(tx, row.request_id, "withdrawn");
 
       await admitCreation(tx, emailSourceHash(tokenKey, account.email), CREATION_LIMITS);

@@ -12,7 +12,8 @@
 --               group_meeting_options and the host chooses one
 --   booking     the host chose an option; its event is being written
 --   booked      the event exists (event_id in calendar_id)
---   cancelled   the host deleted their account or ended the group
+--   cancelled   closed with nobody left in it: every done participant
+--               withdrew or their request expired before a booking
 -- notice_shown is how many options the host has been shown so far.
 -- event_id is derived from the group ID (its 32 hex digits) and event_attempt,
 -- so a repeated choice cannot create a second event. event_attempt rises only

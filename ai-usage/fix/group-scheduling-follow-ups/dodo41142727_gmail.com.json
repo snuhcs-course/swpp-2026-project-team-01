@@ -8,16 +8,16 @@
       "agent_ms": 0,
       "models": {
         "claude-fable-5-2": {
-          "input": 38,
-          "cache_read": 4501500,
+          "input": 46,
+          "cache_read": 5681285,
           "cache_write_5m": 0,
-          "cache_write_1h": 57387,
-          "output": 32213,
+          "cache_write_1h": 68279,
+          "output": 39465,
           "reasoning": 0
         }
       },
       "first": "2026-11-29T17:04:52.928Z",
-      "last": "2026-11-29T17:16:10.582Z"
+      "last": "2026-11-29T17:17:37.837Z"
     },
     "claude:0d77d334-fa90-4cd6-bbad-8c99338ae888/agent-ae1d5050a3f3455c7": {
       "agent": "claude-code",
