@@ -129,7 +129,7 @@ The host SHALL be able to close an open group in words from the linked conversat
 - **THEN** the group closes and the host gets the options for themselves and those two
 
 ### Requirement: Host's choice books one group event
-The host SHALL choose by naming one of the options offered, including one that does not fit every participant. The service SHALL read the host's conflict calendars again for that option; an option that no longer fits the host SHALL book nothing and the host SHALL be told. Participant calendars SHALL NOT be read again. An option that fits SHALL be booked once as one event in the host's booking destination, at the chosen place or with a Google Meet link when online, with every done participant's email as an attendee, and Google's invitation SHALL be sent to them. Every counted participant request of the group SHALL then close as booked. No database lock SHALL be held while Google is called. When a write's result is unknown, the choice SHALL stay as being booked and naming the same option SHALL resume it; naming another option SHALL first ask the calendar whether the earlier event exists, and what is recorded as booked SHALL be the option whose time the event holds.
+The host SHALL choose by naming one of the options offered, including one that does not fit every participant. The service SHALL read the host's conflict calendars again for that option; an option that no longer fits the host SHALL book nothing and the host SHALL be told. Participant calendars SHALL NOT be read again. An option that fits SHALL be booked once as one event in the host's booking destination, at the chosen place or with a Google Meet link when online, with every done participant's email as an attendee, and Google's invitation SHALL be sent to them. Every counted participant request of the group SHALL then close as booked. No database lock SHALL be held while Google is called. When a write's result is unknown, the choice SHALL stay as being booked and naming the same option SHALL resume it; naming another option SHALL first ask the calendar whether the earlier event exists, and what is recorded as booked SHALL be the option whose time the event holds. An earlier choice SHALL NOT be undone while its write may still be in flight; until then another option SHALL book nothing and the host SHALL be told the earlier choice is still being booked. An event the host deleted SHALL NOT count as booked. When more than one of the host's groups awaits a choice, a number without the group's reference SHALL book nothing and the host SHALL be asked which group.
 
 #### Scenario: Host picks the second option
 - **WHEN** the host writes "두 번째로 해줘" and it still fits the host
@@ -150,6 +150,18 @@ The host SHALL choose by naming one of the options offered, including one that d
 #### Scenario: Earlier write never happened
 - **WHEN** the write for option 1 got no answer, no event exists, and the host then names option 2
 - **THEN** option 2 is booked as one event
+
+#### Scenario: Another option named while the first is still being written
+- **WHEN** the write for option 1 got no answer moments ago and the host names option 2
+- **THEN** nothing changes and the host is told the earlier choice is still being booked
+
+#### Scenario: Number alone with two groups waiting
+- **WHEN** two of the host's groups have sent their options and the host writes "2번으로 해줘"
+- **THEN** nothing is booked and the host is asked which group, each named by its purpose
+
+#### Scenario: Host deleted the event before it was recorded
+- **WHEN** the group's event exists in Google as deleted and the host names the option again
+- **THEN** a new event is booked for that option and the deleted one is not reported as booked
 
 #### Scenario: Time became busy for the host
 - **WHEN** the host's calendar became busy at the chosen time

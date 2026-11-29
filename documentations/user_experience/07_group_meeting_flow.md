@@ -39,7 +39,9 @@ A participant who is already a host of the service can send the link in their ow
 
 One Google account takes one place in a group: joining again from another tab returns to the shared link, which says the account has already joined. A participant who withdraws gives up their place, so they are not counted, are in no option and get no invitation, and they can join again while the group is open.
 
-If Google does not answer when the host's choice is booked, the choice stays in progress. Naming the same option again finishes it. Naming another option first checks whether the earlier event exists: if it does, that option is the booked one and the host is told so; if it does not, the newly named option is booked.
+If Google does not answer when the host's choice is booked, the choice stays in progress. Naming the same option again finishes it. Naming another option first checks whether the earlier event exists: if it does, that option is the booked one and the host is told so. If it does not, the host is told the earlier choice is still being booked for about a minute, since its write may still arrive; after that the newly named option is booked. An event the host deleted in Google is not a booked meeting, and choosing again books a new one.
+
+The options message carries the group's reference in brackets. When two groups are waiting for a choice, a number alone books nothing: Thyme asks which group.
 
 The host never sees a participant's events or places. A participant's confirmed times are stored with the places of their events, at neighborhood level or finer, and used as confirmed: their calendar is not read again at the close or at booking. Only the host's calendars are rechecked before booking.
 
