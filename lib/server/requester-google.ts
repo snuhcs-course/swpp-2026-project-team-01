@@ -12,6 +12,7 @@ import { createGrantedScopesFetcher, type FetchGrantedScopes, GOOGLE_TOKEN_INFO_
 import { internalSigningKey } from "./internal-bearer";
 import { lockOpenRequest } from "./request-guard";
 import { groupOfRequest, groupUrl, openGroupToken } from "./group-meetings";
+import { returningRoomParticipant } from "./group-room-answers";
 import { identifyDraft, openRequestBookingId, settleCalendarStep } from "./request-start";
 import { REQUESTER_CALENDAR_SCOPES } from "./requester-calendar";
 import { recordRequesterGrants, type RequesterGoogleIdentity } from "./requester-grants";
@@ -390,6 +391,13 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
         throw error;
       });
 
+    // On a room meeting's shared link, the same verified address leads back to
+    // its own answer, which can change until the close (group-chat-scheduling
+    // design 4).
+    if (recorded === "joined") {
+      const own = await returningRoomParticipant(deps.db, [deps.tokenKey], requestId, identity);
+      if (own) return redirect(`${bookingUrl(origin, own)}?google=returned`, clear);
+    }
     if (recorded) return returnTo(recorded);
 
     // A group's draft that could not be identified, most often because the

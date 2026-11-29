@@ -186,7 +186,7 @@ export function startGroupParticipantCommand(options: {
       if (context.actor.kind !== "guest_starter") throw new CommandError("forbidden");
       const group = await readGroup(tx, context.resourceId, { lock: true });
       if (!group || group.state !== "collecting") throw new CommandError("forbidden");
-      if ((await doneCount(tx, group.id)) >= group.participant_limit) throw new CommandError("forbidden");
+      if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("forbidden");
       if (!(await hostAcceptsRequests(tx, group.host_account_id))) throw new CommandError("forbidden");
 
       await admitCreation(tx, options.sourceHash, NETWORK_CREATION_LIMITS);
@@ -224,6 +224,20 @@ export async function doneCount(q: Queryable, groupId: string) {
     select count(*)::int as count from app.group_participants p
     join app.requests r on r.id = p.request_id
     where r.group_meeting_id = ${groupId} and ${q.unsafe(ACTIVE_PARTICIPANT)}
+  `;
+  return row?.count ?? 0;
+}
+
+// The done participants who take one of the set number of places, which
+// closes the group when they are all taken. A painted answer of a room
+// meeting (requests.edit_token_hash, group-chat-scheduling D15) is done and in
+// the options, but takes no place: answers with no sign-in never close a
+// meeting on their own. Outside room meetings this equals doneCount.
+export async function seatedCount(q: Queryable, groupId: string) {
+  const [row] = await q<{ count: number }[]>`
+    select count(*)::int as count from app.group_participants p
+    join app.requests r on r.id = p.request_id
+    where r.group_meeting_id = ${groupId} and ${q.unsafe(ACTIVE_PARTICIPANT)} and r.edit_token_hash is null
   `;
   return row?.count ?? 0;
 }

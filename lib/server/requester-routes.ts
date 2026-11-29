@@ -43,6 +43,7 @@ import {
 } from "./guest-conversations";
 import { readGuestThread } from "./guest-thread";
 import { findGroupByToken, startGroupParticipantCommand } from "./group-meetings";
+import { readRoomAnswerView, roomAnswerCommand } from "./group-room-answers";
 import {
   confirmGroupReviewCommand,
   groupReviewDependenciesFromEnvironment,
@@ -555,6 +556,19 @@ export function createGroupReviewHandler(load: () => RequesterRouteDependencies 
   };
 }
 
+// GET /api/requests/{bookingId}/room-answer: a room meeting's Google member's
+// grid (group-chat-scheduling design 4): their calendar's busy times read live
+// before they send, what they sent after, and the done count. Any other
+// request gets the generic answer.
+export function createRoomAnswerHandler(load: () => RequesterRouteDependencies = requesterRouteDependenciesFromEnvironment) {
+  return async (_request: Request, context: Context) => {
+    const deps = load();
+    const principal = await openRequester(deps.db, (await context.params).bookingId);
+    const view = principal ? await readRoomAnswerView(deps.db, groupReviewDependenciesFromEnvironment([deps.tokenKey()]), principal.id) : null;
+    return view ? requesterJson(view) : requestUnavailable();
+  };
+}
+
 const STREAM_HEADERS = { "referrer-policy": "no-referrer", "x-robots-tag": "noindex" } as const;
 
 // Streams a guest discussion's events as NDJSON from a cursor.
@@ -698,6 +712,7 @@ export function requesterCommands(
     registered(revokeGrantCommand),
     registered(recordGroupAnswersCommand),
     registered(confirmGroupReviewCommand(groupReviewDependenciesFromEnvironment([contact.tokenKey]))),
+    registered(roomAnswerCommand(groupReviewDependenciesFromEnvironment([contact.tokenKey]))),
   ]);
 }
 

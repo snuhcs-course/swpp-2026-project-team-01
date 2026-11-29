@@ -38,3 +38,50 @@ export type GroupParticipantView = {
   // The group stopped admitting before this participant was done.
   readonly full: boolean;
 };
+
+// ---------------------------------------------------------------------------
+// A room meeting's link (group-chat-scheduling design 4): a group meeting
+// started from a KakaoTalk group, bound to its room.
+
+// What the link's page says about the meeting.
+export type RoomMeetingTerms = {
+  readonly purpose: string;
+  readonly hostName: string;
+  readonly durationMinutes: number;
+  // Local dates in the meeting's time zone, both included.
+  readonly rangeStart: string;
+  readonly rangeEnd: string;
+  readonly timezone: string;
+  readonly language: "en" | "ko";
+};
+
+// The done count: every done participant, painted answers included, against
+// the set number; open while the link still admits answers. Never who.
+export type RoomProgress = {
+  readonly done: number;
+  readonly participants: number;
+  readonly open: boolean;
+};
+
+// A Google member's answer on their own link. Before they send, busy is what
+// their calendar shows now, with the fingerprint sending names; once done, it
+// is what they sent, and their calendar is not read again (D11).
+export type RoomAnswerView = {
+  readonly progress: RoomProgress;
+  readonly done: boolean;
+  // read: busy holds the calendar's busy times; missing: no Calendar grant,
+  // so Calendar is asked for again; unavailable: it could not be read now.
+  readonly calendar: "read" | "missing" | "unavailable";
+  readonly busy: readonly { readonly start: string; readonly end: string }[];
+  // The extra times they painted as ones they cannot make.
+  readonly unavailable: readonly { readonly start: string; readonly end: string }[];
+  readonly fingerprint: string | null;
+};
+
+// A painted answer as the device that sent it sees it: the typed name and the
+// times painted as ones they can make. No other device or member sees it.
+export type RoomPaintedAnswer = {
+  readonly answerId: string;
+  readonly name: string;
+  readonly available: readonly { readonly start: string; readonly end: string }[];
+};

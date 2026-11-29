@@ -120,7 +120,9 @@ async function hostSearch(tx: Transaction | Database, deps: GroupCloseDependenci
 type ParticipantRecord = {
   readonly request_id: string;
   readonly name: string;
-  readonly email: string;
+  // Null for a painted answer of a room meeting, which has no email and is not
+  // invited (group-chat-scheduling D15).
+  readonly email: string | null;
   readonly timezone: string | null;
   readonly usual_place: string | null;
   readonly travel_mode: "driving" | "transit" | "walking" | null;
@@ -398,9 +400,15 @@ type Reserved =
       readonly participants: readonly ParticipantRecord[];
     };
 
+// The done participants Google invites: every one with an email. A painted
+// answer has none, so it is in the options but not on the event.
+function invitees(participants: readonly ParticipantRecord[]) {
+  return participants.flatMap((row) => (row.email ? [{ email: row.email, name: row.name }] : []));
+}
+
 async function bookedOutcome(tx: Transaction, group: GroupRow, options: readonly StoredOption[]): Promise<ChoiceOutcome> {
   const booked = options.find((entry) => entry.position === group.chosen_position);
-  return booked ? { already: true, attendees: (await doneParticipants(tx, group.id)).length, booked: true, option: booked } : { booked: false, problem: "not_closed" };
+  return booked ? { already: true, attendees: invitees(await doneParticipants(tx, group.id)).length, booked: true, option: booked } : { booked: false, problem: "not_closed" };
 }
 
 // Step 1, in one transaction: the group locked, the choice recorded as being
@@ -449,10 +457,12 @@ async function readGroupEvent(calendar: HostCalendar, place: EventPlace): Promis
 // Step 2, in no transaction: the one event, or the one that is already there.
 async function writeGroupEvent(deps: GroupCloseDependencies, reserved: Extract<Reserved, { kind: "write" }>): Promise<Written> {
   const { group, host, option, participants, place } = reserved;
-  const [first, ...rest] = participants.map((row) => ({ email: row.email, name: row.name }));
+  const [first, ...rest] = invitees(participants);
+  // A group's event is titled by its purpose, so the first attendee names
+  // nothing; with only painted participants the event has no attendee at all.
   const payload = {
     ...buildEventPayload({
-      attendees: [first!, ...rest],
+      attendees: [first ?? { email: "", name: participants[0]!.name }, ...rest],
       bookingId: group.id,
       end: option.end.toISOString(),
       hostTimezone: host.settings.timezone,
@@ -462,6 +472,7 @@ async function writeGroupEvent(deps: GroupCloseDependencies, reserved: Extract<R
       purpose: group.purpose,
       start: option.start.toISOString(),
     }),
+    ...(first ? {} : { attendees: [] }),
     id: place.eventId,
   };
   const calendar = await openHostCalendar({ config: deps.calendar, db: deps.db, tokenKeys: deps.tokenKeys }, group.host_account_id);
@@ -517,7 +528,7 @@ async function recordChoice(tx: Transaction, groupId: string, position: number, 
     `;
     const participants = await doneParticipants(tx, group.id);
     for (const participant of participants) await closeRequest(tx, participant.request_id, "booked");
-    return { already: option.position !== position, attendees: participants.length, booked: true, option };
+    return { already: option.position !== position, attendees: invitees(participants).length, booked: true, option };
   }
 
   const mine = attempt !== null && group.state === "booking" && group.choice_attempt === attempt;
