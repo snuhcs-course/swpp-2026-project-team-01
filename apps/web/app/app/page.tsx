@@ -1,4 +1,6 @@
+import { localDate } from "@lib/contracts/timezone";
 import { database } from "@lib/server/database";
+import { hostTimeZone } from "@lib/server/host-schedule";
 import { hostAnalyticsTraits } from "@lib/server/product-analytics";
 import { tutorialOffered } from "@lib/server/host-tutorial";
 import { openHostWorkspace } from "@lib/server/web-session";
@@ -74,10 +76,13 @@ async function Workspace({ searchParams }: { readonly searchParams: SearchParams
   const atDefaultPage = standing.ready && !params.view && !params.request;
   const offerTutorial = atDefaultPage && standing.hostAccountId && await tutorialOffered(database(), standing.hostAccountId);
   if (!params.request && (params.view === "dashboard" || (atDefaultPage && !offerTutorial))) {
+    // The Dashboard's first week is drawn from the host's saved time zone on
+    // both sides, never from the server's or the browser's own zone (#526).
+    const timeZone = standing.hostAccountId ? await hostTimeZone(database(), standing.hostAccountId) : "UTC";
     return (
       <>
         {identity}
-        <HostDashboard />
+        <HostDashboard timeZone={timeZone} today={localDate(new Date(), timeZone)} />
       </>
     );
   }

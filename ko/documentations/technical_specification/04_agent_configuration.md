@@ -122,7 +122,7 @@ eve principal은 사람의 신원이 아니라 대상입니다. 요청자에게�
 | `read_booking_status` | 호스트 또는 요청자 | 도메인 레코드의 예약됨, 진행 중(불확실), 영수증이 있는 확정, 분류가 있는 실패 상태 | never |
 | `apply_request_review`, `choose_time`, `agree_to_proposal`, `change_agreement`, `withdraw_request` | 요청자 | 요청자가 말로 내리는 본인의 결정([`guest-flow-completion` U15](../../openspec/changes/guest-flow-completion/proposal.md#decisions)): 예약 페이지의 명령을 그 요청의 요청자로서 현재 리비전에서 재시도 키 `tool:{callId}`로 실행하며, 각각 게스트가 명시한 정확한 시간, 버전, 검토에 대해서만 실행; `withdraw_request`는 게스트가 확인한 뒤에만. `apply_request_review`는 시간도 찾음. 어느 것도 승인하거나 예약하지 않음 | never |
 | `resend_booking_link` | 요청자 | 게스트가 요청하면 요청의 예약 링크를 다시 이메일로 보냄. 확인된 연락처 주소로만, **Lost your booking link?** 제한 안에서 보내며, 확인되지 않은 연락처에는 아무것도 보내지 않음. 링크는 대화에 나타나지 않음([`guest-email-and-agree-notices`](../../openspec/changes/archive/2026-11-23-guest-email-and-agree-notices/proposal.md#decisions)) | never |
-| `use_host_calendars` | 요청자 | 호스트이기도 한 게스트(프로젝션의 `yourHostCalendars`)에게, 시간을 고르는 동안 이 요청에 한해서만 호스트 충돌 확인 캘린더를 그 사람의 바쁜 시간으로 칠지를 전부 또는 하나도 없이 정함. 호스트 설정이나 캘린더 역할은 절대 바꾸지 않음. 계정 MCP 연결에는 보낸 요청 도구로 있고, 호스트별 연결에는 없음([`host-as-guest-calendars-in-words`](../../openspec/changes/host-as-guest-calendars-in-words/proposal.md)) | never |
+| `use_host_calendars` | 요청자 | 호스트이기도 한 게스트(프로젝션의 `yourHostCalendars`)에게, 시간을 고르는 동안 이 요청에 한해서만 호스트 충돌 확인 캘린더를 그 사람의 바쁜 시간으로 칠지를 전부 또는 하나도 없이 정함. 호스트 설정이나 캘린더 역할은 절대 바꾸지 않음. 계정 MCP 연결에는 보낸 요청 도구로 있고, 호스트별 연결에는 없음([`host-as-guest-calendars-in-words`](../../openspec/changes/archive/2026-11-30-host-as-guest-calendars-in-words/proposal.md)) | never |
 
 eve의 승인 정책(`once`, `always`, 사용자 정의)은 도구 실행을 제어하는 장치이며 제품상의 동의가 아니므로, 이러한 읽기 및 초안 도구에서는 `never`로 둡니다. 사람의 결정이 필요한 연산은 아예 도구가 아닙니다.
 
@@ -250,4 +250,4 @@ eve 훅은 이벤트가 내구성 있게 기록된 뒤에 실행되며, 예외�
 
 ## 미결 결정
 
-과거 제공자 결정은 연결된 보관 변경에 남아 있습니다. 계정 라우팅, 컨텍스트 저장과 초기 compaction 임계값 0.6은 [account-assistant-session](../../openspec/changes/account-assistant-session/design.md)에 기록되어 있으며 데이터베이스 기반 인수 검증은 대기 중입니다.
+과거 제공자 결정은 연결된 보관 변경에 남아 있습니다. 계정 라우팅, 컨텍스트 저장과 초기 compaction 임계값 0.6은 [account-assistant-session](../../openspec/changes/archive/2026-11-30-account-assistant-session/design.md)에 기록되어 있으며 데이터베이스 기반 인수 검증은 대기 중입니다.

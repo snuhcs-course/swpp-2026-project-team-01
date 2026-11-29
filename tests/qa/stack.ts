@@ -113,6 +113,9 @@ const base = {
   NEXT_TELEMETRY_DISABLED: "1",
   PATH: process.env.PATH ?? "",
   TMPDIR: process.env.TMPDIR ?? "/tmp",
+  // `TZ=UTC npm run qa:stack` runs the services in the deployment's time zone,
+  // so a server render that differs from the browser's shows up locally (#526).
+  ...(process.env.TZ ? { TZ: process.env.TZ } : {}),
 };
 
 const children: { name: string; child: ChildProcess }[] = [];

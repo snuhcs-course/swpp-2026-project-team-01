@@ -23,6 +23,14 @@ The host's own setup conversation, on the web and in the linked iMessage, WhatsA
 - **WHEN** a lookup asks for more than 31 days or a date that does not exist
 - **THEN** it is refused before any calendar is read
 
+#### Scenario: Next week while discussing a received request
+- **WHEN** the account holder asks "What does my next week look like?" while discussing a request
+- **THEN** the assistant reads next week's own schedule without switching sessions or refusing for a missing tool
+
+#### Scenario: Own calendar while acting as requester
+- **WHEN** an account holder discussing a sent request asks whether they have plans on a date
+- **THEN** the assistant reads the account holder's own schedule, without exposing the other host's calendar
+
 ### Requirement: Schedule image in the linked chat
 When the host, writing from their linked iMessage, WhatsApp or Telegram chat, asks to see their schedule as an image, the assistant SHALL send one picture of up to seven local days of the same events the schedule lookup returns, each drawn by kind, in that chat. The picture SHALL be its own outbox message that carries no settings review, so it never counts as or replaces the settings preview, and it SHALL change nothing. The reply SHALL say the same days in words, so it stands alone when the picture cannot be drawn; a picture that cannot be drawn SHALL send nothing. A request for the picture from anywhere but the linked chat SHALL send nothing. On SMS, which carries no pictures, the request SHALL be answered in words only.
 
@@ -49,3 +57,7 @@ When the host, writing from their linked iMessage, WhatsApp or Telegram chat, as
 #### Scenario: Image asked by SMS
 - **WHEN** the host writes in their linked SMS chat "Show this week's schedule as an image"
 - **THEN** no picture is sent and the reply sums the week up in words
+
+#### Scenario: Image during request discussion
+- **WHEN** the host asks for a schedule image while discussing a received or sent request in the account session
+- **THEN** the same schedule-image operation is available with the existing period, delivery and privacy limits

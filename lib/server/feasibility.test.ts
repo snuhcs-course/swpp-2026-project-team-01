@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { timesPage } from "../contracts/feasibility";
 import type { WeeklyWindow } from "../contracts/setup";
 import { computeEvidence } from "./analysis";
 import {
@@ -522,6 +523,44 @@ describe("spread across the range", () => {
     // Every time still passes; only the order changed.
     expect(result.candidates).toHaveLength(new Set(starts(result)).size);
     expect(starts(result)).toContain(kst("2026-11-02", "13:00").toISOString());
+  });
+
+  it("shows a guest three times at once, on three days, and the next three on request (#496)", () => {
+    const week = { end: kst("2026-11-07", "00:00"), start: kst("2026-11-02", "00:00") };
+    const result = evaluateFeasibility(
+      input({ hostBusy: [busy(kst("2026-11-02", "10:00"), kst("2026-11-02", "12:25"))], request: { windows: [week] } }),
+    );
+    const projection = requesterProjection(result.candidates, { displayTimezone: "Asia/Seoul", id: "e1", state: "completed" });
+    expect(projection.candidates.length).toBeGreaterThan(9);
+
+    const first = timesPage(projection.candidates, 0);
+    expect(first.more).toBe(true);
+    // Not the three earliest (Monday 12:45, 13:00 and 13:15): one per day.
+    expect(first.shown.map((candidate) => candidate.start)).toEqual([
+      kst("2026-11-02", "12:45").toISOString(),
+      kst("2026-11-03", "10:00").toISOString(),
+      kst("2026-11-04", "10:00").toISOString(),
+    ]);
+
+    // The next three go on across the week before any day's second time,
+    // which comes two hours from that day's first.
+    expect(timesPage(projection.candidates, 1).shown.map((candidate) => candidate.start)).toEqual([
+      kst("2026-11-05", "10:00").toISOString(),
+      kst("2026-11-06", "10:00").toISOString(),
+      kst("2026-11-02", "14:45").toISOString(),
+    ]);
+  });
+
+  it("shows three times two hours apart when the guest gives one day (#496)", () => {
+    const day = { end: kst("2026-11-02", "17:00"), start: kst("2026-11-02", "10:00") };
+    const result = evaluateFeasibility(input({ request: { windows: [day] } }));
+    const projection = requesterProjection(result.candidates, { displayTimezone: "Asia/Seoul", id: "e1", state: "completed" });
+
+    expect(timesPage(projection.candidates, 0).shown.map((candidate) => candidate.start)).toEqual([
+      kst("2026-11-02", "10:00").toISOString(),
+      kst("2026-11-02", "12:00").toISOString(),
+      kst("2026-11-02", "14:00").toISOString(),
+    ]);
   });
 
   it("spreads one day's times across the day before offering the rest in time order", () => {
