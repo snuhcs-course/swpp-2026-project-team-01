@@ -35,8 +35,9 @@ export type CommandErrorCategory = keyof typeof COMMAND_ERROR_MESSAGES;
 // calendar (multiple-candidate-times). A group participant who is done can no
 // longer change their answers; the unavailable times they were shown changed
 // before they confirmed them; a participant connects Calendar before anything
-// else; a group's terms are the host's and nobody picks a time in it
-// (group-scheduling).
+// else; a group's terms are the host's and nobody picks a time in it; an
+// address that already has an open participation in a group cannot take
+// another seat (group-scheduling).
 export const COMMAND_ERROR_REASONS = [
   "destination_not_writable",
   "proposal_superseded",
@@ -48,6 +49,7 @@ export const COMMAND_ERROR_REASONS = [
   "group_review_changed",
   "calendar_required",
   "group_terms_fixed",
+  "group_already_joined",
 ] as const;
 export type CommandErrorReason = (typeof COMMAND_ERROR_REASONS)[number];
 

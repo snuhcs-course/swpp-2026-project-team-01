@@ -121,5 +121,8 @@ CREATE INDEX group_meetings_host_idx ON app.group_meetings USING btree (host_acc
 
 CREATE INDEX group_unavailable_times_request_idx ON app.group_unavailable_times USING btree (request_id, starts_at);
 
+CREATE UNIQUE INDEX requests_group_email_idx ON app.requests USING btree (group_meeting_id, lower(contact_email))
+  WHERE ((group_meeting_id IS NOT NULL) AND (contact_email IS NOT NULL) AND (closed_at IS NULL));
+
 CREATE INDEX requests_group_meeting_idx ON app.requests USING btree (group_meeting_id)
   WHERE (group_meeting_id IS NOT NULL);

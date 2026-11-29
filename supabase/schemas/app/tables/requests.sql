@@ -65,6 +65,12 @@ CREATE INDEX "requests_host_idx" ON "app"."requests" ("host_account_id", "create
 
 CREATE INDEX "requests_group_meeting_idx" ON "app"."requests" ("group_meeting_id") WHERE "group_meeting_id" IS NOT NULL;
 
+-- One open participation per address in a group meeting (group-scheduling):
+-- the same person cannot fill several seats from other tabs or accounts. A
+-- participant who withdrew, or whose request expired, can join again.
+CREATE UNIQUE INDEX "requests_group_email_idx" ON "app"."requests" ("group_meeting_id", lower("contact_email"))
+  WHERE "group_meeting_id" IS NOT NULL AND "contact_email" IS NOT NULL AND "closed_at" IS NULL;
+
 CREATE UNIQUE INDEX "requests_one_sample_per_host_idx" ON "app"."requests" ("host_account_id") WHERE "is_sample";
 
 -- The expiry sweep's due requests and drafts.

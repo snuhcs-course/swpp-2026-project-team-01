@@ -112,6 +112,7 @@ export async function readAccountSentAccess(q: Queryable, hostAccountId: string,
     join app.requests r on r.id = p.request_id
     join app.booking_links l on l.request_id = r.id and l.expires_at > now()
     where p.host_account_id = ${hostAccountId} and r.id = ${requestId} and r.state <> 'draft'
+      and r.group_meeting_id is null
   `;
   return row ?? null;
 }

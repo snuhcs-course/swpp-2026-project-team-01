@@ -263,11 +263,23 @@ export async function identifyDraft(
   if (!(await hostCanContinueRequests(tx, request.host_account_id))) throw new CommandError("forbidden");
   // A group's participant identifies only while the group collects, and then
   // does not expire until it closes (group-scheduling design 2).
-  const [group] = await tx<{ state: string }[]>`
-    select g.state from app.requests r join app.group_meetings g on g.id = r.group_meeting_id
-    where r.id = ${request.id} for share of g
+  // The group row is locked so that two tabs with one address identify one
+  // after the other: the second finds the first and is refused, and the
+  // unique index requests_group_email_idx backs that up.
+  const [group] = await tx<{ id: string; state: string }[]>`
+    select g.id, g.state from app.requests r join app.group_meetings g on g.id = r.group_meeting_id
+    where r.id = ${request.id} for update of g
   `;
   if (group && group.state !== "collecting") throw new CommandError("request_closed");
+  if (group) {
+    const [same] = await tx`
+      select 1 from app.requests
+      where group_meeting_id = ${group.id} and id <> ${request.id} and closed_at is null
+        and lower(contact_email) = ${identity.email.toLowerCase()}
+      limit 1
+    `;
+    if (same) throw new CommandError("forbidden", { reason: "group_already_joined" });
+  }
 
   const verified =
     identity.accountVerifiedEmail === true ||

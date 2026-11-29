@@ -59,7 +59,7 @@ export async function recordHostSenderMatch(tx: Transaction, senderHash: string,
     join app.requests r on r.id = b.request_id
     join app.host_accounts a on a.id = ${hostAccountId} and a.status = 'active'
     where b.sender_hash = ${senderHash} and b.state = 'active'
-      and r.state <> 'draft' and r.host_account_id <> a.id
+      and r.state <> 'draft' and r.host_account_id <> a.id and r.group_meeting_id is null
     on conflict (request_id) do nothing
   `;
 }

@@ -70,7 +70,9 @@ export async function listSentRequests(q: Queryable, hostAccountId: string, limi
     left join lateral (
       select start_at from app.bookings where request_id = r.id and state = 'confirmed' order by updated_at desc limit 1
     ) b on true
-    where m.host_account_id = ${hostAccountId} and r.state <> 'draft'
+    -- A group participation is not a sent request: its terms are the group
+    -- host's and none of the sent actions apply to it (group-scheduling).
+    where m.host_account_id = ${hostAccountId} and r.state <> 'draft' and r.group_meeting_id is null
     order by r.updated_at desc, r.id desc
     limit ${limit}
   `;
@@ -186,6 +188,7 @@ export async function startRequestForTool(deps: StartRequestDependencies, call: 
           join app.requests r on r.id = p.request_id
           join app.booking_links l on l.request_id = r.id and l.expires_at > now()
           where p.host_account_id = ${me} and r.host_account_id = ${target.hostAccountId}
+            and r.group_meeting_id is null
             and r.state::text = any(${[...ACTIONABLE_REQUEST_STATES]}::text[])
           order by r.updated_at desc limit 1
         `;

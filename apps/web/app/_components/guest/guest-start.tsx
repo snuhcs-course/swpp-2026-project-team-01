@@ -557,7 +557,13 @@ export function GroupStart({ group }: { readonly group: GroupStartView }) {
   useEffect(() => {
     const google = new URLSearchParams(window.location.search).get("google");
     if (!google) return;
-    setNotice(google === "cancelled" ? "Google sign-in was cancelled. Nothing was changed; continue with Google to take part." : null);
+    setNotice(
+      google === "cancelled"
+        ? "Google sign-in was cancelled. Nothing was changed; continue with Google to take part."
+        : google === "joined"
+          ? "This Google account has already joined this group meeting, so nothing was added. Open the link you were emailed to continue there."
+          : null,
+    );
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
 

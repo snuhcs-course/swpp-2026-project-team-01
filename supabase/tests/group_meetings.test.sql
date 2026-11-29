@@ -2,13 +2,14 @@
 -- roles reach no group table, which enables row-level security; the shared
 -- link is unique by hash; a participant request belongs to its group and goes
 -- with it; confirmed unavailable times keep a place only for calendar events;
--- an option is in person exactly when it has a place. Everything runs in a
+-- an option is in person exactly when it has a place; one open participation
+-- per address in a group. Everything runs in a
 -- rolled-back transaction.
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(12);
+select plan(14);
 
 select is_empty(
   $$
@@ -61,6 +62,20 @@ insert into app.requests (id, host_account_id, requester_name, contact_email, ex
 values ('00000000-0000-4000-8000-0000000000d1', '00000000-0000-4000-8000-0000000000c1', 'Grace', 'grace@example.test',
         '9999-12-31T00:00:00Z', '00000000-0000-4000-8000-0000000000a1');
 insert into app.group_participants (request_id) values ('00000000-0000-4000-8000-0000000000d1');
+
+select throws_ok(
+  $$ insert into app.requests (host_account_id, requester_name, contact_email, expires_at, group_meeting_id)
+     values ('00000000-0000-4000-8000-0000000000c1', 'Grace again', 'Grace@Example.test', '9999-12-31T00:00:00Z',
+             '00000000-0000-4000-8000-0000000000a1') $$,
+  '23505', null, 'one open participation per address in a group, whatever its case'
+);
+
+select lives_ok(
+  $$ insert into app.requests (host_account_id, requester_name, contact_email, expires_at, group_meeting_id, state, closed_at)
+     values ('00000000-0000-4000-8000-0000000000c1', 'Grace before', 'grace@example.test', '9999-12-31T00:00:00Z',
+             '00000000-0000-4000-8000-0000000000a1', 'withdrawn', now()) $$,
+  'a withdrawn participation does not hold the address'
+);
 
 select throws_ok(
   $$ update app.group_participants set done_at = now() where request_id = '00000000-0000-4000-8000-0000000000d1' $$,

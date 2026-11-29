@@ -383,6 +383,9 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
         return "connected";
       })
       .catch((error: unknown) => {
+        // The address already has an open participation in this group: back
+        // to the shared link, which says so (group-scheduling).
+        if (error instanceof CommandError && error.reason === "group_already_joined") return "joined";
         if (error instanceof CommandError) return null;
         throw error;
       });
