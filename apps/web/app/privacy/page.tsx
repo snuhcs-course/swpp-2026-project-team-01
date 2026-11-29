@@ -59,6 +59,16 @@ const EN: LegalDocument = {
       title: "People who book with a host",
     },
     {
+      id: "group-rooms",
+      items: [
+        "The group is told only what our account's fixed messages say: the KakaoTalk name of the member who asked, with the link to claim the meeting; once someone claims it, the name Google gives for the account that claimed it; the host's display name; the meeting's purpose, length, dates and link; how many of the expected people have answered; the numbered options, with how many can make each once at least three have answered; and the booked time, its place or Google Meet link, and a calendar file. It is never told who has answered, who cannot make an option, anyone's events, places or email address, or anything else about the host.",
+        "Whoever signs in first on the claim link becomes the meeting's host, and sees what any host of a group meeting sees: the names of those who answered and of who cannot make each option, never their events or places. The member who asked can cancel the meeting in the group.",
+        "Members answer with Google, as people who book with a host do (above), or paint the times they can meet without signing in. A painted answer keeps the name you type and the times you paint; every other time in the meeting's dates counts as one you cannot make. Your browser keeps a random code in a cookie for that meeting's link (fmat_paint, for 60 days; we keep only a one-way hash of it), so only that browser can change the answer. Answering either way also sets a cookie that marks this browser for that meeting (fmat_room_google, or fmat_painted_ followed by a code for the meeting), so it is not offered the other way too. A painted answer has no email address and gets no calendar invitation, only the group's confirmation and its calendar file. The host sees the typed name marked as painted. Painted answers are kept and deleted like the meeting's other answers.",
+      ],
+      paragraphs: ["A member of a KakaoTalk group our account is in will be able to set up a group meeting by asking the assistant there. This is built but not turned on yet. Once it is:"],
+      title: "Group meetings set up in a KakaoTalk group",
+    },
+    {
       id: "calendar",
       paragraphs: [
         "Calendar access is used only to schedule the meetings you ask for. A host's private events, rules and notes are never shown to the person booking, and a requester's calendar is never shown to the host: each side sees only the times offered and the meeting agreed.",
@@ -146,7 +156,7 @@ const EN: LegalDocument = {
     },
   ],
   title: "Privacy and your data",
-  updated: "Last updated 2026-11-26",
+  updated: "Last updated 2026-11-30",
 };
 
 const KO: LegalDocument = {
@@ -184,6 +194,16 @@ const KO: LegalDocument = {
       ],
       paragraphs: ["호스트에게 미팅을 요청하면 다음을 수집합니다."],
       title: "호스트와 미팅을 잡는 분",
+    },
+    {
+      id: "group-rooms",
+      items: [
+        "단체방에는 저희 계정이 보내는 정해진 메시지에 담긴 것만 알립니다. 모임을 요청한 멤버의 KakaoTalk 이름과 모임을 맡는 링크, 누군가 모임을 맡으면 그 계정에 대해 Google이 알려 주는 이름, 주최자의 표시 이름, 모임의 목적·길이·날짜와 링크, 답할 인원 중 몇 명이 답했는지, 번호를 붙인 후보와 세 명 이상 답한 뒤로는 각 후보에 몇 명이 가능한지, 그리고 확정된 시간과 장소 또는 Google Meet 링크, 캘린더 파일입니다. 누가 답했는지, 누가 어느 후보에 안 되는지, 누구의 일정·장소·이메일 주소도, 주최자에 관한 그 밖의 어떤 것도 단체방에 알리지 않습니다.",
+        "모임을 맡는 링크에서 가장 먼저 로그인한 사람이 모임의 주최자가 되며, 다른 그룹 모임의 주최자와 같은 것을 봅니다. 답한 사람의 이름과 각 후보에 안 되는 사람의 이름은 보지만, 그 사람들의 일정이나 장소는 보지 않습니다. 모임을 요청한 멤버는 단체방에서 모임을 취소할 수 있습니다.",
+        "멤버는 호스트와 미팅을 잡는 분처럼 Google로 답하거나(위 참고), 로그인하지 않고 가능한 시간을 직접 칠해 답할 수 있습니다. 직접 칠한 답에는 입력한 이름과 칠한 시간을 보관하며, 모임 날짜의 나머지 시간은 모두 안 되는 시간으로 봅니다. 그 모임 링크에 대해 브라우저에 무작위 코드를 담은 쿠키(fmat_paint, 60일)를 두고 저희는 그 단방향 해시만 보관하므로, 그 브라우저에서만 답을 고칠 수 있습니다. 어느 쪽으로 답해도 그 모임에 대해 이 브라우저를 표시하는 쿠키(fmat_room_google, 또는 fmat_painted_ 뒤에 모임별 코드)를 두어, 같은 브라우저에 다른 방법을 권하지 않습니다. 직접 칠한 답에는 이메일 주소가 없어 캘린더 초대를 받지 않고, 단체방의 확정 메시지와 캘린더 파일만 받습니다. 주최자에게는 입력한 이름이 직접 칠한 답으로 표시됩니다. 직접 칠한 답은 모임의 다른 답과 같이 보관하고 삭제합니다.",
+      ],
+      paragraphs: ["저희 KakaoTalk 계정이 들어가 있는 단체방의 멤버는 그 방에서 어시스턴트에게 그룹 모임을 잡아 달라고 할 수 있게 됩니다. 이 기능은 만들어져 있지만 아직 켜지 않았습니다. 켜면 다음과 같습니다."],
+      title: "KakaoTalk 단체방에서 잡는 모임",
     },
     {
       id: "calendar",
@@ -271,7 +291,7 @@ const KO: LegalDocument = {
     },
   ],
   title: "개인정보와 데이터",
-  updated: "최종 수정 2026-11-26",
+  updated: "최종 수정 2026-11-30",
 };
 
 export default function Page({ searchParams }: { readonly searchParams: LegalSearchParams }) {

@@ -427,7 +427,7 @@ None. The owner's answers of 2026-11-30 settled Q1 to Q3, and the choices they l
 - The CHECK of the trust limits above (an unclaimed start has no host) still needs a migration. A recognized host's waiting start has a host and no claim hash, so the CHECK holds for it, and the claim treats a start with a host as closed.
 - The meeting's page shows no options after the close and no confirmation after the booking (§4).
 - A call's facts sit among the group's 30 newest context rows; a room that writes 30 messages while one turn runs drops them, and that start is refused as unread.
-- The privacy policy now says what room meetings keep (the call's facts while its turn runs, the organizer by the hash of their KakaoTalk user ID, the identity a caller confirms), but not yet what the room is told (task 5.2).
+- The privacy policy now says what room meetings keep (the call's facts while its turn runs, the organizer by the hash of their KakaoTalk user ID, the identity a caller confirms), and since task 5.2 what the room is told and what a painted answer keeps; it says the feature is built and not turned on.
 - If the organizer leaves the room or KakaoTalk, only the host can close or choose, from their own chat; a host with no linked conversation then has no way to, until they link one.
 
 **Follow-ups from task 5.1, recorded and not built.**
