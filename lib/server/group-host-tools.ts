@@ -1,6 +1,4 @@
 import { z } from "zod";
-import type { ConfirmedSettings } from "../contracts/setup";
-import { localDate } from "../contracts/timezone";
 import { hostConversationLanguage } from "./channel-language";
 import { linkedMessagingTurn } from "./channel-selection";
 import { type CommandDefinition, CommandError, runCommand } from "./commands";
@@ -8,17 +6,15 @@ import type { Database, Queryable } from "./database";
 import { chooseGroupOption, type GroupCloseDependencies, groupCloseDependenciesFromEnvironment, optionLine, readOptions, showMoreOptions } from "./group-close";
 import {
   closeGroupEarly,
+  createGroupMeetingForHost,
   type GroupRow,
-  groupTermsProblem,
   groupTermsSchema,
   groupUrl,
-  insertGroupMeeting,
   openGroupToken,
   readGroup,
   readGroupProgress,
 } from "./group-meetings";
 import { activeBindingOfHost } from "./imessage-links";
-import { hostAcceptsRequests } from "./request-guard";
 import { appOriginsFromEnvironment } from "./same-origin";
 import { requestRef } from "./request-ref";
 import { authorizeSetupTool, SettingsChannelOnlyError, type SetupToolCall } from "./setup-tools";
@@ -110,16 +106,8 @@ const createGroupCommand = (tokenKey: TokenKey): CommandDefinition<z.infer<typeo
   operation: "group.create",
   async run(tx, context) {
     if (context.actor.kind !== "host_account") throw new CommandError("forbidden");
-    if (!(await hostAcceptsRequests(tx, context.actor.id))) return { problem: "not_accepting_requests" };
-    const [settings] = await tx<{ settings: ConfirmedSettings | null }[]>`
-      select settings from app.host_settings where host_account_id = ${context.actor.id}
-    `;
-    const timezone = settings?.settings?.timezone ?? "UTC";
-    const problem = groupTermsProblem(context.input, localDate(new Date(), timezone));
-    if (problem) return { problem };
-    const language = await hostConversationLanguage(tx, context.actor.id);
-    const { id } = await insertGroupMeeting(tx, { hostAccountId: context.actor.id, language, terms: context.input, timezone, tokenKey });
-    return { groupId: id };
+    const created = await createGroupMeetingForHost(tx, { hostAccountId: context.actor.id, terms: context.input, tokenKey });
+    return "problem" in created ? { problem: created.problem } : { groupId: created.id };
   },
 });
 

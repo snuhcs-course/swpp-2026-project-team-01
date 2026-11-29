@@ -190,6 +190,12 @@ export function groupInput(roomName: string | null, context: readonly string[], 
 // host's or guest's (the claim, the counter and the reply's cut use it).
 export const GROUP_REPLY_PREFIX = "group-input:";
 
+// A fixed line about a room meeting (group-chat-scheduling design 3a and 8),
+// posted to the group's room as a notice with its text frozen. Like a group
+// reply it goes only through the Mac relay to a room the relay may post in;
+// while the phone is the active relay it waits (design 10).
+export const GROUP_ROOM_LINE_PREFIX = "group-room:";
+
 // Calls answered in the last 24 hours: in this group, and in every group. The
 // count is taken under one lock, held until the reply row is recorded, so
 // parallel receipts of different groups never pass the total together.

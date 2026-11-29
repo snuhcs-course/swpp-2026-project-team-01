@@ -17,7 +17,7 @@ import {
 } from "./kakaotalk";
 import { authenticateRelay, type RelayDependencies, relayAnswer, relayDependenciesFromEnvironment } from "./kakaotalk-receiver";
 import type { PhotonContent } from "./photon";
-import { GROUP_REPLY_PREFIX } from "./kakaotalk-groups";
+import { GROUP_REPLY_PREFIX, GROUP_ROOM_LINE_PREFIX } from "./kakaotalk-groups";
 import { channelHash } from "./photon-receiver";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
 
@@ -61,7 +61,9 @@ import { openToken, sealToken, type TokenKey } from "./token-encryption";
 // the last heartbeat came from the active relay (design 1). The Mac relay lists
 // the 1:1 rooms it may send to as replyableRooms and the group rooms it is in
 // as memberRooms. It never gets a nudge, and nothing while its screen is locked
-// (designs 6 and 8). A leave_room row is handed to it in leave mode while the
+// (designs 6 and 8). A room meeting's fixed line (group-chat-scheduling) goes
+// to a group room as a group reply does, with no hour limit, and waits while
+// the phone is active. A leave_room row is handed to it in leave mode while the
 // room is in memberRooms, and is suppressed when the room is not, or while the
 // phone is active (design 7). A result may carry reason wrong_room: the message
 // landed in another room, which raises an alert (design 5).
@@ -319,7 +321,10 @@ export async function claimKakaoTalkMessage(
       // A group chat's reply (marked by its dedupe key) goes only through the Mac
       // relay, and not at all once it is an hour old: a late answer out of
       // context is worse than none (kakaotalk-group-conversations design 4).
+      // A room meeting's fixed line waits while the phone is active
+      // (group-chat-scheduling design 10).
       const groupReply = row.kind === "turn" && row.dedupe_key.startsWith(GROUP_REPLY_PREFIX);
+      if (row.dedupe_key.startsWith(GROUP_ROOM_LINE_PREFIX) && relay !== "mac") return { status: "blocked" };
       if (UNSUPPORTED.has(row.kind) || ((row.kind === "leave_room" || groupReply) && relay !== "mac")) {
         await suppress(tx, row.id, "unsupported");
         return { status: "suppressed" };
@@ -405,7 +410,8 @@ export async function claimKakaoTalkMessage(
         await suppress(tx, row.id, "stale");
         continue;
       }
-      if (groupReply ? rooms.group?.has(roomId) : rooms.posted.has(roomId) || rooms.replyable.has(roomId)) {
+      const toGroup = groupReply || row.dedupe_key.startsWith(GROUP_ROOM_LINE_PREFIX);
+      if (toGroup ? rooms.group?.has(roomId) : rooms.posted.has(roomId) || rooms.replyable.has(roomId)) {
         // The host wrote again, so a nudge still waiting for this chat has no point.
         await tx`
           update app.imessage_outbox
