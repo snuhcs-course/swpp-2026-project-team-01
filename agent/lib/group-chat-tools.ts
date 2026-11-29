@@ -1,6 +1,7 @@
 import { type DynamicResolveContext, defineTool } from "eve/tools";
 import { database } from "../../lib/server/database";
 import { isGroupChatSession } from "../../lib/server/kakaotalk-groups";
+import { roomMeetingsEnabled } from "../../lib/server/kakaotalk-room-switch";
 import {
   GROUP_MEETING_LINK_TOOL,
   GROUP_MEETING_STATUS_TOOL,
@@ -26,9 +27,14 @@ import {
 type ToolContext = { readonly callId: string; readonly session: { readonly id: string; readonly auth: { readonly current: Parameters<typeof isGroupChatSession>[0] } } };
 const call = (ctx: ToolContext) => ({ auth: ctx.session.auth.current, callId: ctx.callId, sessionId: ctx.session.id });
 
-export async function groupChatTools(ctx: Pick<DynamicResolveContext, "session">, bound: (groupId: string) => Promise<boolean> = (groupId) => roomIsBound(database(), groupId)) {
+export async function groupChatTools(
+  ctx: Pick<DynamicResolveContext, "session">,
+  bound: (groupId: string) => Promise<boolean> = (groupId) => roomIsBound(database(), groupId),
+  enabled: () => boolean = roomMeetingsEnabled,
+) {
   const auth = ctx.session.auth.current;
-  if (!isGroupChatSession(auth)) return {};
+  // Room meetings off (KAKAOTALK_ROOM_MEETINGS): a group gets no tools, as before.
+  if (!isGroupChatSession(auth) || !enabled()) return {};
   const start = {
     [START_GROUP_MEETING_TOOL]: defineTool({
       description:
@@ -44,7 +50,7 @@ export async function groupChatTools(ctx: Pick<DynamicResolveContext, "session">
     [GROUP_MEETING_STATUS_TOOL]: defineTool({
       description: "Read this group's meeting as the group may see it: its host's name, terms, how many answered of how many, and its options. It names no one who answered or cannot come.",
       inputSchema: roomToolInput,
-      execute: (_input, toolCtx) => groupMeetingStatusForTool({ db: database() }, call(toolCtx)),
+      execute: (_input, toolCtx) => groupMeetingStatusForTool(roomToolDependenciesFromEnvironment(), call(toolCtx)),
     }),
     [GROUP_MEETING_LINK_TOOL]: defineTool({
       description: "Post this group's meeting link to the group when someone asks for it. The service posts it in a fixed message, which replaces your reply; never write the link yourself.",

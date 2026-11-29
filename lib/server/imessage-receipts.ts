@@ -853,16 +853,18 @@ export async function processReceipt(
   // (group-chat-scheduling design 7), from the relay event's sender alone.
   if (receipt.channel === "kakaotalk" && receipt.spaceType === "group") {
     if (receipt.contentType !== "text" || !receipt.text) return "ignored";
-    const commanded = await handleRoomMessage(
-      tx,
-      deps.rooms ?? roomCommandDependencies({ db: deps.db, origin: deps.origin, tokenKey: deps.tokenKey, tokenKeys: deps.tokenKeys }, deps.env ?? process.env),
-      { receiptId: receipt.id, roomId: receipt.spaceId, text: receipt.text, userHash: receipt.kakaotalk?.userHash ?? null },
-    );
+    const rooms = deps.rooms ?? roomCommandDependencies({ db: deps.db, origin: deps.origin, tokenKey: deps.tokenKey, tokenKeys: deps.tokenKeys }, deps.env ?? process.env);
+    const commanded = await handleRoomMessage(tx, rooms, {
+      receiptId: receipt.id,
+      roomId: receipt.spaceId,
+      text: receipt.text,
+      userHash: receipt.kakaotalk?.userHash ?? null,
+    });
     if (commanded) return commanded;
     try {
       return await receiveGroupMessage(
         tx,
-        { conversation: deps.conversation, tokenKey: deps.tokenKey, tokenKeys: deps.tokenKeys },
+        { conversation: deps.conversation, roomMeetings: rooms.enabled, tokenKey: deps.tokenKey, tokenKeys: deps.tokenKeys },
         {
           receiptId: receipt.id,
           roomId: receipt.spaceId,

@@ -66,6 +66,12 @@ export type GroupSearch = {
   // Whether the booking destination can create Google Meet; online options need it.
   readonly meetAvailable: boolean;
   readonly participants: readonly GroupParticipantInput[];
+  // Whether participants' usual places, and points between them, may be
+  // option places. A room meeting's options are posted in its room and read by
+  // its group conversation, so a participant's usual place (a host who joined
+  // from their own chat has one) is never offered there (group-chat-scheduling
+  // design 5). They still anchor that participant's travel.
+  readonly participantPlaces?: boolean;
 };
 
 export type GroupOption = {
@@ -237,10 +243,12 @@ async function collect(search: GroupSearch, providers: Providers, windows: Windo
 
   if (inPerson) {
     const taken = new Set<string>();
+    const participantPlaces = search.participantPlaces !== false;
     const tiers: (() => Promise<PlaceRef[]>)[] = [
       async () => [...search.hostPlaces],
-      async () => distinctPlaces(search.participants.map((participant) => participant.usualPlace?.text ?? null), providers.hash, taken),
+      async () => (participantPlaces ? distinctPlaces(search.participants.map((participant) => participant.usualPlace?.text ?? null), providers.hash, taken) : []),
       async () => {
+        if (!participantPlaces) return [];
         const places = search.participants.map((participant) => participant.usualPlace?.text).filter((text): text is string => Boolean(text));
         const between = await providers.between(places);
         return between ? distinctPlaces([between], providers.hash, taken) : [];

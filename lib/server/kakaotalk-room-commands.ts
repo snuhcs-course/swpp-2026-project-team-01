@@ -1,14 +1,16 @@
 import { ROOM_HOST_NOTICES, ROOM_LINES } from "./channel-texts";
 import { hostConversationLanguage } from "./channel-language";
 import type { Transaction } from "./database";
-import { chooseGroupOption, type GroupCloseDependencies, groupCloseDependenciesFromEnvironment, optionLine, readOptions } from "./group-close";
+import { chooseGroupOption, type GroupCloseDependencies, groupCloseDependenciesFromEnvironment, optionLine, readOptions, settleStuckChoice } from "./group-close";
 import { readGroup } from "./group-meetings";
 import { type JobHandler, publishJob } from "./jobs";
 import { activeRelayOf, type RelayKind } from "./kakaotalk";
 import { callsAssistant, groupSettings } from "./kakaotalk-groups";
 import {
   cancelFromRoom,
+  cancelMeeting,
   closeFromRoom,
+  confirmClaimFromRoom,
   detachRoom,
   kickoutRoom,
   lockRoomRow,
@@ -16,9 +18,11 @@ import {
   roomRowOf,
   organizerOf,
   reattachRoom,
+  ROOM_CHOICE_JOB,
   type RoomMeetingDependencies,
 } from "./kakaotalk-room-meetings";
-import { noticeRoomHost, postRoomLine, type RoomPostKeys } from "./kakaotalk-room-posts";
+import { noticeRoomHost, postRoomLine, type RoomPostKeys, roomBindingOf } from "./kakaotalk-room-posts";
+import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { channelHash } from "./photon-receiver";
 import { requestRef } from "./request-ref";
 
@@ -34,6 +38,7 @@ import { requestRef } from "./request-ref";
 //   <name> stop / <name> 그만    anyone detaches the room; the meeting stays open on its link
 //   /kickout (the whole message) anyone makes the account post a goodbye and leave
 //   <name> 더                    the organizer asks for the closed meeting's next options
+//   <name> 맞아                  the organizer says the account that claimed their start is theirs
 //
 // The sender is only ever the hash of the relay event's senderUserId: a
 // display name never counts, and a confirmation, close, cancel or "more" from
@@ -49,7 +54,8 @@ export type RoomCommand =
   | { readonly kind: "close" }
   | { readonly kind: "cancel" }
   | { readonly kind: "stop" }
-  | { readonly kind: "more" };
+  | { readonly kind: "more" }
+  | { readonly kind: "own_claim" };
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const LATIN = /^[\x20-\x7e]+$/;
@@ -79,10 +85,13 @@ export function parseRoomCommand(text: string, names: readonly string[] = groupS
   if (bare === "취소") return { kind: "cancel" };
   if (/^(?:stop|그만)$/iu.test(bare)) return { kind: "stop" };
   if (/^(?:더|더 보여\s?줘|다른 시간)$/u.test(bare)) return { kind: "more" };
+  if (bare === "맞아") return { kind: "own_claim" };
   return null;
 }
 
 export type RoomCommandDependencies = RoomMeetingDependencies & {
+  // KAKAOTALK_ROOM_MEETINGS (kakaotalk-room-switch.ts): off, nothing here runs.
+  readonly enabled: boolean;
   readonly activeRelay: RelayKind;
   readonly names: readonly string[];
 };
@@ -95,40 +104,62 @@ export type RoomMessage = {
   readonly userHash: string | null;
 };
 
-export const ROOM_CHOICE_JOB = "kakaotalk_room_choice";
+export { ROOM_CHOICE_JOB };
+
+type RoomRowLocked = NonNullable<Awaited<ReturnType<typeof lockRoomRow>>>;
+
+// Whether a choice job for this meeting is still to run or running: a
+// confirmation or a cancel meanwhile queues no second one.
+async function choiceInFlight(tx: Transaction, groupMeetingId: string) {
+  const [row] = await tx`
+    select 1 from app.jobs where kind = ${ROOM_CHOICE_JOB} and state in ('pending', 'running') and payload ->> 'groupMeetingId' = ${groupMeetingId}
+    limit 1
+  `;
+  return row !== undefined;
+}
+
+async function queueChoice(tx: Transaction, row: RoomRowLocked, groupMeetingId: string, key: string, payload: Record<string, unknown>) {
+  await publishJob(tx, {
+    dedupeKey: `choice:${key}`,
+    kind: ROOM_CHOICE_JOB,
+    maxAttempts: 3,
+    payload: { bindingId: row.id, groupId: row.group_id, groupMeetingId, key, ...payload },
+  });
+}
 
 // The organizer's confirmation: a closed meeting with that option shown books
 // it through group-scheduling's host choice, in a job of its own (the choice
-// calls Google, and the receipt is held while this runs).
-async function confirmFromRoom(tx: Transaction, deps: RoomCommandDependencies, row: Awaited<ReturnType<typeof lockRoomRow>> & object, position: number, key: string) {
+// calls Google, and the receipt is held while this runs). A meeting being
+// booked gets the job too, which resumes or settles that choice, but never a
+// second job while one is in flight.
+async function confirmFromRoom(tx: Transaction, deps: RoomCommandDependencies, row: RoomRowLocked, position: number, key: string) {
   if (!row.group_meeting_id || row.detached) return false;
   const group = await readGroup(tx, row.group_meeting_id);
   if (!group) return false;
   if (group.state === "collecting") {
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:not-closed:${key}`, ROOM_LINES.notClosed());
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:not-closed:${key}`, ROOM_LINES.notClosed(), { limited: true });
     return true;
   }
   if (group.state !== "closed" && group.state !== "booking") return false;
   if (group.state === "closed") {
     const shown = (await readOptions(tx, group.id)).slice(0, Math.max(group.notice_shown, 0));
     if (!shown.some((option) => option.position === position)) {
-      await postRoomLine(tx, deps, row.group_id, `${row.id}:no-option:${key}`, ROOM_LINES.noSuchOption(position));
+      await postRoomLine(tx, deps, row.group_id, `${row.id}:no-option:${key}`, ROOM_LINES.noSuchOption(position), { limited: true });
       return true;
     }
   }
-  await publishJob(tx, {
-    dedupeKey: `choice:${key}`,
-    kind: ROOM_CHOICE_JOB,
-    maxAttempts: 3,
-    payload: { bindingId: row.id, groupId: row.group_id, groupMeetingId: group.id, key, position },
-  });
+  if (await choiceInFlight(tx, group.id)) {
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:in-flight:${key}`, ROOM_LINES.bookingPending(), { limited: true });
+    return true;
+  }
+  await queueChoice(tx, row, group.id, key, { position });
   return true;
 }
 
 // Handles one group message before the group conversation; "command" when it
 // was a command and is not passed on, null to treat it as any group message.
 export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDependencies, message: RoomMessage): Promise<"command" | null> {
-  if (deps.activeRelay !== "mac" || !message.userHash) return null;
+  if (!deps.enabled || deps.activeRelay !== "mac" || !message.userHash) return null;
   const [group] = await tx<{ id: string; open_chat: boolean | null }[]>`
     select id, open_chat from app.kakaotalk_groups
     where room_hash = ${channelHash(deps.tokenKey, "kakaotalk", "space", message.roomId)} and left_at is null
@@ -160,7 +191,17 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
 
   const live = Boolean(row.group_meeting_id) && !row.detached;
   if (command?.kind === "confirm") return (await confirmFromRoom(tx, deps, row, command.position, key)) ? "command" : null;
-  if (command?.kind === "cancel") return (await cancelFromRoom(tx, deps, row, key)) ? "command" : null;
+  if (command?.kind === "cancel") {
+    const cancelled = await cancelFromRoom(tx, deps, row, key);
+    // A choice stuck past its write's flight: the job asks the calendar first,
+    // and cancels only when no event exists (design 6, as built).
+    if (cancelled === "booking_stuck" && row.group_meeting_id) {
+      if (!(await choiceInFlight(tx, row.group_meeting_id))) await queueChoice(tx, row, row.group_meeting_id, key, { mode: "cancel" });
+      else await postRoomLine(tx, deps, row.group_id, `${row.id}:in-flight:${key}`, ROOM_LINES.bookingPending(), { limited: true });
+    }
+    return cancelled ? "command" : null;
+  }
+  if (command?.kind === "own_claim") return (await confirmClaimFromRoom(tx, deps, row, key)) ? "command" : null;
   if (command?.kind === "close" && live) return (await closeFromRoom(tx, deps, row, key)) ? "command" : null;
   if (command?.kind === "more" && live) return (await moreFromRoom(tx, deps, row, key)) ? "command" : null;
 
@@ -175,30 +216,57 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
 // The room's command settings: the active relay and the account's names, from
 // the environment the receipt job runs in.
 export function roomCommandDependencies(base: RoomMeetingDependencies, env: Readonly<Record<string, string | undefined>> = process.env): RoomCommandDependencies {
-  return { ...base, activeRelay: activeRelayOf(env), names: groupSettings(env).names };
+  return { ...base, activeRelay: activeRelayOf(env), enabled: roomMeetingsEnabled(env), names: groupSettings(env).names };
 }
 
 // ---------------------------------------------------------------------------
 // The choice job
 
-export type RoomChoiceDependencies = { readonly close: GroupCloseDependencies; readonly keys: RoomPostKeys };
+export type RoomChoiceDependencies = { readonly close: GroupCloseDependencies; readonly keys: RoomPostKeys; readonly origin: string };
 
 function roomChoiceDependenciesFromEnvironment(): RoomChoiceDependencies {
   const close = groupCloseDependenciesFromEnvironment();
-  return { close, keys: { tokenKey: close.tokenKeys[0]!, tokenKeys: close.tokenKeys } };
+  return { close, keys: { tokenKey: close.tokenKeys[0]!, tokenKeys: close.tokenKeys }, origin: close.origin ?? process.env.APP_ORIGIN?.trim() ?? "https://findmeatime.com" };
 }
 
-// kakaotalk_room_choice: books the organizer's option as the host's choice.
-// The confirmation and the binding's end are the booking's own
-// (group-close.ts); here the host is told, or the room is told why nothing was
-// booked, with no reason when the host's calendar is busy.
+// Whether the binding the job was queued for is still the meeting's live one:
+// a line goes only into a room still bound to it.
+async function stillBound(tx: Transaction, groupMeetingId: string, bindingId: string) {
+  const binding = await roomBindingOf(tx, groupMeetingId);
+  return binding !== null && binding.id === bindingId && !binding.detached;
+}
+
+// kakaotalk_room_choice: books the organizer's option as the host's choice,
+// or (mode "cancel") settles a choice stuck past its write's flight before the
+// organizer's cancel: an event the calendar holds is recorded as booked, and
+// with none the choice is released and the meeting cancelled. The
+// confirmation and the binding's end are the booking's own (group-close.ts);
+// here the host is told, or a room still bound to the meeting is told why
+// nothing was booked, with no reason when the host's calendar is busy and
+// nothing at all for a meeting no longer closed.
 export function createRoomChoiceHandler(load: () => RoomChoiceDependencies = roomChoiceDependenciesFromEnvironment): JobHandler {
   return async (tx, job) => {
-    const { bindingId, groupId, groupMeetingId, key, position } = job.payload as Record<string, unknown>;
-    if (typeof groupMeetingId !== "string" || typeof groupId !== "string" || typeof bindingId !== "string" || typeof key !== "string" || typeof position !== "number") {
-      return { booked: false };
-    }
+    const { bindingId, groupId, groupMeetingId, key, mode, position } = job.payload as Record<string, unknown>;
+    if (typeof groupMeetingId !== "string" || typeof groupId !== "string" || typeof bindingId !== "string" || typeof key !== "string") return { booked: false };
     const deps = load();
+    if (mode === "cancel") {
+      const settled = await settleStuckChoice(deps.close, groupMeetingId);
+      if (settled === "released" || settled === "not_booking") {
+        const room = { db: deps.close.db, origin: deps.origin, ...deps.keys };
+        const row = await lockRoomRow(tx, groupId);
+        const group = await readGroup(tx, groupMeetingId, { lock: true });
+        if (row?.group_meeting_id === groupMeetingId && group && (group.state === "collecting" || group.state === "closed")) {
+          await cancelMeeting(tx, room, row, group);
+          return { cancelled: true };
+        }
+        return { cancelled: false };
+      }
+      if (settled !== "booked" && (await stillBound(tx, groupMeetingId, bindingId))) {
+        await postRoomLine(tx, deps.keys, groupId, `${bindingId}:choice:${key}`, ROOM_LINES.bookingPending(), { limited: true });
+      }
+      return { cancelled: false, settled };
+    }
+    if (typeof position !== "number") return { booked: false };
     const outcome = await chooseGroupOption(deps.close, groupMeetingId, position);
     if (outcome.booked) {
       const group = await readGroup(tx, groupMeetingId);
@@ -214,6 +282,9 @@ export function createRoomChoiceHandler(load: () => RoomChoiceDependencies = roo
       }
       return { booked: true };
     }
+    // A meeting no longer closed (cancelled, lapsed) gets no line, and a room
+    // that is no longer bound to it gets none either.
+    if (outcome.problem === "not_closed" || !(await stillBound(tx, groupMeetingId, bindingId))) return { booked: false, problem: outcome.problem };
     const text =
       outcome.problem === "host_busy"
         ? ROOM_LINES.optionGone(position)
@@ -222,7 +293,7 @@ export function createRoomChoiceHandler(load: () => RoomChoiceDependencies = roo
           : outcome.problem === "booking_in_progress" || outcome.problem === "calendar_uncertain"
             ? ROOM_LINES.bookingPending()
             : ROOM_LINES.bookingFailed();
-    await postRoomLine(tx, deps.keys, groupId, `${bindingId}:choice:${key}`, text);
+    await postRoomLine(tx, deps.keys, groupId, `${bindingId}:choice:${key}`, text, { limited: true });
     return { booked: false, problem: outcome.problem };
   };
 }

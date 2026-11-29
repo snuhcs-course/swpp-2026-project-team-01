@@ -1,5 +1,5 @@
 import { icsDate, icsText, fold } from "./booking-emails";
-import { roomPurpose } from "./channel-texts";
+import { googleMeetLink, roomPurpose } from "./channel-texts";
 import { type Database, database } from "./database";
 import { readOptions } from "./group-close";
 import { findGroupByToken, roomBound } from "./group-meetings";
@@ -61,7 +61,8 @@ export function createGroupCalendarHandler(load: () => { readonly db: Database }
     const body = groupCalendarFile({
       end: option.end,
       id: group.id,
-      joinUrl: option.mode === "online" ? (row?.event_evidence?.joinUrl ?? null) : null,
+      // Only Google's own Meet link, as the room's confirmation names it.
+      joinUrl: option.mode === "online" ? googleMeetLink(row?.event_evidence?.joinUrl) : null,
       place: option.mode === "online" ? null : option.place,
       purpose: group.purpose,
       stamp: row?.booked_at ?? new Date(),

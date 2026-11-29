@@ -47,8 +47,8 @@ export function ClaimedIdentityRow({
         {identity.memberName ? `${identity.memberName} on KakaoTalk` : "A KakaoTalk member"}
       </p>
       <p className="text-muted-foreground text-sm">
-        Can open group meetings on your account by calling Thyme in a KakaoTalk group. Added {recordedOn(identity.recordedAt)}, when you claimed a
-        meeting they started.
+        Can open group meetings on your account by calling Thyme in a KakaoTalk group. Added {recordedOn(identity.recordedAt)}, when they
+        confirmed in their KakaoTalk group that the meeting you claimed for them was theirs.
       </p>
       {failed ? (
         <p className="text-destructive text-sm" role="alert">

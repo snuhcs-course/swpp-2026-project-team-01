@@ -2,9 +2,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { ClaimedKakaotalkIdentity } from "../contracts/imessage";
 import { localDate } from "../contracts/timezone";
 import { hostConversationLanguage } from "./channel-language";
-import { linkLike, ROOM_HOST_NOTICES, ROOM_LINES, type RoomMissingTerm, roomName, roomText } from "./channel-texts";
+import { cleanPurpose, ROOM_HOST_NOTICES, ROOM_LINES, type RoomMissingTerm, roomName } from "./channel-texts";
 import { type Database, database, type Queryable, type Transaction } from "./database";
-import { optionLine, postRoomOptions, showMoreOptions } from "./group-close";
+import { CHOICE_IN_FLIGHT_MS, optionLine, postRoomOptions, showMoreOptions } from "./group-close";
 import {
   closeGroup,
   createGroupMeetingForHost,
@@ -13,6 +13,7 @@ import {
   type GroupTerms,
   groupTermsProblem,
   groupTermsSchema,
+  groupTimezone,
   groupUrl,
   hashGroupToken,
   isGroupToken,
@@ -24,7 +25,7 @@ import { OPTIONS_SHOWN } from "./group-options";
 import { readHostStanding } from "./host-eligibility";
 import { type JobHandler, publishJob } from "./jobs";
 import { queueKakaoTalkLeave } from "./kakaotalk-outbox";
-import { noticeRoomHost, postRoomLine, roomIdOf } from "./kakaotalk-room-posts";
+import { answeredAlready, lockRoom, noticeRoomHost, postRoomLine, roomIdOf } from "./kakaotalk-room-posts";
 import type { CallTerms } from "./kakaotalk-room-terms";
 import { closeRequest } from "./request-lifecycle";
 import { requestRef } from "./request-ref";
@@ -164,10 +165,12 @@ export async function createClaimableStart(
   start: ClaimableStart,
 ): Promise<{ readonly startId: string; readonly claimUrl: string; readonly expiresAt: Date } | { readonly problem: ClaimableStartProblem }> {
   const parsed = groupTermsSchema.safeParse(start.terms);
-  // The purpose is posted in the room in the account's voice: it is kept cleaned
-  // (roomText), and one that reads as a link starts nothing.
-  if (!parsed.success || linkLike(parsed.data.purpose) || !roomText(parsed.data.purpose)) return { problem: "invalid_terms" };
-  const terms = { ...parsed.data, purpose: roomText(parsed.data.purpose) };
+  // The purpose is posted in the room in the account's voice: it is kept
+  // cleaned (cleanPurpose), and one that reads as a link or holds a long run of
+  // digits starts nothing.
+  const purpose = parsed.success ? cleanPurpose(parsed.data.purpose) : null;
+  if (!parsed.success || !purpose) return { problem: "invalid_terms" };
+  const terms = { ...parsed.data, purpose };
   const problem = groupTermsProblem(terms, localDate(new Date(), ROOM_TIMEZONE));
   if (problem) return { problem };
   const [group] = await tx`select 1 from app.kakaotalk_groups where id = ${start.groupId} and left_at is null`;
@@ -275,17 +278,21 @@ export type ClaimOutcome = "claimed" | "mine" | "closed" | "refused";
 // is (design 3a). An account whose own KakaoTalk user is linked records none:
 // its user is known and is someone else, so the claimer is not the caller, and
 // the caller gets no standing power over the account. An account holds one
-// claimed identity, so its earlier one goes.
+// claimed identity, so its earlier one goes. Only the caller's own
+// confirmation in the room records it (confirmClaimFromRoom): a claim alone
+// makes its account the host of that one start and records nothing. Whether
+// it was recorded.
 async function recordClaimedIdentity(tx: Transaction, userHash: string, hostAccountId: string) {
   const [held] = await tx`select 1 from app.kakaotalk_identities where user_hash = ${userHash}`;
-  if (held) return;
+  if (held) return false;
   const [linked] = await tx`select 1 from app.kakaotalk_identities where host_account_id = ${hostAccountId} and kind = 'linked'`;
-  if (linked) return;
+  if (linked) return false;
   await tx`delete from app.kakaotalk_identities where host_account_id = ${hostAccountId} and kind = 'claimed'`;
-  await tx`
+  const inserted = await tx`
     insert into app.kakaotalk_identities (user_hash, host_account_id, kind) values (${userHash}, ${hostAccountId}, 'claimed')
     on conflict (user_hash) do nothing
   `;
+  return inserted.count > 0;
 }
 
 // The claim of one start by an account, under the start's row lock: the first
@@ -315,7 +322,8 @@ export async function claimRoomStart(deps: RoomMeetingDependencies, token: strin
       where id = ${row.id}
       returning expires_at
     `;
-    await recordClaimedIdentity(tx, row.organizer_hash!, hostAccountId);
+    // A claim records no claimed identity: the caller confirms in the room
+    // ('타임래빗 맞아') that the claiming account is theirs (confirmClaimFromRoom).
 
     const caller = callerName(deps.tokenKeys, row);
     const meeting = await createRoomMeeting(tx, deps, { ...row, host_account_id: hostAccountId });
@@ -330,7 +338,7 @@ export async function claimRoomStart(deps: RoomMeetingDependencies, token: strin
 }
 
 // The account's claimed identity as Connected apps shows it (task 2.6), or
-// null: when the claim recorded it and, while a start that member called and
+// null: when the caller's confirmation in the room recorded it and, while a start that member called and
 // this account claimed still waits, the KakaoTalk name its claim page showed,
 // cleaned as there. A start's name is cleared when it becomes its meeting, so
 // a claim whose meetings all exist names no one. A linked identity is the
@@ -522,6 +530,9 @@ export type RoomCall = {
   readonly roomName: string | null;
   // The call's conversation input; the line posted for it replaces the reply.
   readonly inputId: string;
+  // Whether the calling message itself asks to schedule; one that only gives
+  // terms can fill its caller's own pending start (kakaotalk-room-terms.ts).
+  readonly asks: boolean;
   // The terms the calling message alone gives.
   readonly terms: CallTerms;
 };
@@ -541,9 +552,9 @@ export type StartOutcome =
   | "cannot_start"
   | "invalid_terms"
   | "open_chat"
-  | "room_left";
-
-type RoomRow = { readonly id: string; readonly open_chat: boolean | null; readonly member_count: number | null };
+  | "room_left"
+  | "answered"
+  | "not_asked";
 
 // The number of people by default: the room's last known count less the
 // account and the organizer, who becomes the host. None with no count, or a
@@ -603,18 +614,19 @@ function claimLinkOf(deps: Pick<RoomMeetingDependencies, "origin" | "tokenKeys">
 }
 
 // What a bound meeting tells a call again: its link while it collects, the
-// options shown so far once it closed, or that a choice is being booked.
+// options shown so far once it closed, or that a choice is being booked. A
+// repost carries no new result, so it counts toward the room's limited lines.
 async function postMeetingState(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string, inputId: string | null) {
   const group = row.group_meeting_id ? await readGroup(tx, row.group_meeting_id) : null;
   if (!group) return false;
   if (group.state === "collecting") {
     const text = ROOM_LINES.meetingLink(await hostName(tx, group.host_account_id), group.purpose, groupUrl(deps.origin, openGroupToken(deps.tokenKeys, group)));
-    return postRoomLine(tx, deps, row.group_id, key, text, { inputId });
+    return postRoomLine(tx, deps, row.group_id, key, text, { inputId, limited: true });
   }
   if (group.state === "closed") {
-    return postRoomOptions(tx, deps, group, 1, Math.max(group.notice_shown, OPTIONS_SHOWN), { inputId, key });
+    return postRoomOptions(tx, deps, group, 1, Math.max(group.notice_shown, OPTIONS_SHOWN), { inputId, key, limited: true });
   }
-  return postRoomLine(tx, deps, row.group_id, key, ROOM_LINES.bookingPending(), { inputId });
+  return postRoomLine(tx, deps, row.group_id, key, ROOM_LINES.bookingPending(), { inputId, limited: true });
 }
 
 // The organizer re-attaches a detached meeting: the room is bound again and
@@ -622,6 +634,19 @@ async function postMeetingState(tx: Transaction, deps: RoomMeetingDependencies, 
 export async function reattachRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string, inputId: string | null) {
   await tx`update app.kakaotalk_room_meetings set detached_at = null, updated_at = now() where id = ${row.id}`;
   await postMeetingState(tx, deps, row, `${row.id}:reattached:${key}`, inputId);
+}
+
+// A binding whose meeting's range has passed while it was not booked or being
+// booked holds its room no longer: it ends, so a later call in the room, one
+// re-invited after /kickout included, is not blocked by it for good. The
+// meeting itself is left as it is.
+async function endStaleBinding(tx: Transaction, row: StartRow) {
+  if (!row.group_meeting_id) return false;
+  const group = await readGroup(tx, row.group_meeting_id);
+  if (!group || (group.state !== "collecting" && group.state !== "closed")) return false;
+  if (group.range_end >= localDate(new Date(), groupTimezone(group.timezone))) return false;
+  await tx`update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now() where id = ${row.id}`;
+  return true;
 }
 
 const sealedName = (deps: Pick<RoomMeetingDependencies, "tokenKey">, id: string, name: string | null) =>
@@ -635,21 +660,33 @@ const missingOf = (terms: { readonly durationMinutes: number | null; readonly ra
 
 export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCall): Promise<{ readonly outcome: StartOutcome; readonly startId?: string; readonly groupMeetingId?: string }> {
   return (await deps.db.begin(async (tx) => {
-    const line = (startId: string, kind: string, text: string) => postRoomLine(tx, deps, call.groupId, `${startId}:${kind}:${call.inputId}`, text, { inputId: call.inputId });
-    // The caller first, then the room: three live starts per caller hold
-    // across rooms, and one per room across callers.
+    // A line that answers the call; one that carries no result is limited.
+    const line = (startId: string, kind: string, text: string, limited = true) =>
+      postRoomLine(tx, deps, call.groupId, `${startId}:${kind}:${call.inputId}`, text, { inputId: call.inputId, limited });
+    const refuse = (kind: string, text: string) => postRoomLine(tx, deps, call.groupId, `${kind}:${call.inputId}`, text, { inputId: call.inputId, limited: true });
+    // The caller first, then the room's group row, then its start or binding:
+    // three live starts per caller hold across rooms, one per room across
+    // callers, and one fixed line per call.
     await lockOrganizer(tx, call.organizerHash);
-    const [room] = await tx<RoomRow[]>`
-      select id, open_chat, member_count from app.kakaotalk_groups where id = ${call.groupId} and left_at is null for update
-    `;
+    const room = await lockRoom(tx, call.groupId);
     if (!room) return { outcome: "room_left" as const };
     // Nothing starts in an open chat, or in a room the relay has not said is not one (design 10).
     if (room.open_chat !== false) return { outcome: "open_chat" as const };
+    if (await answeredAlready(tx, call.groupId, call.inputId)) return { outcome: "answered" as const };
 
     let existing: StartRow | null = await lockRoomRow(tx, call.groupId);
     if (existing && !existing.group_meeting_id && existing.expired) {
       await lapseStart(tx, deps, existing);
       existing = null;
+    }
+    if (existing && (await endStaleBinding(tx, existing))) existing = null;
+
+    // A message that only gives terms fills its caller's own pending start in
+    // this room and starts nothing else.
+    const ownPending = existing !== null && !existing.group_meeting_id && !existing.host_account_id && !existing.claim_hash && existing.organizer_hash === call.organizerHash;
+    if (!call.asks && !ownPending) {
+      await refuse("hint", ROOM_LINES.startHint());
+      return { outcome: "not_asked" as const };
     }
 
     if (existing?.group_meeting_id) {
@@ -682,7 +719,8 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
         }
         const [sealed] = await tx<{ claim_ciphertext: string | null }[]>`select claim_ciphertext from app.kakaotalk_room_meetings where id = ${existing.id}`;
         const link = claimLinkOf(deps, { ...existing, claim_ciphertext: sealed?.claim_ciphertext ?? null });
-        if (link) await line(existing.id, "claim", ROOM_LINES.claimLink(caller, purpose, link));
+        // The claim link to its own caller carries a result: never limited.
+        if (link) await line(existing.id, "claim", ROOM_LINES.claimLink(caller, purpose, link), false);
         return { outcome: "reposted" as const, startId: existing.id };
       }
       if (!mine) {
@@ -690,26 +728,27 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
         return { outcome: "pending_other" as const, startId: existing.id };
       }
     } else if ((await organizerLoad(tx, call.organizerHash)) >= ORGANIZER_LIMIT) {
-      await postRoomLine(tx, deps, call.groupId, `limit:${call.inputId}`, ROOM_LINES.limitReached(call.organizerName), { inputId: call.inputId });
+      await refuse("limit", ROOM_LINES.limitReached(call.organizerName));
       return { outcome: "limit" as const };
     }
 
     // The terms: what this call gives, then what the caller's start kept, then
-    // the defaults. A purpose that reads as a link starts nothing.
-    if (call.terms.purpose && (linkLike(call.terms.purpose) || !roomText(call.terms.purpose))) {
-      await postRoomLine(tx, deps, call.groupId, `hint:${call.inputId}`, ROOM_LINES.startHint(), { inputId: call.inputId });
+    // the defaults. A purpose that reads as a link, or holds a phone or account
+    // number, starts nothing; one kept is cleaned and cut (cleanPurpose).
+    const given = call.terms.purpose ? cleanPurpose(call.terms.purpose) : null;
+    if (call.terms.purpose && !given) {
+      await refuse("hint", ROOM_LINES.startHint());
       return { outcome: "invalid_terms" as const };
     }
-    const titled = roomText(call.roomName);
-    const purpose = roomText(call.terms.purpose) || existing?.purpose || (titled && !linkLike(titled) ? titled : "모임");
+    const purpose = given ?? existing?.purpose ?? cleanPurpose(call.roomName) ?? "모임";
     const durationMinutes = call.terms.durationMinutes ?? existing?.duration_minutes ?? null;
-    const given = call.terms.rangeStart && call.terms.rangeEnd ? { rangeEnd: call.terms.rangeEnd, rangeStart: call.terms.rangeStart } : null;
+    const givenRange = call.terms.rangeStart && call.terms.rangeEnd ? { rangeEnd: call.terms.rangeEnd, rangeStart: call.terms.rangeStart } : null;
     const kept = existing?.range_start && existing.range_end ? { rangeEnd: existing.range_end, rangeStart: existing.range_start } : null;
-    const candidate = given ?? kept;
+    const candidate = givenRange ?? kept;
     // A range that cannot be searched is asked for again.
     const range = candidate && !groupTermsProblem(candidate, localDate(new Date(), ROOM_TIMEZONE)) ? candidate : null;
     const participants = call.terms.participants ?? existing?.participant_limit ?? defaultParticipants(room.member_count);
-    const terms = { durationMinutes, participants, purpose: purpose.slice(0, 200), rangeEnd: range?.rangeEnd ?? null, rangeStart: range?.rangeStart ?? null };
+    const terms = { durationMinutes, participants, purpose, rangeEnd: range?.rangeEnd ?? null, rangeStart: range?.rangeStart ?? null };
     const missing = missingOf(terms);
     const id = existing?.id ?? randomUUID();
 
@@ -748,7 +787,7 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
     // A suspended host starts nothing, and the room is not told why.
     if (identity && !identity.active) {
       if (existing) await tx`delete from app.kakaotalk_room_meetings where id = ${id}`;
-      await postRoomLine(tx, deps, call.groupId, `cannot:${call.inputId}`, ROOM_LINES.cannotStart(), { inputId: call.inputId });
+      await refuse("cannot", ROOM_LINES.cannotStart());
       return { outcome: "cannot_start" as const };
     }
 
@@ -791,7 +830,7 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
       // them, as a claimed start does, with no claim link.
       const [due] = await tx<{ expires_at: Date }[]>`select expires_at from app.kakaotalk_room_meetings where id = ${id}`;
       await publishJob(tx, { dedupeKey: `start:${id}:host`, kind: ROOM_LAPSE_JOB, runAfter: due!.expires_at });
-      await line(id, "waiting", ROOM_LINES.waitingForHost(complete.purpose));
+      await line(id, "waiting", ROOM_LINES.waitingForHost(complete.purpose), false);
       const language = await hostConversationLanguage(tx, identity.host_account_id);
       await noticeRoomHost(tx, deps, identity.host_account_id, `${id}:waiting`, ROOM_HOST_NOTICES[language].waiting(complete.purpose));
       return { outcome: "waiting_host" as const, startId: id };
@@ -799,7 +838,7 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
 
     const [due] = await tx<{ expires_at: Date }[]>`select expires_at from app.kakaotalk_room_meetings where id = ${id}`;
     await publishJob(tx, { dedupeKey: `start:${id}:open`, kind: ROOM_LAPSE_JOB, runAfter: due!.expires_at });
-    await line(id, "claim", ROOM_LINES.claimLink(caller, complete.purpose, claimUrl(deps.origin, token!)));
+    await line(id, "claim", ROOM_LINES.claimLink(caller, complete.purpose, claimUrl(deps.origin, token!)), false);
     return { outcome: "claim_link" as const, startId: id };
   })) as { readonly outcome: StartOutcome; readonly startId?: string; readonly groupMeetingId?: string };
 }
@@ -808,6 +847,10 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
 // The room's fixed commands (task 3.1; design 6, 8 and 9), each on the room's
 // row locked by the caller and checked against the organizer by the caller.
 
+// The job that books the organizer's confirmation, or settles a stuck one
+// before the organizer's cancel (kakaotalk-room-commands.ts).
+export const ROOM_CHOICE_JOB = "kakaotalk_room_choice";
+
 // A claimed identity of the organizer for this host goes with a cancel, so a
 // wrong claim does not outlive its meeting; a linked one never does (design 8).
 async function dropClaimedIdentity(tx: Transaction, organizerHash: string | null, hostAccountId: string | null) {
@@ -815,7 +858,7 @@ async function dropClaimedIdentity(tx: Transaction, organizerHash: string | null
   await tx`delete from app.kakaotalk_identities where user_hash = ${organizerHash} and host_account_id = ${hostAccountId} and kind = 'claimed'`;
 }
 
-export type RoomCommandOutcome = "closed" | "nobody_done" | "cancelled" | "booking" | "detached" | "more" | "no_more";
+export type RoomCommandOutcome = "closed" | "nobody_done" | "cancelled" | "booking" | "booking_stuck" | "detached" | "more" | "no_more" | "confirmed";
 
 // The organizer's 마감: a collecting meeting closes as the host's early close
 // does; null when the room's meeting is not collecting.
@@ -824,7 +867,7 @@ export async function closeFromRoom(tx: Transaction, deps: RoomMeetingDependenci
   const group = await readGroup(tx, row.group_meeting_id, { lock: true });
   if (group?.state !== "collecting") return null;
   if ((await doneCount(tx, group.id)) === 0) {
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:nobody:${key}`, ROOM_LINES.nobodyDone());
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:nobody:${key}`, ROOM_LINES.nobodyDone(), { limited: true });
     return "nobody_done";
   }
   await closeGroup(tx, group.id);
@@ -832,22 +875,11 @@ export async function closeFromRoom(tx: Transaction, deps: RoomMeetingDependenci
   return "closed";
 }
 
-// The organizer's 취소 (design 8): the room's start, or its meeting that is not
-// booked, ends; a meeting's link closes and its participant requests close.
-export async function cancelFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string): Promise<RoomCommandOutcome | null> {
-  if (!row.group_meeting_id) {
-    await dropClaimedIdentity(tx, row.organizer_hash, row.host_account_id);
-    await tx`delete from app.kakaotalk_room_meetings where id = ${row.id}`;
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:cancelled`, ROOM_LINES.cancelledStart(row.purpose ?? "모임"));
-    return "cancelled";
-  }
-  const group = await readGroup(tx, row.group_meeting_id, { lock: true });
-  if (!group) return null;
-  if (group.state === "booking") {
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:booking:${key}`, ROOM_LINES.bookingPending());
-    return "booking";
-  }
-  if (group.state !== "collecting" && group.state !== "closed") return null;
+// A collecting or closed room meeting ends at its organizer's cancel: its link
+// closes, its drafts expire and its participant requests close as the close
+// does, the binding ends, a claimed identity for its host goes, and the room
+// and the host are told. The caller holds the room row and the meeting.
+export async function cancelMeeting(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, group: GroupRow) {
   const organizer = await organizerOf(tx, row);
   await tx`
     update app.group_meetings set state = 'cancelled', closed_at = coalesce(closed_at, now()), updated_at = now() where id = ${group.id}
@@ -870,17 +902,61 @@ export async function cancelFromRoom(tx: Transaction, deps: RoomMeetingDependenc
   await postRoomLine(tx, deps, row.group_id, `${row.id}:cancelled`, ROOM_LINES.cancelledMeeting(group.purpose));
   const language = await hostConversationLanguage(tx, group.host_account_id);
   await noticeRoomHost(tx, deps, group.host_account_id, `${row.id}:cancelled`, ROOM_HOST_NOTICES[language].cancelled(group.purpose, requestRef(group.id)));
+}
+
+// The organizer's 취소 (design 8): the room's start, or its meeting that is not
+// booked, ends. A meeting being booked is cancelled only once its write can no
+// longer be in flight, and then only after the calendar says whether the event
+// exists ("booking_stuck": the caller queues the job that settles it first).
+export async function cancelFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string): Promise<RoomCommandOutcome | null> {
+  if (!row.group_meeting_id) {
+    await dropClaimedIdentity(tx, row.organizer_hash, row.host_account_id);
+    await tx`delete from app.kakaotalk_room_meetings where id = ${row.id}`;
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:cancelled`, ROOM_LINES.cancelledStart(row.purpose ?? "모임"));
+    return "cancelled";
+  }
+  const group = await readGroup(tx, row.group_meeting_id, { lock: true });
+  if (!group) return null;
+  if (group.state === "booking") {
+    const age = Date.now() - (group.choice_started_at?.getTime() ?? Date.now());
+    if (age >= CHOICE_IN_FLIGHT_MS) return "booking_stuck";
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:booking:${key}`, ROOM_LINES.bookingPending(), { limited: true });
+    return "booking";
+  }
+  if (group.state !== "collecting" && group.state !== "closed") return null;
+  await cancelMeeting(tx, deps, row, group);
   return "cancelled";
 }
 
+// The host hears of a stop at most once an hour for one binding.
+export const DETACH_NOTICE_MINUTES = 60;
+
 // stop or 그만 from anyone (design 8), or /kickout (design 9): a live binding
-// is detached, the meeting stays open on its link, and the host is told.
-export async function detachRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string, reason: "stop" | "kickout"): Promise<RoomCommandOutcome | null> {
+// is detached, the meeting stays open on its link, and the host is told (of a
+// stop at most once an hour for the binding).
+export async function detachRoom(
+  tx: Transaction,
+  deps: RoomMeetingDependencies,
+  row: StartRow,
+  key: string,
+  reason: "stop" | "kickout",
+  now: () => number = Date.now,
+): Promise<RoomCommandOutcome | null> {
   if (!row.group_meeting_id || row.detached) return null;
   await tx`update app.kakaotalk_room_meetings set detached_at = now(), updated_at = now() where id = ${row.id}`;
-  if (reason === "stop") await postRoomLine(tx, deps, row.group_id, `${row.id}:stopped:${key}`, ROOM_LINES.stopped());
+  if (reason === "stop") await postRoomLine(tx, deps, row.group_id, `${row.id}:stopped:${key}`, ROOM_LINES.stopped(), { limited: true, now });
   const group = await readGroup(tx, row.group_meeting_id);
-  if (group) {
+  if (!group) return "detached";
+  const [recent] =
+    reason === "stop"
+      ? await tx`
+          select 1 from app.imessage_outbox
+          where host_account_id = ${group.host_account_id} and kind = 'notice' and dedupe_key like ${`room-host:${row.id}:stop:%`}
+            and created_at > ${new Date(now() - DETACH_NOTICE_MINUTES * 60_000)}
+          limit 1
+        `
+      : [];
+  if (!recent) {
     const language = await hostConversationLanguage(tx, group.host_account_id);
     const notice = reason === "stop" ? ROOM_HOST_NOTICES[language].detached : ROOM_HOST_NOTICES[language].left;
     await noticeRoomHost(tx, deps, group.host_account_id, `${row.id}:${reason}:${key}`, notice(group.purpose, requestRef(group.id)));
@@ -888,13 +964,31 @@ export async function detachRoom(tx: Transaction, deps: RoomMeetingDependencies,
   return "detached";
 }
 
-// /kickout (design 9): a live binding is detached as for stop, a start with no
-// meeting lapses, the room gets the goodbye, and the Mac relay is asked to
-// leave the room after it.
+// /kickout (design 9), under the room's group row lock: a live binding is
+// detached as for stop, a start with no meeting lapses (its waiting host, a
+// claimer setting up, is told), the room gets the goodbye, and the Mac relay is
+// asked to leave the room after it. While a leave for the room is still open,
+// another /kickout does nothing, so no second goodbye and leave wait to fire
+// when the account is invited back. Whether a leave was queued.
 export async function kickoutRoom(tx: Transaction, deps: RoomMeetingDependencies, groupId: string, key: string) {
+  const room = await lockRoom(tx, groupId);
+  if (!room) return false;
+  const [open] = await tx`
+    select 1 from app.imessage_outbox
+    where recipient_hash = ${room.room_hash} and kind = 'leave_room' and state in ('waiting', 'queued', 'dispatching')
+    limit 1
+  `;
+  if (open) return false;
   const row = await lockRoomRow(tx, groupId);
-  if (row?.group_meeting_id) await detachRoom(tx, deps, row, key, "kickout");
-  else if (row) await tx`delete from app.kakaotalk_room_meetings where id = ${row.id}`;
+  if (row?.group_meeting_id) {
+    await detachRoom(tx, deps, row, key, "kickout");
+  } else if (row) {
+    await tx`delete from app.kakaotalk_room_meetings where id = ${row.id}`;
+    if (row.host_account_id) {
+      const language = await hostConversationLanguage(tx, row.host_account_id);
+      await noticeRoomHost(tx, deps, row.host_account_id, `${row.id}:left`, ROOM_HOST_NOTICES[language].startLeft(row.purpose ?? "모임"));
+    }
+  }
   const posted = await postRoomLine(tx, deps, groupId, `kickout:${key}`, ROOM_LINES.goodbye());
   const roomId = posted ? await roomIdOf(tx, deps, groupId) : null;
   if (!roomId) return false;
@@ -914,10 +1008,26 @@ export async function moreFromRoom(tx: Transaction, deps: RoomMeetingDependencie
   if (group?.state !== "closed") return null;
   const more = await showMoreOptions(tx, group, deps);
   if (more.options.length === 0) {
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:no-more:${key}`, ROOM_LINES.noMoreOptions());
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:no-more:${key}`, ROOM_LINES.noMoreOptions(), { limited: true });
     return "no_more";
   }
   const language = await hostConversationLanguage(tx, group.host_account_id);
   await noticeRoomHost(tx, deps, group.host_account_id, `${row.id}:more:${key}`, more.options.map((option) => optionLine(option, group.timezone, language)).join("\n"));
   return "more";
+}
+
+// The organizer's '타임래빗 맞아' after a claim (design 3a, after the branch's
+// security review): only the caller's own user ID can say the claiming
+// account is theirs, so only this records the claimed identity that lets their
+// later calls open meetings on that account. The existing rules still hold:
+// nothing is recorded when another account holds the user ID or the claiming
+// account has a linked identity of its own. Null for a room whose start or
+// meeting came from no claim.
+export async function confirmClaimFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string): Promise<RoomCommandOutcome | null> {
+  if (!row.claimed_at || !row.host_account_id) return null;
+  const organizer = await organizerOf(tx, row);
+  if (!organizer) return null;
+  const recorded = await recordClaimedIdentity(tx, organizer, row.host_account_id);
+  await postRoomLine(tx, deps, row.group_id, `${row.id}:claim-confirmed:${key}`, recorded ? ROOM_LINES.claimConfirmed() : ROOM_LINES.claimNoted());
+  return "confirmed";
 }

@@ -3,6 +3,7 @@ import type { Queryable, Transaction } from "./database";
 import { doneCount, groupUrl, openGroupToken, readGroup, seatedCount } from "./group-meetings";
 import { type JobHandler, publishJob } from "./jobs";
 import { postRoomLine, ROOM_LINE_KEY, type RoomPostKeys, roomBindingOf } from "./kakaotalk-room-posts";
+import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { appOriginsFromEnvironment } from "./same-origin";
 import { tokenKeyFromEnvironment } from "./token-encryption";
 
@@ -36,6 +37,7 @@ async function linesSoFar(q: Queryable, bindingId: string) {
 // meeting locked; nothing for a meeting with no live room. now is the clock
 // the next line is scheduled by.
 export async function roomMemberFinished(tx: Transaction, groupMeetingId: string, now: () => number = Date.now) {
+  if (!roomMeetingsEnabled()) return null;
   const binding = await roomBindingOf(tx, groupMeetingId);
   if (!binding || binding.detached) return null;
   const [group] = await tx<{ state: string; participant_limit: number }[]>`

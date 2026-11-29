@@ -372,6 +372,9 @@ export type GroupDependencies = {
   readonly tokenKey: TokenKey;
   readonly tokenKeys: readonly TokenKey[];
   readonly settings?: GroupSettings;
+  // Whether room meetings are on (KAKAOTALK_ROOM_MEETINGS): only then is a
+  // call's own facts kept for the room meeting tools.
+  readonly roomMeetings?: boolean;
 };
 
 export class GroupAdmissionDeferred extends Error {
@@ -424,7 +427,7 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
     if (getChatMessageLengthError(text)) return "ignored";
     // The call's own facts are committed before its turn can start, so the
     // turn's tools find them.
-    if (message.senderHash) {
+    if (deps.roomMeetings && message.senderHash) {
       await keepCall(deps.conversation.db, deps.tokenKey, group.id, message.receiptId, {
         name: message.senderName,
         roomName: message.roomName,
@@ -456,6 +459,24 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
     tokenKey: deps.tokenKey,
   });
   return "forwarded";
+}
+
+// A member's message from a room the account left, posted more than a minute
+// after it left: the account cannot read a room it is not in, so it was
+// invited back, and the group is answered again (its rows from before the
+// leave were suppressed when the leave was accepted). A message from before the
+// leave, delivered late, changes nothing; the minute covers the seconds by
+// which KakaoTalk's clock and the database's may differ.
+export const REVIVE_AFTER_MINUTES = 1;
+
+export async function reviveGroupRoom(db: Queryable, tokenKey: TokenKey, roomId: string, postedAt: Date | null) {
+  if (!postedAt) return false;
+  const revived = await db`
+    update app.kakaotalk_groups set left_at = null
+    where room_hash = ${channelHash(tokenKey, "kakaotalk", "space", roomId)} and left_at is not null
+      and left_at + make_interval(mins => ${REVIVE_AFTER_MINUTES}) < ${postedAt}
+  `;
+  return revived.count > 0;
 }
 
 // Marks a group left, so nothing more is recorded or answered there, and drops its context.

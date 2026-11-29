@@ -30,7 +30,8 @@ describe("the claimed KakaoTalk member's row", () => {
     const html = row();
     expect(html).toContain("김민수 on KakaoTalk");
     expect(html).toContain("Can open group meetings on your account by calling Thyme in a KakaoTalk group.");
-    expect(html).toContain(`Added ${new Date(RECORDED).toLocaleDateString(undefined, { dateStyle: "medium" })}, when you claimed a meeting they started.`);
+    expect(html).toContain(`Added ${new Date(RECORDED).toLocaleDateString(undefined, { dateStyle: "medium" })}, when they`);
+    expect(html).toContain("confirmed in their KakaoTalk group that the meeting you claimed for them was theirs.");
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toContain(">Remove 김민수</button>");
     expect(html).not.toContain("Keep it");

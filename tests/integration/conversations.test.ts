@@ -26,7 +26,9 @@ let post: ReturnType<typeof createMessageHandler>;
 beforeAll(async () => {
   fake = await startFakeOpenAI();
   await clearServiceWindow(db);
-  server = await startEve("dev", { modelBaseURL: fake.baseURL });
+  // Room meetings on (kakaotalk-room-switch.ts), for the group conversation's tools below; the
+  // KakaoTalk eve route suite runs the runtime with them off.
+  server = await startEve("dev", { env: { KAKAOTALK_ROOM_MEETINGS: "1" }, modelBaseURL: fake.baseURL });
   deps = { appOrigin: "http://localhost:3000", auth: localAuthConfig(), db, runtime: eveRuntime(server.url), signingKey: server.signingKey };
   post = createMessageHandler(() => deps);
 }, 300_000);

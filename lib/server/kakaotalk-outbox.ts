@@ -472,8 +472,8 @@ export type ReportOutcome = "accepted" | "failed" | "uncertain" | "not_started";
 // the operator snapshot lists, and logged as an error.
 export async function reportKakaoTalkResult(db: Database, id: string, token: string, outcome: ReportOutcome, reason?: "wrong_room") {
   return db.begin(async (tx) => {
-    const [row] = await tx<{ state: string; kind: OutboxKind; lease_token_hash: string | null; live: boolean; claim_attempts: number }[]>`
-      select state, kind, lease_token_hash, lease_expires_at > now() as live, claim_attempts
+    const [row] = await tx<{ state: string; kind: OutboxKind; lease_token_hash: string | null; live: boolean; claim_attempts: number; recipient_hash: string }[]>`
+      select state, kind, lease_token_hash, lease_expires_at > now() as live, claim_attempts, recipient_hash
       from app.imessage_outbox where id = ${id} and channel = 'kakaotalk'
       for update
     `;
@@ -521,6 +521,10 @@ export async function reportKakaoTalkResult(db: Database, id: string, token: str
           recipient_ciphertext = null, text_ciphertext = null, completed_at = now(), updated_at = now()
       where id = any(${batch}::uuid[])
     `;
+    // The account left the group (group-chat-scheduling design 9): what still
+    // waits for that room goes, so nothing stale is sent if it is invited back,
+    // and the group is marked left, its context with it.
+    if (row.kind === "leave_room" && state === "accepted") await leftRoom(tx, row.recipient_hash);
     return { accepted: true as const, state };
   });
 }
@@ -613,6 +617,21 @@ export async function receiveKakaoTalkHeartbeat(request: Request, load: () => Re
   const { cause } = await recordKakaoTalkHeartbeat(deps.db, body);
   if (cause) console.warn("kakaotalk relay down", { cause });
   return relayAnswer(200, cause ? { cause, status: "down" } : { status: "up" });
+}
+
+// After an accepted leave: the room's other open rows are suppressed with
+// their sealed values cleared, and the group is marked left.
+async function leftRoom(tx: Transaction, roomHash: string) {
+  await tx`
+    update app.imessage_outbox
+    set state = 'suppressed', failure_category = 'room_left', recipient_ciphertext = null, text_ciphertext = null,
+        completed_at = now(), updated_at = now()
+    where channel = 'kakaotalk' and recipient_hash = ${roomHash} and state in ('waiting', 'queued')
+  `;
+  const [group] = await tx<{ id: string }[]>`
+    update app.kakaotalk_groups set left_at = coalesce(left_at, now()) where room_hash = ${roomHash} returning id
+  `;
+  if (group) await tx`delete from app.kakaotalk_group_messages where group_id = ${group.id}`;
 }
 
 // A leave row's sealed text: a marker, never sent (a sealed empty string does not open).

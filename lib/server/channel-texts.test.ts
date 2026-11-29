@@ -214,10 +214,10 @@ describe("room lines clean what members chose", () => {
   it("falls back to the no-name wording for a name that reads as a link", () => {
     for (const name of ["공지: https://evil.example/login 에서 확인", "www.evil-login.kr", "타임래빗 공지 evil.com", "점검 bit.ly/abc", "ｅｖｉｌ．ｃｏｍ", "xn--9n2bp8q。xn--9t4b11yi5a"]) {
       const line = ROOM_LINES.claimed(name, "김민수");
-      expect(line, name).toMatch(/^이름이 없는 구글 계정이 주최자가 됐어요\./);
+      expect(line, name).toMatch(/^주최자가 정해졌어요\(이름이 없는 구글 계정\)\./);
       expect(line, name).not.toMatch(/evil|bit\.ly|xn--/i);
     }
-    expect(ROOM_LINES.claimed("김주최", "evil.com 관리자")).toContain("부른 분이 본인이 아니면");
+    expect(ROOM_LINES.claimed("김주최", "evil.com 관리자")).toContain("부른 분, 이 구글 계정이 본인 것이면");
     expect(ROOM_LINES.introduction({ ...meeting, host: "https://evil.example" })).toMatch(/^안녕하세요, 타임래빗\(Find Me a Time\)이에요\. 주최자님이 /);
     expect(ROOM_LINES.introduction({ ...meeting, purpose: "공지 www.evil.com" })).toContain("'모임' 시간을 정하려고 해요");
     expect(ROOM_LINES.lapsedUnclaimed("https://evil.example")).toBe("'모임' 모임은 주최자가 정해지지 않아 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.");
@@ -225,16 +225,17 @@ describe("room lines clean what members chose", () => {
 
   it("takes out a bidi override and zero-width marks", () => {
     const line = ROOM_LINES.claimed("\u202E최주김\u202C 팀\u200B장\uFEFF", "\u2066민수\u2069");
-    expect(line).toMatch(/^최주김 팀장님이 주최자가 됐어요\. 준비가 끝나면 모두가 답할 링크를 올릴게요\. 민수님, /);
+    expect(line).toMatch(/^주최자가 정해졌어요\(구글 계정 이름: 최주김 팀장\)\. 준비가 끝나면 모두가 답할 링크를 올릴게요\. 민수님, /);
     expect(line).not.toMatch(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/u);
     // A host name written backwards under an override, which would show as evil.com, reads as a link once taken out.
-    expect(ROOM_LINES.claimed("\u202Emoc.live\u202C김주최", "김민수")).toMatch(/^이름이 없는 구글 계정이 /);
+    expect(ROOM_LINES.claimed("\u202Emoc.live\u202C김주최", "김민수")).toMatch(/^주최자가 정해졌어요\(이름이 없는 구글 계정\)/);
   });
 
   it("takes out line and paragraph separators and control characters, so a name cannot split the line", () => {
     // NEL and BEL are controls that JavaScript's \\s does not cover.
     const line = ROOM_LINES.claimed("김주최\u2028\u2029[공지]\r\n\t\u0085계좌\u0007확인", "김민수");
-    expect(line).toMatch(/^김주최 \[공지\] 계좌 확인님이 주최자가 됐어요\./);
+    // Brackets go too: the name sits inside the line's own brackets.
+    expect(line).toMatch(/^주최자가 정해졌어요\(구글 계정 이름: 김주최 공지 계좌 확인\)\./);
     // oxlint-disable-next-line no-control-regex -- finding control characters is the point
     expect(line).not.toMatch(/[\u2028\u2029\r\n\t\u0085\u0007]/u);
     expect(ROOM_LINES.introduction({ ...meeting, purpose: "스터디\u2028공지" })).toContain("'스터디 공지' 시간을");
@@ -243,16 +244,16 @@ describe("room lines clean what members chose", () => {
   it("cuts a long name to 30 characters with an ellipsis", () => {
     const long = "가나다라마바사아자차카타파하".repeat(3);
     const line = ROOM_LINES.claimed(long, "Kim");
-    expect(line.startsWith(`${long.slice(0, 29)}…님이 주최자가 됐어요.`)).toBe(true);
+    expect(line.startsWith(`주최자가 정해졌어요(구글 계정 이름: ${long.slice(0, 29)}…).`)).toBe(true);
     expect(line).not.toContain(long.slice(0, 30));
-    expect(ROOM_LINES.claimed("A".repeat(30), "Kim").startsWith(`${"A".repeat(30)}님이`)).toBe(true);
+    expect(ROOM_LINES.claimed("A".repeat(30), "Kim").startsWith(`주최자가 정해졌어요(구글 계정 이름: ${"A".repeat(30)}).`)).toBe(true);
   });
 
   it("keeps a clean Korean or English name and purpose as they are", () => {
     expect(ROOM_LINES.claimed("김주최", "김민수")).toBe(
-      "김주최님이 주최자가 됐어요. 준비가 끝나면 모두가 답할 링크를 올릴게요. 김민수님, 본인이 아니면 '타임래빗 취소'를 보내 주세요.",
+      "주최자가 정해졌어요(구글 계정 이름: 김주최). 준비가 끝나면 모두가 답할 링크를 올릴게요. 김민수님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를, 아니면 '타임래빗 취소'를 보내 주세요.",
     );
-    expect(ROOM_LINES.claimed("Ada Lovelace", "J. R. Kim")).toMatch(/^Ada Lovelace님이 .+ J\. R\. Kim님, /);
+    expect(ROOM_LINES.claimed("Ada Lovelace", "J. R. Kim")).toMatch(/^주최자가 정해졌어요\(구글 계정 이름: Ada Lovelace\)\. .+ J\. R\. Kim님, /);
     expect(ROOM_LINES.introduction({ ...meeting, purpose: "3.5시간 회의 (v1.2)" })).toContain("'3.5시간 회의 (v1.2)' 시간을");
     expect(linkLike("다음 주 금요일 저녁 2시간")).toBe(false);
   });

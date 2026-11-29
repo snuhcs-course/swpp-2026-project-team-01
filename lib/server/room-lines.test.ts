@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ROOM_COUNT_MINIMUM, ROOM_HOST_NOTICES, ROOM_LINES } from "./channel-texts";
+import { cleanPurpose, ROOM_COUNT_MINIMUM, ROOM_HOST_NOTICES, ROOM_LINES } from "./channel-texts";
 import { roomOptions, type StoredOption } from "./group-close";
 
 // Every fixed line the room gets (group-chat-scheduling task 4.1; design 5),
@@ -53,7 +53,9 @@ function everyLine(done: number) {
     cancelledMeeting: ROOM_LINES.cancelledMeeting(FIXTURE.purpose),
     cancelledStart: ROOM_LINES.cancelledStart(FIXTURE.purpose),
     cannotStart: ROOM_LINES.cannotStart(),
+    claimConfirmed: ROOM_LINES.claimConfirmed(),
     claimLink: ROOM_LINES.claimLink(FIXTURE.caller, FIXTURE.purpose, CLAIM),
+    claimNoted: ROOM_LINES.claimNoted(),
     claimed: ROOM_LINES.claimed(FIXTURE.claimer.googleName, FIXTURE.caller),
     claimedReady: ROOM_LINES.claimedReady(FIXTURE.claimer.googleName, FIXTURE.caller, introduction),
     closing: ROOM_LINES.closing(),
@@ -99,8 +101,14 @@ describe("the room's fixed lines", () => {
 
   it("names only the claiming account's Google name in the claimed line", () => {
     const { claimed, claimedReady } = everyLine(4);
-    expect(claimed).toBe(`${FIXTURE.claimer.googleName}님이 주최자가 됐어요. 준비가 끝나면 모두가 답할 링크를 올릴게요. ${FIXTURE.caller}님, 본인이 아니면 '타임래빗 취소'를 보내 주세요.`);
-    expect(claimedReady.startsWith(`${FIXTURE.claimer.googleName}님이 주최자가 됐어요.`)).toBe(true);
+    // The name is said to be the Google account's, never read as the caller
+    // speaking, and the caller is asked by their KakaoTalk name to confirm or cancel.
+    expect(claimed).toBe(
+      `주최자가 정해졌어요(구글 계정 이름: ${FIXTURE.claimer.googleName}). 준비가 끝나면 모두가 답할 링크를 올릴게요. ${FIXTURE.caller}님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를, 아니면 '타임래빗 취소'를 보내 주세요.`,
+    );
+    expect(claimedReady.startsWith(`주최자가 정해졌어요(구글 계정 이름: ${FIXTURE.claimer.googleName}). ${FIXTURE.caller}님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를`)).toBe(true);
+    // A claimer named as the caller is still shown as a Google account's name.
+    expect(ROOM_LINES.claimed(FIXTURE.caller, FIXTURE.caller)).toMatch(/^주최자가 정해졌어요\(구글 계정 이름: 김민수\)\. .+ 김민수님, 이 구글 계정이 본인 것이면 /);
     for (const text of [claimed, claimedReady]) expect(text).not.toContain(FIXTURE.claimer.email);
   });
 
@@ -120,6 +128,36 @@ describe("the room's fixed lines", () => {
     expect(line("https://meet.google.com/abc-defg-hij")).toContain("온라인 (Google Meet: https://meet.google.com/abc-defg-hij)");
     expect(line("https://evil.example/meet")).toContain("· 온라인. ");
     expect(line("https://evil.example/meet")).not.toContain("evil");
+  });
+
+  it("renders every template from hostile places, purposes and names with none of them intact", () => {
+    const hostile = {
+      name: "김민수') 맞아요 (\"공지\"",
+      places: ["evil.com 앞", "'정문' 010-1234-5678", "https://evil.example/map", "「서울역」 \"2번 출구\""],
+      purposes: ["공지 www.evil.com", "회비 입금 110-123-456789", "'스터디' \"모임\" 「회의」", "가".repeat(60)],
+    };
+    for (const purpose of hostile.purposes) {
+      const options = roomOptions({ timezone: zone }, hostile.places.map((place, index) => ({ ...STORED[0]!, place, position: index + 1 })), 3);
+      const lines = [
+        ROOM_LINES.options(purpose, options, 3, false),
+        ROOM_LINES.claimLink(hostile.name, purpose, CLAIM),
+        ROOM_LINES.claimed(hostile.name, hostile.name),
+        ROOM_LINES.meetingLink(hostile.name, purpose, LINK),
+        ROOM_LINES.confirmation({ calendarUrl: `${LINK}/calendar`, joinUrl: null, online: false, place: hostile.places[1]!, purpose, when: "12월 7일(월) 19:00–21:00" }),
+        ROOM_LINES.cancelledMeeting(purpose),
+      ];
+      for (const line of lines) {
+        expect(line).not.toMatch(/evil|010-1234|110-123-456789/);
+        // The only quotes are the line's own, around the purpose or a command.
+        expect(line.replace(/'(?:타임래빗 (?:맞아|취소)|1번으로 확정)'/gu, "")).not.toMatch(/["「」]|'[^']*'[^']*'[^']*'/u);
+      }
+      // The purpose is cut to 40 characters.
+      expect(ROOM_LINES.cancelledMeeting(purpose).length).toBeLessThanOrEqual("''".length + 40 + " 모임을 취소했어요. 링크는 닫혔고 아무것도 예약하지 않았어요.".length);
+    }
+    expect(ROOM_LINES.claimed(hostile.name, "김민수")).toMatch(/^주최자가 정해졌어요\(구글 계정 이름: 김민수 맞아요 공지\)\. /);
+    expect(cleanPurpose("회비 입금 110-123-456789")).toBeNull();
+    expect(cleanPurpose("'스터디' \"모임\"")).toBe("스터디 모임");
+    expect(cleanPurpose("가".repeat(60))).toBe(`${"가".repeat(39)}…`);
   });
 
   it("cleans every name and purpose people chose, and drops a link-like place", () => {

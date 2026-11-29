@@ -14,14 +14,14 @@ import {
   type HostCalendar,
   openHostCalendar,
 } from "./google-calendar";
-import { ACTIVE_PARTICIPANT, doneCount, type GroupRow, groupUrl, openGroupToken, readGroup } from "./group-meetings";
+import { ACTIVE_PARTICIPANT, doneCount, type GroupRow, groupUrl, openGroupToken, readGroup, roomBound } from "./group-meetings";
 import { findGroupOptions, type GroupOption, type GroupSearch, OPTIONS_SHOWN, type PlaceRef } from "./group-options";
 import { groupRange } from "./group-participants";
 import { hostPlaces, hostRulesOf } from "./evaluation";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
 import { recordOutbound } from "./imessage-outbox";
 import { type JobHandler, publishJob } from "./jobs";
-import { endRoomBinding, postRoomLine, type RoomPostKeys, roomBindingOf } from "./kakaotalk-room-posts";
+import { endRoomBinding, lockRoomOf, postRoomLine, type RoomPostKeys, roomBindingOf } from "./kakaotalk-room-posts";
 import { placeBetween, type PlaceLookupConfig, placeLookupConfigFromEnvironment } from "./place-lookup";
 import { closeRequest, GROUP_LAPSE_JOB } from "./request-lifecycle";
 import { requestRef } from "./request-ref";
@@ -188,7 +188,7 @@ export async function computeGroupOptions(tx: Transaction | Database, deps: Grou
     });
   }
   return findGroupOptions(
-    { ...base, participants },
+    { ...base, participantPlaces: !(await roomBound(tx, group.id)), participants },
     { between: (places) => placeBetween(deps.places, places), estimate: estimator(deps, base.now), hash },
   );
 }
@@ -347,7 +347,7 @@ export async function postRoomOptions(
   group: GroupRow,
   from: number,
   to: number,
-  options: { readonly key?: string; readonly inputId?: string | null } = {},
+  options: { readonly key?: string; readonly inputId?: string | null; readonly limited?: boolean } = {},
 ) {
   const binding = await roomBindingOf(tx, group.id);
   if (!binding || binding.detached) return false;
@@ -355,13 +355,18 @@ export async function postRoomOptions(
   const shown = stored.filter((option) => option.position >= from && option.position <= to);
   const done = await doneCount(tx, group.id);
   const text = ROOM_LINES.options(group.purpose, roomOptions(group, shown, done), done, stored.length > to);
-  return postRoomLine(tx, keys, binding.group_id, options.key ?? `${binding.id}:options:${from}-${to}`, text, { inputId: options.inputId ?? null });
+  return postRoomLine(tx, keys, binding.group_id, options.key ?? `${binding.id}:options:${from}-${to}`, text, {
+    inputId: options.inputId ?? null,
+    limited: options.limited ?? false,
+  });
 }
 
 // The group_lapse job, published whenever a done participant leaves a group.
 export function createGroupLapseHandler(load: () => GroupCloseDependencies = groupCloseDependenciesFromEnvironment): JobHandler {
   return async (tx, job) => {
     const groupId = typeof job.payload.groupId === "string" ? job.payload.groupId : null;
+    // The room's row before the meeting's, the order the room's commands take.
+    if (groupId) await lockRoomOf(tx, groupId);
     const group = groupId ? await readGroup(tx, groupId, { lock: true }) : null;
     return { lapsed: group ? await lapseGroup(tx, load(), group) : false };
   };
@@ -380,11 +385,13 @@ export function createGroupCloseHandler(load: () => GroupCloseDependencies = gro
     // Everyone who was done left between the close and this job: there is
     // nobody to find a time for.
     if ((await doneCount(tx, seen.id)) === 0) {
+      await lockRoomOf(tx, seen.id);
       const empty = await readGroup(tx, seen.id, { lock: true });
       return { sent: false, lapsed: empty ? await lapseGroup(tx, deps, empty) : false };
     }
     const options = await computeGroupOptions(tx, deps, seen);
 
+    await lockRoomOf(tx, seen.id);
     const group = await readGroup(tx, seen.id, { lock: true });
     if (!group || group.state !== "closed") return { sent: false };
     // The same check under the lock: they may have left while the options were found.
@@ -607,6 +614,9 @@ async function recordChoice(
   attempt: string | null,
   written: Written,
 ): Promise<ChoiceOutcome> {
+  // The room's row before the meeting's, the order the room's commands take,
+  // since booking ends the room's binding.
+  await lockRoomOf(tx, groupId);
   const group = await readGroup(tx, groupId, { lock: true });
   if (!group) return { booked: false, problem: "not_closed" };
   const options = await readOptions(tx, group.id);
@@ -703,4 +713,29 @@ export async function chooseGroupOption(deps: GroupCloseDependencies, groupId: s
   if (read.kind === "absent" && age < CHOICE_IN_FLIGHT_MS) return { booked: false, problem: "booking_in_progress" };
   const released = await deps.db.begin((tx) => releaseChoice(tx, group.id, group.choice_attempt!, read.kind === "removed"));
   return released ? chooseGroupOption(deps, groupId, position, true) : { booked: false, problem: "booking_in_progress" };
+}
+
+// A room meeting's choice stuck in booking, before its organizer's cancel
+// (group-chat-scheduling design 6, as built): once no write of it can still be
+// in flight, the calendar says what happened. An event it holds is recorded as
+// booked (and the room confirmed); with none the choice is released, and the
+// meeting waits for a choice or a cancel again. Nothing changes while the
+// write may still land, or when the calendar does not answer.
+export async function settleStuckChoice(deps: GroupCloseDependencies, groupId: string): Promise<"booked" | "released" | "in_flight" | "not_booking" | "uncertain"> {
+  const group = await readGroup(deps.db, groupId);
+  if (!group || group.state !== "booking") return "not_booking";
+  if (!group.calendar_id || !group.event_id || !group.choice_attempt || group.chosen_position === null) return "uncertain";
+  const age = (deps.now ?? Date.now)() - (group.choice_started_at?.getTime() ?? 0);
+  if (age < CHOICE_IN_FLIGHT_MS) return "in_flight";
+  const calendar = await openHostCalendar({ config: deps.calendar, db: deps.db, tokenKeys: deps.tokenKeys }, group.host_account_id);
+  const read = await readGroupEvent(calendar, { calendarId: group.calendar_id, eventId: group.event_id });
+  if (read.kind === "event") {
+    const outcome = await deps.db.begin((tx) => recordChoice(tx, deps, groupId, group.chosen_position!, null, read));
+    return outcome.booked ? "booked" : "uncertain";
+  }
+  if (read.kind === "absent" || read.kind === "removed") {
+    const released = await deps.db.begin((tx) => releaseChoice(tx, groupId, group.choice_attempt!, read.kind === "removed"));
+    return released ? "released" : "uncertain";
+  }
+  return "uncertain";
 }

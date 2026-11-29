@@ -13,7 +13,8 @@ import {
   relaySecrets,
   verifyRelaySignature,
 } from "./kakaotalk";
-import { recordGroupRoom } from "./kakaotalk-groups";
+import { recordGroupRoom, reviveGroupRoom } from "./kakaotalk-groups";
+import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { kakaotalkUserHash } from "./kakaotalk-identities";
 import { messagingAdmitted } from "./messaging";
 import { storeReceipt } from "./photon-receiver";
@@ -183,6 +184,9 @@ export async function receiveKakaoTalkWebhook(request: Request, load: () => Rela
       await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: false });
       return relayAnswer(200);
     }
+    // With room meetings on, a member's message well after the account left the
+    // room (/kickout) means it was invited back.
+    if (event.room && roomMeetingsEnabled()) await reviveGroupRoom(deps.db, deps.tokenKey, event.room.roomId, event.message.sentAt);
     if (event.room) await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: true });
     // A group message's sender is the member's user ID: its keyed hash is
     // sealed with the receipt too, and is the only thing that makes a member a

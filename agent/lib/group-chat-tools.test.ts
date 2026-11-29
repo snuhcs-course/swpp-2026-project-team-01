@@ -12,17 +12,25 @@ const auth = (audience: string, principalId: string) => ({
   principalId,
   principalType: "user",
 });
+const on = () => true;
 const session = (current: ReturnType<typeof auth>) => ({ session: { auth: { current, initiator: current }, id: "session-1" } }) as never;
 
 describe("group chat tools", () => {
   it("offers start_group_meeting in every group, and status and link only while the room is bound", async () => {
     const group = session(auth("group_chat", "group:00000000-0000-4000-8000-000000000001"));
-    expect(Object.keys(await groupChatTools(group, async () => false))).toEqual(["start_group_meeting"]);
-    expect(Object.keys(await groupChatTools(group, async () => true)).sort()).toEqual(["group_meeting_link", "group_meeting_status", "start_group_meeting"]);
+    expect(Object.keys(await groupChatTools(group, async () => false, on))).toEqual(["start_group_meeting"]);
+    expect(Object.keys(await groupChatTools(group, async () => true, on)).sort()).toEqual(["group_meeting_link", "group_meeting_status", "start_group_meeting"]);
+  });
+
+  it("gives a group no tool at all while room meetings are off", async () => {
+    const group = session(auth("group_chat", "group:00000000-0000-4000-8000-000000000001"));
+    expect(await groupChatTools(group, async () => true, () => false)).toEqual({});
+    // The switch is off unless KAKAOTALK_ROOM_MEETINGS is exactly 1.
+    expect(await groupChatTools(group, async () => true)).toEqual({});
   });
 
   it("has no tool that claims, closes, books, cancels or names a sender", async () => {
-    const tools = await groupChatTools(session(auth("group_chat", "group:00000000-0000-4000-8000-000000000001")), async () => true);
+    const tools = await groupChatTools(session(auth("group_chat", "group:00000000-0000-4000-8000-000000000001")), async () => true, on);
     for (const [name, tool] of Object.entries(tools)) {
       expect(name).not.toMatch(/claim|close|book|choose|confirm|cancel|stop|kick/);
       const schema = JSON.stringify(serializeModelInputSchema((tool as { inputSchema: unknown }).inputSchema as never));

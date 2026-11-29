@@ -1,14 +1,15 @@
 import { z } from "zod";
 import { localDate } from "../contracts/timezone";
-import { durationText, ROOM_LINES, roomName, roomRangeText } from "./channel-texts";
+import { durationText, ROOM_LINES, roomName, roomPlace, roomRangeText } from "./channel-texts";
 import type { Queryable } from "./database";
 import { readOptions, roomOptions } from "./group-close";
 import { doneCount, groupUrl, openGroupToken, readGroup } from "./group-meetings";
 import { activeRelayOf, type RelayKind } from "./kakaotalk";
 import { isGroupChatSession, readGroupCall } from "./kakaotalk-groups";
 import { type RoomMeetingDependencies, roomMeetingDependenciesFromEnvironment, ROOM_TIMEZONE, startFromCall, type StartOutcome } from "./kakaotalk-room-meetings";
-import { postRoomLine } from "./kakaotalk-room-posts";
-import { type CallExtractor, contradicts, modelCallExtractor } from "./kakaotalk-room-terms";
+import { answeredAlready, lockRoom, postRoomLine } from "./kakaotalk-room-posts";
+import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
+import { type CallExtractor, contradicts, givesTerms, modelCallExtractor } from "./kakaotalk-room-terms";
 import type { Principal } from "./model-limits";
 import { redactCredentials } from "./redaction";
 import type { SessionPrincipal } from "./setup-tools";
@@ -40,6 +41,8 @@ export type RoomToolCall = {
 };
 
 export type RoomToolDependencies = RoomMeetingDependencies & {
+  // KAKAOTALK_ROOM_MEETINGS (kakaotalk-room-switch.ts): off, no tool acts.
+  readonly enabled: boolean;
   // The relay KAKAOTALK_ACTIVE_RELAY names: nothing starts unless it is the Mac's.
   readonly activeRelay: RelayKind;
   // Reads the calling message alone; the model extraction by default.
@@ -47,7 +50,7 @@ export type RoomToolDependencies = RoomMeetingDependencies & {
 };
 
 export function roomToolDependenciesFromEnvironment(): RoomToolDependencies {
-  return { ...roomMeetingDependenciesFromEnvironment(), activeRelay: activeRelayOf(process.env) };
+  return { ...roomMeetingDependenciesFromEnvironment(), activeRelay: activeRelayOf(process.env), enabled: roomMeetingsEnabled() };
 }
 
 const localDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.");
@@ -90,19 +93,8 @@ async function callingMessage(deps: Pick<RoomMeetingDependencies, "db" | "tokenK
 
 type StartResult = { readonly started: boolean; readonly outcome: StartOutcome | "not_asked" | "unread" | "unavailable" | "answered"; readonly note: string };
 
-// Whether this call already has its fixed line: a second tool call in the same
-// turn changes and posts nothing more.
-async function answeredAlready(q: Queryable, groupId: string, inputId: string) {
-  const [row] = await q`
-    select 1 from app.imessage_outbox o join app.kakaotalk_groups g on g.room_hash = o.recipient_hash
-    where g.id = ${groupId} and o.input_id = ${inputId} and o.kind = 'notice' and o.dedupe_key like 'group-room:%'
-    limit 1
-  `;
-  return row !== undefined;
-}
-
 export async function startGroupMeetingForTool(deps: RoomToolDependencies, call: RoomToolCall, input: z.infer<typeof startGroupMeetingToolInput>): Promise<StartResult> {
-  const turn = await groupTurn(deps.db, call);
+  const turn = deps.enabled ? await groupTurn(deps.db, call) : null;
   if (!turn) return { note: NOTHING, outcome: "unavailable", started: false };
   if (await answeredAlready(deps.db, turn.groupId, turn.inputId)) return { note: POSTED, outcome: "answered", started: false };
   // Meetings start from a room only while the Mac relay is active (design 10).
@@ -117,13 +109,22 @@ export async function startGroupMeetingForTool(deps: RoomToolDependencies, call:
   const extract = (deps.extractor ?? modelCallExtractor)(principal, turn.inputId);
   // The model sees the calling message redacted as any input is.
   const read = await extract(redactCredentials(message.text, { bareUuids: true }), localDate(new Date(), ROOM_TIMEZONE));
-  if (!read || !read.asksForMeeting || contradicts(input, read)) {
+  // A message that neither asks nor gives a term, or contradicts the tool
+  // call, starts nothing; one that only gives terms goes on, and startFromCall
+  // lets it fill only its caller's own pending start.
+  if (!read || (!read.asksToSchedule && !givesTerms(read)) || contradicts(input, read)) {
     const text = read ? ROOM_LINES.startHint() : ROOM_LINES.startFailed();
-    await deps.db.begin((tx) => postRoomLine(tx, deps, turn.groupId, `hint:${turn.inputId}`, text, { inputId: turn.inputId }));
-    return { note: POSTED, outcome: read ? "not_asked" : "unread", started: false };
+    // Under the room's lock, so two tool calls of one turn post one line.
+    const answered = await deps.db.begin(async (tx) => {
+      if (!(await lockRoom(tx, turn.groupId)) || (await answeredAlready(tx, turn.groupId, turn.inputId))) return true;
+      await postRoomLine(tx, deps, turn.groupId, `hint:${turn.inputId}`, text, { inputId: turn.inputId, limited: true });
+      return false;
+    });
+    return { note: POSTED, outcome: answered ? "answered" : read ? "not_asked" : "unread", started: false };
   }
 
   const result = await startFromCall(deps, {
+    asks: read.asksToSchedule,
     groupId: turn.groupId,
     inputId: turn.inputId,
     organizerHash: message.organizerHash,
@@ -163,8 +164,8 @@ async function hostDisplayName(q: Queryable, hostAccountId: string) {
 // numbered options with counts from three done participants up. Never who is
 // done or cannot come, any participant's times or places, the host's rules or
 // other meetings, an email or a link.
-export async function groupMeetingStatusForTool(deps: Pick<RoomMeetingDependencies, "db">, call: RoomToolCall) {
-  const turn = await groupTurn(deps.db, call);
+export async function groupMeetingStatusForTool(deps: Pick<RoomToolDependencies, "db" | "enabled">, call: RoomToolCall) {
+  const turn = deps.enabled ? await groupTurn(deps.db, call) : null;
   const bound = turn ? await boundMeeting(deps.db, turn.groupId) : null;
   if (!bound) return { attached: false, note: "No meeting is attached to this group." };
   const { group } = bound;
@@ -174,8 +175,9 @@ export async function groupMeetingStatusForTool(deps: Pick<RoomMeetingDependenci
       ? roomOptions(group, (await readOptions(deps.db, group.id)).slice(0, Math.max(group.notice_shown, 0)), done).map((option) => ({
           number: option.position,
           time: option.when,
-          place: option.online ? "online" : option.place,
-          ...(done >= 3 ? { canMake: option.canMake } : {}),
+          // The place as the room's line shows it, never a raw value.
+          place: option.online ? "online" : roomPlace(option),
+          ...(done >= 3 ? { canMake: Math.max(0, Math.min(done, option.canMake)) } : {}),
         }))
       : [];
   return {
@@ -198,13 +200,19 @@ export async function groupMeetingStatusForTool(deps: Pick<RoomMeetingDependenci
 
 // group_meeting_link: the shared link, posted as the fixed link line, which
 // replaces the reply so the model never writes the link.
-export async function groupMeetingLinkForTool(deps: Pick<RoomMeetingDependencies, "db" | "origin" | "tokenKey" | "tokenKeys">, call: RoomToolCall) {
-  const turn = await groupTurn(deps.db, call);
+export async function groupMeetingLinkForTool(deps: Pick<RoomToolDependencies, "db" | "enabled" | "origin" | "tokenKey" | "tokenKeys">, call: RoomToolCall) {
+  const turn = deps.enabled ? await groupTurn(deps.db, call) : null;
   const bound = turn ? await boundMeeting(deps.db, turn.groupId) : null;
   if (!turn || !bound) return { note: "No meeting is attached to this group.", posted: false };
   const { group } = bound;
   if (group.state !== "collecting") return { note: "The meeting takes no more answers, so there is no link to share.", posted: false };
   const text = ROOM_LINES.meetingLink(await hostDisplayName(deps.db, group.host_account_id), group.purpose, groupUrl(deps.origin, openGroupToken(deps.tokenKeys, group)));
-  await deps.db.begin((tx) => postRoomLine(tx, deps, turn.groupId, `${bound.bindingId}:link:${turn.inputId}`, text, { inputId: turn.inputId }));
-  return { note: POSTED, posted: true };
+  // Under the room's lock, and not when this call already has its line (a
+  // start in the same turn): one fixed line per call.
+  const posted = await deps.db.begin(async (tx) => {
+    if (!(await lockRoom(tx, turn.groupId)) || (await answeredAlready(tx, turn.groupId, turn.inputId))) return false;
+    await postRoomLine(tx, deps, turn.groupId, `${bound.bindingId}:link:${turn.inputId}`, text, { inputId: turn.inputId, limited: true });
+    return true;
+  });
+  return { note: POSTED, posted };
 }
