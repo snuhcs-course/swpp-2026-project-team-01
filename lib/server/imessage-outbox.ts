@@ -401,6 +401,31 @@ export class TurnNotEndedError extends Error {
   }
 }
 
+// A KakaoTalk group call keeps its own facts, sealed, while its turn runs
+// (keepCall in kakaotalk-groups.ts, keyed by the call's receipt); once the
+// turn is over they go.
+async function releaseGroupCall(db: Database, inputId: string) {
+  await db`
+    delete from app.kakaotalk_group_messages
+    where receipt_id = (select client_input_id from app.conversation_inputs where id = ${inputId})
+  `;
+}
+
+// Whether a fixed room line was posted for a group call's input: it replaces
+// the model's reply (kakaotalk-room-posts.ts). The prefixes are
+// kakaotalk-groups.ts's, spelled out here as the group reply's own is, since
+// that module records through this one.
+async function fixedRoomLine(db: Database, outboxId: string, inputId: string) {
+  // The line is the reply's room's: its recipient hash narrows the lookup.
+  const [row] = await db`
+    select 1 from app.imessage_outbox l
+    where l.recipient_hash = (select recipient_hash from app.imessage_outbox where id = ${outboxId})
+      and l.input_id = ${inputId} and l.kind = 'notice' and l.dedupe_key like 'group-room:%'
+    limit 1
+  `;
+  return row !== undefined;
+}
+
 // The final text of the turn that served a reply's input, from the session's
 // recorded events; null when the turn produced none or its session failed.
 async function turnReply(deps: ImessageSendDependencies, outboxId: string) {
@@ -477,14 +502,15 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
 
     // A turn reply's text is read before anything is locked: reading the
     // session can take seconds.
-    const [peek] = await deps.db<{ kind: OutboxKind; state: OutboxState; input_id: string | null; stale: boolean }[]>`
-      select kind, state, input_id, created_at < now() - make_interval(mins => ${TURN_REPLY_WAIT_MINUTES}) as stale
+    const [peek] = await deps.db<{ kind: OutboxKind; state: OutboxState; input_id: string | null; stale: boolean; dedupe_key: string }[]>`
+      select kind, state, input_id, dedupe_key, created_at < now() - make_interval(mins => ${TURN_REPLY_WAIT_MINUTES}) as stale
       from app.imessage_outbox where id = ${outboxId}
     `;
     if (!peek) return { outboxId, state: "missing" };
 
     let readText: string | null | undefined;
     let readCat: ThymeCat | null = null;
+    const groupTurn = peek.kind === "turn" && peek.input_id !== null && peek.dedupe_key.startsWith("group-input:");
 
     if (peek.kind === "turn" && peek.state === "waiting" && peek.input_id) {
       try {
@@ -499,10 +525,21 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
         if (!(error instanceof TurnNotEndedError)) throw error;
         // A turn that has not ended within the wait gets no reply.
         if (peek.stale) {
+          if (groupTurn) await releaseGroupCall(deps.db, peek.input_id);
           await finish(deps.db, outboxId, "waiting", "suppressed", { category: "turn_not_ended" });
           return { outboxId, state: "suppressed" };
         }
         throw error;
+      }
+      if (groupTurn) {
+        // The turn is over: the calling message's sealed text goes, and a
+        // fixed room line a tool posted for this call stands in for the
+        // model's reply (group-chat-scheduling design 3 and 7).
+        await releaseGroupCall(deps.db, peek.input_id);
+        if (await fixedRoomLine(deps.db, outboxId, peek.input_id)) {
+          await finish(deps.db, outboxId, "waiting", "suppressed", { category: "fixed_reply" });
+          return { outboxId, state: "suppressed" };
+        }
       }
     }
 

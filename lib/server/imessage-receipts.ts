@@ -44,6 +44,7 @@ import { isRevisable, readRevisedSummary, reviseClosedRequest } from "./revised-
 import { type SetupDependencies, setupDependenciesFromEnvironment } from "./setup";
 import { type KakaoTalkDetails, openKakaoTalkText } from "./kakaotalk";
 import { GroupAdmissionDeferred, receiveGroupMessage } from "./kakaotalk-groups";
+import { handleRoomMessage, roomCommandDependencies, type RoomCommandDependencies } from "./kakaotalk-room-commands";
 import { recordLinkedIdentity } from "./kakaotalk-identities";
 import { openTelegramText, parseCallbackData, type TelegramDetails, THANKS_REACTION } from "./telegram";
 import { startTypingRepeats } from "./telegram-jobs";
@@ -103,6 +104,8 @@ export type ImessageReceiptDependencies = {
   // Bounds on revised requests (guest-flow-completion design 5).
   readonly creationLimits?: Partial<CreationLimits>;
   readonly env?: Environment;
+  // A KakaoTalk room's fixed commands (group-chat-scheduling); from env by default.
+  readonly rooms?: RoomCommandDependencies;
 };
 
 function receiptDependenciesFromEnvironment(): ImessageReceiptDependencies {
@@ -846,16 +849,27 @@ export async function processReceipt(
 
   // A KakaoTalk group chat from the Mac relay is its own conversation, owned by
   // no host (kakaotalk-group-conversations): kept as context, or answered when called.
+  // A room meeting's fixed commands come first, whatever the model would do
+  // (group-chat-scheduling design 7), from the relay event's sender alone.
   if (receipt.channel === "kakaotalk" && receipt.spaceType === "group") {
     if (receipt.contentType !== "text" || !receipt.text) return "ignored";
+    const rooms = deps.rooms ?? roomCommandDependencies({ db: deps.db, origin: deps.origin, tokenKey: deps.tokenKey, tokenKeys: deps.tokenKeys }, deps.env ?? process.env);
+    const commanded = await handleRoomMessage(tx, rooms, {
+      receiptId: receipt.id,
+      roomId: receipt.spaceId,
+      text: receipt.text,
+      userHash: receipt.kakaotalk?.userHash ?? null,
+    });
+    if (commanded) return commanded;
     try {
       return await receiveGroupMessage(
         tx,
-        { conversation: deps.conversation, tokenKey: deps.tokenKey, tokenKeys: deps.tokenKeys },
+        { conversation: deps.conversation, roomMeetings: rooms.enabled, tokenKey: deps.tokenKey, tokenKeys: deps.tokenKeys },
         {
           receiptId: receipt.id,
           roomId: receipt.spaceId,
           roomName: receipt.kakaotalk?.roomName ?? null,
+          senderHash: receipt.kakaotalk?.userHash ?? null,
           senderName: receipt.kakaotalk?.displayName ?? null,
           sentAt: null,
           text: receipt.text,

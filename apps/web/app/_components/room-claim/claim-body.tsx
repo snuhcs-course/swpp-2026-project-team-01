@@ -64,10 +64,12 @@ export function ClaimBody({ token, view }: { readonly token: string; readonly vi
   const { terms } = view;
   const name = roomName(view.callerName);
   const caller = name ? `${name}님` : "방에서 부른 분";
-  // What a claim gives the caller (design 3a, "What a claim records"): told before either way of claiming.
+  // What a claim gives and does not give (design 3a, "What a claim records"):
+  // this one meeting only; the standing tie needs the caller's own confirmation
+  // in the room. Told before either way of claiming.
   const standing = (
     <p className="lede small" data-claim="standing">
-      주최하면 앞으로 {caller}이 카카오톡 방에서 타임래빗을 부를 때마다 주최한 계정으로 모임이 열려요.
+      주최해도 이 모임 하나만 이 계정으로 열려요. {caller}이 방에서 &lsquo;타임래빗 맞아&rsquo;를 보내 확인하면, 그다음부터 {caller}이 카카오톡 방에서 타임래빗을 부를 때마다 이 계정으로 모임이 열려요.
     </p>
   );
   return (

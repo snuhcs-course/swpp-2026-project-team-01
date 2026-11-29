@@ -7,7 +7,7 @@ import { ClaimBody } from "./claim-body";
 // gives the caller over the claiming account, and it shows names and the purpose cleaned as the room posts do.
 const terms = { durationMinutes: 120, purpose: "스터디 모임", rangeEnd: "2026-12-11", rangeStart: "2026-12-07" };
 const open = (viewer: "signed_out" | "can_claim" | "cannot_claim", callerName: string | null = "김민수"): ClaimView => ({ callerName, state: "open", terms, viewer });
-const STANDING = "주최하면 앞으로 김민수님이 카카오톡 방에서 타임래빗을 부를 때마다 주최한 계정으로 모임이 열려요.";
+const STANDING = "주최해도 이 모임 하나만 이 계정으로 열려요. 김민수님이 방에서 ‘타임래빗 맞아’를 보내 확인하면, 그다음부터 김민수님이 카카오톡 방에서 타임래빗을 부를 때마다 이 계정으로 모임이 열려요.";
 
 describe("ClaimBody", () => {
   it("tells a signed-out person what a claim gives the caller before Continue with Google", () => {

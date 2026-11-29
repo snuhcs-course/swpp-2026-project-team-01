@@ -6,7 +6,9 @@ import { imessageCommands, readImessageStatus } from "../../lib/server/imessage-
 import { createClaimedIdentityStatusHandler, createImessageCommandHandler, type ImessageRouteDependencies } from "../../lib/server/imessage-routes";
 import { groupOfRoom } from "../../lib/server/kakaotalk-groups";
 import { kakaotalkUserHash } from "../../lib/server/kakaotalk-identities";
+import { handleRoomMessage } from "../../lib/server/kakaotalk-room-commands";
 import { claimRoomStart, createClaimableStart, type RoomMeetingDependencies } from "../../lib/server/kakaotalk-room-meetings";
+import { ROOM_MEETINGS_FLAG } from "../../lib/server/kakaotalk-room-switch";
 import { localAuthConfig, signInHost } from "./support/auth";
 import { testDatabase } from "./support/database";
 import { type FakePhoton, startFakePhoton } from "./support/fake-photon";
@@ -19,8 +21,9 @@ import { MONDAY } from "./support/scheduling";
 // The claimed KakaoTalk identity in Connected apps (group-chat-scheduling task
 // 2.6, design 3a, "What a claim records") against the local stack, through the
 // routes the browser calls: the host sees that a KakaoTalk member is tied to
-// their account by a claim, with when it was recorded and the member's name
-// only while the claimed start still waits, and removes it with the same
+// their account by a claim the member confirmed in the room with '타임래빗
+// 맞아', with when it was recorded and the member's name only while the claimed
+// start still waits, and removes it with the same
 // command route, authorization, retry key and audit row as Unlink. Removing it
 // never touches a linked identity, another account's identity, a start or a
 // meeting, and the same member can be claimed again afterwards.
@@ -46,8 +49,10 @@ const TERMS = { durationMinutes: 60, participants: 4, purpose: "스터디", rang
 const JSON_FROM_APP = { "content-type": "application/json", origin };
 let photon: FakePhoton;
 const im = imessageHarness(db, () => photon);
+const switched = process.env[ROOM_MEETINGS_FLAG];
 
 beforeAll(async () => {
+  process.env[ROOM_MEETINGS_FLAG] = "1";
   photon = await startFakePhoton();
 });
 
@@ -57,6 +62,8 @@ beforeAll(async () => {
 const starts: string[] = [];
 
 afterAll(async () => {
+  if (switched === undefined) delete process.env[ROOM_MEETINGS_FLAG];
+  else process.env[ROOM_MEETINGS_FLAG] = switched;
   if (starts.length) await db`delete from app.kakaotalk_room_meetings where id in ${db(starts)} and group_meeting_id is null`;
   await photon.close();
   await db.end();
@@ -75,14 +82,21 @@ function newCaller() {
 
 type Caller = ReturnType<typeof newCaller>;
 
-// A start in a new room for the caller, claimed by the account.
-async function claimFor(hostAccountId: string, caller: Caller, name: string | null = "김민수") {
-  const group = await groupOfRoom(db, testTokenKey, newKakaoTalkRoom());
+// A start in a new room for the caller, claimed by the account, and the
+// caller's '타임래빗 맞아' in that room, which alone records the identity.
+async function claimFor(hostAccountId: string, caller: Caller, name: string | null = "김민수", confirm = true) {
+  const roomId = newKakaoTalkRoom();
+  const group = await groupOfRoom(db, testTokenKey, roomId);
   const created = await db.begin((tx) => createClaimableStart(tx, roomDeps, { groupId: group!.id, organizerHash: caller.hash, organizerName: name, terms: TERMS }));
   if ("problem" in created) throw new Error(`The start was refused: ${created.problem}`);
   starts.push(created.startId);
   const token = new URL(created.claimUrl).pathname.split("/").at(-1)!;
   expect(await claimRoomStart(roomDeps, token, hostAccountId)).toMatchObject({ outcome: "claimed" });
+  if (confirm) {
+    await db`update app.kakaotalk_groups set open_chat = false where id = ${group!.id}`;
+    const deps = { ...roomDeps, activeRelay: "mac" as const, enabled: true, names: ["타임래빗"] };
+    expect(await db.begin((tx) => handleRoomMessage(tx, deps, { receiptId: randomUUID(), roomId, text: "타임래빗 맞아", userHash: caller.hash }))).toBe("command");
+  }
   return { groupId: group!.id, startId: created.startId };
 }
 
@@ -142,13 +156,15 @@ describe("reading the claimed identity (task 2.6)", () => {
   it("shows none for an account with no identity, and never another account's", async () => {
     const host = await signInHost(db);
     const other = await signInHost(db);
+    // A claim the member never confirmed in the room records nothing to show.
+    await claimFor(host.hostAccountId, newCaller(), "김민수", false);
     await claimFor(other.hostAccountId, newCaller());
 
     expect((await read(host.cookie)).body).toEqual({ claimed: null });
     expect((await read(other.cookie)).body).toMatchObject({ claimed: { recordedAt: expect.any(String) } });
   });
 
-  it("says when the claim recorded it, and names the member only while the claimed start waits", async () => {
+  it("says when the member's confirmation recorded it, and names the member only while the claimed start waits", async () => {
     const host = await signInHost(db);
     const caller = newCaller();
     // The name is shown cleaned, as the claim page shows it.

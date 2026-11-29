@@ -9,6 +9,7 @@ import { canonicalJson, CommandError } from "./commands";
 import type { Transaction } from "./database";
 import { emailSourceHash } from "./email-receipts";
 import { hostPlaces } from "./evaluation";
+import { roomMemberFinished } from "./kakaotalk-room-progress";
 import { addDays, type BusyInterval, hostPreviewIntervals, localParts, normalizeBusy, startOfLocalDay } from "./feasibility";
 import { CalendarAccessError, openHostCalendar } from "./google-calendar";
 import type { GroupToolDependencies } from "./group-host-tools";
@@ -394,6 +395,7 @@ async function confirmJoin(
         where request_id = ${requestId}
       `;
       if ((await seatedCount(tx, locked.id)) >= locked.participant_limit) await closeGroup(tx, locked.id);
+      else await roomMemberFinished(tx, locked.id);
     });
     return {
       joined: true,

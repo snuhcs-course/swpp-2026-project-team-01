@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import { cleanPurpose, ROOM_COUNT_MINIMUM, ROOM_HOST_NOTICES, ROOM_LINES } from "./channel-texts";
+import { roomOptions, type StoredOption } from "./group-close";
+
+// Every fixed line the room gets (group-chat-scheduling task 4.1; design 5),
+// rendered from what the service holds about a meeting: participants with
+// names, events, places and emails, and a host with rules and other meetings.
+// The lines take only what "What the room sees" allows, so none of the rest
+// can appear, whatever the service passes along.
+
+const FIXTURE = {
+  caller: "김민수",
+  claimer: { email: "claimer.person@example.test", googleName: "Jamie Claimer" },
+  host: { displayName: "박주최", email: "host.private@example.test", notes: "금요일 오후는 비워 두기", otherMeeting: "투자자 미팅", hours: "평일 10:00–20:00" },
+  participants: [
+    { email: "junho.lee@example.test", event: "데일리 스탠드업", name: "이준호", place: "판교 테크노밸리" },
+    { email: "seoyeon.park@example.test", event: "야간 실험", name: "박서연", place: "서울대학교 301동" },
+    { email: "woojin.choi@example.test", event: "클라이언트 콜", name: "최우진", place: "성수동 카페거리" },
+    { email: "haeun.jung@example.test", event: "헬스", name: "정하은", place: "잠실 롯데월드타워" },
+  ],
+  purpose: "스터디 모임",
+};
+
+const PRIVATE = [
+  FIXTURE.claimer.email,
+  FIXTURE.host.email,
+  FIXTURE.host.notes,
+  FIXTURE.host.otherMeeting,
+  FIXTURE.host.hours,
+  ...FIXTURE.participants.flatMap((person) => [person.email, person.event, person.name, person.place]),
+];
+
+const zone = "Asia/Seoul";
+const at = (day: number, clock: string) => new Date(`2026-12-${String(7 + day).padStart(2, "0")}T${clock}:00+09:00`);
+
+// The options as the close stores them: who cannot make each is kept, by name,
+// for the host's own notice.
+const STORED: StoredOption[] = [
+  { end: at(0, "21:00"), missing: [], mode: "in_person", place: "강남역 스터디카페", position: 1, start: at(0, "19:00") },
+  { end: at(1, "21:00"), missing: ["이준호"], missingPainted: [false], mode: "in_person", place: "신논현역", position: 2, start: at(1, "19:00") },
+  { end: at(2, "20:00"), missing: ["박서연", "최우진"], missingPainted: [false, true], mode: "online", place: null, position: 3, start: at(2, "19:00") },
+];
+
+const LINK = "https://findmeatime.com/g/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd";
+const CLAIM = "https://findmeatime.com/g/claim/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd";
+
+function everyLine(done: number) {
+  const terms = { durationMinutes: 120, purpose: FIXTURE.purpose, rangeEnd: "2026-12-11", rangeStart: "2026-12-07" };
+  const introduction = ROOM_LINES.introduction({ ...terms, host: FIXTURE.host.displayName, link: LINK, privacyUrl: "https://findmeatime.com/privacy" });
+  return {
+    bookingFailed: ROOM_LINES.bookingFailed(),
+    bookingPending: ROOM_LINES.bookingPending(),
+    cancelledMeeting: ROOM_LINES.cancelledMeeting(FIXTURE.purpose),
+    cancelledStart: ROOM_LINES.cancelledStart(FIXTURE.purpose),
+    cannotStart: ROOM_LINES.cannotStart(),
+    claimConfirmed: ROOM_LINES.claimConfirmed(),
+    claimLink: ROOM_LINES.claimLink(FIXTURE.caller, FIXTURE.purpose, CLAIM),
+    claimNoted: ROOM_LINES.claimNoted(),
+    claimed: ROOM_LINES.claimed(FIXTURE.claimer.googleName, FIXTURE.caller),
+    claimedReady: ROOM_LINES.claimedReady(FIXTURE.claimer.googleName, FIXTURE.caller, introduction),
+    closing: ROOM_LINES.closing(),
+    confirmation: ROOM_LINES.confirmation({ calendarUrl: `${LINK}/calendar`, joinUrl: null, online: false, place: "강남역 스터디카페", purpose: FIXTURE.purpose, when: "12월 7일(월) 19:00–21:00" }),
+    confirmationOnline: ROOM_LINES.confirmation({ calendarUrl: `${LINK}/calendar`, joinUrl: "https://meet.google.com/abc-defg-hij", online: true, place: null, purpose: FIXTURE.purpose, when: "12월 9일(수) 19:00–20:00" }),
+    detachedMeeting: ROOM_LINES.detachedMeeting(FIXTURE.purpose),
+    doneCount: ROOM_LINES.doneCount(done, 6, LINK),
+    everyoneAnswered: ROOM_LINES.everyoneAnswered(),
+    goodbye: ROOM_LINES.goodbye(),
+    introduction,
+    lapsedUnclaimed: ROOM_LINES.lapsedUnclaimed(FIXTURE.purpose),
+    lapsedWaiting: ROOM_LINES.lapsedWaiting(FIXTURE.purpose),
+    limitReached: ROOM_LINES.limitReached(FIXTURE.caller),
+    meetingLapsed: ROOM_LINES.meetingLapsed(FIXTURE.purpose),
+    meetingLink: ROOM_LINES.meetingLink(FIXTURE.host.displayName, FIXTURE.purpose, LINK),
+    missingTerms: ROOM_LINES.missingTerms(FIXTURE.caller, FIXTURE.purpose, ["length", "dates", "people"]),
+    noMoreOptions: ROOM_LINES.noMoreOptions(),
+    noOptions: ROOM_LINES.options(FIXTURE.purpose, [], done, false),
+    noSuchOption: ROOM_LINES.noSuchOption(4),
+    nobodyDone: ROOM_LINES.nobodyDone(),
+    notClosed: ROOM_LINES.notClosed(),
+    optionGone: ROOM_LINES.optionGone(2),
+    options: ROOM_LINES.options(FIXTURE.purpose, roomOptions({ timezone: zone }, STORED, done), done, true),
+    pendingForCaller: ROOM_LINES.pendingForCaller(FIXTURE.caller, FIXTURE.purpose),
+    startFailed: ROOM_LINES.startFailed(),
+    startHint: ROOM_LINES.startHint(),
+    stopped: ROOM_LINES.stopped(),
+    waitingForClaim: ROOM_LINES.waitingForClaim(FIXTURE.caller, FIXTURE.purpose),
+    waitingForHost: ROOM_LINES.waitingForHost(FIXTURE.purpose),
+  };
+}
+
+describe("the room's fixed lines", () => {
+  it("render every template with none of the participants' or the host's private details", () => {
+    const lines = everyLine(4);
+    // Every template of ROOM_LINES is rendered here.
+    expect(Object.keys(ROOM_LINES).filter((name) => !(name in lines))).toEqual([]);
+    for (const [name, text] of Object.entries(lines)) {
+      for (const secret of PRIVATE) expect(text, `${name} holds "${secret}"`).not.toContain(secret);
+      expect(text, name).not.toMatch(/@[a-z0-9-]+\.[a-z]+/i);
+    }
+  });
+
+  it("names only the claiming account's Google name in the claimed line", () => {
+    const { claimed, claimedReady } = everyLine(4);
+    // The name is said to be the Google account's, never read as the caller
+    // speaking, and the caller is asked by their KakaoTalk name to confirm or cancel.
+    expect(claimed).toBe(
+      `주최자가 정해졌어요(구글 계정 이름: ${FIXTURE.claimer.googleName}). 준비가 끝나면 모두가 답할 링크를 올릴게요. ${FIXTURE.caller}님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를, 아니면 '타임래빗 취소'를 보내 주세요.`,
+    );
+    expect(claimedReady.startsWith(`주최자가 정해졌어요(구글 계정 이름: ${FIXTURE.claimer.googleName}). ${FIXTURE.caller}님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를`)).toBe(true);
+    // A claimer named as the caller is still shown as a Google account's name.
+    expect(ROOM_LINES.claimed(FIXTURE.caller, FIXTURE.caller)).toMatch(/^주최자가 정해졌어요\(구글 계정 이름: 김민수\)\. .+ 김민수님, 이 구글 계정이 본인 것이면 /);
+    for (const text of [claimed, claimedReady]) expect(text).not.toContain(FIXTURE.claimer.email);
+  });
+
+  it("shows how many can make each option only from three done participants up", () => {
+    expect(ROOM_COUNT_MINIMUM).toBe(3);
+    for (const done of [0, 1, 2]) expect(everyLine(done).options).not.toMatch(/명 중|명 가능/);
+    const shown = everyLine(3).options;
+    expect(shown).toContain("1) 12월 7일(월) 19:00–21:00 · 강남역 스터디카페 — 3명 중 3명 가능");
+    expect(shown).toContain("2) 12월 8일(화) 19:00–21:00 · 신논현역 — 3명 중 2명 가능");
+    expect(shown).toContain("3) 12월 9일(수) 19:00–20:00 · 온라인 — 3명 중 1명 가능");
+    expect(shown).toContain("'1번으로 확정'처럼 보내면 정해져요. 다른 시간이 더 필요하면 '타임래빗 더'를 보내 주세요.");
+  });
+
+  it("posts only Google's own Meet link in the confirmation", () => {
+    const line = (joinUrl: string) =>
+      ROOM_LINES.confirmation({ calendarUrl: `${LINK}/calendar`, joinUrl, online: true, place: null, purpose: FIXTURE.purpose, when: "12월 9일(수) 19:00–20:00" });
+    expect(line("https://meet.google.com/abc-defg-hij")).toContain("온라인 (Google Meet: https://meet.google.com/abc-defg-hij)");
+    expect(line("https://evil.example/meet")).toContain("· 온라인. ");
+    expect(line("https://evil.example/meet")).not.toContain("evil");
+  });
+
+  it("renders every template from hostile places, purposes and names with none of them intact", () => {
+    const hostile = {
+      name: "김민수') 맞아요 (\"공지\"",
+      places: ["evil.com 앞", "'정문' 010-1234-5678", "https://evil.example/map", "「서울역」 \"2번 출구\""],
+      purposes: ["공지 www.evil.com", "회비 입금 110-123-456789", "'스터디' \"모임\" 「회의」", "가".repeat(60)],
+    };
+    for (const purpose of hostile.purposes) {
+      const options = roomOptions({ timezone: zone }, hostile.places.map((place, index) => ({ ...STORED[0]!, place, position: index + 1 })), 3);
+      const lines = [
+        ROOM_LINES.options(purpose, options, 3, false),
+        ROOM_LINES.claimLink(hostile.name, purpose, CLAIM),
+        ROOM_LINES.claimed(hostile.name, hostile.name),
+        ROOM_LINES.meetingLink(hostile.name, purpose, LINK),
+        ROOM_LINES.confirmation({ calendarUrl: `${LINK}/calendar`, joinUrl: null, online: false, place: hostile.places[1]!, purpose, when: "12월 7일(월) 19:00–21:00" }),
+        ROOM_LINES.cancelledMeeting(purpose),
+      ];
+      for (const line of lines) {
+        expect(line).not.toMatch(/evil|010-1234|110-123-456789/);
+        // The only quotes are the line's own, around the purpose or a command.
+        expect(line.replace(/'(?:타임래빗 (?:맞아|취소)|1번으로 확정)'/gu, "")).not.toMatch(/["「」]|'[^']*'[^']*'[^']*'/u);
+      }
+      // The purpose is cut to 40 characters.
+      expect(ROOM_LINES.cancelledMeeting(purpose).length).toBeLessThanOrEqual("''".length + 40 + " 모임을 취소했어요. 링크는 닫혔고 아무것도 예약하지 않았어요.".length);
+    }
+    expect(ROOM_LINES.claimed(hostile.name, "김민수")).toMatch(/^주최자가 정해졌어요\(구글 계정 이름: 김민수 맞아요 공지\)\. /);
+    expect(cleanPurpose("회비 입금 110-123-456789")).toBeNull();
+    expect(cleanPurpose("'스터디' \"모임\"")).toBe("스터디 모임");
+    expect(cleanPurpose("가".repeat(60))).toBe(`${"가".repeat(39)}…`);
+  });
+
+  it("cleans every name and purpose people chose, and drops a link-like place", () => {
+    const options = ROOM_LINES.options("공지‮ www.evil.com", roomOptions({ timezone: zone }, [{ ...STORED[0]!, place: "evil.com 앞" }], 3), 3, false);
+    expect(options).toMatch(/^'모임' 후보예요\./);
+    expect(options).toContain("· 장소 미정 —");
+    expect(ROOM_LINES.claimLink("https://evil.example", FIXTURE.purpose, CLAIM)).toMatch(/^부른 분, /);
+    expect(ROOM_LINES.meetingLink("www.evil.com", FIXTURE.purpose, LINK)).toContain("주최자님이 주최해요");
+    expect(ROOM_LINES.missingTerms(null, FIXTURE.purpose, ["people"])).toBe("부른 분, '스터디 모임' 모임의 인원을 알려 주세요. 예: 타임래빗, 다음 주 금요일 저녁 2시간 5명");
+    expect(ROOM_LINES.missingTerms("김민수", FIXTURE.purpose, ["dates"])).toContain("모임의 날짜를 알려 주세요");
+  });
+
+  it("tells the host in their own language, quoting the room's purpose cleaned", () => {
+    expect(ROOM_HOST_NOTICES.ko.created("스터디 모임", "ABC123", LINK)).toBe(`카카오톡 단톡방에서 그룹 일정 "스터디 모임" (ABC123)을 시작했어요. 링크: ${LINK} 모두 답하면 후보를 보내 드릴게요.`);
+    expect(ROOM_HOST_NOTICES.en.cancelled("www.evil.com", "ABC123")).toBe('The organizer cancelled "모임" (ABC123) in its KakaoTalk group. Its link is closed and nothing was booked.');
+  });
+});

@@ -853,7 +853,8 @@ const ROOM_NAME_LIMIT = 30;
 // ellipsis; null when nothing is left or it reads as a link, so the line uses
 // its no-name wording instead.
 export function roomName(value: string | null | undefined) {
-  const text = roomText(value);
+  // No quote marks: the lines put their own around a purpose or a command.
+  const text = roomText(roomText(value).replace(QUOTES, " "));
   if (!text || LINK_LIKE.test(text)) return null;
   const characters = Array.from(text);
   return characters.length > ROOM_NAME_LIMIT ? `${characters.slice(0, ROOM_NAME_LIMIT - 1).join("").trimEnd()}…` : text;
@@ -867,27 +868,190 @@ export const PAINTED_NAME: Texts<(name: string) => string> = {
   ko: (name) => `${name}(직접 칠함, 로그인 안 함)`,
 };
 
-// A meeting's purpose in a room post: cleaned, and "모임" (as for a room with no
-// title) when nothing is left or it reads as a link. A start refuses a
-// link-like purpose already (createClaimableStart).
-export function roomPurpose(value: string | null | undefined) {
-  const text = roomText(value);
-  return text && !LINK_LIKE.test(text) ? text : "모임";
+// Quote marks, which a room line puts around a purpose, and brackets, which
+// the claimed line puts around a name: neither may come from what people chose.
+const QUOTES = /['"`\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u2039\u203a\u00ab\u00bb\u300c-\u300f\u3008-\u300b\uff02\uff07]/gu;
+const BRACKETS = /[()[\]{}\uff08\uff09]/gu;
+// Seven or more digits in a row, spaces, dots and hyphens between them
+// allowed: a phone or account number, never a meeting's purpose.
+const DIGIT_RUN = /\d(?:[\s.-]*\d){6,}/u;
+const PURPOSE_LIMIT = 40;
+
+// A meeting's purpose as a start keeps it and every room line shows it (it is
+// also the title of the host's calendar event): cleaned as room text, quote
+// marks taken out, cut to 40 characters; null when nothing is left, or it
+// reads as a link or holds a long run of digits, which a start refuses.
+export function cleanPurpose(value: string | null | undefined) {
+  const text = roomText(roomText(value).replace(QUOTES, " "));
+  if (!text || LINK_LIKE.test(text) || DIGIT_RUN.test(text)) return null;
+  const characters = Array.from(text);
+  return characters.length > PURPOSE_LIMIT ? `${characters.slice(0, PURPOSE_LIMIT - 1).join("").trimEnd()}…` : text;
 }
 
+// A meeting's purpose in a room post: cleanPurpose, and "모임" (as for a room
+// with no title) when it gives nothing.
+export function roomPurpose(value: string | null | undefined) {
+  return cleanPurpose(value) ?? "모임";
+}
+
+// A name inside the claimed line's brackets: no bracket of its own (roomName
+// takes the quotes out).
+const bracketName = (value: string | null | undefined) => {
+  const name = roomName(value);
+  // Not roomText again: NFKC would turn the cut name's ellipsis into dots.
+  return name ? name.replace(BRACKETS, " ").replace(/\s+/gu, " ").trim() || null : null;
+};
+// The claimed line (design 3a, after the security review of the branch): it
+// says the name is the Google account's, so it cannot read as the caller
+// speaking, and asks the caller by their KakaoTalk name to confirm it is them
+// ('타임래빗 맞아', which alone ties their user ID to the account) or cancel.
 const claimedBy = (claimer: string | null) => {
-  const name = roomName(claimer);
-  return name ? `${name}님이` : "이름이 없는 구글 계정이";
+  const name = bracketName(claimer);
+  return name ? `주최자가 정해졌어요(구글 계정 이름: ${name}).` : "주최자가 정해졌어요(이름이 없는 구글 계정).";
 };
 const notYou = (caller: string | null) => {
   const name = roomName(caller);
-  return `${name ? `${name}님,` : "부른 분이"} 본인이 아니면 '타임래빗 취소'를 보내 주세요.`;
+  return `${name ? `${name}님,` : "부른 분,"} 이 구글 계정이 본인 것이면 '타임래빗 맞아'를, 아니면 '타임래빗 취소'를 보내 주세요.`;
+};
+// The caller as a room line addresses them: their KakaoTalk name, or "부른 분".
+const callerWho = (caller: string | null) => {
+  const name = roomName(caller);
+  return name ? `${name}님` : "부른 분";
 };
 
+// What a start still needs (group-chat-scheduling design 3), as the room asks for it.
+export type RoomMissingTerm = "length" | "dates" | "people";
+const MISSING_WORDS: Readonly<Record<RoomMissingTerm, string>> = { dates: "날짜", length: "길이", people: "인원" };
+// 을 after a final consonant (인원), 를 after a vowel (길이, 날짜).
+const objectParticle = (word: string) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 === 0 ? "를" : "을");
+
+// One option as the room reads it (design 5 and 6): its number, time, place or
+// "online", and how many of the done participants can make it, shown only from
+// three done participants up, since below that a count tells the room who
+// cannot come. No name, reason or email.
+export type RoomOption = {
+  readonly position: number;
+  readonly when: string;
+  readonly place: string | null;
+  readonly online: boolean;
+  readonly canMake: number;
+};
+
+const ROOM_PLACE_LIMIT = 60;
+
+export function roomPlace(option: Pick<RoomOption, "place" | "online">) {
+  if (option.online) return "온라인";
+  // A place is cleaned as a purpose is: no quote marks, no link, no phone or
+  // account number.
+  const text = roomText(roomText(option.place).replace(QUOTES, " "));
+  if (!text || LINK_LIKE.test(text) || DIGIT_RUN.test(text)) return "장소 미정";
+  const characters = Array.from(text);
+  return characters.length > ROOM_PLACE_LIMIT ? `${characters.slice(0, ROOM_PLACE_LIMIT - 1).join("").trimEnd()}…` : text;
+}
+
+const MEET_LINK = /^https:\/\/meet\.google\.com\/[a-z0-9-]{3,40}$/i;
+
+// Google's own Meet link, or null for any other link an event could carry.
+export function googleMeetLink(value: string | null | undefined) {
+  return value && MEET_LINK.test(value) ? value : null;
+}
+
+// The counts a room may see: none below three done participants.
+export const ROOM_COUNT_MINIMUM = 3;
+
+function roomOptionLine(option: RoomOption, done: number) {
+  const count = done >= ROOM_COUNT_MINIMUM ? ` — ${done}명 중 ${Math.max(0, Math.min(done, option.canMake))}명 가능` : "";
+  return `${option.position}) ${option.when} · ${roomPlace(option)}${count}`;
+}
+
 export const ROOM_LINES = {
+  // A caller recognized as no host (design 3a, "Where the link goes"), addressed to them by name.
+  claimLink: (caller: string | null, purpose: string, link: string) => {
+    const who = callerWho(caller);
+    return (
+      `${who}, 아래 링크에서 구글로 로그인하면 '${roomPurpose(purpose)}' 모임의 주최자가 돼요. ` +
+      `주최자 캘린더로 시간을 찾고 초대도 주최자 캘린더에서 보내요. ${who}만 열어 주세요: ${link}`
+    );
+  },
+  // Another member's call while the claim link waits for the caller (design 3).
+  waitingForClaim: (caller: string | null, purpose: string) =>
+    `'${roomPurpose(purpose)}' 모임은 ${callerWho(caller)}이 링크에서 주최자가 되기를 기다리고 있어요.`,
+  // A recognized host who cannot take requests yet, or a claimed start whose host is not ready (design 3).
+  waitingForHost: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 주최자 준비가 끝나면 시작해요. 준비되면 모두가 답할 링크를 이 방에 올릴게요.`,
+  // A start with missing terms, asked once per call; only the caller fills it (design 3).
+  missingTerms: (caller: string | null, purpose: string, missing: readonly RoomMissingTerm[]) => {
+    const words = missing.map((term) => MISSING_WORDS[term]);
+    const list = words.join(", ");
+    return `${callerWho(caller)}, '${roomPurpose(purpose)}' 모임의 ${list}${objectParticle(words.at(-1) ?? "날짜")} 알려 주세요. 예: 타임래빗, 다음 주 금요일 저녁 2시간 5명`;
+  },
+  // Another member's call while the caller's start still misses terms.
+  pendingForCaller: (caller: string | null, purpose: string) =>
+    `이 방에서는 ${callerWho(caller)}이 '${roomPurpose(purpose)}' 모임을 잡는 중이에요. 한 시간 안에 정해지지 않으면 새로 잡을 수 있어요.`,
+  // The room's meeting, its host and its link again: a call to a bound room, and group_meeting_link.
+  meetingLink: (host: string | null, purpose: string, link: string) =>
+    `이 방의 '${roomPurpose(purpose)}' 모임은 ${roomName(host) ?? "주최자"}님이 주최해요. 아직이면 링크에서 답해 주세요: ${link}`,
+  // A call in a room whose meeting was detached, from anyone but its organizer (design 3).
+  detachedMeeting: (purpose: string) => `이 방에는 이미 열린 '${roomPurpose(purpose)}' 모임이 있어요. 모임을 부른 분만 다시 이어 가거나 취소할 수 있어요.`,
+  // A caller at the limit of three live starts and meetings (design 3).
+  limitReached: (caller: string | null) => `${callerWho(caller)}은 이미 모임 세 개를 열고 있어요. 하나가 끝나면 다시 불러 주세요.`,
+  // A caller recognized as a suspended host: neutral, never why (design 3, host-admission).
+  cannotStart: () => "지금은 이 모임을 시작할 수 없어요.",
+  // The calling message could not be read again just now: nothing starts.
+  startFailed: () => "지금은 모임을 시작하지 못했어요. 잠시 뒤에 다시 불러 주세요.",
+  // A call whose own text asks for no meeting, or disagrees with what the model read (design 3).
+  startHint: () => "모임을 잡으려면 타임래빗을 부르는 메시지 하나에 무엇을, 언제, 얼마나 할지 적어 주세요. 예: 타임래빗, 다음 주 금요일 저녁 2시간 잡아줘",
+  // When members finish, at most once every 30 minutes, with no names (D16).
+  doneCount: (done: number, participants: number, link: string) => `${done}/${participants}명 완료했어요. 아직이면 링크에서 해 주세요: ${link}`,
+  // The done count reached the number with painted answers among them (design 4).
+  everyoneAnswered: () => "모두 답했어요. 모임을 부른 분이 '타임래빗 마감'을 보내면 후보를 올릴게요.",
+  // The organizer's 마감 (design 6), before the options arrive.
+  closing: () => "마감했어요. 후보를 찾는 대로 이 방에 올릴게요.",
+  // 마감 with nobody done (group-scheduling: Host closes the group early).
+  nobodyDone: () => "아직 답한 사람이 없어서 마감하지 않았어요.",
+  // The options, with group-scheduling's numbers (design 6). more: options remain to show.
+  options: (purpose: string, options: readonly RoomOption[], done: number, more: boolean) => {
+    if (options.length === 0) {
+      return `'${roomPurpose(purpose)}' 모임은 범위 안에서 가능한 시간을 찾지 못했어요. 모임을 부른 분이 '타임래빗 취소'를 보내고 다시 잡을 수 있어요.`;
+    }
+    const example = options[0]!.position;
+    return [
+      `'${roomPurpose(purpose)}' 후보예요.`,
+      ...options.map((option) => roomOptionLine(option, done)),
+      `모임을 부른 분이 '${example}번으로 확정'처럼 보내면 정해져요.${more ? " 다른 시간이 더 필요하면 '타임래빗 더'를 보내 주세요." : ""}`,
+    ].join("\n");
+  },
+  noMoreOptions: () => "더 보여 드릴 후보가 없어요.",
+  // A confirmation before the close.
+  notClosed: () => "아직 후보가 없어요. '타임래빗 마감'을 보내면 지금 답한 사람들로 후보를 올릴게요.",
+  // A number the room was not shown (a stale option).
+  noSuchOption: (position: number) => `${position}번 후보는 없어요. 올린 후보의 번호로 확정해 주세요.`,
+  // The host's calendar no longer fits the option: no reason (design 6).
+  optionGone: (position: number) => `${position}번 시간은 이제 어려워요. 다른 번호로 확정해 주세요.`,
+  // An earlier choice is still being written, or the calendar did not answer.
+  bookingPending: () => "확정하는 중이에요. 정해지면 이 방에 올릴게요.",
+  bookingFailed: () => "지금은 확정하지 못했어요. 잠시 뒤에 다시 보내 주세요.",
+  // The one confirmation (design 5 and 6): the time, the place or Meet link, and the calendar file.
+  confirmation: (meeting: { readonly purpose: string; readonly when: string; readonly place: string | null; readonly online: boolean; readonly joinUrl: string | null; readonly calendarUrl: string }) => {
+    // Only Google's own Meet link, never another one an event could carry.
+    const meet = googleMeetLink(meeting.joinUrl);
+    const where = meeting.online ? (meet ? `온라인 (Google Meet: ${meet})` : "온라인") : roomPlace(meeting);
+    return (
+      `'${roomPurpose(meeting.purpose)}' 모임이 정해졌어요: ${meeting.when} · ${where}. ` +
+      `구글로 답한 분께는 초대장이 가요. 캘린더에 넣기: ${meeting.calendarUrl}`
+    );
+  },
+  // The organizer's 취소 (design 8): a start, or a meeting that is not booked.
+  cancelledStart: (purpose: string) => `'${roomPurpose(purpose)}' 모임을 취소했어요.`,
+  cancelledMeeting: (purpose: string) => `'${roomPurpose(purpose)}' 모임을 취소했어요. 링크는 닫혔고 아무것도 예약하지 않았어요.`,
+  // A closed meeting everyone who answered has left (group-scheduling's lapse).
+  meetingLapsed: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 답한 분이 남지 않아 예약하지 않고 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.`,
+  // stop or 그만 (design 8): the last line about the meeting in this room.
+  stopped: () => "알겠어요. 이 방에서는 더 말하지 않을게요.",
+  // /kickout (design 9).
+  goodbye: () => "타임래빗이 이 방에서 나갈게요. 다시 부르려면 초대한 뒤 이름을 불러 주세요.",
   // At the claim, while the host is not ready yet (design 3a, "What the room is told" 2).
   claimed: (claimer: string | null, caller: string | null) =>
-    `${claimedBy(claimer)} 주최자가 됐어요. 준비가 끝나면 모두가 답할 링크를 올릴게요. ${notYou(caller)}`,
+    `${claimedBy(claimer)} 준비가 끝나면 모두가 답할 링크를 올릴게요. ${notYou(caller)}`,
   // The introduction (design 8), naming the host by their confirmed display name.
   // The link and the privacy address are the service's own; the host's name falls back to "주최자".
   introduction: (meeting: RoomMeetingTerms & { readonly host: string; readonly link: string; readonly privacyUrl: string }) => {
@@ -902,8 +1066,61 @@ export const ROOM_LINES = {
   },
   // A claimer who can already take requests: the claimed line and the introduction as one post.
   claimedReady: (claimer: string | null, caller: string | null, introduction: string) =>
-    `${claimedBy(claimer)} 주최자가 됐어요. ${notYou(caller)} ${introduction}`,
+    `${claimedBy(claimer)} ${notYou(caller)} ${introduction}`,
+  // The caller's '타임래빗 맞아' (design 3a): their user ID now opens meetings on the claiming account.
+  claimConfirmed: () => "확인했어요. 다음부터 이 방이나 다른 방에서 부르면 링크 없이 이 주최자 계정으로 모임을 열어요.",
+  // '타임래빗 맞아' that records nothing: the ID is held elsewhere, or the account has its own KakaoTalk.
+  claimNoted: () => "확인했어요.",
   // The lapses (design 3a, "Lapse"): an unclaimed start, and a claimed one whose host never became ready.
   lapsedUnclaimed: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 주최자가 정해지지 않아 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.`,
   lapsedWaiting: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 주최자 준비가 끝나지 않아 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.`,
 } as const;
+
+// An option's or a booking's time as a room post shows it, in the meeting's
+// zone: "12월 5일(금) 19:00–21:00".
+export function roomTimeText(start: Date, end: Date, zone: string) {
+  const parts = (date: Date) =>
+    Object.fromEntries(
+      new Intl.DateTimeFormat("ko-KR", { day: "numeric", hour: "2-digit", hourCycle: "h23", minute: "2-digit", month: "numeric", timeZone: zone, weekday: "short" })
+        .formatToParts(date)
+        .map((part) => [part.type, part.value]),
+    ) as Record<string, string>;
+  const from = parts(start);
+  const to = parts(end);
+  return `${from.month}월 ${from.day}일(${from.weekday}) ${from.hour}:${from.minute}–${to.hour}:${to.minute}`;
+}
+
+// What the host is told in their own linked conversation about a room meeting
+// (group-chat-scheduling design 3, 6 and 8). The purpose is the room's text,
+// quoted and cleaned as in the room's own lines.
+export const ROOM_HOST_NOTICES: Texts<{
+  readonly created: (purpose: string, ref: string, link: string) => string;
+  readonly waiting: (purpose: string) => string;
+  readonly detached: (purpose: string, ref: string) => string;
+  readonly left: (purpose: string, ref: string) => string;
+  readonly startLeft: (purpose: string) => string;
+  readonly cancelled: (purpose: string, ref: string) => string;
+  readonly booked: (purpose: string, ref: string, option: string) => string;
+}> = {
+  en: {
+    booked: (purpose, ref, option) =>
+      `The organizer confirmed "${roomPurpose(purpose)}" (${ref}) in its KakaoTalk group: ${option}. It is in your booking calendar, and Google emails the invitations.`,
+    cancelled: (purpose, ref) => `The organizer cancelled "${roomPurpose(purpose)}" (${ref}) in its KakaoTalk group. Its link is closed and nothing was booked.`,
+    created: (purpose, ref, link) =>
+      `A group meeting "${roomPurpose(purpose)}" (${ref}) was started for you from a KakaoTalk group. Its shared link: ${link} I'll send you the options once everyone is done.`,
+    detached: (purpose, ref) =>
+      `Someone in the KakaoTalk group of "${roomPurpose(purpose)}" (${ref}) asked me to stop posting there. The meeting goes on: its link still works, and you can follow it here.`,
+    left: (purpose, ref) => `I was asked to leave the KakaoTalk group of "${roomPurpose(purpose)}" (${ref}). The meeting goes on: its link still works, and you can follow it here.`,
+    startLeft: (purpose) => `I was asked to leave the KakaoTalk group that asked you to host "${roomPurpose(purpose)}", so that meeting will not start. Nothing else changed.`,
+    waiting: (purpose) => `A KakaoTalk group asked for a group meeting "${roomPurpose(purpose)}" with you as its host. It starts once your setup is done.`,
+  },
+  ko: {
+    booked: (purpose, ref, option) => `"${roomPurpose(purpose)}" (${ref}) 모임을 부른 분이 단톡방에서 확정했어요: ${option}. 예약 캘린더에 넣었고, 구글이 초대장을 보내요.`,
+    cancelled: (purpose, ref) => `"${roomPurpose(purpose)}" (${ref}) 모임을 부른 분이 단톡방에서 취소했어요. 링크는 닫혔고 예약된 것은 없어요.`,
+    created: (purpose, ref, link) => `카카오톡 단톡방에서 그룹 일정 "${roomPurpose(purpose)}" (${ref})을 시작했어요. 링크: ${link} 모두 답하면 후보를 보내 드릴게요.`,
+    detached: (purpose, ref) => `"${roomPurpose(purpose)}" (${ref}) 단톡방에서 그만해 달라고 해서 그 방에는 더 말하지 않아요. 모임은 링크에서 계속되고, 여기서 진행할 수 있어요.`,
+    left: (purpose, ref) => `"${roomPurpose(purpose)}" (${ref}) 단톡방에서 나가 달라고 해서 나왔어요. 모임은 링크에서 계속되고, 여기서 진행할 수 있어요.`,
+    startLeft: (purpose) => `"${roomPurpose(purpose)}" 모임을 맡겨 달라고 한 단톡방에서 나가 달라고 해서 나왔어요. 그 모임은 시작하지 않아요. 다른 것은 그대로예요.`,
+    waiting: (purpose) => `카카오톡 단톡방에서 "${roomPurpose(purpose)}" 그룹 일정을 요청했어요. 설정을 마치면 시작해요.`,
+  },
+};

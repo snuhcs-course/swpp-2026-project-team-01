@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ForbiddenError } from "eve/channels/auth";
 import { describe, expect, it } from "vitest";
 import type { Database } from "./database";
-import { createAppAuth, createEvalHostReviewAuth, createEvalHostSetupAuth, createEvalRequesterAuth } from "./eve-auth";
+import { createAppAuth, createEvalHostReviewAuth, createEvalGroupChatAuth, createEvalHostSetupAuth, createEvalRequesterAuth } from "./eve-auth";
 import { signInternalBearer } from "./internal-bearer";
 
 // Requests refused on their route alone; the database is never consulted.
@@ -212,5 +212,57 @@ describe("evalHostSetupAuth admitting a seeded setup session", () => {
       expect(await auth(request("/session", "POST", { "x-fmat-eval-host": hostId }))).toBeNull();
       expect(await auth(request("/session/session-1", "POST"))).toBeNull();
     }
+  });
+});
+
+describe("evalGroupChatAuth", () => {
+  const untouched = () => {
+    throw new Error("A skipped eval request must not reach the database.");
+  };
+  const caller = { authenticator: "local", principalId: "local", principalType: "user" };
+  const local = async () => caller as never;
+  const groupId = randomUUID();
+  const discussionId = randomUUID();
+  const request = (path: string, method: string, headers: Record<string, string> = {}) =>
+    new Request(`http://127.0.0.1:2000/eve/v1${path}`, { headers, method });
+
+  // Answers the entry's two lookups as the local database would: only the
+  // group_chat discussion of a KakaoTalk group.
+  const db = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+    const text = strings.join("?");
+    if (!values.includes("group_chat")) throw new Error(`Unexpected query: ${text}`);
+    if (text.includes("from app.discussions d") && !text.includes("agent_sessions")) {
+      return Promise.resolve(values.includes(groupId) ? [{ discussion_id: discussionId, generation: 1, group_id: groupId }] : []);
+    }
+    if (text.includes("from app.agent_sessions s")) {
+      return Promise.resolve(values.includes("session-1") ? [{ discussion_id: discussionId, generation: 1, group_id: groupId }] : []);
+    }
+    throw new Error(`Unexpected query: ${text}`);
+  }) as unknown as Database;
+
+  it("skips unless group chat evals are switched on outside Vercel, and a request with a credential", async () => {
+    const create = request("/session", "POST", { "x-fmat-eval-group": groupId });
+    expect(await createEvalGroupChatAuth(untouched as never, {}, local)(create)).toBeNull();
+    expect(await createEvalGroupChatAuth(untouched as never, { FMAT_EVAL_AUDIENCE: "requester" }, local)(create)).toBeNull();
+    expect(await createEvalGroupChatAuth(untouched as never, { FMAT_EVAL_AUDIENCE: "group_chat", VERCEL: "1", VERCEL_ENV: "preview" }, local)(create)).toBeNull();
+    const auth = createEvalGroupChatAuth(untouched as never, { FMAT_EVAL_AUDIENCE: "group_chat" }, local);
+    expect(await auth(request("/session", "POST", { authorization: "Bearer anything", "x-fmat-eval-group": groupId }))).toBeNull();
+    // Outside an eve dev server, localDev admits nothing.
+    expect(await createEvalGroupChatAuth(untouched as never, { FMAT_EVAL_AUDIENCE: "group_chat" })(create)).toBeNull();
+  });
+
+  it("admits the seeded group's conversation as the group's principal, and nothing else", async () => {
+    const auth = createEvalGroupChatAuth(() => ({ db }), { FMAT_EVAL_AUDIENCE: "group_chat" }, local);
+    await expect(auth(request("/session", "POST", { "x-fmat-eval-group": groupId }))).resolves.toMatchObject({
+      allowToolStubs: true,
+      attributes: { audience: "group_chat", discussionId, generation: "1", groupId },
+      principalId: `group:${groupId}`,
+      principalType: "user",
+    });
+    await expect(auth(request("/session/session-1", "POST"))).resolves.toMatchObject({ principalId: `group:${groupId}` });
+    expect(await auth(request("/info", "GET"))).toBe(caller);
+    expect(await auth(request("/session", "POST", { "x-fmat-eval-group": "not-an-id" }))).toBeNull();
+    expect(await auth(request("/session", "POST", { "x-fmat-eval-group": randomUUID() }))).toBeNull();
+    expect(await auth(request("/session/other-session", "POST"))).toBeNull();
   });
 });

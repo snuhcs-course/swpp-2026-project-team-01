@@ -13,7 +13,8 @@ import {
   relaySecrets,
   verifyRelaySignature,
 } from "./kakaotalk";
-import { recordGroupRoom } from "./kakaotalk-groups";
+import { recordGroupRoom, reviveGroupRoom } from "./kakaotalk-groups";
+import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { kakaotalkUserHash } from "./kakaotalk-identities";
 import { messagingAdmitted } from "./messaging";
 import { storeReceipt } from "./photon-receiver";
@@ -40,7 +41,8 @@ import { openToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encry
 // the message's receipt, so its job reads them. A 1:1 message from the Mac relay
 // keeps its sender's KakaoTalk user ID only as a keyed hash, sealed with the
 // receipt, from which the receipt job learns a bound host's linked identity
-// (group-chat-scheduling design 2). void_code voids the pending link
+// (group-chat-scheduling design 2); a group message keeps its sender's the same
+// way, for the room's commands and the start of a room meeting. void_code voids the pending link
 // attempt whose code has that HMAC, with no receipt, link or reply. A failure
 // to store answers 500, so the relay retries. From the receipt on, KakaoTalk
 // shares the Photon receipt pipeline. An event from the relay that
@@ -182,10 +184,17 @@ export async function receiveKakaoTalkWebhook(request: Request, load: () => Rela
       await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: false });
       return relayAnswer(200);
     }
+    // With room meetings on, a member's message well after the account left the
+    // room (/kickout) means it was invited back.
+    if (event.room && roomMeetingsEnabled()) await reviveGroupRoom(deps.db, deps.tokenKey, event.room.roomId, event.message.sentAt);
     if (event.room) await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: true });
+    // A group message's sender is the member's user ID: its keyed hash is
+    // sealed with the receipt too, and is the only thing that makes a member a
+    // room meeting's organizer (group-chat-scheduling design 2).
+    const senderUserId = event.senderUserId ?? (event.message.spaceType === "group" ? event.message.sender : null);
     const message =
-      event.senderUserId && event.message.kakaotalk
-        ? { ...event.message, kakaotalk: { ...event.message.kakaotalk, userHash: kakaotalkUserHash(deps.tokenKey, event.senderUserId) } }
+      senderUserId && event.message.kakaotalk
+        ? { ...event.message, kakaotalk: { ...event.message.kakaotalk, userHash: kakaotalkUserHash(deps.tokenKey, senderUserId) } }
         : event.message;
     const outcome = await storeReceipt(deps, KAKAOTALK_WEBHOOK_ID, message, event.payloadSha256);
     return relayAnswer(outcome === "conflict" ? 409 : 200);

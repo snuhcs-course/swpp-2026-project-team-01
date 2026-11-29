@@ -9,6 +9,7 @@ import { imessageCommands, readImessageStatus } from "../../lib/server/imessage-
 import { outboxSealContext } from "../../lib/server/imessage-outbox";
 import { groupOfRoom } from "../../lib/server/kakaotalk-groups";
 import { kakaotalkUserHash } from "../../lib/server/kakaotalk-identities";
+import { handleRoomMessage } from "../../lib/server/kakaotalk-room-commands";
 import { receiveKakaoTalkClaim, receiveKakaoTalkHeartbeat } from "../../lib/server/kakaotalk-outbox";
 import {
   claimRoomStart,
@@ -22,6 +23,7 @@ import {
   type RoomMeetingDependencies,
 } from "../../lib/server/kakaotalk-room-meetings";
 import { ROOM_READY_JOB } from "../../lib/server/kakaotalk-room-ready";
+import { ROOM_MEETINGS_FLAG } from "../../lib/server/kakaotalk-room-switch";
 import { recordGoogleGrant } from "../../lib/server/provider-grants";
 import { readSetupState } from "../../lib/server/setup";
 import { confirmSettingsCommand } from "../../lib/server/setup-commands";
@@ -45,8 +47,10 @@ import { hostCommandDeps, PRIMARY, prepareReviewableHost, type SeededHost, SETUP
 // signed-in host, under the start's row lock; the claimed identity; the
 // meeting, created through group-scheduling's creation only once its host can
 // take requests, at the claim or by the job after setup confirmation, with its
-// introduction in the room; and the lapse sweep. Nothing starts a room meeting
-// from a call yet (task 3.2), so each test starts one with createClaimableStart.
+// introduction in the room; and the lapse sweep. A claim records no identity:
+// the caller's own '타임래빗 맞아' in the room does (the security review's H1).
+// Each test starts a room meeting with createClaimableStart, with room meetings
+// switched on (KAKAOTALK_ROOM_MEETINGS).
 
 const db = testDatabase();
 const origin = "http://localhost:3000";
@@ -59,8 +63,10 @@ let photon: FakePhoton;
 let setup: ReturnType<typeof setupDependencies>;
 let signInDeps: GoogleSignInDependencies;
 const im = imessageHarness(db, () => photon);
+const switched = process.env[ROOM_MEETINGS_FLAG];
 
 beforeAll(async () => {
+  process.env[ROOM_MEETINGS_FLAG] = "1";
   google = await startFakeGoogle();
   photon = await startFakePhoton();
   setup = setupDependencies(db, google);
@@ -76,6 +82,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (switched === undefined) delete process.env[ROOM_MEETINGS_FLAG];
+  else process.env[ROOM_MEETINGS_FLAG] = switched;
   await db`delete from app.kakaotalk_relay_heartbeats`;
   await google.close();
   await photon.close();
@@ -107,6 +115,14 @@ async function startIn(room: Room, caller: Caller, terms = TERMS, name: string |
   if ("problem" in created) throw new Error(`The start was refused: ${created.problem}`);
   const token = new URL(created.claimUrl).pathname.split("/").at(-1)!;
   return { ...created, token };
+}
+
+// The caller's '타임래빗 맞아' in a room the relay says is no open chat, the
+// fixed command that alone records the claimed identity.
+async function confirmInRoom(room: Room, caller: Caller) {
+  await db`update app.kakaotalk_groups set open_chat = false where id = ${room.groupId}`;
+  const deps = { ...roomDeps, activeRelay: "mac" as const, enabled: true, names: ["타임래빗"] };
+  return db.begin((tx) => handleRoomMessage(tx, deps, { receiptId: randomUUID(), roomId: room.roomId, text: "타임래빗 맞아", userHash: caller.hash }));
 }
 
 async function startRow(startId: string) {
@@ -251,13 +267,15 @@ describe("claiming a room start (task 2.4)", () => {
     const hostAccountId = await accountOf(user.userId);
     expect(hostAccountId).not.toBeNull();
     expect(await startRow(start.startId)).toMatchObject({ claim_sealed: false, group_meeting_id: null, host_account_id: hostAccountId });
-    expect(await identityOf(caller)).toEqual({ host_account_id: hostAccountId, kind: "claimed" });
-    // Nothing to answer yet: no meeting, and the room hears who claimed it, with no link.
+    // The claim alone records no identity.
+    expect(await identityOf(caller)).toBeNull();
+    // Nothing to answer yet: no meeting, and the room hears which Google account claimed it, with no link.
     expect(await meetingsOf(hostAccountId!)).toEqual([]);
     const [claimed, ...more] = await roomLines(room);
     expect(more).toEqual([]);
-    expect(claimed!.text).toContain("김주최님이 주최자가 됐어요");
-    expect(claimed!.text).toContain("김민수님, 본인이 아니면 '타임래빗 취소'를 보내 주세요.");
+    expect(claimed!.text).toBe(
+      "주최자가 정해졌어요(구글 계정 이름: 김주최). 준비가 끝나면 모두가 답할 링크를 올릴게요. 김민수님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를, 아니면 '타임래빗 취소'를 보내 주세요.",
+    );
     expect(claimed!.text).not.toContain("/g/");
     // The claimer reopening the link sees that the meeting waits for its setup.
     expect(await readClaimPage(start.token, signedIn.cookie, routeDeps)).toEqual({ state: "waiting", terms: expect.objectContaining({ purpose: "스터디 모임" }) });
@@ -281,6 +299,9 @@ describe("claiming a room start (task 2.4)", () => {
     const view = await readClaimPage(start.token, signedIn.cookie, routeDeps);
     expect(view).toMatchObject({ meetingState: "collecting", purpose: "스터디 모임", state: "meeting" });
     expect(introduction).toContain((view as { link: string }).link);
+    // The caller's own 맞아 in the room records the claimed identity.
+    expect(await confirmInRoom(room, caller)).toBe("command");
+    expect(await identityOf(caller)).toEqual({ host_account_id: hostAccountId, kind: "claimed" });
   });
 
   it("gives a signed-in host who can take requests the meeting at once, in one post, for one tap", async () => {
@@ -303,7 +324,10 @@ describe("claiming a room start (task 2.4)", () => {
     expect(meeting).toMatchObject({ organizer_hash: caller.hash, state: "collecting" });
     const lines = await roomLines(room);
     expect(lines).toHaveLength(1);
-    expect(lines[0]!.text).toMatch(/^박준비님이 주최자가 됐어요. 김민수님, 본인이 아니면 '타임래빗 취소'를 보내 주세요. 안녕하세요, 타임래빗/);
+    expect(lines[0]!.text).toMatch(
+      /^주최자가 정해졌어요\(구글 계정 이름: 박준비\)\. 김민수님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를, 아니면 '타임래빗 취소'를 보내 주세요\. 안녕하세요, 타임래빗/,
+    );
+    expect(await identityOf(caller)).toBeNull();
     expect(lines[0]!.text).toContain(`${origin}/g/`);
     // No lapse is scheduled for a start that became its meeting.
     expect(await lapseJob(start.startId, "claimed")).toBeNull();
@@ -360,7 +384,7 @@ describe("claiming a room start (task 2.4)", () => {
     const signedIn = await signInFromClaim(start.token, user.userId, { headers: { referer: `${origin}/g/claim/${start.token}` } });
     expect(signedIn.location).toBe(`${origin}/g/claim/${start.token}`);
     expect(await startRow(start.startId)).toMatchObject({ host_account_id: await accountOf(user.userId) });
-    expect((await roomLines(room))[0]!.text).toContain("이름이 없는 구글 계정이 주최자가 됐어요");
+    expect((await roomLines(room))[0]!.text).toMatch(/^주최자가 정해졌어요\(이름이 없는 구글 계정\)\. /);
   });
 
   it("lets one of two claims at once win", async () => {
@@ -380,7 +404,7 @@ describe("claiming a room start (task 2.4)", () => {
     expect(a).toEqual({ created: false, outcome: "claimed" });
     expect(b).toEqual({ outcome: "closed" });
     expect(await startRow(start.startId)).toMatchObject({ host_account_id: first.hostAccountId });
-    expect(await identityOf(caller)).toEqual({ host_account_id: first.hostAccountId, kind: "claimed" });
+    expect(await identityOf(caller)).toBeNull();
     expect(await roomLines(room)).toHaveLength(1);
     // The loser is told the link is no longer open, and names no one.
     expect(await readClaimPage(start.token, second.cookie, routeDeps)).toEqual({ state: "closed" });
@@ -440,29 +464,40 @@ describe("claiming a room start (task 2.4)", () => {
     expect(await roomLines(room)).toEqual([]);
   });
 
-  it("keeps a caller's user ID with the account that claimed it first, and replaces an account's earlier claimed one", async () => {
+  it("keeps a caller's user ID with the account first confirmed in the room, and replaces an account's earlier claimed one", async () => {
     const caller = newCaller();
-    const firstStart = await startIn(await newRoom(), caller);
-    const secondStart = await startIn(await newRoom(), caller);
+    const [firstRoom, secondRoom] = [await newRoom(), await newRoom()];
+    const firstStart = await startIn(firstRoom, caller);
+    const secondStart = await startIn(secondRoom, caller);
     const first = await signInHost(db);
     const second = await signInHost(db);
-    // The second account already holds another caller's claimed identity.
+    // The second account already holds another caller's claimed identity, confirmed in its room.
     const earlier = newCaller();
-    expect(await claimRoomStart(roomDeps, (await startIn(await newRoom(), earlier)).token, second.hostAccountId)).toMatchObject({ outcome: "claimed" });
+    const earlierRoom = await newRoom();
+    expect(await claimRoomStart(roomDeps, (await startIn(earlierRoom, earlier)).token, second.hostAccountId)).toMatchObject({ outcome: "claimed" });
+    expect(await identityOf(earlier)).toBeNull();
+    expect(await confirmInRoom(earlierRoom, earlier)).toBe("command");
     expect(await identityOf(earlier)).toEqual({ host_account_id: second.hostAccountId, kind: "claimed" });
 
     expect(await claimRoomStart(roomDeps, firstStart.token, first.hostAccountId)).toMatchObject({ outcome: "claimed" });
     expect(await claimRoomStart(roomDeps, secondStart.token, second.hostAccountId)).toMatchObject({ outcome: "claimed" });
-    // The second claim still makes its claimer the host, but the mapping stays with the first.
+    expect(await confirmInRoom(firstRoom, caller)).toBe("command");
+    expect(await confirmInRoom(secondRoom, caller)).toBe("command");
+    // The second claim still makes its claimer the host, but the mapping stays with the first confirmed.
     expect(await startRow(secondStart.startId)).toMatchObject({ host_account_id: second.hostAccountId });
     expect(await identityOf(caller)).toEqual({ host_account_id: first.hostAccountId, kind: "claimed" });
     expect(await identityOf(earlier)).toEqual({ host_account_id: second.hostAccountId, kind: "claimed" });
+    expect((await roomLines(secondRoom)).at(-1)!.text).toBe("확인했어요.");
 
-    // A claim of an unmapped caller replaces the account's earlier claimed identity.
+    // Confirming a claim of an unmapped caller replaces the account's earlier claimed identity.
     const next = newCaller();
-    expect(await claimRoomStart(roomDeps, (await startIn(await newRoom(), next)).token, second.hostAccountId)).toMatchObject({ outcome: "claimed" });
+    const nextRoom = await newRoom();
+    expect(await claimRoomStart(roomDeps, (await startIn(nextRoom, next)).token, second.hostAccountId)).toMatchObject({ outcome: "claimed" });
+    expect(await identityOf(earlier)).toEqual({ host_account_id: second.hostAccountId, kind: "claimed" });
+    expect(await confirmInRoom(nextRoom, next)).toBe("command");
     expect(await identityOf(next)).toEqual({ host_account_id: second.hostAccountId, kind: "claimed" });
     expect(await identityOf(earlier)).toBeNull();
+    expect((await roomLines(nextRoom)).at(-1)!.text).toBe("확인했어요. 다음부터 이 방이나 다른 방에서 부르면 링크 없이 이 주최자 계정으로 모임을 열어요.");
   });
 });
 
@@ -493,6 +528,7 @@ describe("claim fixes from the security review", () => {
 
     expect(await claimRoomStart(roomDeps, start.token, host.hostAccountId)).toEqual({ created: false, outcome: "claimed" });
     expect(await startRow(start.startId)).toMatchObject({ host_account_id: host.hostAccountId });
+    expect(await confirmInRoom(room, caller)).toBe("command");
     expect(await identityOf(caller)).toBeNull();
     expect(await identityOf(own)).toMatchObject({ host_account_id: host.hostAccountId, kind: "linked" });
   });
@@ -565,12 +601,12 @@ describe("the lapse sweep (task 2.4)", () => {
     expect(await startRow(start.startId)).toBeNull();
     expect(await meetingsOf(host.hostAccountId)).toEqual([]);
     expect((await roomLines(room)).map((line) => line.text)).toEqual([
-      expect.stringContaining("주최자가 됐어요"),
+      expect.stringContaining("주최자가 정해졌어요"),
       "'스터디 모임' 모임은 주최자 준비가 끝나지 않아 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.",
     ]);
     expect(await readClaimPage(start.token, host.cookie, routeDeps)).toEqual({ state: "closed" });
-    // The claimed identity outlives the start: the caller's next call is recognized.
-    expect(await identityOf(caller)).toEqual({ host_account_id: host.hostAccountId, kind: "claimed" });
+    // The caller never confirmed it in the room, so nothing was kept.
+    expect(await identityOf(caller)).toBeNull();
   });
 });
 

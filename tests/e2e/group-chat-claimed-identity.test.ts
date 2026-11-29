@@ -1,6 +1,7 @@
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { groupOfRoom } from "../../lib/server/kakaotalk-groups";
 import { kakaotalkUserHash } from "../../lib/server/kakaotalk-identities";
+import { handleRoomMessage } from "../../lib/server/kakaotalk-room-commands";
 import { claimRoomStart, createClaimableStart } from "../../lib/server/kakaotalk-room-meetings";
 import { parseTokenKey } from "../../lib/server/token-encryption";
 import { MONDAY } from "../integration/support/scheduling";
@@ -9,9 +10,9 @@ import { expect, signedInHost, test } from "./support/session";
 import { E2E_TOKEN_ENCRYPTION_KEY } from "./support/token-key";
 
 // The KakaoTalk member a claim tied to the host's account, in Connected apps (group-chat-scheduling task 2.6,
-// design 3a), against the real web service and the local stack. Nothing starts a room meeting from a call yet
-// (task 3.2), so the test makes the start and its claim the way the claim page does, sealed under the web
-// service's key. The host sees the member by the name the claim page showed, asks to remove them, keeps them
+// design 3a), against the real web service and the local stack. The test makes the start and its claim the
+// way the claim page does, sealed under the web service's key, and the member's '타임래빗 맞아' in the room
+// the way the receipt job handles it, which alone records the identity. The host sees the member by the name the claim page showed, asks to remove them, keeps them
 // once, then removes them; the start stays as it was.
 
 const tokenKey = parseTokenKey(E2E_TOKEN_ENCRYPTION_KEY);
@@ -33,7 +34,8 @@ test.afterEach(async ({ db }) => {
 test("a host removes the KakaoTalk member a claim tied to their account, in Connected apps", async ({ context, db, page, baseURL }, testInfo) => {
   const host = await signedInHost(db, context, baseURL!);
   // Each worker's own room and caller.
-  const room = await groupOfRoom(db, tokenKey, `${Date.now()}${randomInt(1_000_000).toString().padStart(6, "0")}`);
+  const roomId = `${Date.now()}${randomInt(1_000_000).toString().padStart(6, "0")}`;
+  const room = await groupOfRoom(db, tokenKey, roomId);
   const caller = kakaotalkUserHash(tokenKey, String(500_000_000_000 + randomInt(1_000_000_000)));
   const created = await db.begin((tx) =>
     createClaimableStart(tx, { origin: baseURL!, tokenKey }, {
@@ -46,8 +48,16 @@ test("a host removes the KakaoTalk member a claim tied to their account, in Conn
   if ("problem" in created) throw new Error(`The start was refused: ${created.problem}`);
   made.push(created.startId);
   const token = new URL(created.claimUrl).pathname.split("/").at(-1)!;
-  expect(await claimRoomStart({ db, origin: baseURL!, tokenKey, tokenKeys: [tokenKey] }, token, host.hostAccountId)).toMatchObject({ outcome: "claimed" });
+  const deps = { db, origin: baseURL!, tokenKey, tokenKeys: [tokenKey] };
+  expect(await claimRoomStart(deps, token, host.hostAccountId)).toMatchObject({ outcome: "claimed" });
   const identity = async () => (await db`select 1 from app.kakaotalk_identities where user_hash = ${caller} and kind = 'claimed'`).length;
+  expect(await identity()).toBe(0);
+  await db`update app.kakaotalk_groups set open_chat = false where id = ${room!.id}`;
+  const confirmed = await db.begin((tx) =>
+    handleRoomMessage(tx, { ...deps, activeRelay: "mac", enabled: true, names: ["타임래빗"] }, { receiptId: randomUUID(), roomId, text: "타임래빗 맞아", userHash: caller }),
+  );
+  expect(confirmed).toBe("command");
+  expect(await identity()).toBe(1);
   const start = async () => db`select host_account_id, claimed_at, expires_at from app.kakaotalk_room_meetings where id = ${created.startId}`;
   const before = await start();
   await page.goto("/app");

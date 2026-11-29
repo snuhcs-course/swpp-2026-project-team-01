@@ -23,9 +23,11 @@ import { openToken, sealToken, type TokenKey } from "./token-encryption";
 // KakaoTalk group chats (kakaotalk-group-conversations). The Mac relay
 // forwards every member's text from every group the product's account is in.
 // Each group is its own principal (kakaotalk_group) with one group_chat
-// discussion, owned by no host, whose sessions get no tools (design 2).
+// discussion, owned by no host, whose sessions get only the room meeting
+// tools of group-chat-scheduling (agent/tools/group-chat.ts; design 2).
 //   - A message that does not call the assistant is kept, sealed, as context
-//     for 24 hours, and runs no model (design 3).
+//     for 24 hours, and runs no model (design 3). A call keeps its own facts
+//     the same way while its turn runs, never as context (keepCall).
 //   - A message that calls it (starts with "@", or names the account or the
 //     assistant, KAKAOTALK_GROUP_NAMES) becomes one input: the context since the
 //     last call, then the calling message, each line with its sender's name. The
@@ -161,7 +163,8 @@ async function keepContext(tx: Transaction, tokenKey: TokenKey, groupId: string,
 // The kept context of a group, oldest first, with the IDs of its rows. It is
 // not removed here: the call's input removes exactly these rows in the
 // transaction that records it, so a deferred or failed call loses nothing and a
-// recorded one never sends them twice.
+// recorded one never sends them twice. A call's own facts (CALL_MARK) are
+// never context.
 async function readContext(tx: Transaction, keys: readonly TokenKey[], groupId: string) {
   const rows = await tx<{ id: string; text_ciphertext: string; sealed_key_id: string }[]>`
     select id, text_ciphertext, sealed_key_id from app.kakaotalk_group_messages
@@ -171,12 +174,62 @@ async function readContext(tx: Transaction, keys: readonly TokenKey[], groupId: 
   const lines: { readonly id: string; readonly line: string }[] = [];
   for (const row of rows) {
     try {
-      lines.push({ id: row.id, line: openToken(keys, { ciphertext: row.text_ciphertext, keyId: row.sealed_key_id }, groupMessageContext(row.id)) });
+      const line = openToken(keys, { ciphertext: row.text_ciphertext, keyId: row.sealed_key_id }, groupMessageContext(row.id));
+      if (!line.startsWith(CALL_MARK)) lines.push({ id: row.id, line });
     } catch {
       // A line that no longer opens is dropped.
     }
   }
   return lines;
+}
+
+// A call's own facts while its turn runs (group-chat-scheduling design 3):
+// the calling message's text, its sender's KakaoTalk name and the keyed hash
+// of the relay event's senderUserId, and the room's title. The group
+// conversation's start_group_meeting reads the calling message alone, and its
+// sender, from here, never from the model. They are kept sealed beside the
+// group's context, keyed by the call's receipt, starting with a mark no
+// context line can start with (a context line starts with its sender's name,
+// which holds no control character), and go when the turn's reply is sent, or
+// with the group's context after 24 hours.
+const CALL_MARK = "\u0001call:";
+
+export type GroupCall = {
+  readonly userHash: string;
+  readonly name: string | null;
+  readonly text: string;
+  readonly roomName: string | null;
+};
+
+async function keepCall(db: Queryable, tokenKey: TokenKey, groupId: string, receiptId: string, call: GroupCall) {
+  const id = randomUUID();
+  await db`
+    insert into app.kakaotalk_group_messages (id, group_id, receipt_id, text_ciphertext, sealed_key_id)
+    values (${id}, ${groupId}, ${receiptId}, ${sealToken(tokenKey, `${CALL_MARK}${JSON.stringify(call)}`, groupMessageContext(id)).ciphertext}, ${tokenKey.id})
+    on conflict (receipt_id) do nothing
+  `;
+}
+
+// The facts of the call a receipt holds, or null for anything else.
+export async function readGroupCall(db: Queryable, keys: readonly TokenKey[], groupId: string, receiptId: string): Promise<GroupCall | null> {
+  const [row] = await db<{ id: string; text_ciphertext: string; sealed_key_id: string }[]>`
+    select id, text_ciphertext, sealed_key_id from app.kakaotalk_group_messages where group_id = ${groupId} and receipt_id = ${receiptId}
+  `;
+  if (!row) return null;
+  try {
+    const sealed = openToken(keys, { ciphertext: row.text_ciphertext, keyId: row.sealed_key_id }, groupMessageContext(row.id));
+    if (!sealed.startsWith(CALL_MARK)) return null;
+    const call = JSON.parse(sealed.slice(CALL_MARK.length)) as Partial<GroupCall>;
+    if (typeof call.userHash !== "string" || !/^[0-9a-f]{64}$/.test(call.userHash) || typeof call.text !== "string") return null;
+    return { name: typeof call.name === "string" ? call.name : null, roomName: typeof call.roomName === "string" ? call.roomName : null, text: call.text, userHash: call.userHash };
+  } catch {
+    return null;
+  }
+}
+
+// The call's facts go once its turn is over.
+export async function releaseGroupCall(db: Queryable, receiptId: string) {
+  await db`delete from app.kakaotalk_group_messages where receipt_id = ${receiptId}`;
 }
 
 // The model input of one call: the context, then the calling message.
@@ -307,6 +360,8 @@ export type GroupMessage = {
   readonly receiptId: string;
   readonly roomId: string;
   readonly roomName: string | null;
+  // The keyed hash of the relay event's senderUserId (kakaotalkUserHash).
+  readonly senderHash?: string | null;
   readonly senderName: string | null;
   readonly text: string;
   readonly sentAt: Date | null;
@@ -317,6 +372,9 @@ export type GroupDependencies = {
   readonly tokenKey: TokenKey;
   readonly tokenKeys: readonly TokenKey[];
   readonly settings?: GroupSettings;
+  // Whether room meetings are on (KAKAOTALK_ROOM_MEETINGS): only then is a
+  // call's own facts kept for the room meeting tools.
+  readonly roomMeetings?: boolean;
 };
 
 export class GroupAdmissionDeferred extends Error {
@@ -367,6 +425,16 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
       text = groupInput(message.roomName, context.slice(context.length - sent).map((entry) => entry.line), line);
     }
     if (getChatMessageLengthError(text)) return "ignored";
+    // The call's own facts are committed before its turn can start, so the
+    // turn's tools find them.
+    if (deps.roomMeetings && message.senderHash) {
+      await keepCall(deps.conversation.db, deps.tokenKey, group.id, message.receiptId, {
+        name: message.senderName,
+        roomName: message.roomName,
+        text: message.text,
+        userHash: message.senderHash,
+      });
+    }
     try {
       inputId = await acceptGroupMessage(deps.conversation, group.id, {
         clientInputId: message.receiptId,
@@ -374,6 +442,7 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
         message: text,
       });
     } catch (error) {
+      await releaseGroupCall(deps.conversation.db, message.receiptId);
       if (error instanceof AdmissionLimitError) throw new GroupAdmissionDeferred();
       if (error instanceof ConversationInputError) return "ignored";
       throw error;
@@ -392,6 +461,24 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
   return "forwarded";
 }
 
+// A member's message from a room the account left, posted more than a minute
+// after it left: the account cannot read a room it is not in, so it was
+// invited back, and the group is answered again (its rows from before the
+// leave were suppressed when the leave was accepted). A message from before the
+// leave, delivered late, changes nothing; the minute covers the seconds by
+// which KakaoTalk's clock and the database's may differ.
+export const REVIVE_AFTER_MINUTES = 1;
+
+export async function reviveGroupRoom(db: Queryable, tokenKey: TokenKey, roomId: string, postedAt: Date | null) {
+  if (!postedAt) return false;
+  const revived = await db`
+    update app.kakaotalk_groups set left_at = null
+    where room_hash = ${channelHash(tokenKey, "kakaotalk", "space", roomId)} and left_at is not null
+      and left_at + make_interval(mins => ${REVIVE_AFTER_MINUTES}) < ${postedAt}
+  `;
+  return revived.count > 0;
+}
+
 // Marks a group left, so nothing more is recorded or answered there, and drops its context.
 export async function markGroupLeft(db: Queryable, tokenKey: TokenKey, roomId: string) {
   const roomHash = channelHash(tokenKey, "kakaotalk", "space", roomId);
@@ -403,7 +490,7 @@ export async function markGroupLeft(db: Queryable, tokenKey: TokenKey, roomId: s
 }
 
 // Whether an eve session is a KakaoTalk group chat's (design 2); such a session
-// gets the group instructions and no tools.
+// gets the group instructions and only the room meeting tools.
 export function isGroupChatSession(principal: SessionPrincipal | null | undefined) {
   return principal?.principalType === "user" && principal.attributes.audience === "group_chat" && principal.principalId.startsWith("group:");
 }

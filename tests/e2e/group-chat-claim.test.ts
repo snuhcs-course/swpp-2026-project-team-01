@@ -19,7 +19,7 @@ import { E2E_TOKEN_ENCRYPTION_KEY } from "./support/token-key";
 
 const tokenKey = parseTokenKey(E2E_TOKEN_ENCRYPTION_KEY);
 // What a claim gives the caller, said before either way of claiming (design 3a, "What a claim records").
-const STANDING = "주최하면 앞으로 김민수님이 카카오톡 방에서 타임래빗을 부를 때마다 주최한 계정으로 모임이 열려요.";
+const STANDING = "주최해도 이 모임 하나만 이 계정으로 열려요. 김민수님이 방에서 ‘타임래빗 맞아’를 보내 확인하면, 그다음부터 김민수님이 카카오톡 방에서 타임래빗을 부를 때마다 이 계정으로 모임이 열려요.";
 
 function addDays(date: string, days: number) {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -89,7 +89,9 @@ test("a new person claims a room's meeting by continuing with Google, then goes 
 
   const [account] = await db<{ host_account_id: string }[]>`select host_account_id from app.google_identities where auth_user_id = ${user.userId}`;
   expect(await startOf(db, start.startId)).toEqual({ group_meeting_id: null, host_account_id: account!.host_account_id });
-  expect(await roomLines(db, start.roomHash)).toEqual([expect.stringMatching(/^김주최님이 주최자가 됐어요. 준비가 끝나면 모두가 답할 링크를 올릴게요. 김민수님,/)]);
+  expect(await roomLines(db, start.roomHash)).toEqual([
+    expect.stringMatching(/^주최자가 정해졌어요\(구글 계정 이름: 김주최\)\. 준비가 끝나면 모두가 답할 링크를 올릴게요\. 김민수님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를/),
+  ]);
 
   // The new host goes on to the ordinary setup on /app.
   await page.getByRole("link", { name: "설정 계속하기" }).click();
@@ -117,7 +119,7 @@ test("a signed-in host taps once, the meeting opens, and the spent link names no
   expect(await startOf(db, start.startId)).toMatchObject({ host_account_id: host.hostAccountId, group_meeting_id: expect.any(String) });
   const lines = await roomLines(db, start.roomHash);
   expect(lines).toHaveLength(1);
-  expect(lines[0]).toContain("박준비님이 주최자가 됐어요.");
+  expect(lines[0]).toContain("주최자가 정해졌어요(구글 계정 이름: 박준비).");
   expect(lines[0]).toContain(shared!);
 
   const stranger = await browser.newContext();

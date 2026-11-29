@@ -10,6 +10,9 @@ import { clearServiceWindow, testDatabase } from "./support/database";
 import { readEvents, waitForTurn } from "./support/eve-calls";
 import { buildEve, type EveServer, eveEnvironment, startEve } from "./support/eve-server";
 import { type FakeOpenAI, startFakeOpenAI } from "./support/fake-openai";
+import { insertGroupMeeting } from "../../lib/server/group-meetings";
+import { acceptGroupMessage, groupOfRoom } from "../../lib/server/kakaotalk-groups";
+import { testTokenKey } from "./support/requests";
 
 // The application message route and session index (task 4.4), against a real
 // `eve dev` agent service whose model is a local Responses API stand-in.
@@ -23,7 +26,9 @@ let post: ReturnType<typeof createMessageHandler>;
 beforeAll(async () => {
   fake = await startFakeOpenAI();
   await clearServiceWindow(db);
-  server = await startEve("dev", { modelBaseURL: fake.baseURL });
+  // Room meetings on (kakaotalk-room-switch.ts), for the group conversation's tools below; the
+  // KakaoTalk eve route suite runs the runtime with them off.
+  server = await startEve("dev", { env: { KAKAOTALK_ROOM_MEETINGS: "1" }, modelBaseURL: fake.baseURL });
   deps = { appOrigin: "http://localhost:3000", auth: localAuthConfig(), db, runtime: eveRuntime(server.url), signingKey: server.signingKey };
   post = createMessageHandler(() => deps);
 }, 300_000);
@@ -547,8 +552,11 @@ describe("message route and session index", () => {
     // resolves for its own audience only (the memory scope is null outside a
     // linked account turn).
     expect(manifest.config).toMatchObject({ defaultTools: false, tool: false });
+    // tools/group-chat.ts resolves only for a KakaoTalk group's conversation
+    // (group-chat-scheduling design 7), as the last case below shows.
     expect((manifest.dynamicTools as { sourceId: string }[]).map((tool) => tool.sourceId).sort()).toEqual([
       "eve:memory-wrapper:tools/account.ts:from:memory/account.ts",
+      "tools/group-chat.ts",
       "tools/group.ts",
       "tools/intake.ts",
       "tools/request.ts",
@@ -591,4 +599,42 @@ describe("agent model in the runtime", () => {
     expect(await reservationsFor(second.inputId)).toHaveLength(during.length);
     expect((await reservationsFor(first.inputId)).length).toBeGreaterThanOrEqual(1);
   });
+});
+
+// A KakaoTalk group's conversation in the runtime (group-chat-scheduling
+// design 7, task 3.2): the model is offered only the room meeting's tools,
+// start_group_meeting in any group, and group_meeting_status and
+// group_meeting_link once the room has a live binding, resolved again at the
+// next turn.
+describe("a KakaoTalk group's conversation in the runtime", () => {
+  const conversation = () => ({ admission: { serviceKey: `test:${randomUUID()}` }, db, runtime: eveRuntime(server.url), signingKey: server.signingKey });
+
+  async function toolsOf(marker: string) {
+    await waitFor(async () => fake.requests.some((request) => JSON.stringify(request.input ?? "").includes(marker)));
+    const request = fake.requests.find((entry) => JSON.stringify(entry.input ?? "").includes(marker));
+    expect(request).toBeDefined();
+    // eve's own tools (eve__*) and `eve dev`'s self-modification tool are not the agent's.
+    return ((request!.tools ?? []) as { name?: string }[])
+      .map((tool) => tool.name ?? "")
+      .filter((name) => name && !name.startsWith("eve__") && !name.startsWith("self-modification__"))
+      .sort();
+  }
+
+  it("offers start_group_meeting, and the status and link tools only while the room is bound", async () => {
+    const group = (await groupOfRoom(db, testTokenKey, String(Date.now() * 1000 + 17)))!;
+    const first = `call-${randomUUID()}`;
+    const inputId = await acceptGroupMessage(conversation(), group.id, { clientInputId: randomUUID(), message: `[KakaoTalk group] 스터디방\nMessage to you:\n김민수: 타임래빗 ${first}` });
+    expect(await toolsOf(first)).toEqual(["start_group_meeting"]);
+    await waitFor(async () => (await inputState(inputId)) === "completed");
+    expect(await inputState(inputId)).toBe("completed");
+
+    const [host] = await db<{ id: string }[]>`insert into app.host_accounts default values returning id`;
+    const meeting = await db.begin((tx) =>
+      insertGroupMeeting(tx, { hostAccountId: host!.id, language: "ko", terms: { durationMinutes: 60, participants: 3, purpose: "스터디", rangeEnd: "2027-01-08", rangeStart: "2027-01-04" }, timezone: "Asia/Seoul", tokenKey: testTokenKey }),
+    );
+    await db`insert into app.kakaotalk_room_meetings (group_id, group_meeting_id, bound_at) values (${group.id}, ${meeting.id}, now())`;
+    const second = `call-${randomUUID()}`;
+    await acceptGroupMessage(conversation(), group.id, { clientInputId: randomUUID(), message: `[KakaoTalk group] 스터디방\nMessage to you:\n김민수: 타임래빗 ${second}` });
+    expect(await toolsOf(second)).toEqual(["group_meeting_link", "group_meeting_status", "start_group_meeting"]);
+  }, 120_000);
 });

@@ -472,8 +472,8 @@ export type ReportOutcome = "accepted" | "failed" | "uncertain" | "not_started";
 // the operator snapshot lists, and logged as an error.
 export async function reportKakaoTalkResult(db: Database, id: string, token: string, outcome: ReportOutcome, reason?: "wrong_room") {
   return db.begin(async (tx) => {
-    const [row] = await tx<{ state: string; kind: OutboxKind; lease_token_hash: string | null; live: boolean; claim_attempts: number }[]>`
-      select state, kind, lease_token_hash, lease_expires_at > now() as live, claim_attempts
+    const [row] = await tx<{ state: string; kind: OutboxKind; lease_token_hash: string | null; live: boolean; claim_attempts: number; recipient_hash: string }[]>`
+      select state, kind, lease_token_hash, lease_expires_at > now() as live, claim_attempts, recipient_hash
       from app.imessage_outbox where id = ${id} and channel = 'kakaotalk'
       for update
     `;
@@ -521,6 +521,10 @@ export async function reportKakaoTalkResult(db: Database, id: string, token: str
           recipient_ciphertext = null, text_ciphertext = null, completed_at = now(), updated_at = now()
       where id = any(${batch}::uuid[])
     `;
+    // The account left the group (group-chat-scheduling design 9): what still
+    // waits for that room goes, so nothing stale is sent if it is invited back,
+    // and the group is marked left, its context with it.
+    if (row.kind === "leave_room" && state === "accepted") await leftRoom(tx, row.recipient_hash);
     return { accepted: true as const, state };
   });
 }
@@ -615,6 +619,21 @@ export async function receiveKakaoTalkHeartbeat(request: Request, load: () => Re
   return relayAnswer(200, cause ? { cause, status: "down" } : { status: "up" });
 }
 
+// After an accepted leave: the room's other open rows are suppressed with
+// their sealed values cleared, and the group is marked left.
+async function leftRoom(tx: Transaction, roomHash: string) {
+  await tx`
+    update app.imessage_outbox
+    set state = 'suppressed', failure_category = 'room_left', recipient_ciphertext = null, text_ciphertext = null,
+        completed_at = now(), updated_at = now()
+    where channel = 'kakaotalk' and recipient_hash = ${roomHash} and state in ('waiting', 'queued')
+  `;
+  const [group] = await tx<{ id: string }[]>`
+    update app.kakaotalk_groups set left_at = coalesce(left_at, now()) where room_hash = ${roomHash} returning id
+  `;
+  if (group) await tx`delete from app.kakaotalk_group_messages where group_id = ${group.id}`;
+}
+
 // A leave row's sealed text: a marker, never sent (a sealed empty string does not open).
 const LEAVE_MARKER = "leave_room";
 
@@ -622,16 +641,26 @@ const LEAVE_MARKER = "leave_room";
 // (host-kakaotalk-mac-relay design 7). It carries no message text; the group change
 // creates it for /kickout. The row is queued at once, with no send job, and the
 // claim decides whether it goes out. A repeated dedupe key records nothing new.
-export async function queueKakaoTalkLeave(db: Database | Transaction, tokenKey: TokenKey, roomId: string, dedupeKey: string) {
+// after names a row of the same room recorded in the same transaction that
+// must go first, such as the goodbye: rows of one transaction share their
+// creation time, and the claim orders a room's rows by it.
+export async function queueKakaoTalkLeave(
+  db: Database | Transaction,
+  tokenKey: TokenKey,
+  roomId: string,
+  dedupeKey: string,
+  options: { readonly after?: string | null } = {},
+) {
   if (!/^\d{1,40}$/.test(roomId)) throw new Error("A KakaoTalk room ID is a decimal number.");
   const [created] = await db<{ id: string }[]>`select gen_random_uuid() as id`;
   const id = created!.id;
   const context = outboxSealContext(id);
   const [row] = await db<{ id: string }[]>`
-    insert into app.imessage_outbox (id, channel, kind, dedupe_key, recipient_hash, recipient_ciphertext, text_ciphertext, sealed_key_id)
+    insert into app.imessage_outbox (id, channel, kind, dedupe_key, recipient_hash, recipient_ciphertext, text_ciphertext, sealed_key_id, created_at)
     values (${id}, 'kakaotalk', 'leave_room', ${dedupeKey}, ${channelHash(tokenKey, "kakaotalk", "space", roomId)},
             ${sealToken(tokenKey, JSON.stringify({ address: roomId, spaceId: roomId }), context).ciphertext},
-            ${sealToken(tokenKey, LEAVE_MARKER, context).ciphertext}, ${tokenKey.id})
+            ${sealToken(tokenKey, LEAVE_MARKER, context).ciphertext}, ${tokenKey.id},
+            coalesce((select created_at + interval '1 millisecond' from app.imessage_outbox where id = ${options.after ?? null}::uuid), now()))
     on conflict (kind, dedupe_key) do nothing
     returning id
   `;

@@ -19,6 +19,7 @@ import {
   roomBound,
   seatedCount,
 } from "./group-meetings";
+import { roomMemberFinished } from "./kakaotalk-room-progress";
 import { fingerprintOf, groupRange, type GroupReviewDependencies, type ListedTime, listTimes, readParticipant } from "./group-participants";
 import { captureServerEvent } from "./product-analytics";
 import { admitCreation, insertDraftRequest, NETWORK_CREATION_LIMITS, openRequestBookingId } from "./request-start";
@@ -301,6 +302,8 @@ export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinit
         await replaceStated(tx, participant.request_id, painted);
 
         const closed = first && (await seatedCount(tx, group.id)) >= group.participant_limit ? await closeGroup(tx, group.id) : false;
+        // The room hears how many are done, or that everyone answered (D16).
+        if (first && !closed) await roomMemberFinished(tx, group.id);
         const now = closed ? await readGroup(tx, group.id) : group;
         return { closed, done: true as const, progress: await roomProgress(tx, now ?? group) };
       });
@@ -518,6 +521,7 @@ export async function savePaintedAnswer(
       update app.group_participants set answered_at = now(), done_at = now(), updated_at = now() where request_id = ${requestId}
     `;
     await replaceStated(tx, requestId, unavailable);
+    await roomMemberFinished(tx, group.id);
     return { answerId: requestId, created: true, progress: await roomProgress(tx, group), token };
   });
 }
