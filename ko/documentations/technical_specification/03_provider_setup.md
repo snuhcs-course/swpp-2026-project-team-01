@@ -306,7 +306,7 @@ Telegram은 2026-11-04에 [`host-telegram-channel` 변경](../../openspec/change
 
 ## KakaoTalk 릴레이
 
-KakaoTalk은 팀원 승인을 기다리는 [`host-kakaotalk-channel` 변경](../../openspec/changes/host-kakaotalk-channel/proposal.md#decisions)에서 제안된 호스트 KakaoTalk 채널의 전송 수단입니다. KakaoTalk은 개인 계정용 API가 없으므로, 팀이 보유한 Android 폰이 [`apps/kakaotalk-relay/`](../../apps/kakaotalk-relay/README.md)의 릴레이 앱을 실행합니다. 릴레이는 KakaoTalk 알림을 읽어 각 1:1 메시지를 에이전트 서비스로 전달하고, 서비스에서 보낼 메시지를 가져옵니다(D1).
+KakaoTalk은 [`host-kakaotalk-channel` 변경](../../openspec/changes/host-kakaotalk-channel/proposal.md#decisions)에서 제안된 호스트 KakaoTalk 채널의 전송 수단입니다. 해당 풀 리퀘스트 #501은 2026-11-26에 머지되었고 프로덕션에는 이 채널이 설정되어 있으며, 결정 사항에 대한 팀원 리뷰는 아직 남아 있습니다. KakaoTalk은 개인 계정용 API가 없으므로, 팀이 보유한 Android 폰이 [`apps/kakaotalk-relay/`](../../apps/kakaotalk-relay/README.md)의 릴레이 앱을 실행합니다. 릴레이는 KakaoTalk 알림을 읽어 각 1:1 메시지를 에이전트 서비스로 전달하고, 서비스에서 보낼 메시지를 가져옵니다(D1).
 
 - **계정과 폰.** 제품용 KakaoTalk 계정 하나를 Android 폰 한 대에 로그인해 둡니다(KakaoTalk은 계정당 폰 한 대만 허용합니다). 폰은 알림 접근과 릴레이의 접근성 서비스를 켜 두고, 릴레이와 KakaoTalk의 배터리 최적화를 끄며, 다른 계정을 두지 않고, 알림 기록을 끕니다. 폰의 소유자는 열린 질문 Q2입니다.
 - **변수.** Vercel Production에만, 메시징 게이트 아래에 둡니다.
@@ -320,7 +320,8 @@ KakaoTalk은 팀원 승인을 기다리는 [`host-kakaotalk-channel` 변경](../
 - **교체.** 현재 값을 `…_PREVIOUS`로 옮기고 새 값을 설정한 뒤 배포하고 릴레이를 갱신합니다. 그다음 `…_PREVIOUS`를 제거하고 다시 배포합니다.
 - **폰 분실.** 두 시크릿을 모두 제거하고 배포해 모든 릴레이 경로가 요청을 거부하게 합니다. 다른 기기에서 KakaoTalk 계정을 로그아웃시킨 다음, 교체한 폰에 새 시크릿을 설정합니다.
 - **상태 확인.** 릴레이는 1분마다 하트비트를 보냅니다. 릴레이가 5분간 내려가 있으면 운영 알림을 남기고, 1시간이 지나면 다시 남깁니다(D7).
-- **Mac 릴레이.** 제안된 [`host-kakaotalk-mac-relay` 변경](../../openspec/changes/host-kakaotalk-mac-relay/proposal.md#decisions)은 Mac mini의 KakaoTalk for Mac을 같은 경로와 시크릿 뒤의 주 릴레이로 삼고, 폰은 대기 릴레이로 둡니다. 데몬과 헬퍼는 [`apps/kakaotalk-mac-relay/`](../../apps/kakaotalk-mac-relay/README.md)에 있으며, 여기에 Mac의 설정이 나와 있습니다. KakaoTalk for Mac에 로그인한 제품 계정, 패치된 `kakaocli`, 해당 사용자만 읽을 수 있는 파일에 둔 파생 데이터베이스 키, 잠기지 않는 화면, 헬퍼에 대한 접근성 권한입니다.
+- **Mac 릴레이.** 제안된 [`host-kakaotalk-mac-relay` 변경](../../openspec/changes/host-kakaotalk-mac-relay/proposal.md#decisions)은 Mac mini의 KakaoTalk for Mac을 같은 경로와 시크릿 뒤의 주 릴레이로 삼고, 폰은 대기 릴레이로 둡니다. 데몬과 헬퍼는 [`apps/kakaotalk-mac-relay/`](../../apps/kakaotalk-mac-relay/README.md)에 있으며, 여기에 Mac의 설정이 나와 있습니다. KakaoTalk for Mac에 로그인한 제품 계정, 패치된 `kakaocli`, 해당 사용자만 읽을 수 있는 파일에 둔 파생 데이터베이스 키, 잠기지 않는 화면, 헬퍼에 대한 접근성 및 전체 디스크 접근 권한입니다.
+  - **프로덕션(2026-11-29).** Mac 릴레이가 `findmeatime.com`의 활성 릴레이입니다. 팀의 Mac mini에서 LaunchAgent `com.findmeatime.kakaotalk-mac-relay`로 `~/Library/Application Support/FindMeATime/kakaotalk-mac-relay/`에서 실행되며, 로그는 `~/Library/Logs/kakaotalk-mac-relay.log`에 남깁니다. launchd는 릴레이가 멈추면 다시 시작하고, 해당 사용자가 로그인하면 시작합니다. FileVault가 켜져 있어 mini에는 자동 로그인이 없으므로, 재부팅 뒤에는 해당 사용자가 mini에 로그인할 때까지 릴레이가 멈춰 있습니다. 릴레이는 서비스가 `200`으로 응답하지 않을 때만 하트비트를 로그에 남깁니다. 마지막 `relay started` 이후 그런 줄이 없다면 서비스가 릴레이의 시크릿을 받아들이고 이 릴레이를 활성 릴레이로 지정하고 있다는 뜻입니다.
   - `KAKAOTALK_ACTIVE_RELAY`: `mac` 또는 `android`(기본값)입니다. 서비스는 다른 릴레이의 이벤트, 클레임, 하트비트를 `409`로 거부하므로 계정에 대해 한 릴레이만 동작합니다. 전환하려면 이전 릴레이를 멈추고, 변수를 설정해 배포한 다음, 새 릴레이를 시작합니다. 클레임은 새 릴레이의 첫 하트비트 뒤에 재개됩니다.
   - Mac 릴레이가 보낸 뒤 다른 대화방에서 찾은 메시지는 `relay_wrong_room`으로 기록되고 운영자 스냅샷에는 `kakaotalk_wrong_room`으로 표시됩니다.
 - **그룹 채팅.** 제안된 [`kakaotalk-group-conversations` 변경](../../openspec/changes/kakaotalk-group-conversations/proposal.md#decisions)은 Mac 릴레이가 그룹의 모든 구성원의 텍스트를 보내게 합니다. 어시스턴트는 자신을 부르는 메시지에 그룹 안에서 답하며, 이때 어떤 호스트도 소유하지 않은 대화와 도구 없는 상태로 답합니다.
