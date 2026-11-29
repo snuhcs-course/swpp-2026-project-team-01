@@ -58,6 +58,7 @@ export class FakeKakao implements KakaoReader {
       memberNames: [],
       memberUserIds: [],
       memberWrote: false,
+      openChat: false,
       ...room,
     };
     this.rooms_.push(full);

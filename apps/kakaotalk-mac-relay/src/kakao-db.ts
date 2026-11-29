@@ -21,6 +21,10 @@ export type Room = {
   readonly directMemberUserId: string;
   readonly memberUserIds: readonly string[];
   readonly activeMembersCount: number;
+  // An open chat (오픈채팅): a room with an open link (linkId not 0), which the
+  // relay treats as a group and the service leaves out of room meetings
+  // (group-chat-scheduling design 10).
+  readonly openChat: boolean;
   readonly lastLogId: string;
   // Whether the other member of a 1:1 chat has written in it (design 6).
   readonly memberWrote: boolean;
@@ -81,7 +85,8 @@ export function parseUsers(rows: readonly unknown[][]) {
 export function parseRooms(rows: readonly unknown[][], users: ReadonlyMap<string, readonly string[]> = new Map()): Room[] {
   return rows.map((row) => {
     const [chatId, linkId, type, chatName, displayName, friendNickName, nickName, directMember, membersHex, activeMembers, lastLogId, wrote] = row;
-    const kind = roomKind(number(type), text(linkId) || "0");
+    const link = text(linkId) || "0";
+    const kind = roomKind(number(type), link);
     const memberUserIds = decodeIntegerArray(text(membersHex)) ?? [];
     const names =
       kind === "group"
@@ -100,6 +105,7 @@ export function parseRooms(rows: readonly unknown[][], users: ReadonlyMap<string
       memberNames: [...new Set(names)],
       memberUserIds,
       memberWrote: number(wrote) === 1,
+      openChat: link !== "0",
     };
   });
 }

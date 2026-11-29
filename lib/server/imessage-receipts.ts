@@ -44,6 +44,7 @@ import { isRevisable, readRevisedSummary, reviseClosedRequest } from "./revised-
 import { type SetupDependencies, setupDependenciesFromEnvironment } from "./setup";
 import { type KakaoTalkDetails, openKakaoTalkText } from "./kakaotalk";
 import { GroupAdmissionDeferred, receiveGroupMessage } from "./kakaotalk-groups";
+import { recordLinkedIdentity } from "./kakaotalk-identities";
 import { openTelegramText, parseCallbackData, type TelegramDetails, THANKS_REACTION } from "./telegram";
 import { startTypingRepeats } from "./telegram-jobs";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -77,7 +78,10 @@ import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./
 // A KakaoTalk receipt (host-kakaotalk-channel) follows the same steps: its code
 // binds the chat with the sender's KakaoTalk name, a bound chat's later message
 // reseals that name when it changed, and nothing is a signal, since the relay
-// can send only text (no read mark, typing or tapback).
+// can send only text (no read mark, typing or tapback). From the Mac relay, the
+// code that binds the chat, and any later message in it, records the hash of
+// the sender's user ID as the host's linked identity (group-chat-scheduling
+// design 2).
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -820,7 +824,7 @@ export async function processReceipt(
   const code = receipt.text ? findLinkCode(receipt.text) : null;
 
   if (code) {
-    return receiveLinkCode(tx, await arrivalOptions(tx, deps, code, receipt), {
+    const outcome = await receiveLinkCode(tx, await arrivalOptions(tx, deps, code, receipt), {
       channel: receipt.channel,
       code,
       receiptId: receipt.id,
@@ -830,6 +834,14 @@ export async function processReceipt(
       spaceId: receipt.spaceId,
       spaceType: receipt.spaceType,
     });
+    // A code that bound this chat makes its user the host's linked identity.
+    if (outcome === "link_received" && receipt.channel === "kakaotalk" && receipt.spaceType === "dm" && receipt.kakaotalk?.userHash) {
+      const binding = await activeBindingOfSender(tx, receipt.senderHash);
+      if (binding?.channel === "kakaotalk") {
+        await recordLinkedIdentity(tx, { bindingId: binding.id, hostAccountId: binding.host_account_id, userHash: receipt.kakaotalk.userHash });
+      }
+    }
+    return outcome;
   }
 
   // A KakaoTalk group chat from the Mac relay is its own conversation, owned by
@@ -911,6 +923,11 @@ export async function processReceipt(
   // The hash namespaces keep channels apart; the channel check says so again.
   const found = await lockActiveBindingOfSender(tx, receipt.senderHash);
   const binding = found?.channel === receipt.channel ? found : null;
+  // A host bound while the phone relay was active is learned from their first
+  // message through the Mac relay.
+  if (binding && receipt.channel === "kakaotalk" && receipt.kakaotalk?.userHash) {
+    await recordLinkedIdentity(tx, { bindingId: binding.id, hostAccountId: binding.host_account_id, userHash: receipt.kakaotalk.userHash });
+  }
   const [host] = binding
     ? await tx<{ status: string; auth_user_id: string | null }[]>`
         select a.status, i.auth_user_id from app.host_accounts a

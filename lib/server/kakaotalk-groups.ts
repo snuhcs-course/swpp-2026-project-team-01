@@ -12,6 +12,7 @@ import {
 } from "./conversations";
 import type { Queryable, Transaction } from "./database";
 import { recordOutbound } from "./imessage-outbox";
+import type { KakaoTalkRoomFacts } from "./kakaotalk";
 import { signInternalBearer } from "./internal-bearer";
 import { type Principal, sessionIdHash } from "./model-limits";
 import { channelHash } from "./photon-receiver";
@@ -112,6 +113,25 @@ export async function groupOfRoom(db: Queryable, tokenKey: TokenKey, roomId: str
   `;
   const [group] = await db<{ id: string; left_at: Date | null }[]>`select id, left_at from app.kakaotalk_groups where room_hash = ${roomHash}`;
   return group && !group.left_at ? { id: group.id, roomHash } : null;
+}
+
+// What the Mac relay says about a group's room (group-chat-scheduling design
+// 2 and 10): its latest member count, which counts the account, and whether it
+// is an open chat. A member's message creates the group, as its receipt would,
+// so the call that comes first has a count; a membership change only updates a
+// group already known. What an event leaves out stays as it was, and nothing
+// is recorded for a group the account left. Whether the group row changed.
+export async function recordGroupRoom(db: Queryable, tokenKey: TokenKey, facts: KakaoTalkRoomFacts, options: { readonly create: boolean }) {
+  if (facts.memberCount === null && facts.openChat === null) return false;
+  if (options.create && !(await groupOfRoom(db, tokenKey, facts.roomId))) return false;
+  const updated = await db`
+    update app.kakaotalk_groups
+    set member_count = coalesce(${facts.memberCount}::int, member_count),
+        member_count_at = case when ${facts.memberCount}::int is null then member_count_at else now() end,
+        open_chat = coalesce(${facts.openChat}::boolean, open_chat)
+    where room_hash = ${channelHash(tokenKey, "kakaotalk", "space", facts.roomId)} and left_at is null
+  `;
+  return updated.count > 0;
 }
 
 // One context line: the sender's KakaoTalk name and the text.

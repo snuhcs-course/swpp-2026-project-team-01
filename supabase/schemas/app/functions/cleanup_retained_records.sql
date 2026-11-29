@@ -7,7 +7,8 @@
 -- that account exists (guest-account-history D1); completed jobs, command outcomes, link-resend records, admission
 -- windows and agent protocol attempts after 30 days; exhausted jobs and model
 -- reservations after 90 days; operator audit rows after a year; account emails
--- 30 days after they reached a final state. Returns the
+-- 30 days after they reached a final state; KakaoTalk room bindings 30 days
+-- after they ended (group-chat-scheduling design 8). Returns the
 -- number of rows deleted per rule.
 CREATE FUNCTION "app"."cleanup_retained_records"("row_limit" integer)
 RETURNS TABLE ("rule" text, "deleted" integer)
@@ -131,5 +132,11 @@ BEGIN
   );
   GET DIAGNOSTICS removed = ROW_COUNT;
   rule := 'account_emails'; deleted := removed; RETURN NEXT;
+
+  DELETE FROM app.kakaotalk_room_meetings WHERE id IN (
+    SELECT m.id FROM app.kakaotalk_room_meetings m WHERE m.ended_at < now() - interval '30 days' LIMIT row_limit
+  );
+  GET DIAGNOSTICS removed = ROW_COUNT;
+  rule := 'kakaotalk_room_bindings'; deleted := removed; RETURN NEXT;
 END;
 $$;

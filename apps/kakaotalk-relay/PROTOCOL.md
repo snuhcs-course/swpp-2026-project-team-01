@@ -222,13 +222,13 @@ Every Mac body (webhook, claim, result and heartbeat) carries `"relay": "mac"`. 
 
 - `roomId` is `NTChatRoom.chatId`, the same number as the phone's room ID for the same chat.
 - `eventId` is `<roomId>:log:<logId>`, accepted only with `"relay": "mac"`. `logId` has up to 20 digits and is a string.
-- `senderUserId` is `NTChatMessage.authorId`, the sender's Kakao user ID, as a decimal string. The service checks its form and stores nothing new for it.
+- `senderUserId` is `NTChatMessage.authorId`, the sender's Kakao user ID, as a decimal string. The service checks its form and keeps only a keyed hash of it: in a room bound to a host, it becomes the host's linked identity ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 2).
 - `nonText: true` and `"text": ""` mark anything but plain text.
 
 ### Group events from the Mac
 
 - `void_code` is as above, with `"relay": "mac"` and `eventId` `void:<roomId>:log:<logId>:<k>`.
-- `room_members`, sent only when the relay runs with membership events on, carries no names and no text. The service answers `200` and stores nothing:
+- `room_members`, sent for a group's feed message (an invitation, a member leaving) unless the relay's config turns membership events off, carries no names and no text. The service answers `200` and keeps only `activeMembersCount`, which counts the account, on the group's row, if a member's message made that group known ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 2):
 
 ```json
 { "relay": "mac", "kind": "room_members", "eventId": "486083613488751:members:3982014812382740481", "roomId": "486083613488751", "memberUserIds": ["93652019"], "activeMembersCount": 5 }
@@ -237,8 +237,10 @@ Every Mac body (webhook, claim, result and heartbeat) carries `"relay": "mac"`. 
 - `group_message` ([`kakaotalk-group-conversations`](../../openspec/changes/kakaotalk-group-conversations/design.md)) is one member's text in a group or open chat. It is never sent for the account's own messages, non-text messages, or a message with a link code (that one goes as `void_code` only):
 
 ```json
-{ "relay": "mac", "kind": "group_message", "eventId": "486083613488751:log:3982014858587193345", "roomId": "486083613488751", "roomName": "카톡테스트용", "senderUserId": "93652019", "senderName": "Test Host", "text": "이브, 화요일 저녁 괜찮을까?", "postedAt": "2026-11-26T03:00:00.000Z" }
+{ "relay": "mac", "kind": "group_message", "eventId": "486083613488751:log:3982014858587193345", "roomId": "486083613488751", "roomName": "카톡테스트용", "senderUserId": "93652019", "senderName": "Test Host", "text": "이브, 화요일 저녁 괜찮을까?", "postedAt": "2026-11-26T03:00:00.000Z", "activeMembersCount": 5, "isOpenChat": false }
 ```
+
+- `activeMembersCount` (`NTChatRoom.activeMembersCount`, left out when the database gives none) and `isOpenChat` (`linkId` not 0) are optional ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 2 and 10). The service keeps the latest of each on the group's row, before the message's receipt, and treats a missing or unusable value as unknown, never as a reason to refuse the message, so a relay build without them keeps working. Neither is part of the payload a stored event ID is compared by.
 
 ### Claim from the Mac
 

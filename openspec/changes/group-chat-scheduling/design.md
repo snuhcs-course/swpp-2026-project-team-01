@@ -55,7 +55,7 @@ Everything about the meeting is `group-scheduling`'s: its row, its host, its lin
 
 It also adds what the room needs around these: the claim page, the posts and the commands.
 
-A room has at most one start or meeting that is not booked, cancelled, lapsed or expired, whether its binding is live or detached. A meeting has at most one room. The binding is detached when someone stops the bot (§8) or the account leaves (§9), and ends when the meeting is booked or cancelled. A detached meeting stays open on its link and goes on in the host's chat exactly as `group-scheduling` describes, and the organizer can re-attach the room by calling the account there.
+A room has at most one start or meeting that is not booked, cancelled, lapsed or expired, whether its binding is live or detached. A meeting has at most one room. As built (task 2.1), a start and its room binding are one row of `kakaotalk_room_meetings`: the start becomes the binding when its meeting is created, so one partial unique index on the room holds this rule, where two tables would need a check across them. The organizer ID moves to the meeting then, and the start's terms, the caller's name and the sealed claim link are cleared. The binding is detached when someone stops the bot (§8) or the account leaves (§9), and ends when the meeting is booked or cancelled. A detached meeting stays open on its link and goes on in the host's chat exactly as `group-scheduling` describes, and the organizer can re-attach the room by calling the account there.
 
 ### 2. Recognizing the organizer and the host
 
@@ -73,6 +73,8 @@ A room has at most one start or meeting that is not booked, cancelled, lapsed or
 A host bound while the phone was active is recognized after they write once in their 1:1 chat while the Mac relay is active. A group message's sender is a host exactly when the hash of its `senderUserId` matches an identity.
 
 **The room's member count.** The Mac relay's membership event (`room_members`, with `activeMembersCount`) is off unless `FMAT_RELAY_GROUP_EVENTS=1`, fires only when a group's member list changes, and is stored nowhere today (`host-kakaotalk-mac-relay` design 4). This change asks for three things: the Mac relay adds `activeMembersCount` to each `group_message` event, as it already reads `NTChatRoom` for the room; the service keeps the latest count on the room's `kakaotalk_groups` row, from either event; and the membership event is turned on for the active Mac relay. When no count is known for a room, the number of people has no default and is asked for like a missing term (§3).
+
+As built (task 2.3): the setting is the relay's `config.json` key `groupEvents`, not an environment variable, and it is now on unless set `false`; the event is sent for every group feed message (type 0), which is how a member list changes. The count, which includes the account, and the open-chat flag of §10 (`isOpenChat`) are stored as `member_count` (with `member_count_at`) and `open_chat` on the group's row. The webhook stores them before the message's receipt, so the job that reads a call sees its count, and a member's message creates the group row as its receipt would; a membership event updates only a group already known. A missing or unusable value is unknown and never refuses the event, so the relay build on the Mac mini keeps working until it is redeployed.
 
 ### 3. Starting from the room
 
@@ -245,7 +247,7 @@ It says nothing about what the account reads in a group in general. `kakaotalk-g
 - `타임래빗 stop` or `타임래빗 그만` from anyone detaches the room. The bot posts nothing more about the meeting in the room, and the tools of §7 other than `start_group_meeting` leave the conversation. **It never cancels the meeting.** The meeting stays open on its link, so a member's dislike of the bot does not cancel it for participants who are done, and nobody can clear the room for a new meeting of their own by stopping someone else's. The host is told in their linked conversation, and the meeting goes on there. The organizer can re-attach the room by calling the account in it; the bot then posts the link again, or the options if the meeting closed meanwhile. A start with no meeting yet has no binding; `stop` leaves it as it is.
 - **Only the organizer cancels**, with `타임래빗 취소` in the room (**proposed**). It ends the room's start, or its meeting that is not booked: the meeting moves to `group-scheduling`'s `cancelled` state, its shared link shows that it is closed, its participant requests close, nothing is booked, the room gets one fixed line, and the host is told in their linked conversation. When the organizer's user ID maps to the host only by a claimed identity, the cancel also removes that identity, so a wrong claim does not outlive the meeting (§3a). `group-scheduling` has no cancel of its own; a host's cancel in words, from their chat, would be its to add, so this change adds only the room's command. A booked meeting is not cancelled this way: its event is the host's.
 - The account never starts a 1:1 chat with a member.
-- The room binding is deleted 30 days after it ends. It holds only the two row IDs and the times it started and ended. A start is deleted when it lapses, is cancelled, or becomes a meeting; its claim token's hash goes with it.
+- The room binding is deleted 30 days after it ends. It holds the two row IDs, the times it started, was detached and ended, and, for a claimed start, the spent claim's hash and the claiming account, which §3a needs so that the account that claimed the link still sees where its meeting stands. A start is deleted when it lapses or is cancelled; when it becomes a meeting it becomes the binding (§1), and its claim token's hash goes with the binding.
 
 ### 9. Leaving the room
 
@@ -297,5 +299,12 @@ When no window matches, or more than one does, nothing is sent or left, and the 
 ## Open Questions
 
 None. The owner's answers of 2026-11-30 settled Q1 to Q3, and the choices they left open are marked **proposed** in the [proposal](proposal.md#recorded-outcomes). The draft's two other questions are settled the same way: a room of the caller and the account alone is asked for the number of people (§3), and a member who wants their own KakaoTalk linked does it by `host-kakaotalk-channel`'s friend-add and code, which no room meeting needs.
+
+**Follow-ups from the review of tasks 2.1 to 2.3, recorded and not built.**
+
+- The user ID hash (`kakaotalkUserHash`) uses the repository's sender derivation with a `kakaotalk-user:` prefix on the value. A derivation label of its own would keep it apart by key rather than by value.
+- The migration adds a unique key to `imessage_bindings` and checks to `requests`, which lock live tables while they build; a `lock_timeout` for migrations would make a busy deploy fail fast instead of queueing writes.
+- `senderUserId` is not part of a 1:1 event's payload hash, so a second event with the same ID and another user ID counts as a duplicate, and the first event's hash stays on the receipt.
+- `kakaotalk_identities` and `kakaotalk_room_meetings` have no full index on `host_account_id` (only the partial ones their reads use), so deleting a host account scans them for its cascade.
 
 **Directive for archiving.** `kakaotalk-group-conversations` and `host-kakaotalk-mac-relay` are open changes, so their requirements are not in the main specs and this change carries no deltas for them. Whichever of the three is archived last writes the deltas that remove the conflicts listed in the proposal (tools and commands in the group conversation, open chats, user ID hashes, member counts, `/kickout` and the room check).

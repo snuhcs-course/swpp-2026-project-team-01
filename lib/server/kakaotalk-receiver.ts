@@ -13,6 +13,8 @@ import {
   relaySecrets,
   verifyRelaySignature,
 } from "./kakaotalk";
+import { recordGroupRoom } from "./kakaotalk-groups";
+import { kakaotalkUserHash } from "./kakaotalk-identities";
 import { messagingAdmitted } from "./messaging";
 import { storeReceipt } from "./photon-receiver";
 import { openToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -32,7 +34,13 @@ import { openToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encry
 // kakaotalk:<event ID>) with its imessage_receipt job, in one transaction,
 // before 200; the same event again answers 200 and stores nothing, and a
 // changed payload under a stored ID answers 409, which the relay drops. A
-// group or open-chat event stores nothing. void_code voids the pending link
+// group or open-chat event from the phone stores nothing; from the Mac relay, a
+// member's group message and a membership change keep the room's member count
+// and open-chat flag on its group row (group-chat-scheduling design 2), before
+// the message's receipt, so its job reads them. A 1:1 message from the Mac relay
+// keeps its sender's KakaoTalk user ID only as a keyed hash, sealed with the
+// receipt, from which the receipt job learns a bound host's linked identity
+// (group-chat-scheduling design 2). void_code voids the pending link
 // attempt whose code has that HMAC, with no receipt, link or reply. A failure
 // to store answers 500, so the relay retries. From the receipt on, KakaoTalk
 // shares the Photon receipt pipeline. An event from the relay that
@@ -170,7 +178,16 @@ export async function receiveKakaoTalkWebhook(request: Request, load: () => Rela
       await voidCodeByHash(deps, event.codeHash);
       return relayAnswer(200);
     }
-    const outcome = await storeReceipt(deps, KAKAOTALK_WEBHOOK_ID, event.message, event.payloadSha256);
+    if (event.kind === "room_members") {
+      await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: false });
+      return relayAnswer(200);
+    }
+    if (event.room) await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: true });
+    const message =
+      event.senderUserId && event.message.kakaotalk
+        ? { ...event.message, kakaotalk: { ...event.message.kakaotalk, userHash: kakaotalkUserHash(deps.tokenKey, event.senderUserId) } }
+        : event.message;
+    const outcome = await storeReceipt(deps, KAKAOTALK_WEBHOOK_ID, message, event.payloadSha256);
     return relayAnswer(outcome === "conflict" ? 409 : 200);
   } catch {
     return relayAnswer(500);

@@ -24,7 +24,11 @@
 -- 1): it is invisible to every host projection, list and count, like a draft,
 -- and while the group is collecting its expires_at, and its booking link's, is
 -- the far-future 9999-12-31 (lib/server/group-meetings.ts, GROUP_OPEN_EXPIRY)
--- so it does not expire; the close sets both again.
+-- so it does not expire; the close sets both again. edit_token_hash marks a
+-- painted answer (group-chat-scheduling design 4, D15): a participant request
+-- of a group meeting with a typed name, no email and no grant, whose
+-- device-bound edit token is stored only as its SHA-256; one token holds one
+-- painted answer.
 CREATE TABLE "app"."requests" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "host_account_id" uuid NOT NULL REFERENCES "app"."host_accounts" ("id") ON DELETE CASCADE,
@@ -49,11 +53,15 @@ CREATE TABLE "app"."requests" (
   "calendar_settled_at" timestamptz,
   "revised_from_request_id" uuid UNIQUE REFERENCES "app"."requests" ("id") ON DELETE SET NULL,
   "group_meeting_id" uuid REFERENCES "app"."group_meetings" ("id") ON DELETE CASCADE,
+  "edit_token_hash" text UNIQUE CHECK ("edit_token_hash" ~ '^[0-9a-f]{64}$'),
   CONSTRAINT "requests_closed" CHECK (
     ("state" IN ('booked', 'declined', 'withdrawn', 'expired', 'cancelled')) = ("closed_at" IS NOT NULL)
   ),
   CONSTRAINT "requests_identified_contact" CHECK (
-    "state" = 'draft' OR ("requester_name" IS NOT NULL AND ("is_sample" OR "contact_email" IS NOT NULL))
+    "state" = 'draft' OR ("requester_name" IS NOT NULL AND ("is_sample" OR "contact_email" IS NOT NULL OR "edit_token_hash" IS NOT NULL))
+  ),
+  CONSTRAINT "requests_painted" CHECK (
+    "edit_token_hash" IS NULL OR ("group_meeting_id" IS NOT NULL AND "contact_email" IS NULL AND NOT "is_sample")
   ),
   CONSTRAINT "requests_sample_no_contact" CHECK (NOT "is_sample" OR ("contact_email" IS NULL AND "contact_confirmed_email" IS NULL)),
   CONSTRAINT "requests_confirmed_contact" CHECK (

@@ -293,7 +293,7 @@ describe("one active relay", () => {
     expect(await receipts(host.roomId)).toEqual(["forwarded"]);
   });
 
-  it("accepts the Mac's membership event and stores nothing", async () => {
+  it("accepts the Mac's membership event and stores no receipt for it", async () => {
     const event = { activeMembersCount: 5, eventId: `${RECORDED.group}:members:3982014812382740481`, kind: "room_members", memberUserIds: ["900000003"], relay: "mac", roomId: RECORDED.group };
     const answer = await routes(mac.deps)("/kakaotalk/webhook", JSON.stringify(event), RELAY_INBOUND_SECRET);
     expect(answer.status).toBe(200);

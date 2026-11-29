@@ -224,6 +224,26 @@ describe("Mac relay events", () => {
     expect(event).toMatchObject({ kind: "message", message: { messageId: "kakaotalk:486083133936417:log:3982372862361772034", sender: "486083133936417", text: "hello" } });
   });
 
+  it("hands the sender's user ID to the webhook outside the receipt, which seals only its hash (group-chat-scheduling design 2)", () => {
+    const event = parseKakaoTalkEvent(macMessage);
+    expect(event).toMatchObject({ kind: "message", senderUserId: "93652019" });
+    expect(JSON.stringify(event && "message" in event ? event.message : null)).not.toContain("93652019");
+    const { senderUserId: _user, ...phoneShaped } = macMessage;
+    const fromPhone = parseKakaoTalkEvent({ ...phoneShaped, relay: undefined, eventId: "486083133936417:1764126000000:0" });
+    expect(fromPhone).toMatchObject({ kind: "message" });
+    expect(fromPhone).not.toHaveProperty("senderUserId");
+
+    const hash = "a".repeat(64);
+    expect(openKakaoTalkText(sealedKakaoTalkText("hello", { displayName: "Test Host", userHash: hash }))).toEqual({
+      details: { displayName: "Test Host", userHash: hash },
+      text: "hello",
+    });
+    expect(openKakaoTalkText(JSON.stringify({ displayName: "Test Host", text: "hello", userHash: "93652019" }))).toEqual({
+      details: { displayName: "Test Host" },
+      text: "hello",
+    });
+  });
+
   it("refuses the log-form ID from the phone, a log ID for another room, and a malformed user ID", () => {
     const { relay: _relay, senderUserId: _user, ...phoneShaped } = macMessage;
     expect(parseKakaoTalkEvent(phoneShaped)).toBeNull();
@@ -233,9 +253,11 @@ describe("Mac relay events", () => {
     expect(parseKakaoTalkEvent({ ...macMessage, relay: "pc" })).toBeNull();
   });
 
-  it("accepts a Mac membership event as a group event that stores nothing, and refuses a malformed one", () => {
+  it("keeps only a Mac membership event's member count, and refuses a malformed one", () => {
     const members = { activeMembersCount: 5, eventId: "486083613488751:members:3982014812382740481", kind: "room_members", memberUserIds: ["93652019"], relay: "mac", roomId: "486083613488751" };
-    expect(parseKakaoTalkEvent(members)).toEqual({ kind: "group" });
+    expect(parseKakaoTalkEvent(members)).toEqual({ kind: "room_members", room: { memberCount: 5, openChat: null, roomId: "486083613488751" } });
+    expect(parseKakaoTalkEvent({ ...members, activeMembersCount: 0 })).toEqual({ kind: "room_members", room: { memberCount: null, openChat: null, roomId: "486083613488751" } });
+    expect(parseKakaoTalkEvent({ ...members, activeMembersCount: 2.5 })).toBeNull();
     expect(parseKakaoTalkEvent({ ...members, relay: undefined })).toBeNull();
     expect(parseKakaoTalkEvent({ ...members, memberUserIds: ["Kim"] })).toBeNull();
     expect(parseKakaoTalkEvent({ ...members, roomId: "1" })).toBeNull();
@@ -261,6 +283,22 @@ describe("Mac relay group messages", () => {
       kind: "message",
       message: { kakaotalk: { displayName: "Kim", roomName: "카톡테스트용" }, sender: "260834615", spaceId: "486083613488751", spaceType: "group", text: "이브 화요일 어때?" },
     });
+  });
+
+  it("says the room's member count and whether it is an open chat, and takes an event without them (group-chat-scheduling design 2)", () => {
+    expect(parseKakaoTalkEvent({ ...event, activeMembersCount: 7, isOpenChat: true })).toMatchObject({
+      kind: "message",
+      room: { memberCount: 7, openChat: true, roomId: "486083613488751" },
+    });
+    // An older relay build sends neither; an unusable value is no count, never a refused message.
+    expect(parseKakaoTalkEvent(event)).toMatchObject({ kind: "message", room: { memberCount: null, openChat: null, roomId: "486083613488751" } });
+    for (const activeMembersCount of [0, -3, 1.5, "7", 10_001]) {
+      expect(parseKakaoTalkEvent({ ...event, activeMembersCount, isOpenChat: "yes" })).toMatchObject({ kind: "message", room: { memberCount: null, openChat: null } });
+    }
+    // The count is not part of the payload hash: a retry may read the room again.
+    const first = parseKakaoTalkEvent({ ...event, activeMembersCount: 7 });
+    const retry = parseKakaoTalkEvent({ ...event, activeMembersCount: 8 });
+    expect(first && "payloadSha256" in first ? first.payloadSha256 : null).toBe(retry && "payloadSha256" in retry ? retry.payloadSha256 : undefined);
   });
 
   it("refuses one from the phone, for another room, without a sender or without text", () => {
