@@ -1,6 +1,7 @@
 "use client";
 
 import type { DiscussionEvent } from "@lib/contracts/discussion-events";
+import { catsOfThread } from "@lib/contracts/thyme-cat";
 import type { RequestState } from "@lib/contracts/request";
 import type { OpenRequesterView, RequesterView, ThreadCard } from "@lib/contracts/requester-view";
 import { displayTime } from "@lib/contracts/timezone";
@@ -22,7 +23,7 @@ import {
   useRequesterCards,
 } from "@/app/_components/requester/cards";
 import { AppliedDetailsCard, CandidatesCard, DetailsCard, MeetingDetailsList, ModeChoiceCard, ProposalCard, ReviewCard, searchedFor } from "@/app/_components/requester/request-cards";
-import { AgentMessage } from "@/components/chat/message";
+import { AgentMessage, ThymeAvatar } from "@/components/chat/message";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -336,7 +337,8 @@ function SummaryRow({ label, value }: { readonly label: string; readonly value: 
 function FixedMessage({ text }: { readonly text: string }) {
   return (
     <article className="w-full min-w-0" data-authored-message="">
-      <Message>
+      <Message className="gap-2.5">
+        <ThymeAvatar />
         <MessageContent className="gap-1.5 text-base leading-[1.65] text-foreground">
           <MessageHeader>Thyme</MessageHeader>
           <p className="px-3 break-words">{text}</p>
@@ -593,6 +595,7 @@ function IntakeTranscript({ bookingId }: { readonly bookingId: string }) {
   }, [bookingId]);
 
   const messages = useMemo(() => (events ? projectMessages(events) : []), [events]);
+  const cats = useMemo(() => catsOfThread(messages), [messages]);
 
   if (!events || messages.length === 0) return null;
 
@@ -600,8 +603,8 @@ function IntakeTranscript({ bookingId }: { readonly bookingId: string }) {
     <details className="rounded-3xl bg-card px-5 py-4 text-sm" open>
       <summary className="cursor-pointer font-medium">Your conversation on the public page</summary>
       <div aria-label="Earlier conversation, read only" className="flex flex-col gap-2 pt-3" role="log">
-        {messages.map((message) => (
-          <AgentMessage canRespond={false} isStreaming={false} key={message.id} message={message} onInputResponses={() => {}} />
+        {messages.map((message, index) => (
+          <AgentMessage canRespond={false} cat={cats[index]} isStreaming={false} key={message.id} message={message} onInputResponses={() => {}} />
         ))}
       </div>
     </details>

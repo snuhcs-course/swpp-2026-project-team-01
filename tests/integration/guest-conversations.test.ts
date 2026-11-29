@@ -52,6 +52,8 @@ const REQUESTER_TOOLS = [
   "resend_booking_link",
   "use_host_calendars",
   "record_group_answers",
+  // thyme-mood-cats: the web conversation's cat, with no side effect.
+  "show_cat",
 ];
 
 beforeAll(async () => {

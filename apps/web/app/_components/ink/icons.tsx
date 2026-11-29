@@ -2,6 +2,7 @@
 // decorative: the control around them carries the label.
 
 import type { MessagingChannel } from "@lib/contracts/messaging-channel";
+import { thymeAvatarPath } from "@lib/contracts/thyme-avatar";
 
 export function GoogleLogo() {
   return (
@@ -33,14 +34,11 @@ export function Chevron({ direction }: { readonly direction: "prev" | "next" }) 
   );
 }
 
-// Placeholder profile picture for Thyme until a real avatar is drawn.
+// Thyme's profile picture (THYME_AVATAR picks the character).
 export function Avatar() {
   return (
     <span aria-hidden="true" className="avatar">
-      <svg viewBox="0 0 40 40">
-        <circle cx="20" cy="15.5" r="7" />
-        <path d="M5 40c1.6-8 7.6-13 15-13s13.4 5 15 13z" />
-      </svg>
+      <img alt="" draggable={false} height={40} src={thymeAvatarPath(128)} width={40} />
     </span>
   );
 }
@@ -112,10 +110,22 @@ export function TelegramGlyph() {
   );
 }
 
+// A round speech bubble on KakaoTalk's yellow: the control is about KakaoTalk.
+export function KakaoTalkGlyph() {
+  return (
+    <span aria-hidden="true" className="im-glyph kt-glyph">
+      <svg height="14" viewBox="0 0 14 14" width="14">
+        <path d="M7 2C3.7 2 1.5 4 1.5 6.4c0 1.5.9 2.8 2.3 3.6l-.5 2.2 2.4-1.5c.4.1.9.1 1.3.1 3.3 0 5.5-2 5.5-4.4S10.3 2 7 2z" fill="currentColor" />
+      </svg>
+    </span>
+  );
+}
+
 // The glyph of the app a control opens.
 export function AppGlyph({ channel }: { readonly channel: MessagingChannel }) {
   if (channel === "whatsapp") return <WhatsAppGlyph />;
   if (channel === "telegram") return <TelegramGlyph />;
+  if (channel === "kakaotalk") return <KakaoTalkGlyph />;
   return <MessagesGlyph />;
 }
 

@@ -83,8 +83,8 @@
 .ink .agent-note { font-size: 15px; line-height: 1.55; color: var(--muted-ink); }
 .ink .agent-note a { color: var(--primary); font-family: var(--font-mono); text-underline-offset: 4px; }
 
-.ink .avatar { display: block; flex: none; width: 36px; height: 36px; border-radius: 9999px; overflow: hidden; background: var(--panel-me); }
-.ink .avatar svg { display: block; width: 100%; height: 100%; fill: var(--surface); }
+.ink .avatar { display: block; flex: none; width: 40px; height: 40px; }
+.ink .avatar img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ink .bubble { max-width: 88%; padding: 11px 16px; border-radius: 22px; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; }
 .ink .bubble .row { display: block; }
 .ink .bubble.thyme { align-self: flex-start; background: var(--surface); color: var(--ink); border-bottom-left-radius: 6px; }
@@ -120,6 +120,8 @@
 /* WhatsApp's green, for controls that open WhatsApp and the message as WhatsApp shows it */
 .ink .wa-glyph { background: linear-gradient(180deg, #5FFC7B 0%, #28D146 100%); }
 .ink .tg-glyph { background: linear-gradient(180deg, #37AEE2 0%, #1E96C8 100%); }
+/* KakaoTalk's yellow, with its dark brown mark */
+.ink .kt-glyph { background: #FEE500; color: #3A1D1D; }
 .ink .blue.wa { background: #008069; }
 .ink .blue.tg { background: #2AABEE; }
 /* Compact messaging choices keep every configured app on one row. */

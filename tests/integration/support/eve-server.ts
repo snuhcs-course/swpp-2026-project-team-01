@@ -53,6 +53,9 @@ export function eveEnvironment(options: {
 
   return {
     ...process.env,
+    // As every deployment sets it: the account memory provider reads the
+    // setup dependencies, which need the canonical origin, on every linked turn.
+    APP_ORIGIN: process.env.APP_ORIGIN ?? "http://localhost:3000",
     DATABASE_URL: process.env.TEST_DATABASE_URL ?? LOCAL_DATABASE_URL,
     EVE_INTERNAL_SIGNING_KEY: options.signingKey,
     EVE_TELEMETRY_DISABLED: "1",
@@ -94,7 +97,7 @@ export async function buildEve(env: NodeJS.ProcessEnv) {
 
 export async function startEve(
   target: EveTarget,
-  options: { modelBaseURL: string; signingKey?: string; apiKey?: string },
+  options: { modelBaseURL: string; signingKey?: string; apiKey?: string; env?: NodeJS.ProcessEnv },
 ): Promise<EveServer> {
   const signingKey = options.signingKey ?? randomBytes(32).toString("base64url");
   const port = await freePort();
@@ -102,6 +105,7 @@ export async function startEve(
   const env = {
     ...eveEnvironment({ apiKey: options.apiKey, modelBaseURL: options.modelBaseURL, signingKey }),
     EVE_AGENT_URL: `http://127.0.0.1:${port}`,
+    ...options.env,
   };
   const args =
     target === "dev"

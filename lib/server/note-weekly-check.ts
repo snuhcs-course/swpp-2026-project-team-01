@@ -268,16 +268,16 @@ export async function readLiveItems(calendarDeps: GoogleCalendarDependencies, re
 
 export const chooseNoteItemsToolInput = z
   .object({
-    reviewRef: z.string().trim().regex(/^[0-9A-Za-z]{6}$/).describe("The weeklyNoteList.reviewRef from read_setup_state: the list the host is answering."),
+    reviewRef: z.string().trim().regex(/^[0-9A-Za-z]{6}$/).describe("read_setup_state's weeklyNoteList.reviewRef."),
     numbers: z.array(z.number().int().min(1).max(100)).min(1).max(100).describe("The entry numbers the host named."),
-    decision: z.enum(["free", "keep_busy"]).describe('free: the host says they are just notes ("1, 3번 비워줘"). keep_busy: real events to keep busy ("2번은 일정이야").'),
+    decision: z.enum(["free", "keep_busy"]).describe("free: just notes; keep_busy: real events."),
   })
   .strict();
 
 export const confirmNoteItemsToolInput = z
   .object({
     reviewRef: z.string().trim().regex(/^[0-9A-Za-z]{6}$/),
-    choiceRef: z.string().trim().regex(/^[0-9A-Za-z]{6}$/).describe("The choiceRef choose_note_items returned in an earlier turn, which you read back to the host."),
+    choiceRef: z.string().trim().regex(/^[0-9A-Za-z]{6}$/).describe("The choiceRef choose_note_items returned in an earlier turn."),
   })
   .strict();
 

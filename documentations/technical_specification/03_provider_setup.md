@@ -297,13 +297,50 @@ Telegram is the transport of the host Telegram channel, proposed on 2026-11-04 i
 
 - **Bot.** `@findmeatime_bot`, created by the user with [@BotFather](https://t.me/BotFather) on 2026-11-04. The token is the bot's only credential; `/revoke` in @BotFather replaces it.
 - **Variables.** `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` (`findmeatime_bot`) and `TELEGRAM_WEBHOOK_SECRET` (32 or more random URL-safe characters) on Vercel Production only, under the messaging gate; tests point `TELEGRAM_API_URL` at a loopback stand-in. The user keeps the token and username in the main checkout's `.env` for local runs.
-- **Webhook.** `https://findmeatime.com/telegram/webhook`, registered by `npm run telegram:webhook` with `setWebhook` (`secret_token`, `allowed_updates` `message`, `callback_query` and `my_chat_member`, `max_connections` 10) and `setMyCommands`, then checked with `getWebhookInfo`, printed without the token. The script reads `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` from the environment or the root env files; when the secret is unset it generates 48 URL-safe characters, appends them to the checkout's `.env` without printing them, and stops so the same value can be set on Vercel Production and deployed before the webhook is registered. It refuses any origin but `https://findmeatime.com` and any `TELEGRAM_API_URL` that is not a loopback stand-in. Telegram sends the secret in `X-Telegram-Bot-Api-Secret-Token` and signs nothing else. It retries an unanswered update for up to 24 hours.
+- **Webhook.** `https://findmeatime.com/telegram/webhook`, registered by `npm run telegram:webhook` with `setWebhook` (`secret_token`, `allowed_updates` `message`, `callback_query` and `my_chat_member`, `max_connections` 10), `setMyCommands` and `setMyProfilePhoto` ([Thyme's profile picture](#thymes-profile-picture)), then checked with `getWebhookInfo`, printed without the token. The script reads `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` from the environment or the root env files; when the secret is unset it generates 48 URL-safe characters, appends them to the checkout's `.env` without printing them, and stops so the same value can be set on Vercel Production and deployed before the webhook is registered. It refuses any origin but `https://findmeatime.com` and any `TELEGRAM_API_URL` that is not a loopback stand-in. Telegram sends the secret in `X-Telegram-Bot-Api-Secret-Token` and signs nothing else. It retries an unanswered update for up to 24 hours.
 - **Limits.** About one message per second to one chat and 30 per second overall; 4,096 characters per message; 64 bytes of `callback_data`; messages can be edited for 48 hours. A bot can message a user only after the user started it, and gets `403` once the user blocks it.
 - **Privacy.** Bot chats are not end-to-end encrypted and stay on Telegram's servers; the card and the privacy policy say so.
 
 Never set the bot's token, register its webhook or send a Telegram message from an agent session without the user's approval.
 
-## PostHog
+## KakaoTalk relay
+
+KakaoTalk is the transport of the proposed host KakaoTalk channel in the [`host-kakaotalk-channel` change](../../openspec/changes/host-kakaotalk-channel/proposal.md#decisions), pending a teammate's approval. KakaoTalk has no API for personal accounts, so a team-owned Android phone runs the relay app in [`apps/kakaotalk-relay/`](../../apps/kakaotalk-relay/README.md). The relay reads KakaoTalk notifications, posts each 1:1 message to the agent service, and claims outgoing messages from it (D1).
+
+- **Account and phone.** One KakaoTalk account for the product, signed in on one Android phone (KakaoTalk allows one phone per account). The phone keeps notification access and the relay's accessibility service on, has battery optimization off for the relay and KakaoTalk, has no other accounts, and has notification history off. Who owns it is open question Q2.
+- **Variables.** On Vercel Production only, under the messaging gate:
+  - `KAKAOTALK_ACCOUNT_ID`: the account's KakaoTalk ID, shown on the card.
+  - `KAKAOTALK_RELAY_INBOUND_SECRET`: signs the relay's webhook events.
+  - `KAKAOTALK_RELAY_OUTBOX_SECRET`: signs claims, results and heartbeats.
+  - The same two with a `_PREVIOUS` suffix during a rotation.
+
+  Each secret is 32 or more random URL-safe characters. With any of these unset, KakaoTalk is not offered and every relay route refuses. Tests use the loopback relay stand-in.
+- **Routes.** `POST /kakaotalk/webhook`, `POST /kakaotalk/outbox/claim`, `POST /kakaotalk/outbox/<id>/result` and `POST /kakaotalk/heartbeat` on `https://findmeatime.com`. Each request is signed over method, path, timestamp, a single-use nonce and body (D2); [`PROTOCOL.md`](../../apps/kakaotalk-relay/PROTOCOL.md) gives the shapes and a test vector.
+- **Rotation.** Move the current value to `…_PREVIOUS`, set the new value, deploy, and update the relay. Then remove `…_PREVIOUS` and deploy again.
+- **Lost phone.** Remove both secrets and deploy, so every relay route refuses. Sign the KakaoTalk account out from another device, then set new secrets on the replacement phone.
+- **Health.** The relay sends a heartbeat every minute. An operational alert is written when the relay is down for five minutes and again after an hour (D7).
+- **Mac relay.** The proposed [`host-kakaotalk-mac-relay` change](../../openspec/changes/host-kakaotalk-mac-relay/proposal.md#decisions) makes KakaoTalk for Mac on a Mac mini the main relay, behind the same routes and secrets, and keeps the phone as a standby. The daemon and its helper are in [`apps/kakaotalk-mac-relay/`](../../apps/kakaotalk-mac-relay/README.md), which lists the Mac's setup: the product's account signed in to KakaoTalk for Mac, a patched `kakaocli`, the derived database key in a file only its user can read, the screen never locked, and the Accessibility grant on the helper.
+  - `KAKAOTALK_ACTIVE_RELAY`: `mac` or `android` (the default). The service refuses the other relay's events, claims and heartbeats with `409`, so only one relay acts on the account. To switch, stop the old relay, set the variable and deploy, then start the new one; claims resume after its first heartbeat.
+  - A message the Mac relay finds in another room after sending is recorded as `relay_wrong_room` and listed as `kakaotalk_wrong_room` in the operator snapshot.
+- **Group chats.** The proposed [`kakaotalk-group-conversations` change](../../openspec/changes/kakaotalk-group-conversations/proposal.md#decisions) has the Mac relay send every member's group text. The assistant answers a message that calls it, in the group, from a conversation owned by no host and with no tools.
+  - `KAKAOTALK_GROUP_NAMES`: comma-separated names that call the assistant, with or without `@` in front. The default is `TimeRabbit,타임래빗`, the account's KakaoTalk name.
+  - `KAKAOTALK_GROUP_DAILY_REPLIES` and `KAKAOTALK_GROUPS_DAILY_REPLIES`: calls answered per group and across groups in 24 hours, by default 30 and 300.
+  - The relay's `config.json` takes `"groupMessages": false` to keep group text on the Mac.
+- **Terms.** Kakao's terms prohibit programs that use the service in ways Kakao has not authorized, and the account may be suspended (Q1). Hosts keep `/app` and email.
+
+Never sign the product's KakaoTalk account in, set the relay secrets, or send a KakaoTalk message from an agent session without the user's approval.
+
+## Thyme's profile picture
+
+Thyme has one profile picture on every channel, picked by `THYME_AVATAR` in [`lib/contracts/thyme-avatar.ts`](../../lib/contracts/thyme-avatar.ts) (the blue cat since 2026-11-26; a pink cat is also drawn). The web conversations, the landing's example conversation and the email signature read it from code. The messengers keep their own copy of `apps/web/public/thyme/<id>-profile.jpg` (1024 px JPEG on white), set again whenever `THYME_AVATAR` changes:
+
+- **Telegram.** `npm run telegram:webhook` sets it with the Bot API's `setMyProfilePhoto` (Bot API 9.4) along with the webhook; `npm run telegram:webhook -- --photo-only` sets only the photo and needs no webhook secret. Like the webhook, run it only with the user's approval.
+- **iMessage.** Photon has no API to set a line's Name and Photo, which the contact card Thyme shares carries, and Free-plan lines come from Photon's shared pool. Sending a vCard of our own with the photo instead is an open follow-up.
+- **WhatsApp.** The business profile photo of `PHOTON_WHATSAPP_NUMBER`; optional while WhatsApp stays hidden (issue #221).
+- **KakaoTalk.** The relay account's profile photo, on the relay phone.
+
+Emails load the picture from `https://findmeatime.com/thyme/<id>-128.png`, so a picture newly picked shows in emails only after it is deployed to production.
+
 
 Product analytics for the web app, the agent and the messaging channels, in the [`web-analytics` change](../../openspec/changes/web-analytics/proposal.md) (#469, which replaces the Google Analytics tag of #341). It uses PostHog Cloud through `posthog-js` in the browser and `posthog-node` on the server (D1, D7).
 

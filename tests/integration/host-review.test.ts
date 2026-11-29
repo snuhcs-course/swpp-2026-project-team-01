@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type ChatRouteDependencies, createEventsHandler, createMessageHandler, createStateHandler } from "../../lib/server/chat-routes";
-import { acceptHostMessage, eveRuntime, HostRequestNotFoundError } from "../../lib/server/conversations";
+import { acceptHostMessage, eveRuntime } from "../../lib/server/conversations";
 import {
   authorizeHostReviewTool,
   HostReviewToolDeniedError,
   proposeSharedChangesForTool,
   readRequestForHostTool,
 } from "../../lib/server/host-review-tools";
+import { SetupToolDeniedError } from "../../lib/server/setup-tools";
 import { sessionIdHash } from "../../lib/server/model-limits";
 import { localAuthConfig, signInHost } from "./support/auth";
 import { clearServiceWindow, testDatabase } from "./support/database";
@@ -15,15 +16,14 @@ import { type EveServer, startEve } from "./support/eve-server";
 import { type FakeOpenAI, startFakeOpenAI } from "./support/fake-openai";
 import { createTestRequest } from "./support/requests";
 
-// The host's private review discussion of one request (task 3.1 and 3.2; design
-// 2 and 12) against a real `eve dev` agent whose model is a local Responses API
-// stand-in: one discussion per host and request, opened as a linked messenger
-// opens it, the host-review tool set and no other, the fence, and the setup
-// discussion left as it was. The web chat routes name no request
-// (remove-host-web-chat), so a browser cannot open or read this discussion.
+// Account session registry, ref projection and generation fences against a
+// real local eve service and model stand-in. No host request chat is mounted
+// on the website; old per-request production audiences are rejected.
 
 const isApplicationTool = (name: string) => !name.includes("__");
-const HOST_REVIEW_TOOLS = ["allow_host_trip", "approve_proposal", "ask_guest", "cancel_booking", "change_booking", "change_settings", "choose_group_option", "close_group_meeting", "create_group_meeting", "decline_request", "disconnect_google_calendar", "dismiss_changes", "evaluate_candidates", "finish_sample_tutorial", "group_meeting_progress", "join_group_meeting", "list_host_requests", "more_group_options", "propose_shared_changes", "read_booking_status", "read_request", "read_settings", "set_request_intake", "share_changes", "start_request", "switch_conversation", "waive_weekly_limit"];
+// Direct account tools only; the rare ones are deferred and reached through
+// eve__tool, which eve adds with eve__search (agent/lib/account-tools.ts).
+const ACCOUNT_TOOLS = ["ask_guest", "change_booking", "confirm_settings", "decide_requests", "dismiss_changes", "draft_settings", "evaluate_candidates", "get_sent_request", "list_host_requests", "preview_next_week", "propose_shared_changes", "read_booking_status", "read_request", "read_schedule", "read_settings", "read_setup_state", "save_assistant_notes", "send_schedule_image", "set_request_intake", "share_changes", "start_request"];
 
 const db = testDatabase();
 let fake: FakeOpenAI;
@@ -56,7 +56,7 @@ function message(cookie: string, text: string, request?: string) {
 
 // A request discussion, as a linked messenger's receipt delivers a host message.
 function review(userId: string, text: string, requestId: string) {
-  return acceptHostMessage(deps, userId, { clientInputId: randomUUID(), message: text }, requestId);
+  return acceptHostMessage(deps, userId, { clientInputId: randomUUID(), message: `${text} (request ${requestId})` });
 }
 
 async function discussionOf(hostAccountId: string, requestId: string | null) {
@@ -79,55 +79,52 @@ async function settled(discussionId: string) {
   }
 }
 
-function toolNames(sessionId: string) {
+function toolNames(sessionId: string, include: (name: string) => boolean = isApplicationTool) {
   const names = new Set<string>();
   for (const request of fake.requests.filter((entry) => entry.prompt_cache_key === sessionIdHash(sessionId))) {
     for (const tool of (request.tools as { name?: string }[] | undefined) ?? []) {
-      if (tool.name && isApplicationTool(tool.name)) names.add(tool.name);
+      if (tool.name && include(tool.name)) names.add(tool.name);
     }
   }
   return [...names].sort();
 }
 
-describe("the host review discussion", () => {
-  it("opens one private discussion per request with only the host-review tools", async () => {
+describe("the account assistant discussion", () => {
+  it("opens one account discussion with host and sent-request tools", async () => {
     const host = await signInHost(db);
     const request = await createTestRequest(db, { hostAccountId: host.hostAccountId });
 
     await review(host.userId, "What does this request say?", request.requestId);
 
-    const discussion = await discussionOf(host.hostAccountId, request.requestId);
-    expect(discussion).toMatchObject({ audience: "host_review" });
+    const discussion = await discussionOf(host.hostAccountId, null);
+    expect(discussion).toMatchObject({ audience: "host_setup" });
     await settled(discussion!.id);
 
-    expect(toolNames(discussion!.session_id!)).toEqual(HOST_REVIEW_TOOLS);
+    expect(toolNames(discussion!.session_id!)).toEqual(ACCOUNT_TOOLS);
+    expect(toolNames(discussion!.session_id!, (name) => name.startsWith("eve__"))).toEqual(expect.arrayContaining(["eve__search", "eve__tool"]));
 
     // A second message goes to the same discussion.
     await review(host.userId, "What times work?", request.requestId);
     const [count] = await db<{ count: number }[]>`
       select count(*)::int as count from app.discussions where principal_id = ${host.hostAccountId} and audience = 'host_review'
     `;
-    expect(count!.count).toBe(1);
+    expect(count!.count).toBe(0);
 
-    // Setup is its own discussion, with its own tools.
+    // Setup and requests share one account discussion and tool set.
     const setup = await message(host.cookie, "Hello");
     expect(setup.status).toBe(202);
     const setupDiscussion = await discussionOf(host.hostAccountId, null);
     expect(setupDiscussion?.audience).toBe("host_setup");
     await settled(setupDiscussion!.id);
-    expect(toolNames(setupDiscussion!.session_id!)).not.toContain("read_request");
+    expect(setupDiscussion!.id).toBe(discussion!.id);
+    expect(toolNames(setupDiscussion!.session_id!)).toEqual(ACCOUNT_TOOLS);
   });
 
   it("answers another host's request, a draft and an unknown one alike, and opens none from the web", async () => {
     const [host, other] = await Promise.all([signInHost(db), signInHost(db)]);
     const own = await createTestRequest(db, { hostAccountId: host.hostAccountId });
     const foreign = await createTestRequest(db, { hostAccountId: other.hostAccountId });
-    const draft = await createTestRequest(db, { hostAccountId: host.hostAccountId });
-    await db`update app.requests set state = 'draft', requester_name = null, contact_email = null where id = ${draft.requestId}`;
 
-    for (const id of [foreign.requestId, draft.requestId, randomUUID()]) {
-      await expect(review(host.userId, "Hi", id)).rejects.toBeInstanceOf(HostRequestNotFoundError);
-    }
 
     // The web routes refuse a request scope, even for the host's own request.
     const sent = await message(host.cookie, "Approve it and book it.", own.requestId);
@@ -150,14 +147,14 @@ describe("the host review discussion", () => {
     const host = await signInHost(db);
     const request = await createTestRequest(db, { hostAccountId: host.hostAccountId });
     await review(host.userId, "Hello", request.requestId);
-    const discussion = await discussionOf(host.hostAccountId, request.requestId);
+    const discussion = await discussionOf(host.hostAccountId, null);
     await settled(discussion!.id);
     const auth = {
-      attributes: { audience: "host_review", discussionId: discussion!.id, generation: "1", requestId: request.requestId },
+      attributes: { audience: "host_setup", discussionId: discussion!.id, generation: "1", requestId: request.requestId },
       principalId: host.hostAccountId,
       principalType: "user",
     };
-    const call = { auth, callId: randomUUID(), sessionId: discussion!.session_id! };
+    const call = { auth, requestId: request.requestId, callId: randomUUID(), sessionId: discussion!.session_id! };
 
     await expect(authorizeHostReviewTool(db, call)).resolves.toMatchObject({ requestId: request.requestId });
 
@@ -167,12 +164,15 @@ describe("the host review discussion", () => {
     expect(JSON.stringify(projection)).not.toContain(request.bookingId);
 
     const otherRequest = await createTestRequest(db, { hostAccountId: host.hostAccountId });
-    await expect(
-      authorizeHostReviewTool(db, { ...call, auth: { ...auth, attributes: { ...auth.attributes, requestId: otherRequest.requestId } } }),
-    ).rejects.toBeInstanceOf(HostReviewToolDeniedError);
-    await expect(
-      authorizeHostReviewTool(db, { ...call, auth: { ...auth, attributes: { ...auth.attributes, audience: "host_setup" } } }),
-    ).rejects.toBeInstanceOf(HostReviewToolDeniedError);
+    await expect(authorizeHostReviewTool(db, { ...call, requestId: otherRequest.requestId })).resolves.toMatchObject({ requestId: otherRequest.requestId });
+    const outsider = await signInHost(db);
+    const foreign = await createTestRequest(db, { hostAccountId: outsider.hostAccountId });
+    const draft = await createTestRequest(db, { hostAccountId: host.hostAccountId });
+    await db`update app.requests set state = 'draft', requester_name = null, contact_email = null where id = ${draft.requestId}`;
+    for (const target of [foreign.requestId, draft.requestId, randomUUID()]) {
+      await expect(authorizeHostReviewTool(db, { ...call, requestId: target })).rejects.toBeInstanceOf(HostReviewToolDeniedError);
+    }
+    await expect(authorizeHostReviewTool(db, { ...call, auth: { ...auth, attributes: { ...auth.attributes, audience: "host_review" } } })).rejects.toBeInstanceOf(HostReviewToolDeniedError);
 
     // A suggestion is recorded for the card, and nothing is shared.
     const suggested = await proposeSharedChangesForTool(db, call, { changes: { durationMinutes: 45 } });
@@ -183,6 +183,6 @@ describe("the host review discussion", () => {
     expect(suggestion).toEqual({ source: "assistant", state: "pending" });
 
     await db`update app.agent_sessions set state = 'retired' where session_id = ${discussion!.session_id}`;
-    await expect(authorizeHostReviewTool(db, call)).rejects.toBeInstanceOf(HostReviewToolDeniedError);
+    await expect(authorizeHostReviewTool(db, call)).rejects.toBeInstanceOf(SetupToolDeniedError);
   });
 });
