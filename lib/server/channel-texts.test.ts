@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HoursSuggestion, SlotPreview } from "../contracts/slot-preview";
-import { calendarListText, CHANNEL_REPLIES, noteReadBack, noteWhenText, quotedTitle, type WeeklyListEntry } from "./channel-texts";
+import { calendarListText, CHANNEL_REPLIES, groupSlotText, noteReadBack, noteWhenText, quotedTitle, type WeeklyListEntry } from "./channel-texts";
 
 // No fixed reply asks the host to type a command or a reference
 // (channel-actions-in-words D3), in either language.
@@ -82,6 +82,46 @@ describe("channel replies", () => {
 
 // Setup in the chat (setup-chat-guidance): each step's question under its
 // progress line, and the calendar step's one question about other calendars.
+describe("a group join's open times as text, for a chat without pictures", () => {
+  const group: SlotPreview = { ...PREVIEW, group: true };
+  const question = "This is your group meeting with Dana. Shall I send it like this, as you've set things up?";
+
+  it("gives the week's open times and then the question, with no web link", () => {
+    expect(groupSlotText(group, question, "en")).toBe(`Nov 16–22\nMon–Fri 10am–noon\n\n${question}`);
+    expect(groupSlotText(group, question, "en")).not.toMatch(/https?:|\/app/);
+  });
+
+  it("lists every open range of a busy week, never a total of hours", () => {
+    const busy: SlotPreview = {
+      ...group,
+      days: group.days.map((day, i) => ({
+        ...day,
+        open: i < 5 ? [{ end: `${10 + (i % 2)}:30`, start: "09:00" }, { end: "15:00", start: `${13 + (i % 2)}:00` }, { end: "21:00", start: "19:30" }] : [],
+      })),
+    };
+    expect(groupSlotText(busy, question, "en")).toBe(
+      [
+        "Nov 16–22",
+        "Mon 9am–10:30am, 1pm–3pm, 7:30pm–9pm",
+        "Tue 9am–11:30am, 2pm–3pm, 7:30pm–9pm",
+        "Wed 9am–10:30am, 1pm–3pm, 7:30pm–9pm",
+        "Thu 9am–11:30am, 2pm–3pm, 7:30pm–9pm",
+        "Fri 9am–10:30am, 1pm–3pm, 7:30pm–9pm",
+        "",
+        question,
+      ].join("\n"),
+    );
+    expect(groupSlotText(busy, question, "ko")).not.toMatch(/약 \d+시간/);
+  });
+
+  it("keeps an earlier week of several to its times, and says so when a week has none", () => {
+    expect(groupSlotText(group, "1/2 · Nov 16–22", "en")).not.toContain("1/2");
+    const none = { ...group, days: group.days.map((day) => ({ ...day, open: [] })) };
+    expect(groupSlotText(none, null, "en")).toBe("Nov 16–22: no open time");
+    expect(groupSlotText(none, null, "ko")).toBe("11월 16일~22일: 비어 있는 시간이 없어요");
+  });
+});
+
 describe("chat setup guidance", () => {
   it("marks the calendar and hours steps with where they stand", () => {
     expect(CHANNEL_REPLIES.en.onboarding.rolesDefault("Me").split("\n")[0]).toBe("1/4 · Calendar");

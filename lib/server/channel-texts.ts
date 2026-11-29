@@ -1,6 +1,6 @@
 import type { StoredChannel } from "../contracts/messaging-channel";
 import type { RequestState } from "../contracts/request";
-import type { MeetingMode, SetupFieldName, TravelMode, Weekday } from "../contracts/setup";
+import { type MeetingMode, type SetupFieldName, type TravelMode, WEEKDAYS, type Weekday, type WeeklyWindow } from "../contracts/setup";
 import type { HoursSuggestion, LocalRange, SlotPreview, SlotPreviewDay } from "../contracts/slot-preview";
 import { PERMISSION_REASONS } from "../contracts/permission-reasons";
 import type { ChannelLanguage } from "./channel-language";
@@ -247,7 +247,45 @@ function openSummary(preview: SlotPreview, language: ChannelLanguage) {
   return language === "ko" ? `${days}에 모두 약 ${hours}시간` : `${days}, about ${hours} hours in all`;
 }
 
+// Weekly hours in one line, days with the same hours together: "월~금 10시~오후 6시", "Mon–Fri 10 AM–6 PM".
+export function weeklyHoursText(windows: readonly WeeklyWindow[], language: ChannelLanguage) {
+  const days: SlotPreviewDay[] = WEEKDAYS.map((weekday) => ({
+    date: "",
+    open: windows.filter((window) => window.weekday === weekday).map(({ end, start }) => ({ end, start })).toSorted((a, b) => a.start.localeCompare(b.start)),
+    weekday,
+  }));
+  const same = (a: SlotPreviewDay, b: SlotPreviewDay) =>
+    a.open.length === b.open.length && a.open.every((range, i) => range.start === b.open[i].start && range.end === b.open[i].end);
+  return dayRuns(days, same)
+    .map((run) => `${runLabel(run, language)} ${run[0].open.map((range) => rangeText(range, language)).join(", ")}`)
+    .join(" / ");
+}
+
 // The meeting the slots are for: "대면 30분, 역삼동 근처, 대중교통", "30 min, in person, …, by transit".
+// A group join's picture as text, for a channel that cannot carry pictures
+// (KakaoTalk): the week and every open time, a line for each run of days, then the one line that goes under
+// the picture. The answer is given in the chat, so no web link is added. The
+// earlier pictures of a range of several weeks carry only "1/2 · week".
+export function groupSlotText(preview: SlotPreview, summary: string | null, language: ChannelLanguage) {
+  const week = weekText(preview.weekStart, language);
+  const open = hasOpenTime(preview)
+    ? `${week}\n${openLines(preview, language)}`
+    : language === "ko"
+      ? `${week}: 비어 있는 시간이 없어요`
+      : `${week}: no open time`;
+  return summary && !/^\d+\/\d+ · /.test(summary) ? `${open}\n\n${summary}` : open;
+}
+
+// Every open range, one line for each run of days with the same ranges. The
+// host confirms these times in words, so they are never shortened to a total.
+function openLines(preview: SlotPreview, language: ChannelLanguage) {
+  const sameRanges = (a: SlotPreviewDay, b: SlotPreviewDay) =>
+    a.open.length === b.open.length && a.open.every((range, i) => range.start === b.open[i].start && range.end === b.open[i].end);
+  return dayRuns(preview.days, sameRanges)
+    .map((run) => `${runLabel(run, language)} ${run[0].open.map((range) => rangeText(range, language)).join(", ")}`)
+    .join("\n");
+}
+
 function meetingDetails(preview: SlotPreview, language: ChannelLanguage) {
   const mode = MEETING_MODE_TEXTS[language][preview.meetingMode];
   const travel = preview.travelMode ? TRAVEL_MODE_TEXTS[language][preview.travelMode] : null;

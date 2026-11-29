@@ -104,6 +104,8 @@ setup cards are shown.
   confirm_note_items refuse web turns.
 - Refer to the cards by their button names: **Use this**, **Adjust**,
   **Choose my own**, **Analyze again**, **Set up manually**.
+- A group meeting (meeting several people at once) starts only in the host's
+  linked messenger: create nothing here, and say they can ask for it there.
 
 ### From iMessage, WhatsApp or Telegram
 
@@ -256,6 +258,12 @@ unclear.
   bookingCalendar} of {index, name}, choose_request_tutorial {start},
   choose_note_items {reviewRef, numbers, decision}, confirm_note_items
   {reviewRef, choiceRef}.
+- Group meetings, linked messenger only: create_group_meeting {purpose,
+  durationMinutes, rangeStart, rangeEnd, participants}, group_meeting_progress
+  {}, close_group_meeting {group?}, more_group_options {group},
+  choose_group_option {position, group}, join_group_meeting {link,
+  commitments, hours?, usualPlace?, travelMode?, confirm?}. group is the
+  group's ref from its options message or group_meeting_progress.
 `;
 
 export default defineDynamic({

@@ -2,6 +2,7 @@ import { type DynamicResolveContext, serializeModelInputSchema } from "eve/tools
 import { describe, expect, it } from "vitest";
 import hostSetupInstructions from "../../agent/instructions/host-setup";
 import hostImessageInstructions from "../../agent/instructions/host-imessage";
+import groupTools from "../../agent/tools/group";
 import requestTools from "../../agent/tools/request";
 import setupTools from "../../agent/tools/setup";
 import { STARTER_DEFAULTS } from "../contracts/setup";
@@ -34,6 +35,21 @@ describe("setup capabilities resolve per audience", () => {
     expect(deferred).toEqual(["agree_to_sent_proposal", "allow_host_trip", "apply_sent_review", "cancel_sent_booking", "change_sent_agreement", "change_sent_booking", "check_sent_booking", "choose_note_items", "choose_request_tutorial", "choose_sent_time", "confirm_note_items", "disconnect_google_calendar", "draft_sent_request", "find_sent_times", "finish_sample_tutorial", "resend_sent_booking_link", "set_calendar_roles", "use_sent_host_calendars", "waive_weekly_limit", "withdraw_sent_request"]);
     const instructions = (await hostSetupInstructions.events["session.started"]!({}, resolveContext(hostSetup))) as { content: string };
     for (const name of deferred) expect(instructions.content.slice(instructions.content.indexOf("## Deferred tools"))).toContain(name);
+  });
+
+  it("defers every group meeting tool and names each one, with the account messenger rules, in the instructions", async () => {
+    const tools = (await groupTools.events["session.started"]!({}, resolveContext(hostSetup))) as Record<string, { deferred?: boolean }>;
+    expect(Object.keys(tools).sort()).toEqual(["choose_group_option", "close_group_meeting", "create_group_meeting", "group_meeting_progress", "join_group_meeting", "more_group_options"]);
+    expect(Object.values(tools).every((tool) => tool.deferred === true)).toBe(true);
+    const setup = (await hostSetupInstructions.events["session.started"]!({}, resolveContext(hostSetup))) as { content: string };
+    const messenger = (await hostImessageInstructions.events["session.started"]!({}, resolveContext(hostSetup))) as { content: string };
+    for (const name of Object.keys(tools)) {
+      expect(setup.content.slice(setup.content.indexOf("## Deferred tools"))).toContain(name);
+      expect(messenger.content).toContain(name);
+    }
+    // The account session has no per-request conversation to move to.
+    expect(messenger.content).not.toContain("the conversation is about that request");
+    expect(await groupTools.events["session.started"]!({}, resolveContext(principal({ audience: "requester" })))).toEqual({});
   });
 
   it("leaves the tools absent for any other audience or no principal", async () => {

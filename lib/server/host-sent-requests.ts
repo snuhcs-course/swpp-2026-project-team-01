@@ -8,6 +8,7 @@ import { linkedMessagingTurn } from "./channel-selection";
 import { CommandError } from "./commands";
 import type { Database, Queryable } from "./database";
 import { emailSourceHash } from "./email-receipts";
+import { groupTokenFromText } from "./group-account-join";
 import { encodeDisplayName } from "./entry-documents";
 import { HOST_REVIEW_AUDIENCE, HOST_SETUP_AUDIENCE } from "./eve-auth";
 import { bindHostConversation, handleFromText } from "./host-conversation-bindings";
@@ -69,7 +70,9 @@ export async function listSentRequests(q: Queryable, hostAccountId: string, limi
     left join lateral (
       select start_at from app.bookings where request_id = r.id and state = 'confirmed' order by updated_at desc limit 1
     ) b on true
-    where m.host_account_id = ${hostAccountId} and r.state <> 'draft'
+    -- A group participation is not a sent request: its terms are the group
+    -- host's and none of the sent actions apply to it (group-scheduling).
+    where m.host_account_id = ${hostAccountId} and r.state <> 'draft' and r.group_meeting_id is null
     order by r.updated_at desc, r.id desc
     limit ${limit}
   `;
@@ -148,6 +151,9 @@ export async function startRequestForTool(deps: StartRequestDependencies, call: 
     return { problem: "Starting a request in words works only from the host's linked iMessage, WhatsApp or Telegram. On the web, the host opens the other host's booking link.", started: false };
   }
 
+  if (groupTokenFromText(input.to)) {
+    return { problem: "That is a group meeting link, not a booking link: call join_group_meeting with it instead.", started: false };
+  }
   const handle = handleFromText(input.to, deps.appOrigin);
   if (!handle) return { problem: "That is not a booking link or @handle. Ask the host which host they want to meet.", started: false };
 
@@ -182,6 +188,7 @@ export async function startRequestForTool(deps: StartRequestDependencies, call: 
           join app.requests r on r.id = p.request_id
           join app.booking_links l on l.request_id = r.id and l.expires_at > now()
           where p.host_account_id = ${me} and r.host_account_id = ${target.hostAccountId}
+            and r.group_meeting_id is null
             and r.state::text = any(${[...ACTIONABLE_REQUEST_STATES]}::text[])
           order by r.updated_at desc limit 1
         `;

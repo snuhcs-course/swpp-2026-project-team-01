@@ -549,6 +549,7 @@ describe("message route and session index", () => {
     expect(manifest.config).toMatchObject({ defaultTools: false, tool: false });
     expect((manifest.dynamicTools as { sourceId: string }[]).map((tool) => tool.sourceId).sort()).toEqual([
       "eve:memory-wrapper:tools/account.ts:from:memory/account.ts",
+      "tools/group.ts",
       "tools/intake.ts",
       "tools/request.ts",
       "tools/setup.ts",

@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
-import { channelReplies } from "./channel-texts";
+import { channelReplies, groupSlotText } from "./channel-texts";
 import type { Database, Transaction } from "./database";
 import { bindingContext } from "./imessage-links";
 import { SAMPLE_NOTICE_PREFIX } from "./imessage-notices";
@@ -186,6 +186,8 @@ async function textOf(tx: Transaction, deps: KakaoTalkOutboxDependencies, row: O
   const language = async (): Promise<ChannelLanguage> => (row.host_account_id ? hostConversationLanguage(tx, row.host_account_id) : "en");
   if (row.kind === "image") {
     const image = JSON.parse(sealed) as Omit<Extract<PhotonContent, { kind: "image" }>, "kind">;
+    // A group join is answered in this chat, not on /app (group-scheduling).
+    if (image.preview.group) return groupSlotText(image.preview, image.summary ?? null, image.language);
     const texts = channelReplies(image.language);
     return `${image.summary ?? texts.onboarding.slotSummary(image.preview)}\n\n${texts.kakaotalkSlotReview(app)}`;
   }

@@ -174,7 +174,7 @@ export async function accountSnapshot(deps: SetupDependencies, call: SetupToolCa
   const versions = await deps.db<{ request_id: string; version: number | null; revision: number }[]>`
     select r.id as request_id, r.revision, max(p.version)::int as version from app.requests r
     left join app.proposals p on p.request_id = r.id
-    where r.host_account_id = ${actor.id} and r.state <> 'draft' group by r.id
+    where r.host_account_id = ${actor.id} and r.state <> 'draft' and r.group_meeting_id is null group by r.id
   `;
   return {
     completedTutorial, current: currentTime(zone), timezone: zone, setupStep: setup ? modelProjection(setup, true).nextAction : "connect_calendar",
