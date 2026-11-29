@@ -21,6 +21,11 @@
 -- again. choice_attempt names the reservation being booked and
 -- choice_started_at when it began: only its own caller undoes it, and another
 -- caller only once it is old enough that no write can still be in flight.
+-- organizer_hash is set for a meeting started from a KakaoTalk group
+-- (group-chat-scheduling design 2): the caller's user ID hash, copied from
+-- the room start (kakaotalk_room_meetings), the only sender whose room
+-- commands close, cancel or confirm it. It is null for a meeting created in
+-- the host's own conversation.
 CREATE TABLE "app"."group_meetings" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "host_account_id" uuid NOT NULL REFERENCES "app"."host_accounts" ("id") ON DELETE CASCADE,
@@ -47,6 +52,7 @@ CREATE TABLE "app"."group_meetings" (
   "updated_at" timestamptz NOT NULL DEFAULT now(),
   "closed_at" timestamptz,
   "booked_at" timestamptz,
+  "organizer_hash" text CHECK ("organizer_hash" ~ '^[0-9a-f]{64}$'),
   CONSTRAINT "group_meetings_range" CHECK ("range_start" <= "range_end" AND "range_end" - "range_start" <= 30),
   CONSTRAINT "group_meetings_closed" CHECK (("state" = 'collecting') = ("closed_at" IS NULL)),
   CONSTRAINT "group_meetings_chosen" CHECK (("state" IN ('booking', 'booked')) = ("chosen_position" IS NOT NULL)),
@@ -54,5 +60,8 @@ CREATE TABLE "app"."group_meetings" (
 );
 
 CREATE INDEX "group_meetings_host_idx" ON "app"."group_meetings" ("host_account_id", "created_at" DESC);
+
+-- A caller's live room meetings, for the limit of three per caller.
+CREATE INDEX "group_meetings_organizer_idx" ON "app"."group_meetings" ("organizer_hash") WHERE "organizer_hash" IS NOT NULL;
 
 ALTER TABLE "app"."group_meetings" ENABLE ROW LEVEL SECURITY;
