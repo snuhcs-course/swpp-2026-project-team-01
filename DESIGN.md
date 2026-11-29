@@ -30,7 +30,7 @@ colors:
   night-muted: "#A9B3C5"
   night-accent: "#93A9D6"
 typography:
-  display: "Geist Sans 785, -0.03em tracking; Korean sans fallback"
+  display: "Geist Sans 650, -0.03em tracking; Korean sans fallback"
   body: "Geist Sans, Korean sans fallback, system-ui"
   mono: "Geist Mono, ui-monospace, monospace (code and code-like values)"
   scale: { small: 13px, ui: 15px, body: 17px, lead: 19px, h3: 22px }
@@ -70,7 +70,7 @@ Calm editorial paper with confident ink-blue and ink-night surfaces. The convers
 
 ## Logo
 
-The mark is served as an alpha mask (`apps/web/public/logo-mask.png`) and tinted `primary`, next to the wordmark "Find Me a Time" in Geist Sans at weight 785 and 28px (24px on phones). The mark is 22px (18px on phones). `.wordmark-lockup` in `globals.css` draws the same lockup for Tailwind screens from one text node, so a heading or link keeps "Find Me a Time" as its accessible name.
+The mark is served as an alpha mask (`apps/web/public/logo-mask.png`) and tinted `primary`, next to the wordmark "Find Me a Time" in Geist Sans at weight 650 and 28px (24px on phones). The mark is 22px (18px on phones). `.wordmark-lockup` in `globals.css` draws the same lockup for Tailwind screens from one text node, so a heading or link keeps "Find Me a Time" as its accessible name.
 
 Thyme's profile picture is a hand-drawn cat (2026-11-26 meeting): the same character beside Thyme's replies in the web conversations, on the landing's example conversation, in the email signature and as the messenger profile photos. `THYME_AVATAR` in `lib/contracts/thyme-avatar.ts` picks it (blue now, pink also drawn); the files are in `apps/web/public/thyme/`. Show the cat on its own at 40–44px, with no circle, backdrop or crop behind it (the messengers crop their profile photos round themselves). It is decorative where the name "Thyme" sits beside it.
 
@@ -130,11 +130,11 @@ Floating menus, the popup and dialogs are the only surfaces with a shadow (`--fl
 
 | Role | Face | Size | Weight | Line height | Usage |
 | --- | --- | --- | --- | --- | --- |
-| Display | Geist Sans | `clamp(44px, 5.9cqi, 104px)` (the landing's centred headline `clamp(44px, 5.6cqi, 92px)`); 11.6cqi on phones | 785 | 0.96–0.98 | Landing headline, sign-in title |
-| Display, Korean | Geist Sans with Korean sans fallback | `clamp(34px, 4.2cqi, 72px)` (landing `clamp(36px, 4.4cqi, 72px)`); 8.2–8.6cqi on phones | 785 | 1.2 | Same, in Korean |
-| Page heading | Geist Sans | `clamp(36px, 5vw, 60px)` | 785 | 1.02–1.05 | Link step, handoffs, booking, legal and unavailable pages |
-| Section heading (h2) | Geist Sans | `clamp(30px, 4cqi, 60px)` | 785 | 1.04–1.1 | Landing sections, legal sections, dialog titles (36px) |
-| Card question | Geist Sans | 26px | 785 | 1.15 | The one question on a conversation card |
+| Display | Geist Sans | `clamp(44px, 5.9cqi, 104px)` (the landing's centred headline `clamp(44px, 5.6cqi, 92px)`); 11.6cqi on phones | 650 | 0.96–0.98 | Landing headline, sign-in title |
+| Display, Korean | Geist Sans with Korean sans fallback | `clamp(34px, 4.2cqi, 72px)` (landing `clamp(36px, 4.4cqi, 72px)`); 8.2–8.6cqi on phones | 650 | 1.2 | Same, in Korean |
+| Page heading | Geist Sans | `clamp(36px, 5vw, 60px)` | 650 | 1.02–1.05 | Link step, handoffs, booking, legal and unavailable pages |
+| Section heading (h2) | Geist Sans | `clamp(30px, 4cqi, 60px)` | 650 | 1.04–1.1 | Landing sections, legal sections, dialog titles (36px) |
+| Card question | Geist Sans | 26px | 650 | 1.15 | The one question on a conversation card |
 | h3 | Geist | 22px | 600 | 1.3 | Step titles; feature titles use bold Geist Sans at 30–42px |
 | Lead | Geist | 19px (17px on phones) | 400 | 1.55–1.6 | Text under a headline, feature descriptions |
 | Body and conversation | Geist | 17px | 400 | 1.45 in bubbles, 1.6 in paragraphs | Paragraphs and messages |
@@ -142,7 +142,7 @@ Floating menus, the popup and dialogs are the only surfaces with a shadow (`--fl
 | Small | Geist | 13px | 400–600 | 1.5 | Timestamps, captions, badges, fine print |
 | Code | Geist Mono | 13–17px | 400 | 1.5–1.6 | Code and code-like values: agent prompts, link messages, handles |
 
-Tailwind's `text-xs`, `text-sm`, `text-base`, `text-lg` and `text-xl` are mapped to 13, 15, 17, 19 and 22px in `globals.css`, so the shared components follow this scale. `font-display` is Geist Sans at weight 785 with -0.03em tracking; Korean glyphs use the sans fallback and headings keep `word-break: keep-all`.
+Tailwind's `text-xs`, `text-sm`, `text-base`, `text-lg` and `text-xl` are mapped to 13, 15, 17, 19 and 22px in `globals.css`, so the shared components follow this scale. `font-display` is Geist Sans at weight 650 with -0.03em tracking; Korean glyphs use the sans fallback and headings keep `word-break: keep-all`.
 
 The emphasised line of a display heading (the landing's second headline line, an `<em>` in a `font-display` heading) is upright in `primary`. Display tracking is -0.03em; body text uses normal tracking. Inputs use at least 16px text so iOS does not zoom. Use tabular numerals for times, codes, phone numbers and step numbers. Avoid display weight in dense controls and Geist Mono outside code-like values.
 

@@ -37,10 +37,10 @@
 .ink .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
 .ink .mark { display: block; flex: none; width: 22px; height: 22px; background: var(--primary);
   -webkit-mask: url(/logo-mask.png) center / contain no-repeat; mask: url(/logo-mask.png) center / contain no-repeat; }
-.ink .wordmark { font-family: var(--font-display); font-weight: 785; font-size: 28px; letter-spacing: -0.03em; line-height: 1; white-space: nowrap; }
+.ink .wordmark { font-family: var(--font-display); font-weight: 650; font-size: 28px; letter-spacing: -0.03em; line-height: 1; white-space: nowrap; }
 /* Bold Geist Sans display type and an ink-blue accent line. */
 .ink h1, .ink .code-digits, .ink .modal h2, .ink .modal h1, .ink .font-display {
-  font-family: var(--display-face); font-weight: 785; letter-spacing: -0.03em;
+  font-family: var(--display-face); font-weight: 650; letter-spacing: -0.03em;
 }
 .ink h1 em, .ink .modal h2 em { font-style: normal; color: var(--primary); }
 .ink:lang(ko) :is(h1, .code-digits, .modal h2, .modal h1, .font-display) { word-break: keep-all; }
@@ -69,7 +69,7 @@
 
 /* the agent way in: the prompt on the ink night, as on the landing */
 .ink .agent-start { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 560px; padding-top: 8px; }
-.ink .or { font-family: var(--display-face); font-weight: 785; font-size: 26px; line-height: 1.15; letter-spacing: -0.03em; color: var(--ink); }
+.ink .or { font-family: var(--display-face); font-weight: 650; font-size: 26px; line-height: 1.15; letter-spacing: -0.03em; color: var(--ink); }
 .ink:lang(ko) .or { letter-spacing: -0.03em; word-break: keep-all; }
 .ink .prompt { background: var(--night); color: var(--canvas); border-radius: 20px; min-width: 0; overflow: hidden; }
 .ink .prompt :focus-visible { outline-color: var(--night-accent); }

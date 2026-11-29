@@ -13,7 +13,7 @@ The web app SHALL render its visible prose, headings, navigation titles, menu an
 - **THEN** visible text uses the Geist Sans family or its sans-serif glyph fallback, and no heading or wordmark uses the prior serif family
 
 ### Requirement: Prominent title treatment
-Large page and section headings, menu/dialog titles, and the header wordmark SHALL use a bold Geist Sans treatment near weight 785 with approximately -3% letter spacing. Smaller body and controls SHALL remain readable at their documented size and weight.
+Large page and section headings, menu/dialog titles, and the header wordmark SHALL use a bold Geist Sans treatment near weight 650 with approximately -3% letter spacing. Smaller body and controls SHALL remain readable at their documented size and weight.
 
 #### Scenario: A person reads a header and menu title
 - **WHEN** the header and a menu or dialog are visible
