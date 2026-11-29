@@ -33,10 +33,23 @@ export type NearestOpenTimes = {
 // The authored requester messages for an evaluation without candidates (design
 // decision 12: the no-match message asks for a wider window or other details
 // and gives no rule or reason), in the request's language.
-// The times shown at once: the first three of the evaluation's order. The
-// times card shows them and **Find other times** shows the next three before
-// it searches again; the assistant describes the same three (U11).
+// The times shown at once: the first three of the evaluation's order, which
+// is already spread across the range (spread-offered-times), so they are not
+// the three earliest. The times card shows them and **Find other times** shows
+// the next three before it searches again; the assistant describes the same
+// three (U11, offer-three-times #496).
 export const TIMES_SHOWN = 3;
+
+// One page of the evaluation's times, in its order: `page` 0 is the first
+// TIMES_SHOWN, and `more` says whether a later page holds any. A page past the
+// end (the evaluation changed under the card) falls back to the first.
+export function timesPage<T>(times: readonly T[], page: number): { readonly shown: readonly T[]; readonly more: boolean } {
+  const index = Number.isInteger(page) && page > 0 && page * TIMES_SHOWN < times.length ? page : 0;
+  return {
+    more: (index + 1) * TIMES_SHOWN < times.length,
+    shown: times.slice(index * TIMES_SHOWN, (index + 1) * TIMES_SHOWN),
+  };
+}
 
 // The authored reply when a guest asks about either calendar, such as whether
 // the host has other plans that day (#309, #311): the assistant cannot see it,

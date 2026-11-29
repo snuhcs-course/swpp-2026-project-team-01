@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(10);
 select has_table('app', 'host_assistant_context', 'private account context exists');
-select has_column('app', 'imessage_bindings', 'selected_request_id', 'the retired routing column stays for one release, unused, until a later migration drops it');
+select hasnt_column('app', 'imessage_bindings', 'selected_request_id', 'the retired per-request routing column is dropped');
 select ok((select relrowsecurity from pg_class where oid = 'app.host_assistant_context'::regclass), 'context has RLS');
 select ok(not has_table_privilege('authenticated', 'app.host_assistant_context', 'SELECT'), 'authenticated cannot read private context');
 select ok(not has_table_privilege('anon', 'app.host_assistant_context', 'SELECT'), 'anonymous cannot read private context');

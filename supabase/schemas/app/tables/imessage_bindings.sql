@@ -22,10 +22,6 @@ CREATE TABLE "app"."imessage_bindings" (
   "sender_name_ciphertext" text,
   "space_ciphertext" text,
   "sealed_key_id" text,
-  -- Retired by account-assistant-session: no code reads or writes it. It stays
-  -- for one release so the previous deployment keeps working between the
-  -- migration push and the new build; a later migration drops it.
-  "selected_request_id" uuid REFERENCES "app"."requests" ("id") ON DELETE SET NULL,
   "state" text NOT NULL DEFAULT 'active' CHECK ("state" IN ('active', 'unlinked')),
   "hours_question_sent_at" timestamptz,
   "linked_at" timestamptz NOT NULL DEFAULT now(),
