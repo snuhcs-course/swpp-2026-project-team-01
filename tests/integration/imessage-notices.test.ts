@@ -69,10 +69,10 @@ describe("host summaries", () => {
   it("summarizes a proposal awaiting approval once, asking for no command", async () => {
     const { request } = await linkedAgreed();
     const [text] = await noticesSent(request.hostAccountId, request.requestId);
-    expect(text).toMatch(/^Ready for your approval\./);
+    expect(text).toMatch(/^💬 Your approval is needed\n\n/);
     // Deciding works in words, so the summary says so, names no command and
     // selects the request (D23; channel-actions-in-words D3).
-    expect(text).toContain('To approve, tell me so, such as "book it".');
+    expect(text).toContain('Reply "book it" to approve, or tell me to decline.');
     expect(text).not.toContain(`approve ${reviewRef(request.requestId, 1)}`);
     expect(text).not.toContain(`decline ${reviewRef(request.requestId, 1)}`);
     expect(await im.bindingOf(request.hostAccountId)).toMatchObject({ selected_request_id: request.requestId });
@@ -101,7 +101,7 @@ describe("host summaries", () => {
     await runBooking(db, bookingDeps(db, google), approved.result.bookingId);
     expect(await bookingOf(db, approved.result.bookingId)).toMatchObject({ state: "confirmed" });
     const [text] = await noticesSent(request.hostAccountId, request.requestId);
-    expect(text).toMatch(/^Booked with Grace Hopper: .+\. It's on your calendar\.$/);
+    expect(text).toMatch(/^✅ Booked with Grace Hopper\n.+\nIt's on your calendar\.$/);
   });
 
   it("reports a booking that was not confirmed, and none still pending (#173)", async () => {

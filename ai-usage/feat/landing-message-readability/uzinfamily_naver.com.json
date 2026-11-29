@@ -1,0 +1,40 @@
+{
+  "branch": "feat/landing-message-readability",
+  "user": "uzinfamily@naver.com",
+  "sessions": {
+    "codex:01a22554-e6e8-7e40-a826-c3d88c890373": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6-sol": {
+          "input": 77364,
+          "cache_read": 9463552,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 24883,
+          "reasoning": 7077
+        }
+      },
+      "first": "2026-11-29T03:25:02.328Z",
+      "last": "2026-11-29T03:35:42.490Z"
+    },
+    "codex:01a22555-4c06-7e70-a264-eb00e376ec57": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 54380,
+          "cache_read": 756480,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 1820,
+          "reasoning": 622
+        }
+      },
+      "first": "2026-11-29T03:25:02.213Z",
+      "last": "2026-11-29T03:35:57.530Z"
+    }
+  }
+}

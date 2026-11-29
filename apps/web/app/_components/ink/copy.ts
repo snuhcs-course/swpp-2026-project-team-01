@@ -39,11 +39,11 @@ const en = {
     agentNote: "Paste it into your agent. It walks you through the same setup.",
     agentRegion: "For AI agents",
     agentDoc: "Instructions for agents:",
-    stepsTitle: "Three steps, then it runs in your messages.",
+    stepsTitle: "Get set up in three steps.",
     steps: [
-      ["Start with Google", "Sign in and connect your calendar in one step."],
-      ["Link your phone", "Thyme texts you from then on."],
-      ["Share your link", "Anyone can ask for a time. They need no account."],
+      ["Sign in with Google", "Connect your account and give Thyme access to your calendar."],
+      ["Choose your messenger", "Link iMessage or Telegram, then finish setup with Thyme in that conversation."],
+      ["Share your booking link", "Thyme sends it when setup is done. Guests can request a time without an account."],
     ],
     // What the service does, each beside a made-up example of it (product requirements: core rules 1 to 4,
     // FR-09, FR-10, FR-12 and FR-14).

@@ -136,7 +136,7 @@ describe("decision buttons", () => {
     const { calls, notice, ref } = await awaitingOnTelegram();
     const [sent] = calls.filter((call) => call.method === "sendMessage");
 
-    expect(sent!.params.text).toContain("Ready for your approval.");
+    expect(sent!.params.text).toMatch(/^💬 Your approval is needed\n\n/);
     expect(sent!.params.reply_markup).toEqual({
       inline_keyboard: [
         [
@@ -203,7 +203,7 @@ describe("decision buttons", () => {
     const calls = await tg.flush(userId);
     expect(answers(calls)).toEqual([{ callback_query_id: "cb-stale", text: CALLBACK_TEXTS.stale }]);
     const [current] = calls.filter((call) => call.method === "sendMessage");
-    expect(current!.params.text).toContain(`Proposal 1:`);
+    expect(current!.params.text).toContain("Proposal 1\nWhen:");
     expect(current!.params.reply_markup).toMatchObject({ inline_keyboard: [[{ callback_data: `a:${reviewRef(request.requestId, 1)}` }, expect.anything()], expect.anything()] });
   });
 
