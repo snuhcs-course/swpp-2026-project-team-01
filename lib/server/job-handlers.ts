@@ -15,6 +15,8 @@ import { createImessageNoticeHandler } from "./imessage-notice-job";
 import { IMESSAGE_NOTICE_JOB, TELEGRAM_BUTTONS_JOB } from "./imessage-notices";
 import { createImessageReceiptHandler } from "./imessage-receipts";
 import type { JobHandler } from "./jobs";
+import { createRoomLapseHandler, createRoomReadyHandler, ROOM_LAPSE_JOB } from "./kakaotalk-room-meetings";
+import { ROOM_READY_JOB } from "./kakaotalk-room-ready";
 import { createLinkResendHandler, LINK_RESEND_JOB } from "./link-resend";
 import { createNoteWritebackHandler, NOTE_WRITEBACK_JOB } from "./note-decisions";
 import { createWeeklyNoteCheckHandler, createWeeklyNoteListHandler, createWeeklyNoteReviewHandler } from "./note-weekly-check";
@@ -47,6 +49,8 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
   [NOTE_WRITEBACK_JOB]: createNoteWritebackHandler(),
   [ONBOARDING_SLOT_IMAGE_JOB]: createOnboardingSlotImageHandler(),
   [REQUEST_EXPIRY_JOB]: createRequestExpiryHandler(),
+  [ROOM_LAPSE_JOB]: createRoomLapseHandler(),
+  [ROOM_READY_JOB]: createRoomReadyHandler(),
   [TELEGRAM_BUTTONS_JOB]: createTelegramButtonsHandler(),
   [TELEGRAM_TYPING_JOB]: createTelegramTypingHandler(),
   [WEEKLY_NOTE_CHECK_JOB]: createWeeklyNoteCheckHandler(),

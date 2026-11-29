@@ -16,6 +16,7 @@ import { assertRevision, canonicalJson, type CommandDefinition, CommandError } f
 import type { Transaction } from "./database";
 import type { CalendarListEntry } from "./google-calendar";
 import { assignHandle, checkHandle, HandleError } from "./handles";
+import { publishRoomMeetingsReady } from "./kakaotalk-room-ready";
 import { authorizeSetupTool, type SetupToolCall } from "./setup-tools";
 import { channelOfTurn } from "./channel-selection";
 import { acceptedEntry, computeSetupProposal, draftedEntry, proposalValues, type SetupLinks, setupLinks } from "./setup";
@@ -291,6 +292,9 @@ export function confirmSettingsCommand(
         update app.calendar_roles set destination_verified_at = now()
         where host_account_id = ${hostAccountId} and booking_calendar ->> 'id' = ${destination.id}
       `;
+      // A KakaoTalk room's start waiting for this host becomes its meeting once
+      // the host can take requests (group-chat-scheduling design 3a).
+      await publishRoomMeetingsReady(tx, hostAccountId);
 
       return { handle, links: setupLinks(appOrigin, handle), tutorialOffered: !proposal.records.confirmed };
     },

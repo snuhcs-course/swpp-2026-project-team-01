@@ -7,6 +7,7 @@ import { isLiveHostTransaction } from "./agent-authorize";
 import { type Database, database } from "./database";
 import { createGrantedScopesFetcher, type FetchGrantedScopes } from "./google-token-info";
 import { ensureHostAccount, type HostAccount } from "./host-accounts";
+import { claimIsLive, claimRoomStart } from "./kakaotalk-room-meetings";
 import { claimContinuedLink, claimStartedLink, clearStartCookie, startSecretOf } from "./imessage-start";
 import { continuationCookie, continuationOf } from "./imessage-continuation";
 import { resumeImessageOnboarding } from "./imessage-links";
@@ -14,7 +15,7 @@ import { readDefaultRoleCalendars } from "./calendar-roles";
 import { googleCalendarConfigFromEnvironment } from "./google-calendar";
 import { recordGoogleGrant } from "./provider-grants";
 import { calendarUsable } from "./readiness";
-import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin, unknownHost } from "./same-origin";
+import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin, sameOriginNavigation, unknownHost } from "./same-origin";
 import { admitSignUp, SIGNUP_LIMITS, SignUpLimitError, type SignUpLimits, sourceHash } from "./signup-limits";
 import { createRequestAuthClient, type SupabaseAuthConfig, supabaseAuthConfigFromEnvironment } from "./supabase-auth";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -130,6 +131,11 @@ export async function completeGoogleSignIn(
 // the callback tells the linked conversation to carry on; it still returns to
 // /app, as /app?calendar=connected once the Calendar grant is usable, so the
 // link step says Calendar is connected rather than confirming the link again.
+// Sign-in started from a KakaoTalk room's claim page (`return=claim&token=`,
+// group-chat-scheduling design 3a) records "claim:<token>" only when that page
+// of this origin started it and the claim is still live; the callback then
+// claims the start for the signed-in account and returns to the claim page. A
+// link on another site cannot start a sign-in that claims.
 export const RETURN_COOKIE = "fmat_auth_return";
 const RETURN_IMESSAGE = "imessage";
 const RETURN_SECONDS = 10 * 60;
@@ -166,6 +172,9 @@ function renewedConsentPath(recorded: string | null) {
   if (recorded?.startsWith("link:")) {
     params.set("return", "link");
     params.set("token", recorded.slice(5));
+  } else if (recorded?.startsWith("claim:")) {
+    params.set("return", "claim");
+    params.set("token", recorded.slice(6));
   } else if (recorded === RETURN_IMESSAGE) {
     params.set("return", RETURN_IMESSAGE);
   } else if (recorded) {
@@ -226,7 +235,10 @@ export function createGoogleSignInHandler(load: () => GoogleSignInDependencies =
 
     const linkToken = params.get("return") === "link" ? params.get("token") : null;
     const linkAttempt = linkToken ? await readConnectAttempt(deps.db, [deps.tokenKey], linkToken) : null;
-    const returnTo = linkAttempt?.role === "host" ? `link:${linkToken}` : consentReturn ?? (params.get("return") === RETURN_IMESSAGE ? RETURN_IMESSAGE : null);
+    const claimToken = params.get("return") === "claim" ? params.get("token") : null;
+    const claimReturn = claimToken && sameOriginNavigation(request, origin) && (await claimIsLive(deps.db, claimToken)) ? `claim:${claimToken}` : null;
+    const returnTo =
+      linkAttempt?.role === "host" ? `link:${linkToken}` : claimReturn ?? consentReturn ?? (params.get("return") === RETURN_IMESSAGE ? RETURN_IMESSAGE : null);
     return auth.redirect(data.url, [
       returnCookie(returnTo ?? "", origin, returnTo ? RETURN_SECONDS : 0),
       consentCookie(origin, !identityOnly && !renewConsent),
@@ -318,6 +330,16 @@ export function createGoogleCallbackHandler(load: () => GoogleSignInDependencies
       }
     }
 
+    // A sign-in from a room's claim link claims its start for this account, and
+    // only for an active one (claimRoomStart refuses any other); a sign-in
+    // refused at a sign-up bound never got here. Sign-in has succeeded either way.
+    const claimToken = recorded?.startsWith("claim:") ? recorded.slice(6) : null;
+    if (claimToken) {
+      await claimRoomStart({ db: deps.db, origin: deps.appOrigin, tokenKey: deps.tokenKey, tokenKeys: [deps.tokenKey] }, claimToken, account.id).catch(
+        logged("room_claim_failed"),
+      );
+    }
+
     // A sign-in that asked for Calendar without the consent screen, where Google
     // granted every Calendar scope but the grant still cannot use Calendar (no
     // refresh token, as for an account that authorized this client before, or a
@@ -334,6 +356,8 @@ export function createGoogleCallbackHandler(load: () => GoogleSignInDependencies
     if (linkReturn?.role === "host") {
       return auth.redirect(`${origin}/connect/link/${encodeURIComponent(linkToken!)}`, clear);
     }
+    // The claim page says where the claimed meeting stands, and hands a new host on to /app.
+    if (claimToken) return auth.redirect(`${origin}/g/claim/${encodeURIComponent(claimToken)}`, clear);
     const consent = recorded && !linkToken && recorded !== RETURN_IMESSAGE && (await isLiveHostTransaction(deps.db, recorded)) ? `${origin}/connect/consent?transaction=${recorded}` : null;
     return auth.redirect(consent ?? `${origin}/app${calendarReturn ? "?calendar=connected" : ""}`, clear);
   };
