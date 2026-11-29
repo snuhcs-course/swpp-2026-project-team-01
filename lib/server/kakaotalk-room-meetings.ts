@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import type { ClaimedKakaotalkIdentity } from "../contracts/imessage";
 import { localDate } from "../contracts/timezone";
-import { linkLike, ROOM_LINES, roomText } from "./channel-texts";
+import { linkLike, ROOM_LINES, roomName, roomText } from "./channel-texts";
 import { type Database, database, type Queryable, type Transaction } from "./database";
 import {
   createGroupMeetingForHost,
@@ -331,6 +332,27 @@ export async function claimRoomStart(deps: RoomMeetingDependencies, token: strin
     await publishJob(tx, { dedupeKey: `start:${row.id}:claimed`, kind: ROOM_LAPSE_JOB, runAfter: claimed!.expires_at });
     return { created: false, outcome: "claimed" as const };
   })) as { readonly outcome: ClaimOutcome; readonly created?: boolean };
+}
+
+// The account's claimed identity as Connected apps shows it (task 2.6), or
+// null: when the claim recorded it and, while a start that member called and
+// this account claimed still waits, the KakaoTalk name its claim page showed,
+// cleaned as there. A start's name is cleared when it becomes its meeting, so
+// a claim whose meetings all exist names no one. A linked identity is the
+// host's own and is not shown. Removing it is kakaotalk.claimed_identity.remove
+// (imessage-links.ts).
+export async function readClaimedIdentity(db: Queryable, keys: readonly TokenKey[], hostAccountId: string): Promise<ClaimedKakaotalkIdentity | null> {
+  const [identity] = await db<{ user_hash: string; created_at: Date }[]>`
+    select user_hash, created_at from app.kakaotalk_identities where host_account_id = ${hostAccountId} and kind = 'claimed'
+  `;
+  if (!identity) return null;
+  const [start] = await db<StartRow[]>`
+    select ${START_COLUMNS(db)} from app.kakaotalk_room_meetings
+    where host_account_id = ${hostAccountId} and organizer_hash = ${identity.user_hash} and claimed_at is not null and expires_at > now()
+    order by claimed_at desc, id desc
+    limit 1
+  `;
+  return { memberName: start ? roomName(callerName(keys, start)) : null, recordedAt: identity.created_at.toISOString() };
 }
 
 // ---------------------------------------------------------------------------
