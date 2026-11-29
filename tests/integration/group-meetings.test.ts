@@ -4,12 +4,14 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ConfirmedSettings } from "../../lib/contracts/setup";
 import { createGrantedScopesFetcher } from "../../lib/server/google-token-info";
-import { type GroupCloseDependencies, createGroupCloseHandler, readOptions } from "../../lib/server/group-close";
+import { CHOICE_IN_FLIGHT_MS, type GroupCloseDependencies, createGroupCloseHandler, groupEventId, readOptions, releaseChoice } from "../../lib/server/group-close";
+import { reviseClosedRequest } from "../../lib/server/revised-requests";
 import {
   chooseGroupOptionForTool,
   closeGroupForTool,
   createGroupForTool,
   groupProgressForTool,
+  groupRef,
   type GroupToolDependencies,
   moreGroupOptionsForTool,
 } from "../../lib/server/group-host-tools";
@@ -756,7 +758,9 @@ describe("a five-person group meeting over the web and the host's messenger", ()
     });
     const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 });
     expect(choice).toMatchObject({ attendees: 5, booked: true });
-    const again = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번 예약된 거 맞지?"), { position: 1 });
+    // A booked group is reached again only by its ref, never by a number alone.
+    expect(await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번 예약된 거 맞지?"), { position: 1 })).toMatchObject({ booked: false, problem: "no_closed_group" });
+    const again = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번 예약된 거 맞지?"), { group: groupRef(groupId), position: 1 });
     expect(again).toMatchObject({ already: true, booked: true });
 
     const events = google.createdEvents(host.email);
@@ -965,9 +969,26 @@ describe("a five-person group meeting over the web and the host's messenger", ()
     expect(await readGroup(db, groupId)).toMatchObject({ chosen_position: 1, state: "booking" });
     expect(google.createdEvents(host.email)).toHaveLength(0);
 
-    // Naming another option asks the calendar first; the first event is absent, so the second is booked.
+    // A group's participant who withdrew is never revised into an ordinary request (D18).
+    const revised = await db.begin((tx) =>
+      reviseClosedRequest(tx, { origin: ORIGIN, tokenKey: testTokenKey, tokenKeys: [testTokenKey] }, leaves.requestId, { kind: "email", messageId: "m", receiptId: randomUUID(), threadId: randomUUID() }, () => "source"),
+    );
+    expect(revised).toEqual({ kind: "refused" });
+    expect(await db`select id from app.requests where host_account_id = ${host.hostAccountId} and group_meeting_id is null`).toEqual([]);
+
+    // Naming another option right away undoes nothing: the first write may still be on its way.
     google.setFixture(host.refreshToken!, hostFixture(host));
-    const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "아니 2번으로 해줘"), { position: 2 });
+    expect(await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "아니 2번으로 해줘"), { position: 2 })).toMatchObject({ booked: false, problem: "booking_in_progress" });
+    const reserved = (await readGroup(db, groupId))!;
+    expect(reserved).toMatchObject({ chosen_position: 1, state: "booking" });
+    // Only the reservation's own attempt undoes it.
+    expect(await db.begin((tx) => releaseChoice(tx, groupId, randomUUID(), false))).toBe(false);
+    expect(await readGroup(db, groupId)).toMatchObject({ choice_attempt: reserved.choice_attempt, chosen_position: 1, state: "booking" });
+    expect(google.createdEvents(host.email)).toHaveLength(0);
+
+    // Once no write of it can still land, the first event is absent, so the second is booked.
+    const later = () => closeDeps({ now: () => Date.now() + CHOICE_IN_FLIGHT_MS + 1_000 });
+    const choice = await chooseGroupOptionForTool(toolDeps(later), await hostSays(host, "아니 2번으로 해줘"), { position: 2 });
     expect(choice).toMatchObject({ already: false, attendees: 1, booked: true });
     expect(await readGroup(db, groupId)).toMatchObject({ chosen_position: 2, state: "booked" });
     const events = google.createdEvents(host.email);
@@ -1008,5 +1029,92 @@ describe("a five-person group meeting over the web and the host's messenger", ()
     expect((choice as { option: string }).option.startsWith("1. ")).toBe(true);
     expect(await readGroup(db, groupId)).toMatchObject({ chosen_position: 1, state: "booked" });
     expect(google.createdEvents(host.email)).toHaveLength(1);
+  });
+  async function closedWithOptions() {
+    const made = await closedGroupAfterAWithdrawal();
+    expect(await closeGroupForTool(toolDeps(), await hostSays(made.host, "이제 마감해줘"), {})).toMatchObject({ closed: true });
+    const job = (await jobFor(db, GROUP_CLOSE_JOB, `group:${made.groupId}`))!;
+    expect(await runJob(db, job.id, createGroupCloseHandler(() => closeDeps()))).toBe("completed");
+    const options = await readOptions(db, made.groupId);
+    expect(options.length).toBeGreaterThan(1);
+    return { ...made, options };
+  }
+
+  it("never picks which group a number means when two are waiting for a choice", async () => {
+    const { groupId, host } = await closedWithOptions();
+    const other = await createGroupForTool(toolDeps(), await hostSays(host, "2명 회식도 잡아줘"), { durationMinutes: 60, participants: 2, purpose: "회식", rangeEnd: day(4), rangeStart: day(0) });
+    await db`update app.group_meetings set state = 'closed', closed_at = now() where id = ${other.groupId!}`;
+
+    // "2번" alone names no group: nothing is booked and both are offered by ref.
+    const unnamed = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "2번으로 해줘"), { position: 2 });
+    expect(unnamed).toMatchObject({ booked: false, problem: "several_groups" });
+    expect((unnamed as unknown as { groups: { ref: string; purpose: string }[] }).groups.map((group) => group.purpose).sort()).toEqual(["회식", "회의"]);
+    expect(await moreGroupOptionsForTool(toolDeps(), await hostSays(host, "더 보여줘"), {})).toMatchObject({ options: [], problem: "several_groups" });
+    expect(await readGroup(db, groupId)).toMatchObject({ state: "closed" });
+    expect(await readGroup(db, other.groupId!)).toMatchObject({ state: "closed" });
+    expect(google.createdEvents(host.email)).toHaveLength(0);
+
+    // The ref from the options message, shown by progress too, books that group and no other.
+    const notices = (await im.outbox({ hostAccountId: host.hostAccountId, kind: "notice" })).filter((row) => row.state !== "cancelled");
+    const ref = groupRef(groupId);
+    expect(textOf((await im.send(notices.at(-1)!.id)).sent).join("\n")).toContain(`(${ref})`);
+    const progress = await groupProgressForTool(toolDeps(), await hostSays(host, "어떻게 돼가?"));
+    expect((progress.groups as { ref: string }[]).map((group) => group.ref)).toContain(ref);
+    expect(await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "회의 2번으로 해줘"), { group: ref, position: 2 })).toMatchObject({ booked: true, ref });
+    expect(await readGroup(db, groupId)).toMatchObject({ chosen_position: 2, state: "booked" });
+    expect(await readGroup(db, other.groupId!)).toMatchObject({ state: "closed" });
+    // Another account's ref, or one that is none, reaches nothing.
+    expect(await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "ZZZZZZ 1번"), { group: "ZZZZZZ", position: 1 })).toMatchObject({ booked: false, problem: "no_closed_group" });
+  });
+
+  it("books the event the calendar already holds even after its reservation was undone, and does not count it as the host's busy time", async () => {
+    const { groupId, host, options } = await closedWithOptions();
+    // An earlier write landed late: the event exists at option 1's time while the group waits for a choice again.
+    const calendar = await openHostCalendar({ config: fakeGoogleConfig(google), db, tokenKeys: [testTokenKey, calendarKey] }, host.hostAccountId);
+    const group = (await readGroup(db, groupId))!;
+    const landed = await calendar.insertEvent(host.email, {
+      attendees: [{ email: "someone@example.com" }],
+      end: { dateTime: options[0]!.end.toISOString() },
+      id: groupEventId(group),
+      start: { dateTime: options[0]!.start.toISOString() },
+      summary: "회의",
+    });
+    expect(landed.outcome).toBe("created");
+    expect(group.state).toBe("closed");
+
+    // Option 1 is not refused as host_busy because of the group's own event; it is recorded as booked.
+    const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 });
+    expect(choice).toMatchObject({ already: false, booked: true });
+    expect(await readGroup(db, groupId)).toMatchObject({ chosen_position: 1, event_id: groupEventId(group), state: "booked" });
+    expect(google.createdEvents(host.email)).toHaveLength(1);
+  });
+
+  it("moves to a new event ID when the host deleted the group's event before it was recorded", async () => {
+    const { groupId, host, leaves, options, stays } = await closedWithOptions();
+    google.setFixture(host.refreshToken!, hostFixture(host, { insertBehavior: { [host.email]: "lost_before_create" } }));
+    expect(await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 })).toMatchObject({ booked: false, problem: "calendar_uncertain" });
+    const first = (await readGroup(db, groupId))!;
+    expect(first).toMatchObject({ event_attempt: 0, state: "booking" });
+    // The write landed after all, and the host deleted that event in Google.
+    google.setFixture(host.refreshToken!, hostFixture(host));
+    const calendar = await openHostCalendar({ config: fakeGoogleConfig(google), db, tokenKeys: [testTokenKey, calendarKey] }, host.hostAccountId);
+    const landed = await calendar.insertEvent(host.email, {
+      end: { dateTime: options[0]!.end.toISOString() },
+      id: first.event_id!,
+      start: { dateTime: options[0]!.start.toISOString() },
+      summary: "회의",
+    });
+    expect(landed.outcome).toBe("created");
+    google.cancelEvent(host.email, first.event_id!);
+
+    // A deleted event is not a booked meeting: the same choice books a fresh event under the next ID.
+    const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 다시 해줘"), { position: 1 });
+    expect(choice).toMatchObject({ already: false, attendees: 2, booked: true });
+    const booked = (await readGroup(db, groupId))!;
+    expect(booked).toMatchObject({ chosen_position: 1, event_attempt: 1, event_id: `${first.event_id}1`, state: "booked" });
+    const live = google.createdEvents(host.email).filter((event) => event.status !== "cancelled") as (FakeEvent & { attendees: { email: string }[] })[];
+    expect(live.map((event) => event.id)).toEqual([booked.event_id]);
+    expect(Date.parse(live[0]!.start.dateTime!)).toBe(options[0]!.start.getTime());
+    expect(live[0]!.attendees.map((attendee) => attendee.email).sort()).toEqual([leaves.email, stays.email].sort());
   });
 });

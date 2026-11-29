@@ -1,10 +1,19 @@
+import { randomUUID } from "node:crypto";
 import type { ConfirmedSettings } from "../contracts/setup";
 import { buildEventPayload, eventIdFor } from "./calendar-events";
 import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
 import { locale } from "./channel-texts";
 import { database, type Database, type Transaction } from "./database";
 import { type BusyInterval, evaluateFeasibility, legQueryKey, normalizeBusy, travelQueries } from "./feasibility";
-import { type CalendarEvent, type CreatedEvent, type GoogleCalendarConfig, googleCalendarConfigFromEnvironment, openHostCalendar } from "./google-calendar";
+import {
+  type CalendarEvent,
+  type CreatedEvent,
+  GOOGLE_REQUEST_TIMEOUT_MS,
+  type GoogleCalendarConfig,
+  googleCalendarConfigFromEnvironment,
+  type HostCalendar,
+  openHostCalendar,
+} from "./google-calendar";
 import { ACTIVE_PARTICIPANT, type GroupRow, readGroup } from "./group-meetings";
 import { findGroupOptions, type GroupOption, type GroupSearch, OPTIONS_SHOWN, type PlaceRef } from "./group-options";
 import { groupRange } from "./group-participants";
@@ -14,6 +23,7 @@ import { recordOutbound } from "./imessage-outbox";
 import type { JobHandler } from "./jobs";
 import { placeBetween, type PlaceLookupConfig, placeLookupConfigFromEnvironment } from "./place-lookup";
 import { closeRequest } from "./request-lifecycle";
+import { requestRef } from "./request-ref";
 import { endpointHasher, estimateTravel, type RoutesConfig, routesConfigFromEnvironment } from "./routes-client";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 
@@ -26,7 +36,7 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 // one event in the host's booking destination with every done participant as
 // an attendee (Google sends the invitations) and closes the participant
 // requests as booked. The event ID is derived from the group's ID, so a
-// repeated choice cannot make a second event.
+// repeated choice cannot make a second event (groupEventId).
 
 export type GroupCloseDependencies = {
   readonly db: Database;
@@ -68,7 +78,12 @@ async function hostSearch(tx: Transaction | Database, deps: GroupCloseDependenci
   const range = groupRange(group);
   const calendar = await openHostCalendar({ config: deps.calendar, db: tx, tokenKeys: deps.tokenKeys }, group.host_account_id);
   const events: CalendarEvent[] = [];
-  for (const entry of host.settings.conflictCalendars) events.push(...(await calendar.listEvents(entry.id, range)));
+  // The group's own event is never the host's busy time: a choice whose write
+  // landed late must still be found and recorded, not refused as a conflict.
+  const own = eventIdFor(group.id);
+  for (const entry of host.settings.conflictCalendars) {
+    events.push(...(await calendar.listEvents(entry.id, range)).filter((event) => !event.id.startsWith(own)));
+  }
   let meetAvailable = false;
   try {
     meetAvailable = (await calendar.conferenceSolutionTypes(host.settings.bookingCalendar.id)).includes("hangoutsMeet");
@@ -197,7 +212,7 @@ export function optionLine(option: StoredOption, zone: string, language: Channel
 }
 
 export function closeNoticeText(
-  group: Pick<GroupRow, "purpose" | "timezone">,
+  group: Pick<GroupRow, "id" | "purpose" | "timezone">,
   done: number,
   options: readonly StoredOption[],
   language: ChannelLanguage,
@@ -205,7 +220,7 @@ export function closeNoticeText(
   const shown = options.slice(0, OPTIONS_SHOWN);
   const everyone = shown.length > 0 && shown.every((option) => option.missing.length === 0);
   if (language === "ko") {
-    const head = `"${group.purpose}" 그룹 일정: ${done}명이 답했어요.`;
+    const head = `"${group.purpose}" 그룹 일정 (${requestRef(group.id)}): ${done}명이 답했어요.`;
     if (shown.length === 0) return `${head}\n범위 안에서 가능한 시간을 찾지 못했어요.`;
     return [
       head,
@@ -214,7 +229,7 @@ export function closeNoticeText(
       `번호로 하나 골라 주세요.${options.length > shown.length ? " 다른 시간이 더 필요하면 말해 주세요." : ""}`,
     ].join("\n");
   }
-  const head = `"${group.purpose}" group meeting: ${done} ${done === 1 ? "person has" : "people have"} answered.`;
+  const head = `"${group.purpose}" group meeting (${requestRef(group.id)}): ${done} ${done === 1 ? "person has" : "people have"} answered.`;
   if (shown.length === 0) return `${head}\nI could not find a time in the range.`;
   return [
     head,
@@ -284,7 +299,21 @@ export async function showMoreOptions(tx: Transaction, group: GroupRow) {
 
 export type ChoiceOutcome =
   | { readonly booked: true; readonly option: StoredOption; readonly attendees: number; readonly already: boolean }
-  | { readonly booked: false; readonly problem: "no_such_option" | "not_closed" | "host_busy" | "host_unavailable" | "calendar_rejected" | "calendar_uncertain" };
+  | {
+      readonly booked: false;
+      readonly problem: "no_such_option" | "not_closed" | "host_busy" | "host_unavailable" | "calendar_rejected" | "calendar_uncertain" | "booking_in_progress";
+    };
+
+// How long a reservation is taken to have a write in flight. A Google request
+// times out after GOOGLE_REQUEST_TIMEOUT_MS, so past this no insert of that
+// reservation can still land.
+export const CHOICE_IN_FLIGHT_MS = 6 * GOOGLE_REQUEST_TIMEOUT_MS;
+
+// The group's one event ID: its 32 hex digits, with event_attempt appended in
+// base 32 once Google holds an earlier ID as a deleted event.
+export function groupEventId(group: Pick<GroupRow, "id" | "event_attempt">) {
+  return `${eventIdFor(group.id)}${group.event_attempt > 0 ? group.event_attempt.toString(32) : ""}`;
+}
 
 // Whether the host still fits the option: the engine over exactly its time and
 // place, for the host alone, with fresh calendar reads.
@@ -315,32 +344,36 @@ async function hostStillFits(tx: Transaction | Database, deps: GroupCloseDepende
   return result.candidates.some((candidate) => Date.parse(candidate.start) === option.start.getTime());
 }
 
+// Where the group's event is, or would be, written.
+type EventPlace = { readonly calendarId: string; readonly eventId: string };
+
 type Reserved =
   | { readonly kind: "done"; readonly outcome: ChoiceOutcome }
   // Another option's event is being written: only the calendar says which one is booked.
   | { readonly kind: "other"; readonly group: GroupRow }
   | {
       readonly kind: "write";
+      readonly attempt: string;
       readonly group: GroupRow;
       readonly option: StoredOption;
       readonly host: HostContext;
-      readonly calendarId: string;
+      readonly place: EventPlace;
       readonly participants: readonly ParticipantRecord[];
     };
 
+async function bookedOutcome(tx: Transaction, group: GroupRow, options: readonly StoredOption[]): Promise<ChoiceOutcome> {
+  const booked = options.find((entry) => entry.position === group.chosen_position);
+  return booked ? { already: true, attendees: (await doneParticipants(tx, group.id)).length, booked: true, option: booked } : { booked: false, problem: "not_closed" };
+}
+
 // Step 1, in one transaction: the group locked, the choice recorded as being
-// booked. A group already being booked keeps the option it was reserved with.
+// booked under a new attempt. A group already being booked keeps the option,
+// the attempt and the event ID it was reserved with.
 async function reserveChoice(tx: Transaction, groupId: string, position: number): Promise<Reserved> {
   const group = await readGroup(tx, groupId, { lock: true });
   if (!group) return { kind: "done", outcome: { booked: false, problem: "not_closed" } };
   const options = await readOptions(tx, group.id);
-  if (group.state === "booked") {
-    const booked = options.find((entry) => entry.position === group.chosen_position);
-    return {
-      kind: "done",
-      outcome: booked ? { already: true, attendees: (await doneParticipants(tx, group.id)).length, booked: true, option: booked } : { booked: false, problem: "not_closed" },
-    };
-  }
+  if (group.state === "booked") return { kind: "done", outcome: await bookedOutcome(tx, group, options) };
   if (group.state === "booking" && group.chosen_position !== position) return { group, kind: "other" };
   if (group.state !== "closed" && group.state !== "booking") return { kind: "done", outcome: { booked: false, problem: "not_closed" } };
   const option = options.find((entry) => entry.position === position);
@@ -350,83 +383,118 @@ async function reserveChoice(tx: Transaction, groupId: string, position: number)
   const participants = await doneParticipants(tx, group.id);
   if (participants.length === 0) return { kind: "done", outcome: { booked: false, problem: "not_closed" } };
 
-  const calendarId = group.state === "booking" && group.calendar_id ? group.calendar_id : host.settings.bookingCalendar.id;
-  if (group.state === "closed") {
-    await tx`
-      update app.group_meetings set state = 'booking', chosen_position = ${position}, calendar_id = ${calendarId},
-             event_id = ${eventIdFor(group.id)}, updated_at = now()
-      where id = ${group.id}
-    `;
-  }
-  return { calendarId, group, host, kind: "write", option, participants };
+  const resumed = group.state === "booking" && group.calendar_id && group.event_id && group.choice_attempt;
+  const place = resumed ? { calendarId: group.calendar_id!, eventId: group.event_id! } : { calendarId: host.settings.bookingCalendar.id, eventId: groupEventId(group) };
+  const attempt = resumed ? group.choice_attempt! : randomUUID();
+  await tx`
+    update app.group_meetings set state = 'booking', chosen_position = ${position}, calendar_id = ${place.calendarId},
+           event_id = ${place.eventId}, choice_attempt = ${attempt}, choice_started_at = now(), updated_at = now()
+    where id = ${group.id}
+  `;
+  return { attempt, group, host, kind: "write", option, participants, place };
 }
 
-type Written = { readonly kind: "event"; readonly event: CreatedEvent } | { readonly kind: "rejected" } | { readonly kind: "uncertain" };
+type Written =
+  | { readonly kind: "event"; readonly event: CreatedEvent; readonly place: EventPlace }
+  // Google holds the ID as a deleted event: it can never be written again.
+  | { readonly kind: "removed" }
+  | { readonly kind: "rejected" }
+  | { readonly kind: "uncertain" };
+
+// What the calendar holds under the group's event ID.
+async function readGroupEvent(calendar: HostCalendar, place: EventPlace): Promise<Written | { readonly kind: "absent" }> {
+  const read = await calendar.getEvent(place.calendarId, place.eventId);
+  if (read.outcome === "absent") return { kind: "absent" };
+  if (read.outcome !== "found") return { kind: "uncertain" };
+  return read.event.status === "cancelled" ? { kind: "removed" } : { event: read.event, kind: "event", place };
+}
 
 // Step 2, in no transaction: the one event, or the one that is already there.
 async function writeGroupEvent(deps: GroupCloseDependencies, reserved: Extract<Reserved, { kind: "write" }>): Promise<Written> {
-  const { group, host, option, participants } = reserved;
+  const { group, host, option, participants, place } = reserved;
   const [first, ...rest] = participants.map((row) => ({ email: row.email, name: row.name }));
-  const payload = buildEventPayload({
-    attendees: [first!, ...rest],
-    bookingId: group.id,
-    end: option.end.toISOString(),
-    hostTimezone: host.settings.timezone,
-    linkPlan: option.mode === "online" ? { kind: "google_meet" } : null,
-    location: option.place,
-    mode: option.mode,
-    purpose: group.purpose,
-    start: option.start.toISOString(),
-  });
+  const payload = {
+    ...buildEventPayload({
+      attendees: [first!, ...rest],
+      bookingId: group.id,
+      end: option.end.toISOString(),
+      hostTimezone: host.settings.timezone,
+      linkPlan: option.mode === "online" ? { kind: "google_meet" } : null,
+      location: option.place,
+      mode: option.mode,
+      purpose: group.purpose,
+      start: option.start.toISOString(),
+    }),
+    id: place.eventId,
+  };
   const calendar = await openHostCalendar({ config: deps.calendar, db: deps.db, tokenKeys: deps.tokenKeys }, group.host_account_id);
-  const written = await calendar.insertEvent(reserved.calendarId, payload);
-  if (written.outcome === "created") return { event: { ...written.event, startAt: written.event.startAt ?? option.start.toISOString() }, kind: "event" };
+  const written = await calendar.insertEvent(place.calendarId, payload);
+  if (written.outcome === "created") return { event: { ...written.event, startAt: written.event.startAt ?? option.start.toISOString() }, kind: "event", place };
   if (written.outcome === "rejected") return { kind: "rejected" };
-  const read = await calendar.getEvent(reserved.calendarId, eventIdFor(group.id));
-  return read.outcome === "found" ? { event: read.event, kind: "event" } : { kind: "uncertain" };
+  const read = await readGroupEvent(calendar, place);
+  return read.kind === "absent" ? { kind: "uncertain" } : read;
+}
+
+// Undoes a reservation, only the one named by its attempt: the group waits for
+// a choice again. removed also moves to the next event ID.
+export async function releaseChoice(tx: Transaction, groupId: string, attempt: string, removed: boolean) {
+  const released = await tx`
+    update app.group_meetings set state = 'closed', chosen_position = null, calendar_id = null, event_id = null,
+           choice_attempt = null, choice_started_at = null,
+           event_attempt = least(event_attempt + ${removed ? 1 : 0}, 31), updated_at = now()
+    where id = ${groupId} and state = 'booking' and choice_attempt = ${attempt}
+  `;
+  return released.count > 0;
 }
 
 // Step 3, in one transaction: what the calendar holds is what is recorded. An
-// event found at another option's time (an earlier write that landed late)
-// books that option, never the one named now.
-async function recordChoice(tx: Transaction, groupId: string, position: number, written: Written): Promise<ChoiceOutcome> {
+// event that exists books the option at its time, whoever's write made it and
+// whatever was named now, even when the reservation that wrote it was undone
+// meanwhile. Every other result changes only the caller's own reservation
+// (attempt); a caller whose reservation is gone changes nothing.
+async function recordChoice(tx: Transaction, groupId: string, position: number, attempt: string | null, written: Written): Promise<ChoiceOutcome> {
   const group = await readGroup(tx, groupId, { lock: true });
   if (!group) return { booked: false, problem: "not_closed" };
   const options = await readOptions(tx, group.id);
-  if (group.state === "booked") {
-    const booked = options.find((entry) => entry.position === group.chosen_position);
-    return booked ? { already: true, attendees: (await doneParticipants(tx, group.id)).length, booked: true, option: booked } : { booked: false, problem: "not_closed" };
-  }
-  if (group.state !== "booking") return { booked: false, problem: "not_closed" };
-  if (written.kind === "uncertain") return { booked: false, problem: "calendar_uncertain" };
-  if (written.kind === "rejected") {
-    // Google refused the write, so nothing exists: the group waits for a choice again.
-    await tx`update app.group_meetings set state = 'closed', chosen_position = null, calendar_id = null, event_id = null, updated_at = now() where id = ${group.id}`;
-    return { booked: false, problem: "calendar_rejected" };
+  if (group.state === "booked") return bookedOutcome(tx, group, options);
+  if (group.state !== "booking" && group.state !== "closed") return { booked: false, problem: "not_closed" };
+
+  if (written.kind === "event") {
+    const { event, place } = written;
+    const startAt = event.startAt ? Date.parse(event.startAt) : Number.NaN;
+    const reservedOption = group.state === "booking" && group.event_id === place.eventId ? options.find((entry) => entry.position === group.chosen_position) : undefined;
+    const option = (Number.isNaN(startAt) ? undefined : options.find((entry) => entry.start.getTime() === startAt)) ?? reservedOption;
+    if (!option) return { booked: false, problem: "calendar_uncertain" };
+    await tx`
+      update app.group_meetings set state = 'booked', booked_at = now(), chosen_position = ${option.position},
+             calendar_id = ${place.calendarId}, event_id = ${place.eventId},
+             event_evidence = ${tx.json({ htmlLink: event.htmlLink, iCalUID: event.iCalUID, joinUrl: event.joinUrl, status: event.status })},
+             updated_at = now()
+      where id = ${group.id}
+    `;
+    const participants = await doneParticipants(tx, group.id);
+    for (const participant of participants) await closeRequest(tx, participant.request_id, "booked");
+    return { already: option.position !== position, attendees: participants.length, booked: true, option };
   }
 
-  const { event } = written;
-  const startAt = event.startAt ? Date.parse(event.startAt) : Number.NaN;
-  const reservedOption = options.find((entry) => entry.position === group.chosen_position);
-  const option = (Number.isNaN(startAt) ? undefined : options.find((entry) => entry.start.getTime() === startAt)) ?? reservedOption;
-  if (!option) return { booked: false, problem: "calendar_uncertain" };
-  await tx`
-    update app.group_meetings set state = 'booked', booked_at = now(), chosen_position = ${option.position},
-           event_evidence = ${tx.json({ htmlLink: event.htmlLink, iCalUID: event.iCalUID, joinUrl: event.joinUrl, status: event.status })},
-           updated_at = now()
-    where id = ${group.id}
-  `;
-  const participants = await doneParticipants(tx, group.id);
-  for (const participant of participants) await closeRequest(tx, participant.request_id, "booked");
-  return { already: option.position !== position, attendees: participants.length, booked: true, option };
+  const mine = attempt !== null && group.state === "booking" && group.choice_attempt === attempt;
+  if (!mine) return { booked: false, problem: group.state === "booking" ? "booking_in_progress" : "calendar_uncertain" };
+  if (written.kind === "uncertain") return { booked: false, problem: "calendar_uncertain" };
+  // Google refused the write or holds the ID as deleted, so no event exists:
+  // the group waits for a choice again.
+  await releaseChoice(tx, group.id, attempt, written.kind === "removed");
+  return { booked: false, problem: "calendar_rejected" };
 }
 
 // The host's choice. No transaction and no row lock is held while Google is
 // called: the host's calendars are read first, the choice is reserved in one
 // transaction, the event is written outside any, and the result is recorded in
 // another. A choice left as being booked (an uncertain write) is resumed by
-// naming the same option; naming another one first asks the calendar whether
-// the earlier event exists, and books that one if it does.
+// naming the same option. Naming another one asks the calendar whether the
+// earlier event exists and books that one if it does; if it does not, the
+// earlier reservation is undone only once no write of it can still be in
+// flight (CHOICE_IN_FLIGHT_MS), and until then the answer is
+// booking_in_progress.
 export async function chooseGroupOption(deps: GroupCloseDependencies, groupId: string, position: number, retried = false): Promise<ChoiceOutcome> {
   const seen = await readGroup(deps.db, groupId);
   if (!seen) return { booked: false, problem: "not_closed" };
@@ -442,21 +510,21 @@ export async function chooseGroupOption(deps: GroupCloseDependencies, groupId: s
   if (reserved.kind === "done") return reserved.outcome;
   if (reserved.kind === "write") {
     const written = await writeGroupEvent(deps, reserved);
-    return deps.db.begin((tx) => recordChoice(tx, groupId, position, written));
+    const outcome = await deps.db.begin((tx) => recordChoice(tx, groupId, position, reserved.attempt, written));
+    // A deleted event freed the group under its next event ID: book again, once.
+    return written.kind === "removed" && !retried ? chooseGroupOption(deps, groupId, position, true) : outcome;
   }
 
   // Another option was reserved and its write never settled.
   const { group } = reserved;
-  if (!group.calendar_id || !group.event_id) return { booked: false, problem: "calendar_uncertain" };
+  if (!group.calendar_id || !group.event_id || !group.choice_attempt) return { booked: false, problem: "calendar_uncertain" };
   const calendar = await openHostCalendar({ config: deps.calendar, db: deps.db, tokenKeys: deps.tokenKeys }, group.host_account_id);
-  const read = await calendar.getEvent(group.calendar_id, group.event_id);
-  if (read.outcome === "found") return deps.db.begin((tx) => recordChoice(tx, groupId, position, { event: read.event, kind: "event" }));
-  if (read.outcome !== "absent" || retried) return { booked: false, problem: "calendar_uncertain" };
-  await deps.db.begin(async (tx) => {
-    await tx`
-      update app.group_meetings set state = 'closed', chosen_position = null, calendar_id = null, event_id = null, updated_at = now()
-      where id = ${group.id} and state = 'booking' and chosen_position = ${group.chosen_position}
-    `;
-  });
-  return chooseGroupOption(deps, groupId, position, true);
+  const read = await readGroupEvent(calendar, { calendarId: group.calendar_id, eventId: group.event_id });
+  if (read.kind === "event") return deps.db.begin((tx) => recordChoice(tx, groupId, position, null, read));
+  if (read.kind === "uncertain" || read.kind === "rejected" || retried) return { booked: false, problem: "calendar_uncertain" };
+  // Absent proves nothing while the earlier write may still be on its way.
+  const age = (deps.now ?? Date.now)() - (group.choice_started_at?.getTime() ?? 0);
+  if (read.kind === "absent" && age < CHOICE_IN_FLIGHT_MS) return { booked: false, problem: "booking_in_progress" };
+  const released = await deps.db.begin((tx) => releaseChoice(tx, group.id, group.choice_attempt!, read.kind === "removed"));
+  return released ? chooseGroupOption(deps, groupId, position, true) : { booked: false, problem: "booking_in_progress" };
 }

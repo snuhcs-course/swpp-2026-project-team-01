@@ -14,8 +14,12 @@
 --   booked      the event exists (event_id in calendar_id)
 --   cancelled   the host deleted their account or ended the group
 -- notice_shown is how many options the host has been shown so far.
--- event_id is derived from the group ID (its 32 hex digits), so a repeated
--- choice cannot create a second event.
+-- event_id is derived from the group ID (its 32 hex digits) and event_attempt,
+-- so a repeated choice cannot create a second event. event_attempt rises only
+-- when Google holds that ID as a deleted event, which can never be written
+-- again. choice_attempt names the reservation being booked and
+-- choice_started_at when it began: only its own caller undoes it, and another
+-- caller only once it is old enough that no write can still be in flight.
 CREATE TABLE "app"."group_meetings" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "host_account_id" uuid NOT NULL REFERENCES "app"."host_accounts" ("id") ON DELETE CASCADE,
@@ -35,6 +39,9 @@ CREATE TABLE "app"."group_meetings" (
   "calendar_id" text,
   "event_id" text CHECK ("event_id" ~ '^[0-9a-v]{5,}$'),
   "event_evidence" jsonb CHECK (jsonb_typeof("event_evidence") = 'object'),
+  "event_attempt" integer NOT NULL DEFAULT 0 CHECK ("event_attempt" BETWEEN 0 AND 31),
+  "choice_attempt" uuid,
+  "choice_started_at" timestamptz,
   "created_at" timestamptz NOT NULL DEFAULT now(),
   "updated_at" timestamptz NOT NULL DEFAULT now(),
   "closed_at" timestamptz,

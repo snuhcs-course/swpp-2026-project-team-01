@@ -71,25 +71,19 @@ export async function readParticipantView(q: Queryable, requestId: string): Prom
   };
 }
 
-// Throws unless the request is a group participant who is not done yet.
+// Throws unless the request is a group participant who is not done yet. The
+// group row is locked before the request, the order closeGroup takes them in
+// (the group, then its participants' requests), so the last confirmation and
+// another participant's step cannot deadlock.
 async function lockAnswering(tx: Transaction, requestId: string) {
+  const group = await groupOfRequest(tx, requestId, { lock: true });
   const request = await lockOpenRequest(tx, requestId);
   assertIdentified(request);
-  const group = await groupOfRequest(tx, requestId, { lock: true });
   const participant = group ? await readParticipant(tx, requestId, { lock: true }) : null;
   if (!group || !participant) throw new CommandError("forbidden");
   if (participant.done_at) throw new CommandError("forbidden", { reason: "group_participant_done" });
   if (group.state !== "collecting") throw new CommandError("request_closed");
   return { group, participant };
-}
-
-// For the request tools and commands that change a request's answers: a done
-// participant's answers no longer change (D13).
-export async function assertGroupAnswersOpen(q: Queryable, requestId: string) {
-  const [row] = await q<{ done: boolean }[]>`
-    select p.done_at is not null as done from app.group_participants p where p.request_id = ${requestId}
-  `;
-  if (row?.done) throw new CommandError("forbidden", { reason: "group_participant_done" });
 }
 
 // The request commands that change meeting details, find or pick times or
@@ -268,12 +262,10 @@ export function confirmGroupReviewCommand(deps: GroupReviewDependencies): Comman
     operation: "request.group.confirm",
     async run(tx, context) {
       if (context.actor.kind !== "requester_request" || context.actor.id !== context.resourceId) throw new CommandError("forbidden");
-      // The Calendar read runs before the group row is locked, so a slow
-      // Google answer holds only this participant's own request, never the
-      // other participants of the group. recordGroupAnswers locks the same
-      // request first, so the stated commitments cannot change in between.
-      const request = await lockOpenRequest(tx, context.resourceId);
-      assertIdentified(request);
+      // The Calendar read runs before any row is locked, so a slow Google
+      // answer holds neither the group nor a request. The locks are then
+      // taken group first (lockAnswering), and the answers the list was built
+      // from must still be the stored ones.
       const seen = await groupOfRequest(tx, context.resourceId);
       const answering = seen ? await readParticipant(tx, context.resourceId) : null;
       if (!seen || !answering) throw new CommandError("forbidden");
@@ -283,6 +275,9 @@ export function confirmGroupReviewCommand(deps: GroupReviewDependencies): Comman
       if (fingerprintOf(times) !== context.input.fingerprint) throw new CommandError("stale_revision", { reason: "group_review_changed" });
 
       const { group, participant } = await lockAnswering(tx, context.resourceId);
+      if (canonicalJson(participant.commitments) !== canonicalJson(answering.commitments) || participant.timezone !== answering.timezone) {
+        throw new CommandError("stale_revision", { reason: "group_review_changed" });
+      }
       if ((await doneCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
 
       for (const time of times) {

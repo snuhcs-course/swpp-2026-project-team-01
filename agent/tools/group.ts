@@ -44,19 +44,19 @@ export default defineDynamic({ events: {
     }),
     close_group_meeting: defineTool({
       deferred: true,
-      description: "Close an open group meeting early, when the host says to go ahead with the people who are done. Without groupId it closes the newest open one. Nothing changes when nobody is done yet. The options then arrive in a separate message.",
+      description: "Close an open group meeting early, when the host says to go ahead with the people who are done. Name it with group, its ref from group_meeting_progress; without one it closes the only open one, and with several open it answers several_groups and closes none. Nothing changes when nobody is done yet. The options then arrive in a separate message.",
       inputSchema: closeGroupToolInput,
       execute: (input, toolCtx) => closeGroupForTool(groupToolDependenciesFromEnvironment(database()), { auth: toolCtx.session.auth.current, callId: toolCtx.callId, sessionId: toolCtx.session.id }, input),
     }),
     more_group_options: defineTool({
       deferred: true,
-      description: "Show the next options of a closed group meeting, when the host asks for more times than the message listed. Present the lines exactly as given, numbers included.",
+      description: "Show the next options of a closed group meeting, when the host asks for more times than the message listed. Pass group, the ref in brackets in that message. Present the lines exactly as given, numbers included.",
       inputSchema: moreGroupOptionsToolInput,
       execute: (input, toolCtx) => moreGroupOptionsForTool(groupToolDependenciesFromEnvironment(database()), { auth: toolCtx.session.auth.current, callId: toolCtx.callId, sessionId: toolCtx.session.id }, input),
     }),
     choose_group_option: defineTool({
       deferred: true,
-      description: "Book the option the host named by its number, including one that some participants cannot make. It checks only the host's calendars again, then books one event with every participant who answered; Google emails them the invitation. Report booked only when booked=true; host_busy means the host's calendar no longer fits that option.",
+      description: "Book the option the host named by its number, including one that some participants cannot make. Pass group, the ref in brackets in the options message the host is answering; several_groups means none was booked and you ask which one. It checks only the host's calendars again, then books one event with every participant who answered; Google emails them the invitation. Report booked only when booked=true; host_busy means the host's calendar no longer fits that option; booking_in_progress means an earlier choice is still being written and nothing changed.",
       inputSchema: chooseGroupOptionToolInput,
       execute: (input, toolCtx) => chooseGroupOptionForTool(groupToolDependenciesFromEnvironment(database()), { auth: toolCtx.session.auth.current, callId: toolCtx.callId, sessionId: toolCtx.session.id }, input),
     }),

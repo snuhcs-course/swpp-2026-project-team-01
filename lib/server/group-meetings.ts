@@ -101,6 +101,9 @@ export type GroupRow = {
   readonly chosen_position: number | null;
   readonly calendar_id: string | null;
   readonly event_id: string | null;
+  readonly event_attempt: number;
+  readonly choice_attempt: string | null;
+  readonly choice_started_at: Date | null;
   readonly created_at: Date;
   readonly closed_at: Date | null;
 };
@@ -108,7 +111,8 @@ export type GroupRow = {
 const GROUP_COLUMNS = (q: Queryable) => q`
   id, host_account_id, state, purpose, duration_minutes, to_char(range_start, 'YYYY-MM-DD') as range_start,
   to_char(range_end, 'YYYY-MM-DD') as range_end, timezone, language, participant_limit, link_ciphertext,
-  link_key_id, notice_shown, chosen_position, calendar_id, event_id, created_at, closed_at
+  link_key_id, notice_shown, chosen_position, calendar_id, event_id, event_attempt, choice_attempt, choice_started_at,
+  created_at, closed_at
 `;
 
 export async function readGroup(q: Queryable, groupId: string, options: { readonly lock?: boolean } = {}) {
@@ -269,20 +273,27 @@ export async function closeGroup(tx: Transaction, groupId: string) {
   `;
   if (closed.count === 0) return false;
 
-  const pending = await tx<{ id: string; state: string }[]>`
-    select r.id, r.state from app.requests r
+  // Lock order: the group (held by the caller), then its participants'
+  // requests. Every participant step takes them in that order too
+  // (lockAnswering). A draft is the exception: identifying it holds the draft
+  // and then waits for the group, so a draft that is locked now is skipped. Its
+  // identify is refused once it sees the closed group, and the draft expires on
+  // its own schedule like any draft.
+  await tx`
+    update app.requests set expires_at = least(expires_at, now())
+    where id in (
+      select r.id from app.requests r
+      where r.group_meeting_id = ${groupId} and r.closed_at is null and r.state = 'draft'
+      for update of r skip locked
+    )
+  `;
+  const pending = await tx<{ id: string }[]>`
+    select r.id from app.requests r
     left join app.group_participants p on p.request_id = r.id
-    where r.group_meeting_id = ${groupId} and r.closed_at is null and p.done_at is null
+    where r.group_meeting_id = ${groupId} and r.closed_at is null and p.done_at is null and r.state <> 'draft'
     for update of r
   `;
-  for (const request of pending) {
-    if (request.state === "draft") {
-      // A draft is deleted by the expiry sweep, as any draft is.
-      await tx`update app.requests set expires_at = least(expires_at, now()) where id = ${request.id}`;
-    } else {
-      await closeRequest(tx, request.id, "expired");
-    }
-  }
+  for (const request of pending) await closeRequest(tx, request.id, "expired");
 
   await tx`
     update app.requests r

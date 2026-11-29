@@ -282,7 +282,7 @@ async function forward(
 // recorded, or null when the closed request is not revisable or was refused.
 async function revise(deps: EmailReceiptDependencies, receipt: Receipt, binding: Binding) {
   const [earlier] = await deps.db<{ id: string; state: string }[]>`
-    select id, state from app.requests where id = ${binding.request_id}
+    select id, state from app.requests where id = ${binding.request_id} and group_meeting_id is null
   `;
   if (!earlier || !isRevisable(earlier.state)) return null;
 

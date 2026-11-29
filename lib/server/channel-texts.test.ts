@@ -87,11 +87,31 @@ describe("a group join's open times as text, for a chat without pictures", () =>
   const question = "This is your group meeting with Dana. Shall I send it like this, as you've set things up?";
 
   it("gives the week's open times and then the question, with no web link", () => {
-    const text = groupSlotText(group, question, "en");
-    expect(text).toBe(`Nov 16–22: ${text.slice("Nov 16–22: ".length, text.indexOf("\n"))}\n\n${question}`);
-    expect(text).toContain("Mon");
-    expect(text).toContain("10");
-    expect(text).not.toMatch(/https?:|\/app/);
+    expect(groupSlotText(group, question, "en")).toBe(`Nov 16–22\nMon–Fri 10am–noon\n\n${question}`);
+    expect(groupSlotText(group, question, "en")).not.toMatch(/https?:|\/app/);
+  });
+
+  it("lists every open range of a busy week, never a total of hours", () => {
+    const busy: SlotPreview = {
+      ...group,
+      days: group.days.map((day, i) => ({
+        ...day,
+        open: i < 5 ? [{ end: `${10 + (i % 2)}:30`, start: "09:00" }, { end: "15:00", start: `${13 + (i % 2)}:00` }, { end: "21:00", start: "19:30" }] : [],
+      })),
+    };
+    expect(groupSlotText(busy, question, "en")).toBe(
+      [
+        "Nov 16–22",
+        "Mon 9am–10:30am, 1pm–3pm, 7:30pm–9pm",
+        "Tue 9am–11:30am, 2pm–3pm, 7:30pm–9pm",
+        "Wed 9am–10:30am, 1pm–3pm, 7:30pm–9pm",
+        "Thu 9am–11:30am, 2pm–3pm, 7:30pm–9pm",
+        "Fri 9am–10:30am, 1pm–3pm, 7:30pm–9pm",
+        "",
+        question,
+      ].join("\n"),
+    );
+    expect(groupSlotText(busy, question, "ko")).not.toMatch(/약 \d+시간/);
   });
 
   it("keeps an earlier week of several to its times, and says so when a week has none", () => {

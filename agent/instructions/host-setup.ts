@@ -260,9 +260,10 @@ unclear.
   {reviewRef, choiceRef}.
 - Group meetings, linked messenger only: create_group_meeting {purpose,
   durationMinutes, rangeStart, rangeEnd, participants}, group_meeting_progress
-  {}, close_group_meeting {groupId?}, more_group_options {groupId?},
-  choose_group_option {position, groupId?}, join_group_meeting {link,
-  commitments, hours?, usualPlace?, travelMode?, confirm?}.
+  {}, close_group_meeting {group?}, more_group_options {group},
+  choose_group_option {position, group}, join_group_meeting {link,
+  commitments, hours?, usualPlace?, travelMode?, confirm?}. group is the
+  group's ref from its options message or group_meeting_progress.
 `;
 
 export default defineDynamic({

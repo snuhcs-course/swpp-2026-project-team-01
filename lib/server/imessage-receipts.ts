@@ -586,8 +586,9 @@ async function guestMessage(
   route: GuestRoute,
 ): Promise<ReceiptOutcome> {
   // A booked request stays reachable for questions about its meeting (U18).
-  const [request] = await tx<{ open: boolean; state: string; host_name: string | null }[]>`
+  const [request] = await tx<{ open: boolean; state: string; grouped: boolean; host_name: string | null }[]>`
     select (r.closed_at is null and r.expires_at > now()) or r.state = 'booked' as open, r.state,
+           r.group_meeting_id is not null as grouped,
            s.settings ->> 'displayName' as host_name
     from app.requests r left join app.host_settings s on s.host_account_id = r.host_account_id
     where r.id = ${route.binding.request_id}
@@ -598,7 +599,7 @@ async function guestMessage(
 
   // Revising moves the binding in its own transaction, so this one locks
   // nothing of the binding's first.
-  if ((!route.switched || route.forward) && text && request && !request.open && isRevisable(request.state) && route.binding.state === "active") {
+  if ((!route.switched || route.forward) && text && request && !request.open && !request.grouped && isRevisable(request.state) && route.binding.state === "active") {
     // A message that chose this request in words records the choice, then revises (#137).
     if (route.forward) {
       const texts = channelReplies(senderLanguage(receipt));

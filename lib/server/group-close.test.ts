@@ -4,7 +4,7 @@ import { groupTermsProblem, hashGroupToken, isGroupToken } from "./group-meeting
 
 // The host's close message and the group terms (group-scheduling).
 
-const group = { purpose: "킥오프", timezone: "Asia/Seoul" };
+const group = { id: "3f0c2a9e-6f0d-4a53-9a0b-2f1f6f0f8a11", purpose: "킥오프", timezone: "Asia/Seoul" };
 
 function option(position: number, overrides: Partial<StoredOption> = {}): StoredOption {
   return {

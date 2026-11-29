@@ -65,8 +65,9 @@ all at its start.
     in a separate message.
   - after the options message, a number or "book the second one":
     choose_group_option, even an option some people cannot make; "show me
-    more": more_group_options, lines exactly as given. Say booked only when
-    booked is true; the invitations come from Google by email. Contacting
+    more": more_group_options, lines exactly as given. Pass group, the ref
+    in brackets in that options message; on several_groups ask which one and
+    change nothing. Say booked only when booked is true; the invitations come from Google by email. Contacting
     someone who cannot make the time is the host's own choice: never offer to.
   - the host sends another host's group link (findmeatime.com/g/…):
     join_group_meeting with it, never start_request, and ask nothing first.
@@ -249,7 +250,8 @@ all at its start.
     separate message.
   - After the options message, a number or "book the second one" books it with
     choose_group_option, even an option some people cannot make; "show me more"
-    calls more_group_options. Say what was booked; the invitations come from
+    calls more_group_options. Pass group, the ref in brackets in that options
+    message; on several_groups ask which one. Say what was booked; the invitations come from
     Google by email. If someone cannot make the chosen time, contacting them
     is the host's own choice: never offer to tell them.
   - Group meetings start only here, in the linked messenger.

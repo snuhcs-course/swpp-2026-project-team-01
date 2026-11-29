@@ -243,7 +243,7 @@ describe("link, reply and a notice the service starts", () => {
     await prepare(host.roomId);
     relay.posted.add(host.roomId);
     const text = (await relay.claim())?.text ?? "";
-    expect(text.startsWith("Dec 7–13: Tue ")).toBe(true);
+    expect(text.startsWith("Dec 7–13\nTue ")).toBe(true);
     expect(text.endsWith(`\n\n${question}`)).toBe(true);
     expect(text).not.toContain("/app");
     expect(text).not.toContain("on the web");
