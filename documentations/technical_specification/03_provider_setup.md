@@ -342,6 +342,7 @@ Thyme has one profile picture on every channel, picked by `THYME_AVATAR` in [`li
 
 Emails load the picture from `https://findmeatime.com/thyme/<id>-128.png`, so a picture newly picked shows in emails only after it is deployed to production.
 
+## PostHog
 
 Product analytics for the web app, the agent and the messaging channels, in the [`web-analytics` change](../../openspec/changes/web-analytics/proposal.md) (#469, which replaces the Google Analytics tag of #341). It uses PostHog Cloud through `posthog-js` in the browser and `posthog-node` on the server (D1, D7).
 
