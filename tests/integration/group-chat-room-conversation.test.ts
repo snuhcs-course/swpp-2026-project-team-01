@@ -279,8 +279,8 @@ async function googleMember(token: string, person: Person) {
 const paintRoute = createRoomPaintHandler(() => ({ appOrigin: ORIGIN, db, tokenKey: () => testTokenKey }));
 const EVENINGS = [0, 1, 2, 3, 4].map((offset) => ({ end: new Date(`${day(offset + 1)}T00:00:00+09:00`).toISOString(), start: at(offset, "18:00") }));
 
-async function paintMember(token: string, name: string) {
-  const response = await call(paintRoute, { token }, `/g/${token}/answer`, { body: { available: EVENINGS, name } });
+async function paintMember(token: string, name: string, available: readonly { start: string; end: string }[] = EVENINGS) {
+  const response = await call(paintRoute, { token }, `/g/${token}/answer`, { body: { available, name } });
   expect(response.status).toBe(200);
 }
 
@@ -384,15 +384,16 @@ describe("starting a meeting from a call (task 3.2)", () => {
   });
 
   it("gives a member who copied a host's name a claim link and none of that host's settings", async () => {
-    const host = member("이호스트");
+    const host = member("박주최");
     const hostAccountId = await claimedReadyHost(host);
-    const copycat = { ...member("x"), name: host.name };
+    // The name the host goes by in rooms, and their own KakaoTalk name, copied.
+    const copycat = { ...member("x"), name: "박주최" };
     const room = newRoom();
     const called = await callAccount(room, copycat, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
     expect(called.tool).toMatchObject({ outcome: "claim_link" });
     expect((await roomRow(room))!).toMatchObject({ group_meeting_id: null, host_account_id: null });
     expect(await db`select 1 from app.group_meetings where host_account_id = ${hostAccountId}`).toHaveLength(0);
-    expect((await texts(room))[0]).toMatch(/^이호스트님, 아래 링크에서 /);
+    expect((await texts(room))[0]).toMatch(/^박주최님, 아래 링크에서 /);
   });
 
   it("starts nothing from a request planted in an earlier message: only the calling message is read", async () => {
@@ -648,6 +649,8 @@ describe("the room's fixed commands (task 3.1)", () => {
     expect(await db.begin((tx) => closeGroupEarly(tx, host.hostAccountId, groupId))).toEqual({ closed: true });
     const options = await runClose(groupId);
     expect(options.length).toBeGreaterThan(0);
+    // Nothing was posted while detached: the stop's own line is the last.
+    expect((await texts(room)).at(-1)).toBe("알겠어요. 이 방에서는 더 말하지 않을게요.");
     const quiet = (await texts(room)).length;
 
     const back = await say(room, organizer, "타임래빗 어떻게 됐어?");
@@ -696,11 +699,14 @@ describe("the room's fixed commands (task 3.1)", () => {
     expect((await roomRow(room))!).toMatchObject({ detached: true, ended: false });
     expect((await readGroup(db, groupId))!.state).toBe("collecting");
     expect((await texts(room)).at(-1)).toBe("타임래빗이 이 방에서 나갈게요. 다시 부르려면 초대한 뒤 이름을 불러 주세요.");
-    const queue = await db<{ kind: string }[]>`
-      select kind from app.imessage_outbox where recipient_hash = ${channelSpace(room.roomId)} and state in ('queued', 'waiting')
-      order by created_at, id
+    // The leave comes strictly after the goodbye in the room's queue.
+    const [goodbye] = await db<{ created_at: Date }[]>`
+      select created_at from app.imessage_outbox where recipient_hash = ${channelSpace(room.roomId)} and kind = 'notice' and dedupe_key like 'group-room:kickout:%'
     `;
-    expect(queue.map((row) => row.kind).slice(-2)).toEqual(["notice", "leave_room"]);
+    const [leave] = await db<{ created_at: Date }[]>`
+      select created_at from app.imessage_outbox where recipient_hash = ${channelSpace(room.roomId)} and kind = 'leave_room' and state = 'queued'
+    `;
+    expect(leave!.created_at.getTime()).toBeGreaterThan(goodbye!.created_at.getTime());
     expect((await hostNotices(host.hostAccountId)).at(-1)).toMatch(/^I was asked to leave the KakaoTalk group of "스터디" \([A-Z0-9]+\)\. The meeting goes on/);
 
     // A start with no meeting lapses at /kickout.
@@ -781,18 +787,16 @@ describe("posts to the room (task 4.1)", () => {
     // The host's own notice names who cannot make each, the room's never does.
     expect(posted).not.toMatch(/불가|can't/);
 
-    // The organizer asks in the room: the next options go to the room and to the host.
-    expect((await say(room, organizer, "타임래빗 더")).outcome).toBe("command");
-    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 후보예요\.\n4\) /);
-    expect((await hostNotices(host.hostAccountId)).at(-1)).toMatch(/^4\. /);
-    // The host asks in their chat: the room gets them too, the numbering going on.
+    // The host asks in their chat: the room gets the same new options, numbered on.
     const more = await moreGroupOptionsForTool(harness.toolDeps(), await harness.hostSays(host, "다른 시간 더 보여줘"), {});
+    expect(more.options[0]).toMatch(/^4\. /);
+    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 후보예요\.\n4\) /);
+    // The organizer asks in the room: the next ones go to the room and to the host.
+    expect((await say(room, organizer, "타임래빗 더")).outcome).toBe("command");
     if (options.length > 6) {
-      expect(more.options[0]).toMatch(/^7\. /);
       expect((await texts(room)).at(-1)).toMatch(/^'스터디' 후보예요\.\n7\) /);
+      expect((await hostNotices(host.hostAccountId)).at(-1)).toMatch(/^7\. /);
     } else {
-      expect(more.options).toEqual([]);
-      expect((await say(room, organizer, "타임래빗 더")).outcome).toBe("command");
       expect((await texts(room)).at(-1)).toBe("더 보여 드릴 후보가 없어요.");
     }
   });
@@ -803,10 +807,13 @@ describe("posts to the room (task 4.1)", () => {
     await claimFor(organizer, host.hostAccountId);
     const { groupId, room, token } = await roomMeeting(host.hostAccountId, organizer, newRoom({ members: 5 }));
     const joined = [await googleMember(token, PEOPLE[3]!), await googleMember(token, PEOPLE[1]!)];
-    await paintMember(token, "칠한이름");
+    // A member who can make only half an hour before the host's day: every option leaves them out.
+    await paintMember(token, "칠한이름", [{ end: at(0, "08:30"), start: at(0, "08:00") }]);
     expect((await say(room, organizer, "타임래빗 마감")).outcome).toBe("command");
-    await runClose(groupId);
+    const options = await runClose(groupId);
+    expect(options.slice(0, 3).every((option) => option.missing.includes("칠한이름"))).toBe(true);
     const all = (await texts(room)).join("\n");
+    expect(all).toMatch(/— 3명 중 2명 가능/);
     const secrets = [
       host.email,
       "칠한이름",
