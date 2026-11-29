@@ -8,7 +8,7 @@ import { canonicalJson, type CommandDefinition, CommandError } from "./commands"
 import type { Queryable, Transaction } from "./database";
 import { addDays, normalizeBusy, startOfLocalDay } from "./feasibility";
 import type { CalendarEvent, GoogleCalendarConfig } from "./google-calendar";
-import { closeGroup, doneCount, groupOfRequest, type GroupRow } from "./group-meetings";
+import { closeGroup, groupOfRequest, type GroupRow, roomBound, seatedCount } from "./group-meetings";
 import { assertIdentified, lockOpenRequest } from "./request-guard";
 import { readRequesterCalendarGrant, readRequesterEvents, requesterCalendarConfigFromEnvironment } from "./requester-calendar";
 import type { TokenKey } from "./token-encryption";
@@ -136,7 +136,11 @@ export const recordGroupAnswersCommand: CommandDefinition<GroupAnswersInput, { r
   operation: "request.group.answer",
   async run(tx, context) {
     if (context.actor.kind !== "requester_request" || context.actor.id !== context.resourceId) throw new CommandError("forbidden");
-    const { participant } = await lockAnswering(tx, context.resourceId);
+    const { group, participant } = await lockAnswering(tx, context.resourceId);
+    // A room meeting's participant answers on its grid, with no question
+    // (group-chat-scheduling design 4), so stated commitments never mix into
+    // the busy times its one send stores.
+    if (await roomBound(tx, group.id)) throw new CommandError("forbidden");
     if (!participant.calendar_settled_at) throw new CommandError("invalid_input", { reason: "calendar_required" });
     const input = context.input;
     for (const commitment of input.commitments ?? []) {
@@ -225,7 +229,7 @@ export function unavailableTimes(
 }
 
 // Only the request's own Calendar grant is read.
-async function listTimes(q: Queryable, deps: GroupReviewDependencies, group: GroupRow, participant: ParticipantRow): Promise<ListedTime[]> {
+export async function listTimes(q: Queryable, deps: GroupReviewDependencies, group: GroupRow, participant: ParticipantRow): Promise<ListedTime[]> {
   const range = groupRange(group);
   const grant = await readRequesterCalendarGrant(q, deps.tokenKeys, participant.request_id);
   if (!grant) throw new CommandError("invalid_input", { reason: "calendar_required" });
@@ -278,7 +282,7 @@ export function confirmGroupReviewCommand(deps: GroupReviewDependencies): Comman
       if (canonicalJson(participant.commitments) !== canonicalJson(answering.commitments) || participant.timezone !== answering.timezone) {
         throw new CommandError("stale_revision", { reason: "group_review_changed" });
       }
-      if ((await doneCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
+      if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
 
       for (const time of times) {
         await tx`
@@ -288,7 +292,7 @@ export function confirmGroupReviewCommand(deps: GroupReviewDependencies): Comman
       }
       await tx`update app.group_participants set done_at = now(), updated_at = now() where request_id = ${participant.request_id}`;
 
-      const full = (await doneCount(tx, group.id)) >= group.participant_limit;
+      const full = (await seatedCount(tx, group.id)) >= group.participant_limit;
       return { closed: full ? await closeGroup(tx, group.id) : false, done: true };
     },
   };

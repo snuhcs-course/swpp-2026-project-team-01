@@ -859,6 +859,14 @@ export function roomName(value: string | null | undefined) {
   return characters.length > ROOM_NAME_LIMIT ? `${characters.slice(0, ROOM_NAME_LIMIT - 1).join("").trimEnd()}…` : text;
 }
 
+// A room meeting's painted participant as the host and the host's agent read
+// them (group-chat-scheduling D15): the name they typed, marked so it never
+// reads as a verified one, since nobody signed in for it.
+export const PAINTED_NAME: Texts<(name: string) => string> = {
+  en: (name) => `${name} (painted, not signed in)`,
+  ko: (name) => `${name}(직접 칠함, 로그인 안 함)`,
+};
+
 // A meeting's purpose in a room post: cleaned, and "모임" (as for a room with no
 // title) when nothing is left or it reads as a link. A start refuses a
 // link-like purpose already (createClaimableStart).

@@ -12,7 +12,7 @@ import { hostPlaces } from "./evaluation";
 import { addDays, type BusyInterval, hostPreviewIntervals, localParts, normalizeBusy, startOfLocalDay } from "./feasibility";
 import { CalendarAccessError, openHostCalendar } from "./google-calendar";
 import type { GroupToolDependencies } from "./group-host-tools";
-import { closeGroup, doneCount, findGroupByToken, type GroupRow, isGroupToken, readGroup } from "./group-meetings";
+import { closeGroup, findGroupByToken, type GroupRow, isGroupToken, readGroup, seatedCount } from "./group-meetings";
 import { type Commitment, commitmentSchema, fingerprintOf, groupRange, type ListedTime, unavailableTimes } from "./group-participants";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
 import { recordOutbound } from "./imessage-outbox";
@@ -262,7 +262,7 @@ export async function joinGroupForTool(deps: GroupToolDependencies, call: SetupT
   }
   const joined = await joinedRequest(deps.db, group.id, me);
   if (joined?.done) return { joined: false, problem: "The host already answered this group meeting, and answers cannot change now. The invitation comes from Google by email once its host picks a time." };
-  if (group.state !== "collecting" || (await doneCount(deps.db, group.id)) >= group.participant_limit) {
+  if (group.state !== "collecting" || (await seatedCount(deps.db, group.id)) >= group.participant_limit) {
     return { joined: false, problem: "This group meeting is full or closed, so nothing was sent. Say so." };
   }
 
@@ -343,7 +343,7 @@ async function confirmJoin(
   try {
     await deps.db.begin(async (tx) => {
       const locked = await readGroup(tx, group.id, { lock: true });
-      if (!locked || locked.state !== "collecting" || (await doneCount(tx, group.id)) >= locked.participant_limit) throw new CommandError("request_closed");
+      if (!locked || locked.state !== "collecting" || (await seatedCount(tx, group.id)) >= locked.participant_limit) throw new CommandError("request_closed");
       // A participation they started on the web and never finished gives way
       // to this yes: it is withdrawn, which ends its grant, and its address is
       // free for the one made here. One they finished, there or here, stands.
@@ -393,7 +393,7 @@ async function confirmJoin(
             answered_at = now(), done_at = now(), updated_at = now()
         where request_id = ${requestId}
       `;
-      if ((await doneCount(tx, locked.id)) >= locked.participant_limit) await closeGroup(tx, locked.id);
+      if ((await seatedCount(tx, locked.id)) >= locked.participant_limit) await closeGroup(tx, locked.id);
     });
     return {
       joined: true,

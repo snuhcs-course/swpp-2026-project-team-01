@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { GuestCard, GuestCardActions } from "./guest-card";
 import { COMPOSER_LOCKED, GuestFrame, openingMessages, RequestPanel } from "./guest-frame";
 import { browserLanguage, useGuestTimezone } from "./timezone";
+import { noticeOf } from "./notices";
 
 // A ready host's booking link, /{handle} (guest-flow-completion U6 to U8).
 //
@@ -52,7 +53,7 @@ const GOOGLE_NOTICES: Readonly<Record<string, string>> = {
 
 // Where a draft starts: a ready host's page, or a group meeting's shared link
 // (group-scheduling design 2).
-type StartTarget = { readonly kind: "host"; readonly handle: string } | { readonly kind: "group"; readonly token: string };
+export type StartTarget = { readonly kind: "host"; readonly handle: string } | { readonly kind: "group"; readonly token: string };
 
 function nonceKey(target: StartTarget) {
   return target.kind === "host" ? `fmat.start-nonce:${target.handle}` : `fmat.start-nonce:g:${target.token}`;
@@ -74,7 +75,7 @@ type StartOutcome = { readonly ok: true; readonly bookingId: string } | { readon
 
 // request.start under the tab's nonce: the same draft on a second try. A nonce
 // whose draft is gone (deleted after a day) is replaced once.
-async function startDraft(target: StartTarget, timezone: string): Promise<StartOutcome> {
+export async function startDraft(target: StartTarget, timezone: string): Promise<StartOutcome> {
   for (const fresh of [false, true]) {
     try {
       const nonce = storedNonce(target, fresh);
@@ -113,7 +114,7 @@ export function GuestStart({
     const google = new URLSearchParams(window.location.search).get("google");
     if (!google) return;
     setWeb(true);
-    setNotice(GOOGLE_NOTICES[google] ?? null);
+    setNotice(noticeOf(GOOGLE_NOTICES, google));
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
 

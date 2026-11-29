@@ -435,7 +435,9 @@ export async function startFakeGoogle(
 
     const events = url.pathname.match(/^\/calendar\/v3\/calendars\/([^/]+)\/events$/);
     if (request.method === "GET" && events) {
-      const calendarId = decodeURIComponent(events[1]!);
+      // "primary" names the account's primary calendar, as Google reads it.
+      const named = decodeURIComponent(events[1]!);
+      const calendarId = named === "primary" ? (fixture.calendars.find((calendar) => calendar.primary)?.id ?? named) : named;
 
       if (fixture.failingCalendars?.includes(calendarId)) {
         json(response, 503, { error: { code: 503, message: "Backend Error" } });

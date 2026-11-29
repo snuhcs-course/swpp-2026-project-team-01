@@ -38,6 +38,7 @@ import { Message, MessageContent, MessageHeader } from "@/components/ui/message"
 import type { ChatRequestError } from "@/lib/chat/discussion";
 import { guestDiscussionClient, readNdjson } from "@/lib/chat/guest";
 import { GuestReceipt } from "./guest-card";
+import { noticeOf } from "./notices";
 import { GuestConversation, projectMessages, type ThreadEntry } from "./guest-conversation";
 import { MeetingActions, type MeetingActionMode } from "./meeting-actions";
 import { AuthoredMessages } from "@/app/_components/setup/authored-messages";
@@ -148,7 +149,7 @@ export function GuestWorkspace({
   useEffect(() => {
     const google = new URLSearchParams(window.location.search).get("google");
     if (!google) return;
-    setNotice(GOOGLE_NOTICES[google] ?? null);
+    setNotice(noticeOf(GOOGLE_NOTICES, google));
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
 

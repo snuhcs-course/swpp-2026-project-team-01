@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ConfirmedSettings } from "../contracts/setup";
 import { buildEventPayload, eventIdFor } from "./calendar-events";
 import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
-import { locale } from "./channel-texts";
+import { locale, PAINTED_NAME } from "./channel-texts";
 import { database, type Database, type Transaction } from "./database";
 import { type BusyInterval, evaluateFeasibility, legQueryKey, normalizeBusy, travelQueries } from "./feasibility";
 import {
@@ -120,7 +120,9 @@ async function hostSearch(tx: Transaction | Database, deps: GroupCloseDependenci
 type ParticipantRecord = {
   readonly request_id: string;
   readonly name: string;
-  readonly email: string;
+  // Null for a painted answer of a room meeting, which has no email and is not
+  // invited (group-chat-scheduling D15).
+  readonly email: string | null;
   readonly timezone: string | null;
   readonly usual_place: string | null;
   readonly travel_mode: "driving" | "transit" | "walking" | null;
@@ -189,15 +191,27 @@ export type StoredOption = {
   readonly start: Date;
   readonly end: Date;
   readonly missing: readonly string[];
+  // For each of missing, whether that participant painted their times
+  // without Google, so the host reads the name as typed, not verified.
+  readonly missingPainted?: readonly boolean[];
 };
 
 export async function readOptions(q: Transaction | Database, groupId: string): Promise<StoredOption[]> {
-  const rows = await q<{ ends_at: Date; missing: string[] | null; mode: "in_person" | "online"; place: string | null; position: number; starts_at: Date }[]>`
+  const rows = await q<{ ends_at: Date; missing: string[] | null; missing_painted: boolean[] | null; mode: "in_person" | "online"; place: string | null; position: number; starts_at: Date }[]>`
     select o.position, o.mode, o.place, o.starts_at, o.ends_at,
-           (select array_agg(r.requester_name order by r.requester_name) from app.requests r where r.id = any(o.missing_request_ids)) as missing
+           (select array_agg(r.requester_name order by r.requester_name, r.id) from app.requests r where r.id = any(o.missing_request_ids)) as missing,
+           (select array_agg(r.edit_token_hash is not null order by r.requester_name, r.id) from app.requests r where r.id = any(o.missing_request_ids)) as missing_painted
     from app.group_meeting_options o where o.group_meeting_id = ${groupId} order by o.position
   `;
-  return rows.map((row) => ({ end: row.ends_at, missing: row.missing ?? [], mode: row.mode, place: row.place, position: row.position, start: row.starts_at }));
+  return rows.map((row) => ({
+    end: row.ends_at,
+    missing: row.missing ?? [],
+    missingPainted: row.missing_painted ?? [],
+    mode: row.mode,
+    place: row.place,
+    position: row.position,
+    start: row.starts_at,
+  }));
 }
 
 function optionTime(option: Pick<StoredOption, "start" | "end">, zone: string, language: ChannelLanguage) {
@@ -207,22 +221,33 @@ function optionTime(option: Pick<StoredOption, "start" | "end">, zone: string, l
   return `${day} ${clock.format(option.start)}–${clock.format(option.end)}`;
 }
 
+// A done participant's name as the host reads it: a painted one marked.
+export function participantName(name: string, painted: boolean, language: ChannelLanguage) {
+  return painted ? PAINTED_NAME[language](name) : name;
+}
+
 export function optionLine(option: StoredOption, zone: string, language: ChannelLanguage) {
   const where = option.mode === "online" ? (language === "ko" ? "온라인 (Google Meet)" : "Online (Google Meet)") : option.place!;
-  const missing = option.missing.length === 0 ? "" : language === "ko" ? ` — ${option.missing.join(", ")}님 불가` : ` — ${option.missing.join(", ")} can't make it`;
+  const names = option.missing.map((name, index) => participantName(name, option.missingPainted?.[index] ?? false, language)).join(", ");
+  const missing = option.missing.length === 0 ? "" : language === "ko" ? ` — ${names}님 불가` : ` — ${names} can't make it`;
   return `${option.position}. ${optionTime(option, zone, language)} · ${where}${missing}`;
 }
 
+// painted is how many of the done participants painted their times without
+// Google (a room meeting's): they count among those who answered, and get no
+// invitation.
 export function closeNoticeText(
   group: Pick<GroupRow, "id" | "purpose" | "timezone">,
   done: number,
   options: readonly StoredOption[],
   language: ChannelLanguage,
+  painted = 0,
 ) {
   const shown = options.slice(0, OPTIONS_SHOWN);
   const everyone = shown.length > 0 && shown.every((option) => option.missing.length === 0);
   if (language === "ko") {
-    const head = `"${group.purpose}" 그룹 일정 (${requestRef(group.id)}): ${done}명이 답했어요.`;
+    const unsigned = painted > 0 ? ` 그중 ${painted}명은 구글 없이 직접 칠해서 초대장이 가지 않아요.` : "";
+    const head = `"${group.purpose}" 그룹 일정 (${requestRef(group.id)}): ${done}명이 답했어요.${unsigned}`;
     if (shown.length === 0) return `${head}\n범위 안에서 가능한 시간을 찾지 못했어요.`;
     return [
       head,
@@ -231,7 +256,8 @@ export function closeNoticeText(
       `번호로 하나 골라 주세요.${options.length > shown.length ? " 다른 시간이 더 필요하면 말해 주세요." : ""}`,
     ].join("\n");
   }
-  const head = `"${group.purpose}" group meeting (${requestRef(group.id)}): ${done} ${done === 1 ? "person has" : "people have"} answered.`;
+  const unsigned = painted > 0 ? ` ${painted} of them painted their times without Google and get no invitation.` : "";
+  const head = `"${group.purpose}" group meeting (${requestRef(group.id)}): ${done} ${done === 1 ? "person has" : "people have"} answered.${unsigned}`;
   if (shown.length === 0) return `${head}\nI could not find a time in the range.`;
   return [
     head,
@@ -316,9 +342,10 @@ export function createGroupCloseHandler(load: () => GroupCloseDependencies = gro
     const stored = await readOptions(tx, group.id);
     await tx`update app.group_meetings set notice_shown = ${Math.min(OPTIONS_SHOWN, stored.length)}, updated_at = now() where id = ${group.id}`;
 
-    const done = (await doneParticipants(tx, group.id)).length;
+    const participants = await doneParticipants(tx, group.id);
+    const painted = participants.length - invitees(participants).length;
     const language = await hostConversationLanguage(tx, group.host_account_id);
-    return { sent: await sendHostMessage(tx, deps, group, closeNoticeText(group, done, stored, language), `group-close:${group.id}`) };
+    return { sent: await sendHostMessage(tx, deps, group, closeNoticeText(group, participants.length, stored, language, painted), `group-close:${group.id}`) };
   };
 }
 
@@ -335,7 +362,9 @@ export async function showMoreOptions(tx: Transaction, group: GroupRow) {
 }
 
 export type ChoiceOutcome =
-  | { readonly booked: true; readonly option: StoredOption; readonly attendees: number; readonly already: boolean }
+  // attendees: the participants Google invites; painted: those who painted
+  // their times without Google, who get no invitation.
+  | { readonly booked: true; readonly option: StoredOption; readonly attendees: number; readonly painted: number; readonly already: boolean }
   | {
       readonly booked: false;
       readonly problem: "no_such_option" | "not_closed" | "host_busy" | "host_unavailable" | "calendar_rejected" | "calendar_uncertain" | "booking_in_progress";
@@ -398,9 +427,18 @@ type Reserved =
       readonly participants: readonly ParticipantRecord[];
     };
 
+// The done participants Google invites: every one with an email. A painted
+// answer has none, so it is in the options but not on the event.
+function invitees(participants: readonly ParticipantRecord[]) {
+  return participants.flatMap((row) => (row.email ? [{ email: row.email, name: row.name }] : []));
+}
+
 async function bookedOutcome(tx: Transaction, group: GroupRow, options: readonly StoredOption[]): Promise<ChoiceOutcome> {
   const booked = options.find((entry) => entry.position === group.chosen_position);
-  return booked ? { already: true, attendees: (await doneParticipants(tx, group.id)).length, booked: true, option: booked } : { booked: false, problem: "not_closed" };
+  if (!booked) return { booked: false, problem: "not_closed" };
+  const participants = await doneParticipants(tx, group.id);
+  const attendees = invitees(participants).length;
+  return { already: true, attendees, booked: true, option: booked, painted: participants.length - attendees };
 }
 
 // Step 1, in one transaction: the group locked, the choice recorded as being
@@ -449,10 +487,12 @@ async function readGroupEvent(calendar: HostCalendar, place: EventPlace): Promis
 // Step 2, in no transaction: the one event, or the one that is already there.
 async function writeGroupEvent(deps: GroupCloseDependencies, reserved: Extract<Reserved, { kind: "write" }>): Promise<Written> {
   const { group, host, option, participants, place } = reserved;
-  const [first, ...rest] = participants.map((row) => ({ email: row.email, name: row.name }));
+  const [first, ...rest] = invitees(participants);
+  // A group's event is titled by its purpose, so the first attendee names
+  // nothing; with only painted participants the event has no attendee at all.
   const payload = {
     ...buildEventPayload({
-      attendees: [first!, ...rest],
+      attendees: [first ?? { email: "", name: participants[0]!.name }, ...rest],
       bookingId: group.id,
       end: option.end.toISOString(),
       hostTimezone: host.settings.timezone,
@@ -462,6 +502,7 @@ async function writeGroupEvent(deps: GroupCloseDependencies, reserved: Extract<R
       purpose: group.purpose,
       start: option.start.toISOString(),
     }),
+    ...(first ? {} : { attendees: [] }),
     id: place.eventId,
   };
   const calendar = await openHostCalendar({ config: deps.calendar, db: deps.db, tokenKeys: deps.tokenKeys }, group.host_account_id);
@@ -517,7 +558,8 @@ async function recordChoice(tx: Transaction, groupId: string, position: number, 
     `;
     const participants = await doneParticipants(tx, group.id);
     for (const participant of participants) await closeRequest(tx, participant.request_id, "booked");
-    return { already: option.position !== position, attendees: participants.length, booked: true, option };
+    const attendees = invitees(participants).length;
+    return { already: option.position !== position, attendees, booked: true, option, painted: participants.length - attendees };
   }
 
   const mine = attempt !== null && group.state === "booking" && group.choice_attempt === attempt;
