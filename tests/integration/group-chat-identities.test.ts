@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runCommand } from "../../lib/server/commands";
 import { imessageCommands, readImessageStatus } from "../../lib/server/imessage-links";
+import { markGroupLeft } from "../../lib/server/kakaotalk-groups";
 import { kakaotalkUserHash } from "../../lib/server/kakaotalk-identities";
-import { receiptSealContext } from "../../lib/server/photon-receiver";
+import { channelHash, receiptSealContext } from "../../lib/server/photon-receiver";
 import { openToken } from "../../lib/server/token-encryption";
 import { testDatabase } from "./support/database";
 import { type FakePhoton, startFakePhoton } from "./support/fake-photon";
@@ -15,7 +16,10 @@ import { testTokenKey } from "./support/requests";
 // stack, through the KakaoTalk webhook as each relay signs it. 2.2: a host's
 // KakaoTalk user ID, from their bound 1:1 room on the Mac relay, is kept only
 // as a keyed hash and becomes their linked identity, taking the ID over from
-// another account's claim, and goes with the binding.
+// another account's claim, and goes with the binding. 2.3: the Mac relay's
+// group messages and membership changes keep the room's member count and
+// open-chat flag on its group row, and events from a relay build that sends
+// neither still work.
 
 const db = testDatabase();
 let photon: FakePhoton;
@@ -55,6 +59,37 @@ function macMessage(roomId: string, text: string, senderUserId: string) {
     senderUserId,
     text,
   };
+}
+
+// A member's group message from the Mac relay; options as a newer build adds them.
+function groupMessage(roomId: string, text: string, options: { readonly activeMembersCount?: number; readonly isOpenChat?: boolean } = {}) {
+  lastLog += 1n;
+  return {
+    eventId: `${roomId}:log:${lastLog}`,
+    kind: "group_message",
+    postedAt: new Date().toISOString(),
+    relay: "mac",
+    roomId,
+    roomName: "테스트 그룹",
+    senderName: "Kim",
+    senderUserId: newUserId(),
+    text,
+    ...options,
+  };
+}
+
+// A membership change from the Mac relay (the group's feed message).
+function roomMembers(roomId: string, activeMembersCount: number) {
+  lastLog += 1n;
+  return { activeMembersCount, eventId: `${roomId}:members:${lastLog}`, kind: "room_members", memberUserIds: [newUserId(), newUserId()], relay: "mac", roomId };
+}
+
+async function groupRow(roomId: string) {
+  const [row] = await db<{ member_count: number | null; counted: boolean; open_chat: boolean | null }[]>`
+    select member_count, member_count_at is not null as counted, open_chat from app.kakaotalk_groups
+    where room_hash = ${channelHash(testTokenKey, "kakaotalk", "space", roomId)}
+  `;
+  return row ?? null;
 }
 
 function command(hostAccountId: string, operation: string, input: unknown = {}) {
@@ -171,5 +206,63 @@ describe("linked KakaoTalk identities (task 2.2)", () => {
     expect((await command(hostAccountId, "imessage.unlink")).ok).toBe(true);
     expect(await activeBinding(hostAccountId)).toBeNull();
     expect(await identityOf(userId)).toBeNull();
+  });
+});
+
+describe("room member counts and open chats (task 2.3)", () => {
+  it("keeps the count a member's message carries before its receipt runs, and the latest one after", async () => {
+    const roomId = newKakaoTalkRoom();
+    const first = groupMessage(roomId, "다음 주에 모일까?", { activeMembersCount: 7, isOpenChat: false });
+    expect((await mac.post(first)).status).toBe(200);
+    expect(await groupRow(roomId)).toEqual({ counted: true, member_count: 7, open_chat: false });
+
+    await im.runReceipt((await receiptOf(first.eventId)).id);
+    expect(await deliver(mac, groupMessage(roomId, "좋아", { activeMembersCount: 6, isOpenChat: false }))).toBe("ignored");
+    expect(await groupRow(roomId)).toEqual({ counted: true, member_count: 6, open_chat: false });
+  });
+
+  it("takes the count from a membership change for a group it knows, and for no other", async () => {
+    const roomId = newKakaoTalkRoom();
+    expect(await deliver(mac, groupMessage(roomId, "안녕", { activeMembersCount: 5, isOpenChat: false }))).toBe("ignored");
+    expect((await mac.post(roomMembers(roomId, 9))).status).toBe(200);
+    // A membership change says nothing about the open link, which stays as it was.
+    expect(await groupRow(roomId)).toEqual({ counted: true, member_count: 9, open_chat: false });
+
+    // No group is made for a room no member has written in yet.
+    const unknown = newKakaoTalkRoom();
+    expect((await mac.post(roomMembers(unknown, 4))).status).toBe(200);
+    expect(await groupRow(unknown)).toBeNull();
+
+    // Nothing is recorded for a group the account left.
+    await markGroupLeft(db, testTokenKey, roomId);
+    expect((await mac.post(roomMembers(roomId, 3))).status).toBe(200);
+    expect(await groupRow(roomId)).toMatchObject({ member_count: 9 });
+  });
+
+  it("knows no count for a room whose events carry none, and keeps a known one through them", async () => {
+    // A relay build from before this change: no count and no flag.
+    const roomId = newKakaoTalkRoom();
+    expect(await deliver(mac, groupMessage(roomId, "점심 뭐 먹지"))).toBe("ignored");
+    expect(await groupRow(roomId)).toEqual({ counted: false, member_count: null, open_chat: null });
+
+    expect((await mac.post(roomMembers(roomId, 4))).status).toBe(200);
+    expect(await deliver(mac, groupMessage(roomId, "김밥"))).toBe("ignored");
+    expect(await groupRow(roomId)).toEqual({ counted: true, member_count: 4, open_chat: null });
+    // A newer build whose database gave no count still says whether the room is an open chat.
+    expect(await deliver(mac, groupMessage(roomId, "떡볶이", { isOpenChat: false }))).toBe("ignored");
+    expect(await groupRow(roomId)).toEqual({ counted: true, member_count: 4, open_chat: false });
+  });
+
+  it("flags an open chat as one", async () => {
+    const roomId = newKakaoTalkRoom();
+    expect(await deliver(mac, groupMessage(roomId, "반가워요", { activeMembersCount: 30, isOpenChat: true }))).toBe("ignored");
+    expect(await groupRow(roomId)).toEqual({ counted: true, member_count: 30, open_chat: true });
+  });
+
+  it("records nothing from the Mac relay while the phone is the active relay", async () => {
+    const roomId = newKakaoTalkRoom();
+    expect((await phone.post(groupMessage(roomId, "안녕", { activeMembersCount: 5, isOpenChat: false }))).status).toBe(409);
+    expect((await phone.post(roomMembers(roomId, 5))).status).toBe(409);
+    expect(await groupRow(roomId)).toBeNull();
   });
 });

@@ -13,6 +13,7 @@ import {
   relaySecrets,
   verifyRelaySignature,
 } from "./kakaotalk";
+import { recordGroupRoom } from "./kakaotalk-groups";
 import { kakaotalkUserHash } from "./kakaotalk-identities";
 import { messagingAdmitted } from "./messaging";
 import { storeReceipt } from "./photon-receiver";
@@ -33,7 +34,10 @@ import { openToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encry
 // kakaotalk:<event ID>) with its imessage_receipt job, in one transaction,
 // before 200; the same event again answers 200 and stores nothing, and a
 // changed payload under a stored ID answers 409, which the relay drops. A
-// group or open-chat event stores nothing. A 1:1 message from the Mac relay
+// group or open-chat event from the phone stores nothing; from the Mac relay, a
+// member's group message and a membership change keep the room's member count
+// and open-chat flag on its group row (group-chat-scheduling design 2), before
+// the message's receipt, so its job reads them. A 1:1 message from the Mac relay
 // keeps its sender's KakaoTalk user ID only as a keyed hash, sealed with the
 // receipt, from which the receipt job learns a bound host's linked identity
 // (group-chat-scheduling design 2). void_code voids the pending link
@@ -174,6 +178,11 @@ export async function receiveKakaoTalkWebhook(request: Request, load: () => Rela
       await voidCodeByHash(deps, event.codeHash);
       return relayAnswer(200);
     }
+    if (event.kind === "room_members") {
+      await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: false });
+      return relayAnswer(200);
+    }
+    if (event.room) await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: true });
     const message =
       event.senderUserId && event.message.kakaotalk
         ? { ...event.message, kakaotalk: { ...event.message.kakaotalk, userHash: kakaotalkUserHash(deps.tokenKey, event.senderUserId) } }

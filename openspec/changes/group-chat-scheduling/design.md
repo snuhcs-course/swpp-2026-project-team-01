@@ -74,6 +74,8 @@ A host bound while the phone was active is recognized after they write once in t
 
 **The room's member count.** The Mac relay's membership event (`room_members`, with `activeMembersCount`) is off unless `FMAT_RELAY_GROUP_EVENTS=1`, fires only when a group's member list changes, and is stored nowhere today (`host-kakaotalk-mac-relay` design 4). This change asks for three things: the Mac relay adds `activeMembersCount` to each `group_message` event, as it already reads `NTChatRoom` for the room; the service keeps the latest count on the room's `kakaotalk_groups` row, from either event; and the membership event is turned on for the active Mac relay. When no count is known for a room, the number of people has no default and is asked for like a missing term (§3).
 
+As built (task 2.3): the setting is the relay's `config.json` key `groupEvents`, not an environment variable, and it is now on unless set `false`; the event is sent for every group feed message (type 0), which is how a member list changes. The count, which includes the account, and the open-chat flag of §10 (`isOpenChat`) are stored as `member_count` (with `member_count_at`) and `open_chat` on the group's row. The webhook stores them before the message's receipt, so the job that reads a call sees its count, and a member's message creates the group row as its receipt would; a membership event updates only a group already known. A missing or unusable value is unknown and never refuses the event, so the relay build on the Mac mini keeps working until it is redeployed.
+
 ### 3. Starting from the room
 
 A member calls the account and asks for a meeting:
