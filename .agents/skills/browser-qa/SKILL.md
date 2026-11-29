@@ -113,6 +113,8 @@ Wait for the line starting `QA_STACK {…}` in its output (about a minute the fi
 - `control`: the QA control page (default `http://localhost:3207`).
 - The stand-ins for OpenAI, Google, Cloudflare Email, Google Routes and Photon, and the job worker (`jobs:dev`), which runs evaluations, emails, bookings and cancellations by itself about every 5 seconds.
 
+The services run in this machine's time zone. To check that a page renders the same on the server and in the browser as in deployment, where the server is in UTC, start it with `TZ=UTC npm run qa:stack` and look for a hydration error in the console (#526).
+
 If a port in the block is taken, it moves to the next free block of eight and prints which; use the URLs it prints.
 
 **Do not restart the QA stack in the middle of a scenario.** The stand-ins keep their state (the fake Google's calendars for each host, the emails sent) in memory. After a restart, an existing host's booking fails Calendar revalidation; start that scenario again with a new host.

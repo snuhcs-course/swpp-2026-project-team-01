@@ -140,7 +140,8 @@ export function scheduleForModel(data: DashboardData, range: { from: string; las
   };
 }
 
-async function hostTimeZone(db: Queryable, hostAccountId: string) {
+// The host's saved time zone, or UTC before one is saved.
+export async function hostTimeZone(db: Queryable, hostAccountId: string) {
   const [row] = await db<{ time_zone: string | null }[]>`
     select settings ->> 'timezone' as time_zone from app.host_settings where host_account_id = ${hostAccountId}
   `;
