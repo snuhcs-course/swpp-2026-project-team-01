@@ -13,15 +13,18 @@ import {
   moreGroupOptionsForTool,
 } from "../../lib/server/group-host-tools";
 import { doneCount, GROUP_CLOSE_JOB, hashGroupToken, readGroup } from "../../lib/server/group-meetings";
-import { GROUP_TERMS_MESSAGE } from "../../lib/server/group-participants";
+import { confirmGroupReviewCommand, GROUP_TERMS_MESSAGE, groupReviewDependenciesFromEnvironment } from "../../lib/server/group-participants";
+import { joinGroupForTool } from "../../lib/server/group-account-join";
+import { setManualAvailabilityCommand } from "../../lib/server/requester-grants";
+import { updateDetailsCommand } from "../../lib/server/request-reviews";
 import { draftRequestReviewForTool, evaluateCandidatesForTool, recordGroupAnswersForTool } from "../../lib/server/request-tools";
 import { createRequesterCommandHandler, createRequesterStateHandler } from "../../lib/server/requester-routes";
 import type { FakeEvent, FakeGoogle } from "./support/fake-google";
 import { at, day, fakeEvent, groupMeetingHarness, HOST_EVENTS, type Joined, type Person, PEOPLE } from "./support/group-meetings";
 import { call } from "./support/guests";
 import { textOf } from "./support/imessage";
-import { jobFor, runJob } from "./support/requests";
-import { indexRequesterSession } from "./support/scheduling";
+import { jobFor, runJob, testTokenKey } from "./support/requests";
+import { asRequester, indexRequesterSession } from "./support/scheduling";
 
 // The group-scheduling tasks one by one (tasks 2.1, 3.1, 3.2, 3.3, 4.3 and
 // 4.4), each over the routes the browser calls and the tools the assistant
@@ -63,6 +66,9 @@ let google: FakeGoogle;
 beforeAll(() => {
   google = harness.google;
 });
+
+// The neutral answer the booking-link routes give a refused command.
+const UNAVAILABLE = { code: "unavailable", error: "This booking link is not available." };
 
 async function groupsOf(hostAccountId: string) {
   return db<{ id: string; state: string }[]>`select id, state from app.group_meetings where host_account_id = ${hostAccountId}`;
@@ -115,8 +121,17 @@ describe("the host's group tools (task 2.1)", () => {
 
   it("changes nothing for any group tool called from a turn typed on the web", async () => {
     const host = await linkedHost();
-    const { groupId, ref, token } = await newGroup(host, 3);
+    const { groupId, link, ref, token } = await newGroup(host, 3);
     await doneParticipant(token, PEOPLE[3]!);
+
+    // Another host pastes the link in /app: nothing is sent and they do not join.
+    const joiner = await linkedHost();
+    expect(await joinGroupForTool(toolDeps(), await webTurn(joiner, `이거 참여할게 ${link}`), { commitments: [], link })).toEqual({
+      joined: false,
+      problem: "Joining a group meeting in words works only from the host's linked messenger. Elsewhere, they open the link.",
+    });
+    expect(await db`select id from app.imessage_outbox where host_account_id = ${joiner.hostAccountId} and dedupe_key like 'group-join:%'`).toEqual([]);
+    expect(await doneCount(db, groupId)).toBe(1);
 
     const terms = { durationMinutes: 30, participants: 2, purpose: "웹에서", rangeEnd: day(1), rangeStart: day(0) };
     expect(await createGroupForTool(toolDeps(), await webTurn(host, "그룹 하나 더 만들어줘"), terms)).toEqual({ created: false, problem: MESSENGER_ONLY });
@@ -146,7 +161,7 @@ describe("the shared link (task 3.1)", () => {
     expect(opened.status).toBe(201);
     const { bookingId } = (await opened.json()) as { bookingId: string };
     expect(((await (await startGroup(token, nonce)).json()) as { bookingId: string }).bookingId).toBe(bookingId);
-    // Someone else opens it and leaves: their own draft, which takes no place.
+    // Someone else opens it and leaves: their own draft.
     const leaver = await startGroup(token, randomUUID());
     expect(leaver.status).toBe(201);
     const leaverId = ((await leaver.json()) as { bookingId: string }).bookingId;
@@ -188,10 +203,21 @@ describe("the shared link (task 3.1)", () => {
     expect(kept.request_expires.getTime()).toBeLessThan(Date.now() + 8 * 86_400_000);
     expect(kept.link_expires.getTime()).toBeLessThan(Date.now() + 31 * 86_400_000);
 
-    // A group of one is full, and so closed, once its participant is done.
+    // A group of one place: someone opens it and leaves, and the next person is
+    // still let in, since only finishing takes the place. They finish, the
+    // group is full and closes, and the one who left takes no place.
     const full = await newGroup(host, 1, "1:1");
-    await doneParticipant(full.token, PEOPLE[0]!);
+    const gone = await startGroup(full.token, randomUUID());
+    expect(gone.status).toBe(201);
+    const filler = await doneParticipant(full.token, PEOPLE[0]!);
     expect(await readGroup(db, full.groupId)).toMatchObject({ state: "closed" });
+    expect(await doneCount(db, full.groupId)).toBe(1);
+    const left = await db<{ expires_at: Date; id: string; state: string }[]>`
+      select id, state, expires_at from app.requests where group_meeting_id = ${full.groupId} and id <> ${filler.requestId}
+    `;
+    expect(left).toHaveLength(1);
+    expect(left[0]!.state).toBe("draft");
+    expect(left[0]!.expires_at.getTime()).toBeLessThanOrEqual(Date.now());
     const turnedAway = await startGroup(full.token, randomUUID());
     expect(turnedAway.status).toBe(404);
     expect(await turnedAway.json()).toMatchObject({ code: "group_closed" });
@@ -209,7 +235,9 @@ describe("a participant's Calendar and terms (task 3.2)", () => {
     expect(state).toMatchObject({ connection: { calendar: false, identity: true }, contact: { email: joined.email, name: PEOPLE[0]!.name }, group: { step: null } });
     expect(await openCards(joined.bookingId)).toEqual(["calendar"]);
     // No Skip for now: the command it would send is refused and nothing moves on.
-    expect((await command(joined.bookingId, "request.set_manual_availability", { manual: true })).status).not.toBe(200);
+    const skipped = await command(joined.bookingId, "request.set_manual_availability", { manual: true });
+    expect([skipped.status, await skipped.json()]).toEqual([404, UNAVAILABLE]);
+    expect(await asRequester(db, joined.requestId, setManualAvailabilityCommand, { manual: true })).toMatchObject({ error: { category: "forbidden" }, ok: false });
     expect(await openCards(joined.bookingId)).toEqual(["calendar"]);
     // Nor can the assistant take their answers before Calendar is connected.
     const tool = await sessionOf(joined);
@@ -243,7 +271,12 @@ describe("a participant's Calendar and terms (task 3.2)", () => {
     const saved = await call(createRequesterCommandHandler(() => guest), { bookingId: joined.bookingId }, "/commands", {
       body: { expectedRevision: before.revision, input: { details: { durationMinutes: 30 }, timezone: "Asia/Seoul" }, operation: "request.update_details", retryKey: randomUUID() },
     });
-    expect(saved.status).toBe(404);
+    expect([saved.status, await saved.json()]).toEqual([404, UNAVAILABLE]);
+    const details = updateDetailsCommand({ limits: guest.confirmationLimits, origin: guest.appOrigin, tokenKey: guest.tokenKey() });
+    expect(await asRequester(db, joined.requestId, details, { details: { durationMinutes: 30 }, timezone: "Asia/Seoul" }, { expectedRevision: before.revision })).toMatchObject({
+      error: { category: "forbidden", reason: "group_terms_fixed" },
+      ok: false,
+    });
 
     const after = (await db<{ details: { durationMinutes: number }; revision: number }[]>`select revision, details from app.requests where id = ${joined.requestId}`)[0]!;
     expect(after).toEqual(before);
@@ -297,7 +330,12 @@ describe("the one question and the review (task 3.3)", () => {
       select source, starts_at, ends_at, all_day, place from app.group_unavailable_times where request_id = ${joined.requestId} order by starts_at, ends_at
     `;
     expect(rows.map((row) => ({ allDay: row.all_day, end: row.ends_at.toISOString(), source: row.source, start: row.starts_at.toISOString() }))).toEqual(corrected.times);
-    expect(new Set(rows.filter((row) => row.source === "calendar").map((row) => row.place))).toEqual(new Set(["연세대학교 공학원", "홍대입구역"]));
+    // Each calendar row keeps the place of the event at its time.
+    const events = student.selected
+      .flatMap((name) => student.calendars[name]!)
+      .map((ev) => ({ end: at(ev.endDay ?? ev.day, ev.end), place: ev.location ?? null, start: at(ev.day, ev.start) }))
+      .sort((a, b) => a.start.localeCompare(b.start));
+    expect(rows.filter((row) => row.source === "calendar").map((row) => ({ end: row.ends_at.toISOString(), place: row.place, start: row.starts_at.toISOString() }))).toEqual(events);
     expect(rows.filter((row) => row.source === "stated").map((row) => row.place)).toEqual([null, null]);
     expect(JSON.stringify(rows)).not.toMatch(/자료구조|선형대수|운영체제|소프트웨어공학|알바|동아리/);
     // Done: the card with the messenger link and its skip.
@@ -311,7 +349,13 @@ describe("the one question and the review (task 3.3)", () => {
     });
     expect((await stored()).commitments).toEqual([...student.stated, wednesday]);
     expect(await db`select count(*)::int as count from app.group_unavailable_times where request_id = ${joined.requestId}`).toEqual([{ count: rows.length }]);
-    expect((await confirm(joined.bookingId, corrected.fingerprint)).status).not.toBe(200);
+    const again = await confirm(joined.bookingId, corrected.fingerprint);
+    expect([again.status, await again.json()]).toEqual([404, UNAVAILABLE]);
+    const confirming = confirmGroupReviewCommand(groupReviewDependenciesFromEnvironment([testTokenKey]));
+    expect(await asRequester(db, joined.requestId, confirming, { fingerprint: corrected.fingerprint })).toMatchObject({
+      error: { category: "forbidden", reason: "group_participant_done" },
+      ok: false,
+    });
 
     // The host learns only that they are done, by name.
     const progress = await groupProgressForTool(toolDeps(), await hostSays(host, "몇 명 했어?"));
@@ -406,6 +450,7 @@ describe("the host's choice (task 4.4)", () => {
     const stays = await doneParticipant(token, PEOPLE[3]!);
     const leaves = await doneParticipant(token, { ...PEOPLE[0]!, preferredHours: [] });
     const options = await runClose(groupId);
+    expect(options.length).toBeGreaterThanOrEqual(3);
     const [first] = options;
     const hour = 3_600_000;
     const other = options.slice(1, 3).find((option) => option.end.getTime() + hour <= first!.start.getTime() || option.start.getTime() >= first!.end.getTime() + hour)!;

@@ -632,8 +632,9 @@ export function groupMeetingHarness() {
     return turn;
   }
 
-  // A group of three with two done, one of whom then withdraws; closed early
-  // with its options found.
+  // A group of three places with two participants done, still collecting:
+  // stays (the freelancer) and leaves (the student), whom a test may withdraw
+  // before it closes the group.
   async function closedGroupAfterAWithdrawal() {
     const host = await linkedHost();
     const created = await createGroupForTool(toolDeps(), await hostSays(host, "3명 회의 잡아줘"), {
@@ -664,7 +665,8 @@ export function groupMeetingHarness() {
     ...extra,
   });
 
-  // A closed group of two with its options found.
+  // That group closed early by the host with its two done participants, and
+  // its options found.
   async function closedWithOptions() {
     const made = await closedGroupAfterAWithdrawal();
     expect(await closeGroupForTool(toolDeps(), await hostSays(made.host, "이제 마감해줘"), {})).toMatchObject({ closed: true });

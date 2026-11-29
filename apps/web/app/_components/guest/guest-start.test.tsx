@@ -62,14 +62,16 @@ describe("GroupStart landing", () => {
     expect(html).not.toContain("Continue with Google");
   });
 
-  it("does not show an open group as closed", () => {
+  it("opens the start chat for an open group, not the closed screen", () => {
     const html = renderToStaticMarkup(
       <TooltipProvider>
         <GroupStart group={{ ...group, open: true }} />
       </TooltipProvider>,
     );
 
-    // Its Google card follows the opening messages, which reveal in the browser.
+    // The start chat with the host opens; its Google card follows the opening
+    // messages, which reveal in the browser.
+    expect(html).toContain('aria-label="Meeting request with Barbara Liskov"');
     expect(html).not.toContain('data-screen="group-closed"');
     expect(html).not.toContain("This group meeting is closed");
   });
