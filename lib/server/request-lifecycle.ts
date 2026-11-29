@@ -37,6 +37,9 @@ import { revokeRequestGrants } from "./requester-grants";
 
 export const REQUEST_LIFETIME_DAYS = 7;
 export const REQUEST_EXPIRY_JOB = "request_expiry";
+// Published when a done participant of a group meeting leaves it; handled in
+// group-close.ts, which ends a closed group nobody counts in any more.
+export const GROUP_LAPSE_JOB = "group_lapse";
 export const EXPIRY_BATCH = 200;
 
 // The earlier of creation plus seven days and the end of the latest requested
@@ -86,7 +89,22 @@ export async function closeRequest(
     update app.request_reviews set state = 'superseded', resolved_at = now()
     where request_id = ${requestId} and state = 'pending'
   `;
+  if (state !== "booked") await publishGroupLapse(tx, requestId);
   return true;
+}
+
+// A done participant of a group meeting who withdraws, or whose request
+// expires, gives up their place (group-scheduling). The job then checks, under
+// the group's own lock, whether anyone is left in a closed group. Nothing of
+// the group is locked here: the caller holds the request, and the group is
+// always locked before its requests.
+async function publishGroupLapse(tx: Transaction, requestId: string) {
+  const [row] = await tx<{ group_id: string }[]>`
+    select r.group_meeting_id as group_id from app.requests r
+    join app.group_participants p on p.request_id = r.id
+    where r.id = ${requestId} and r.group_meeting_id is not null and p.done_at is not null
+  `;
+  if (row) await publishJob(tx, { dedupeKey: `${row.group_id}:${requestId}`, kind: GROUP_LAPSE_JOB, payload: { groupId: row.group_id } });
 }
 
 // Cancels the request's reserved booking and spends its approval, under the
