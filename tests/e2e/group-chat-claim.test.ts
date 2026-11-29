@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type { Database } from "../../lib/server/database";
 import { outboxSealContext } from "../../lib/server/imessage-outbox";
 import { groupOfRoom } from "../../lib/server/kakaotalk-groups";
@@ -6,7 +6,6 @@ import { kakaotalkUserHash } from "../../lib/server/kakaotalk-identities";
 import { createClaimableStart } from "../../lib/server/kakaotalk-room-meetings";
 import { openToken, parseTokenKey } from "../../lib/server/token-encryption";
 import { completeGoogleLeg, createGoogleUser } from "../integration/support/auth";
-import { newKakaoTalkRoom } from "../integration/support/kakaotalk-relay";
 import { makeHostReady } from "../integration/support/ready-host";
 import { MONDAY } from "../integration/support/scheduling";
 import { expect, signedInHost, test } from "./support/session";
@@ -19,13 +18,16 @@ import { E2E_TOKEN_ENCRYPTION_KEY } from "./support/token-key";
 // the meeting opens; and the spent link then names no one to anybody else.
 
 const tokenKey = parseTokenKey(E2E_TOKEN_ENCRYPTION_KEY);
+// What a claim gives the caller, said before either way of claiming (design 3a, "What a claim records").
+const STANDING = "주최하면 앞으로 김민수님이 카카오톡 방에서 타임래빗을 부를 때마다 주최한 계정으로 모임이 열려요.";
 
 function addDays(date: string, days: number) {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 async function claimLink(db: Database, origin: string, purpose: string) {
-  const room = await groupOfRoom(db, tokenKey, newKakaoTalkRoom());
+  // Each worker's own room: newKakaoTalkRoom counts from the time its module loaded, which two workers can share.
+  const room = await groupOfRoom(db, tokenKey, `${Date.now()}${randomInt(1_000_000).toString().padStart(6, "0")}`);
   const caller = kakaotalkUserHash(tokenKey, String(700_000_000_000 + Math.floor(Math.random() * 1e9)));
   const created = await db.begin((tx) =>
     createClaimableStart(tx, { origin, tokenKey }, {
@@ -65,8 +67,9 @@ test("a new person claims a room's meeting by continuing with Google, then goes 
   expect(opened!.headers()["x-robots-tag"]).toBe("noindex");
   expect(opened!.headers()["cache-control"]).toContain("no-store");
   await expect(page.getByRole("heading", { name: purpose })).toBeVisible();
-  await expect(page.getByText("김민수님이", { exact: false })).toBeVisible();
+  await expect(page.getByText(/^김민수님이 \d+월 \d+일/)).toBeVisible();
   await expect(page.getByText("계속하는 사람이 이 모임의 주최자가 돼요.", { exact: false })).toBeVisible();
+  await expect(page.getByText(STANDING)).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("claim-open.png") });
   // Opening the page claims nothing.
   expect(await startOf(db, start.startId)).toEqual({ group_meeting_id: null, host_account_id: null });
@@ -103,6 +106,7 @@ test("a signed-in host taps once, the meeting opens, and the spent link names no
   await page.goto(start.claimUrl);
   await expect(page.getByRole("heading", { name: purpose })).toBeVisible();
   await expect(page.getByRole("link", { name: "구글로 계속하기" })).toHaveCount(0);
+  await expect(page.getByText(STANDING)).toBeVisible();
   expect(await startOf(db, start.startId)).toEqual({ group_meeting_id: null, host_account_id: null });
 
   await page.getByRole("button", { name: "이 계정으로 주최하기" }).click();
