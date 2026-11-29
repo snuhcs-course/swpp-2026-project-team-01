@@ -103,7 +103,8 @@
   /* the headline starts under the calendar and rises over it */
   .ink .lg-pitch { position: absolute; top: 452px; left: var(--gutter); right: var(--gutter); width: auto; max-width: none; margin: 0; padding: 0; gap: 20px;
     align-items: flex-start; text-align: left; transform: translateY(calc(var(--p) * -372px)); }
-  .ink .lg-pitch h1 { font-size: 11.6cqi; }
+  .ink .lg-pitch h1 { font-size: 10cqi; }
+  .ink .lg-pitch h1 span:first-child { white-space: nowrap; }
   .ink:lang(ko) .lg-pitch h1 { font-size: 8.6cqi; }
   .ink .lg-start { align-items: stretch; width: 100%; }
   .ink .lg-band { min-height: 520px; padding-block: 32px; }

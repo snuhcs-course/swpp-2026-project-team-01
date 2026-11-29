@@ -18,3 +18,7 @@ Large page and section headings, menu/dialog titles, and the header wordmark SHA
 #### Scenario: A person reads a header and menu title
 - **WHEN** the header and a menu or dialog are visible
 - **THEN** the wordmark and title appear visibly heavier than body text and follow the documented bold display treatment
+
+#### Scenario: Mobile landing headline
+- **WHEN** a visitor opens the English landing at a 320–428px mobile width
+- **THEN** “The assistant that” stays on one line and the headline fits within the page

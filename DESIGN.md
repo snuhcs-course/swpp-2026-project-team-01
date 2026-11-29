@@ -130,7 +130,7 @@ Floating menus, the popup and dialogs are the only surfaces with a shadow (`--fl
 
 | Role | Face | Size | Weight | Line height | Usage |
 | --- | --- | --- | --- | --- | --- |
-| Display | Geist Sans | `clamp(44px, 5.9cqi, 104px)` (the landing's centred headline `clamp(44px, 5.6cqi, 92px)`); 11.6cqi on phones | 650 | 0.96–0.98 | Landing headline, sign-in title |
+| Display | Geist Sans | `clamp(44px, 5.9cqi, 104px)` (the landing's centred headline `clamp(44px, 5.6cqi, 92px)`); 10cqi on phones | 650 | 0.96–0.98 | Landing headline, sign-in title |
 | Display, Korean | Geist Sans with Korean sans fallback | `clamp(34px, 4.2cqi, 72px)` (landing `clamp(36px, 4.4cqi, 72px)`); 8.2–8.6cqi on phones | 650 | 1.2 | Same, in Korean |
 | Page heading | Geist Sans | `clamp(36px, 5vw, 60px)` | 650 | 1.02–1.05 | Link step, handoffs, booking, legal and unavailable pages |
 | Section heading (h2) | Geist Sans | `clamp(30px, 4cqi, 60px)` | 650 | 1.04–1.1 | Landing sections, legal sections, dialog titles (36px) |
