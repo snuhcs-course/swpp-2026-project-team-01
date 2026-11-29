@@ -1,11 +1,11 @@
 # Group Meeting Flow
 
-Status: specified in [`group-scheduling`](../../openspec/changes/group-scheduling/proposal.md) (#486), not yet merged\
+Status: implemented with [`group-scheduling`](../../openspec/changes/archive/2026-11-29-group-scheduling/proposal.md) (#486), archived on 2026-11-29\
 Date: 2026-11-26\
-Basis: [GM01 and GM02](02_user_stories.md#group-meetings), [group-scheduling contract](../../openspec/changes/group-scheduling/specs/group-scheduling/spec.md)\
+Basis: [GM01 and GM02](02_user_stories.md#group-meetings), [group-scheduling contract](../../openspec/specs/group-scheduling/spec.md)\
 Companions: [Guest booking flow](06_guest_booking_flow.md), [Host onboarding flow](05_host_onboarding_flow.md)
 
-This page follows one group meeting from the host's message to the booked event. The group's behavior is owned by the change's specification; this page explains how the steps fit together.
+This page follows one group meeting from the host's message to the booked event. The group's behavior is owned by the `group-scheduling` specification; this page explains how the steps fit together.
 
 ## Steps
 

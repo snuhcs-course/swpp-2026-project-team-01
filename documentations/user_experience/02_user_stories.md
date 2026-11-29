@@ -101,7 +101,7 @@ As a host who also needs meetings with other hosts, I want to book with another 
 
 ## Group meetings
 
-Added on 2026-11-26 with [`group-scheduling`](../../openspec/changes/group-scheduling/proposal.md) (#486). These stories are not in the testing baseline yet; the [group meeting flow](07_group_meeting_flow.md) walks through them.
+Added on 2026-11-26 with [`group-scheduling`](../../openspec/changes/archive/2026-11-29-group-scheduling/proposal.md) (#486). These stories are not in the testing baseline yet; the [group meeting flow](07_group_meeting_flow.md) walks through them.
 
 ### GM01 — Find one time with several people
 

@@ -33,4 +33,4 @@
 
 ## 6. Release
 
-- [ ] 6.1 Teammate review.
+- [ ] 6.1 Teammate review. Not done for #504: it was merged on 2026-11-29 on the repository owner's word, with no approval and with the `Check` workflow disabled. The pull request that archives this change is where a teammate reviews it.

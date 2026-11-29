@@ -2,7 +2,7 @@
 
 Tracking issue: [#502](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/502). Builds on `group-scheduling` ([#486](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/486), PR [#504](https://github.com/snuhcs-course/swpp-2026-project-team-01/pull/504), branch `feat/group-scheduling`, not merged).
 
-**Status: draft, accepted in scope by the user on 2026-11-26, simplified and re-scoped onto `group-scheduling` the same day, not yet reviewed by a teammate.** It builds on `group-scheduling`, which is not merged. Tasks in groups 2 to 5 stay blocked until #504 is merged and enu3379 answers Q2. The [PRD](../../../documentations/02_product_requirements.md#outside-the-initial-release) still puts group conversations outside the initial release, until task 1.1 updates it and the decision log.
+**Status: draft, accepted in scope by the user on 2026-11-26, simplified and re-scoped onto `group-scheduling` the same day, not yet reviewed by a teammate.** It builds on `group-scheduling`, which was merged with #504 and archived on 2026-11-29. Tasks in groups 2 to 5 stay blocked until enu3379 answers Q2. The [PRD](../../../documentations/02_product_requirements.md#outside-the-initial-release) still puts group conversations outside the initial release, until task 1.1 updates it and the decision log.
 
 ## Why
 
@@ -150,7 +150,7 @@ None are written yet. `group-scheduling` is not archived, so its requirements ar
 
 This is an estimate for discussion. Nothing is built.
 
-- **Depends on:** `group-scheduling` (PR #504) merged, and the KakaoTalk changes of #501 released with the Mac relay active.
+- **Depends on:** `group-scheduling` (PR #504, merged and archived on 2026-11-29), and the KakaoTalk changes of #501 released with the Mac relay active.
 - **New code:** the host user ID hash on KakaoTalk bindings, the room binding and organizer ID of a group meeting, pending starts, the commands before the group conversation and its three tools with the calling-message check, the room's fixed messages, the two-tap flow and painting on the link, booking into the service's scheduling calendar, and expiry.
 - **Changed code:** `group-scheduling`'s creation, participant flow, close, close notice and host choice, to accept a room, painted answers and an organizer with no account; the Mac relay (member counts and open-chat flags on group events, `/kickout` and the room check); the group conversation's tools and instructions.
 - **Schema:** a room binding table (or nullable columns on `group_meetings`) that ties a meeting to a `kakaotalk_groups` row; an organizer ID hash on `group_meetings`; painted answers as participant requests with no grant, with a typed name and an edit token hash; pending starts; a last known member count on `kakaotalk_groups`; and a host user ID hash on the KakaoTalk binding. Generated through pg-delta, with RLS that denies all client roles.
