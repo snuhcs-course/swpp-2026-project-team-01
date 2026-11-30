@@ -59,8 +59,8 @@ export const GUEST_NOTICE_TEXTS = {
   en: {
     status_new_version: (host: string, when: string, changes: readonly string[] = []) =>
       changes.length > 0
-        ? [`💬 ${host} changed the meeting details`, ...bullets(changes), "", "Nothing is agreed yet. Reply here to agree or ask for something else."].join("\n")
-        : `💬 ${host} changed the meeting details\n${when}\n\nNothing is agreed yet. Reply here to agree or ask for something else.`,
+        ? [`❓ ${host} changed the meeting details`, ...bullets(changes), "", "Nothing is agreed yet. Reply here to agree or ask for something else."].join("\n")
+        : `❓ ${host} changed the meeting details\n${when}\n\nNothing is agreed yet. Reply here to agree or ask for something else.`,
     status_declined: (host: string) => `ℹ️ ${host} declined this meeting request.\nIt is closed. Reply here if you'd like to ask again.`,
     status_expired: (host: string) => `ℹ️ Your meeting request with ${host} expired.\nReply here if you'd like to try again.`,
     status_pending: (host: string, when: string) =>
@@ -77,8 +77,8 @@ export const GUEST_NOTICE_TEXTS = {
   ko: {
     status_new_version: (host: string, when: string, changes: readonly string[] = []) =>
       changes.length > 0
-        ? [`💬 ${host}님이 미팅 내용을 바꾸어 보냈어요`, ...bullets(changes), "", "아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요."].join("\n")
-        : `💬 ${host}님이 미팅 내용을 바꾸어 보냈어요\n${when}\n\n아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요.`,
+        ? [`❓ ${host}님이 미팅 내용을 바꾸어 보냈어요`, ...bullets(changes), "", "아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요."].join("\n")
+        : `❓ ${host}님이 미팅 내용을 바꾸어 보냈어요\n${when}\n\n아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요.`,
     status_declined: (host: string) => `ℹ️ ${host}님이 미팅 요청을 거절했어요.\n요청은 종료됐어요. 다시 요청하려면 여기에 답장해 주세요.`,
     status_expired: (host: string) => `ℹ️ ${host}님과의 미팅 요청이 만료됐어요.\n다시 시도하려면 여기에 답장해 주세요.`,
     status_pending: (host: string, when: string) =>
@@ -97,8 +97,8 @@ export const GUEST_NOTICE_TEXTS = {
 // #327 host-question: one fixed wrapper around the host's exact words.
 export function hostQuestionNoticeText(language: "en" | "ko", question: string) {
   return language === "ko"
-    ? `💬 미팅 호스트의 질문\n${question}\n\n여기나 예약 페이지의 대화에서 답해 주세요.`
-    : `💬 ${HOST_QUESTION_PREFIX}\n${question}\n\nReply here or in your booking page conversation.`;
+    ? `❓ 미팅 호스트의 질문\n${question}\n\n여기나 예약 페이지의 대화에서 답해 주세요.`
+    : `❓ ${HOST_QUESTION_PREFIX}\n${question}\n\nReply here or in your booking page conversation.`;
 }
 
 // A guest notice's text from the event's own records, or null when the record is gone.
@@ -204,8 +204,8 @@ export function followsText(view: Pick<HostRequestView, "revisedFrom">, language
 
 export function weeklyLimitHoldText(language: ChannelLanguage, ref: string, requester: string, limit: number) {
   return language === "ko"
-    ? `💬 한도를 넘겨 진행할까요?\n요청 ${ref} · ${requester}님\n가능한 시간이 모두 주간 한도(${limit}회)에 걸려 게스트가 시간을 고르지 못하고 있어요.\n\n이번 요청만 한도를 넘어 진행할까요?`
-    : `💬 Weekly limit decision needed\nRequest ${ref} · ${requester}\nEvery available time falls in a week at your limit of ${limit} meetings, so the guest cannot choose a time.\n\nAllow this request beyond the weekly limit?`;
+    ? `❓ 한도를 넘겨 진행할까요?\n요청 ${ref} · ${requester}님\n가능한 시간이 모두 주간 한도(${limit}회)에 걸려 게스트가 시간을 고르지 못하고 있어요.\n\n이번 요청만 한도를 넘어 진행할까요?`
+    : `❓ Weekly limit decision needed\nRequest ${ref} · ${requester}\nEvery available time falls in a week at your limit of ${limit} meetings, so the guest cannot choose a time.\n\nAllow this request beyond the weekly limit?`;
 }
 
 // The notice's text, with the decision buttons a WhatsApp summary of a proposal
@@ -236,7 +236,7 @@ async function noticeText(
       const tutorial = TUTORIAL_TEXT[language];
       return {
         buttons: decisionButtons(view, language),
-        text: [`💬 ${tutorial.sample}`, requestSummary(view, language), channel === "imessage" ? link : "", tutorial.guide].filter(Boolean).join("\n\n"),
+        text: [`❓ ${tutorial.sample}`, requestSummary(view, language), channel === "imessage" ? link : "", tutorial.guide].filter(Boolean).join("\n\n"),
       };
     }
     // The host's first message about a request (#122): the guest has picked and

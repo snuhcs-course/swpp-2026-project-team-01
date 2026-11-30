@@ -69,7 +69,7 @@ describe("host summaries", () => {
   it("summarizes a proposal awaiting approval once, asking for no command", async () => {
     const { request } = await linkedAgreed();
     const [text] = await noticesSent(request.hostAccountId, request.requestId);
-    expect(text).toMatch(/^💬 Your approval is needed\n\n/);
+    expect(text).toMatch(/^❓ Your approval is needed\n\n/);
     // Deciding works in words, so the summary says so, names no command and
     // selects the request (D23; channel-actions-in-words D3).
     expect(text).toContain('Reply "book it" to approve, or tell me to decline.');

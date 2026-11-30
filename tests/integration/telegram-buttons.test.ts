@@ -136,7 +136,7 @@ describe("decision buttons", () => {
     const { calls, notice, ref } = await awaitingOnTelegram();
     const [sent] = calls.filter((call) => call.method === "sendMessage");
 
-    expect(sent!.params.text).toMatch(/^💬 Your approval is needed\n\n/);
+    expect(sent!.params.text).toMatch(/^❓ Your approval is needed\n\n/);
     expect(sent!.params.reply_markup).toEqual({
       inline_keyboard: [
         [

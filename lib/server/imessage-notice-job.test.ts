@@ -21,9 +21,9 @@ describe("weekly-limit hold notice", () => {
 describe("provisional host question notice (#327)", () => {
   it("keeps the host's question and tells the guest where to answer", () => {
     expect(hostQuestionNoticeText("en", "Do you need parking?")).toBe(
-      "💬 The meeting host asks about:\nDo you need parking?\n\nReply here or in your booking page conversation.",
+      "❓ The meeting host asks about:\nDo you need parking?\n\nReply here or in your booking page conversation.",
     );
-    expect(hostQuestionNoticeText("ko", "주차가 필요하세요?")).toMatch(/^💬 미팅 호스트의 질문\n주차가 필요하세요\?/);
+    expect(hostQuestionNoticeText("ko", "주차가 필요하세요?")).toMatch(/^❓ 미팅 호스트의 질문\n주차가 필요하세요\?/);
     expect(guestNoticeKey("request", { kind: "host_question", inputId: "input" })).toBe("guest-notice:host_question:request:input");
   });
 });
@@ -38,13 +38,13 @@ describe("the guest's new-version notice", () => {
     ]);
 
     expect(text).toBe(
-      "💬 Ada Lovelace changed the meeting details\n- Place: Cafe Onion (was: Seoul Station)\n\nNothing is agreed yet. Reply here to agree or ask for something else.",
+      "❓ Ada Lovelace changed the meeting details\n- Place: Cafe Onion (was: Seoul Station)\n\nNothing is agreed yet. Reply here to agree or ask for something else.",
     );
   });
 
   it("keeps the new time in the sentence without a list of changes", () => {
     expect(GUEST_NOTICE_TEXTS.ko.status_new_version("Ada", "11월 2일 (월), 오전 10:00~10:30 (Asia/Seoul)")).toContain(
-      "💬 Ada님이 미팅 내용을 바꾸어 보냈어요\n11월 2일 (월)",
+      "❓ Ada님이 미팅 내용을 바꾸어 보냈어요\n11월 2일 (월)",
     );
   });
 });

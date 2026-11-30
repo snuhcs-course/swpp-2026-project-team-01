@@ -148,7 +148,7 @@ describe("WhatsApp decision buttons", () => {
     const { sent } = await im.send(notice.id, buttonsOn());
     expect(sent).toHaveLength(1);
     expect(sent[0]!.content).toMatchObject({
-      body: expect.stringMatching(/^💬 Your approval is needed\n\n/),
+      body: expect.stringMatching(/^❓ Your approval is needed\n\n/),
       buttons: [
         { id: `a:${decision}`, title: BUTTON_TITLES.approve },
         { id: `d:${decision}`, title: BUTTON_TITLES.decline },
