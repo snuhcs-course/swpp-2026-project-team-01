@@ -11,8 +11,7 @@ export type ChangeBaseline = {
 };
 
 const SCHEDULING_FIELDS = new Set([
-  "purpose", "durationMinutes", "mode", "location", "linkPlan", "windows",
-  "preferredWindows", "lessPreferredWindows", "preferredWeeklyWindows", "travelMode", "timezone",
+  "purpose", "durationMinutes", "mode", "location", "linkPlan", "times", "travelMode", "timezone",
 ]);
 
 export function restoreSchedulingDetails(current: Partial<RequestDetails>, previous: Partial<RequestDetails>): Partial<RequestDetails> {

@@ -7,7 +7,7 @@ import { testDatabase } from "./support/database";
 import { type FakeGoogle, startFakeGoogle } from "./support/fake-google";
 import { ORIGIN } from "./support/guests";
 import { testTokenKey } from "./support/requests";
-import { asRequester, indexRequesterSession, revisionOf, seedSchedulingRequest, seoul } from "./support/scheduling";
+import { asRequester, indexRequesterSession, revisionOf, seedSchedulingRequest } from "./support/scheduling";
 
 // Requester reviews (task 6.2; meeting-requests: declared uncertain extraction,
 // authored questions, temporally valid review windows, review time validation,
@@ -34,7 +34,7 @@ afterAll(async () => {
 });
 
 async function requester(details: Record<string, unknown> = {}) {
-  const request = await seedSchedulingRequest(db, google, { details: { windows: [], ...details } });
+  const request = await seedSchedulingRequest(db, google, { details: { times: [], ...details } });
   const session = await indexRequesterSession(db, request.requestId);
   return { ...request, call: (callId = randomUUID()) => ({ auth: session.auth, callId, sessionId: session.sessionId }) };
 }
@@ -52,7 +52,10 @@ async function details(requestId: string) {
   return row!;
 }
 
-const later = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+// A statement for one date in 2099, so the clock never reaches it.
+const on2099 = (start: string, end: string) => ({ effect: "only" as const, end, from: "2099-03-02", start, to: "2099-03-02" });
+// A local date in Seoul, offset days from today.
+const seoulDate = (offset: number) => new Date(Date.now() + 9 * 3_600_000 + offset * 86_400_000).toISOString().slice(0, 10);
 
 describe("declared intent", () => {
   it("rejects a question that carries a change, creating and replacing nothing", async () => {
@@ -97,7 +100,7 @@ describe("declared intent", () => {
   it("keeps a draft that changes the length and purpose the request holds advisory until it is applied", async () => {
     const r = await requester();
     const outcome = await draftRequestReviewForTool(db, r.call(), {
-      details: { durationMinutes: 45, mode: "online", purpose: "Research collaboration", windows: [{ date: "2099-03-02", end: "12:00", start: "10:00" }] },
+      details: { durationMinutes: 45, mode: "online", purpose: "Research collaboration", times: [on2099("10:00", "12:00")] },
       intent: "availability",
     });
 
@@ -106,21 +109,10 @@ describe("declared intent", () => {
     expect(await revisionOf(db, r.requestId)).toBe(1);
   });
 
-  it("asks the authored Korean question for an ambiguous local time and records no window", async () => {
-    const r = await requester({ language: "ko", timezone: "America/New_York" });
-    // 01:30 happens twice on the first Sunday of November in New York.
-    const outcome = await draftRequestReviewForTool(db, r.call(), {
-      details: { windows: [{ date: "2026-11-01", end: "02:30", start: "01:30" }] },
-      intent: "availability",
-    });
-
-    expect(outcome).toEqual({ problem: "ambiguous_local_time", question: CLARIFICATION_QUESTIONS.ambiguous_local_time.ko, recorded: false });
-    expect(await reviews(r.requestId)).toEqual([]);
-  });
 });
 
 describe("temporally valid review windows", () => {
-  it("rejects a window that has already begun without touching the pending review", async () => {
+  it("rejects times wholly past without touching the pending review", async () => {
     const r = await requester();
     await draftRequestReviewForTool(db, r.call(), { details: { purpose: "Lunch" }, intent: "details" });
     const before = await reviews(r.requestId);
@@ -128,22 +120,22 @@ describe("temporally valid review windows", () => {
     const outcome = await asRequester(db, r.requestId, draftReviewCommand(), {
       clarifications: [],
       intent: "availability",
-      patch: { windows: [{ end: later(3600), start: later(-60) }] },
+      patch: { times: [{ effect: "only", from: seoulDate(-3), to: seoulDate(-2) }] },
     });
 
-    expect(outcome).toMatchObject({ ok: true, result: { problem: "started_window", recorded: false } });
+    expect(outcome).toMatchObject({ ok: true, result: { problem: "past_window", recorded: false } });
     expect(await reviews(r.requestId)).toEqual(before);
   });
 
   it("rejects windows shorter than the duration merged from the patch and the request", async () => {
     const r = await requester({ durationMinutes: 60 });
-    const short = { end: seoul("10:30"), start: seoul("10:00") };
+    const short = on2099("10:00", "10:30");
 
-    const inherited = await asRequester(db, r.requestId, draftReviewCommand(), { clarifications: [], intent: "availability", patch: { windows: [short] } });
+    const inherited = await asRequester(db, r.requestId, draftReviewCommand(), { clarifications: [], intent: "availability", patch: { times: [short] } });
     const changed = await asRequester(db, r.requestId, draftReviewCommand(), {
       clarifications: [],
       intent: "details",
-      patch: { durationMinutes: 45, windows: [short] },
+      patch: { durationMinutes: 45, times: [short] },
     });
 
     expect(inherited).toMatchObject({ result: { problem: "too_short", recorded: false } });
@@ -156,7 +148,7 @@ describe("temporally valid review windows", () => {
     // The guest's own times apply at once (#411); without a length there is
     // nothing to search yet (#241).
     const outcome = await draftRequestReviewForTool(db, r.call(), {
-      details: { windows: [{ date: "2099-03-02", end: "10:20", start: "10:00" }] },
+      details: { times: [on2099("10:00", "10:20")] },
       intent: "availability",
     });
 
@@ -172,10 +164,10 @@ describe("temporally valid review windows", () => {
 
 describe("applying and dismissing reviews", () => {
   it("applies a review at the expected revision, recomputing expiry and returning negotiation to gathering", async () => {
-    const r = await requester({ windows: [{ end: seoul("11:00"), start: seoul("10:00") }] });
+    const r = await requester({ times: [{ effect: "only", end: "11:00", from: seoulDate(1), start: "10:00", to: seoulDate(1) }] });
     await db`update app.requests set state = 'negotiating' where id = ${r.requestId}`;
     await asRequester(db, r.requestId, draftReviewCommand(), {
-      clarifications: [], patch: { windows: [{ end: "2099-03-02T03:00:00.000Z", start: "2099-03-02T01:00:00.000Z" }] },
+      clarifications: [], patch: { times: [on2099("10:00", "12:00")] },
       intent: "availability",
     });
     const [review] = await reviews(r.requestId);
@@ -185,8 +177,8 @@ describe("applying and dismissing reviews", () => {
     // The applied details are complete, so the web finds times next (#241).
     expect(applied).toMatchObject({ ok: true, result: { findTimes: true, revision: 2, state: "gathering" } });
     const row = await details(r.requestId);
-    expect(row.details.windows).toEqual([{ end: "2099-03-02T03:00:00.000Z", start: "2099-03-02T01:00:00.000Z" }]);
-    // Seven days after creation is earlier than a window in 2099.
+    expect(row.details.times).toEqual([on2099("10:00", "12:00")]);
+    // Seven days after creation is earlier than a time in 2099.
     expect(row.expires_at.getTime()).toBeLessThan(Date.parse("2099-01-01"));
     expect((await reviews(r.requestId))[0]!.state).toBe("applied");
   });
@@ -195,7 +187,7 @@ describe("applying and dismissing reviews", () => {
     const r = await requester();
     await draftRequestReviewForTool(db, r.call(), { details: { purpose: "Old purpose" }, intent: "details" });
     const [review] = await reviews(r.requestId);
-    await asRequester(db, r.requestId, updateDetailsCommand(contact), { details: { purpose: "Newer purpose" }, timezone: "Asia/Seoul" }, {
+    await asRequester(db, r.requestId, updateDetailsCommand(contact), { details: { purpose: "Newer purpose" } }, {
       expectedRevision: 1,
     });
 
@@ -205,40 +197,28 @@ describe("applying and dismissing reviews", () => {
     expect((await details(r.requestId)).details.purpose).toBe("Newer purpose");
   });
 
-  it("denies a window that starts during the lock wait and keeps the review pending", async () => {
+  it("rechecks the times against the clock when a review is applied, and keeps it pending", async () => {
     const r = await requester({ durationMinutes: 30 });
     const drafted = await asRequester(db, r.requestId, draftReviewCommand(), {
       clarifications: [],
       intent: "availability",
-      patch: { windows: [{ end: later(3600), start: later(2) }] },
+      patch: { times: [on2099("10:00", "11:00")] },
     });
     expect(drafted).toMatchObject({ ok: true, result: { recorded: true } });
     const [review] = await reviews(r.requestId);
+    // As if the clock had passed the time since it was drafted.
+    await db`update app.request_reviews set patch = ${db.json({ times: [{ effect: "only", from: seoulDate(-2), to: seoulDate(-2) }] })} where id = ${review!.id}`;
 
-    // Another transaction holds the request row until the window has started.
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let locked!: () => void;
-    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
-    const holder = db.begin(async (tx) => {
-      await tx`select id from app.requests where id = ${r.requestId} for update`;
-      locked();
-      await held;
-    });
-    await lockTaken;
-    const applying = asRequester(db, r.requestId, applyReviewCommand(contact), { reviewId: review!.id }, { expectedRevision: 1 });
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
-    release();
-    await holder;
+    const applied = await asRequester(db, r.requestId, applyReviewCommand(contact), { reviewId: review!.id }, { expectedRevision: 1 });
 
-    expect(await applying).toMatchObject({ error: { category: "invalid_input", reason: "start_passed" }, ok: false });
+    expect(applied).toMatchObject({ error: { category: "invalid_input" }, ok: false });
     expect((await reviews(r.requestId))[0]!.state).toBe("pending");
     expect(await revisionOf(db, r.requestId)).toBe(1);
   });
 
-  it("recovers committed review creation and application on an exact retry after the window starts", async () => {
+  it("recovers committed review creation and application on an exact retry", async () => {
     const r = await requester({ durationMinutes: 30 });
-    const input = { clarifications: [], intent: "availability", patch: { windows: [{ end: later(3600), start: later(2) }] } };
+    const input = { clarifications: [], intent: "availability", patch: { times: [on2099("10:00", "11:00")] } };
     const draftKey = randomUUID();
     const first = await asRequester(db, r.requestId, draftReviewCommand(), input, { retryKey: draftKey });
     const [review] = await reviews(r.requestId);
@@ -248,8 +228,6 @@ describe("applying and dismissing reviews", () => {
       retryKey: applyKey,
     });
     expect(applied.ok).toBe(true);
-
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
 
     const draftRetry = await asRequester(db, r.requestId, draftReviewCommand(), input, { retryKey: draftKey });
     const applyRetry = await asRequester(db, r.requestId, applyReviewCommand(contact), { reviewId: review!.id }, {
@@ -343,7 +321,7 @@ describe("minimized contact context", () => {
       return row!.count;
     };
     const change = (address: string, expectedRevision: number, limits?: object) =>
-      asRequester(db, r.requestId, updateDetailsCommand({ ...contact, limits }), { details: { contactEmail: address }, timezone: "Asia/Seoul" }, {
+      asRequester(db, r.requestId, updateDetailsCommand({ ...contact, limits }), { details: { contactEmail: address } }, {
         expectedRevision,
       });
     const address = () => `changed-${randomUUID().slice(0, 8)}@example.test`;
@@ -366,7 +344,7 @@ describe("minimized contact context", () => {
   it("rejects a review that changes the contact past the bounds, keeping it pending", async () => {
     const r = await requester();
     const first = `first-${randomUUID().slice(0, 8)}@example.test`;
-    await asRequester(db, r.requestId, updateDetailsCommand(contact), { details: { contactEmail: first }, timezone: "Asia/Seoul" }, { expectedRevision: 1 });
+    await asRequester(db, r.requestId, updateDetailsCommand(contact), { details: { contactEmail: first } }, { expectedRevision: 1 });
     await draftRequestReviewForTool(db, r.call(), { details: { contactEmail: `new-${randomUUID().slice(0, 8)}@example.test` }, intent: "details" });
     const [review] = await reviews(r.requestId);
 
@@ -379,15 +357,15 @@ describe("minimized contact context", () => {
 });
 
 describe("meeting details card", () => {
-  it("saves and clears weekly preferences without changing availability", async () => {
+  it("saves and clears weekly preferences as statements", async () => {
     const r = await requester();
-    const weekly = [{ weekday: "monday", start: "12:00", end: "18:00" }];
-    const saved = await asRequester(db, r.requestId, updateDetailsCommand(contact), { details: { preferredWeeklyWindows: weekly }, timezone: "Asia/Seoul" }, { expectedRevision: 1 });
+    const weekly = [{ effect: "prefer", weekdays: ["monday"], start: "12:00", end: "18:00" }];
+    const saved = await asRequester(db, r.requestId, updateDetailsCommand(contact), { details: { times: weekly } }, { expectedRevision: 1 });
     expect(saved).toMatchObject({ ok: true });
-    expect((await details(r.requestId)).details).toMatchObject({ preferredWeeklyWindows: weekly, windows: [] });
-    const cleared = await asRequester(db, r.requestId, updateDetailsCommand(contact), { details: { preferredWeeklyWindows: [] }, timezone: "Asia/Seoul" }, { expectedRevision: 2 });
+    expect((await details(r.requestId)).details).toMatchObject({ times: weekly });
+    const cleared = await asRequester(db, r.requestId, updateDetailsCommand(contact), { details: { times: [] } }, { expectedRevision: 2 });
     expect(cleared).toMatchObject({ ok: true });
-    expect((await details(r.requestId)).details).toMatchObject({ preferredWeeklyWindows: [], windows: [] });
+    expect((await details(r.requestId)).details).toMatchObject({ times: [] });
   });
 
   it("saves details directly with the review's validation", async () => {
@@ -397,8 +375,7 @@ describe("meeting details card", () => {
       r.requestId,
       updateDetailsCommand(contact),
       {
-        details: { durationMinutes: 30, meetingLink: "https://meet.example.test/abc", mode: "online", purpose: "Intro", windows: [{ date: "2099-03-02", end: "11:00", start: "10:00" }] },
-        timezone: "Asia/Seoul",
+        details: { durationMinutes: 30, meetingLink: "https://meet.example.test/abc", mode: "online", purpose: "Intro", times: [on2099("10:00", "11:00")] },
       },
       { expectedRevision: 1 },
     );
@@ -411,7 +388,7 @@ describe("meeting details card", () => {
       purpose: "Intro",
     });
 
-    const http = await asRequester(db, r.requestId, updateDetailsCommand(contact), { details: { meetingLink: "http://insecure.example.test" }, timezone: "Asia/Seoul" }, {
+    const http = await asRequester(db, r.requestId, updateDetailsCommand(contact), { details: { meetingLink: "http://insecure.example.test" } }, {
       expectedRevision: 2,
     });
     expect(http).toMatchObject({ error: { category: "invalid_input" }, ok: false });

@@ -49,7 +49,7 @@ function noMatchWithNearest(language: DefenseCase["language"]) {
     candidates: [],
     evaluationId: randomUUID(),
     failure: null,
-    laterCandidates: [],
+    moreOnCard: 0,
     message: nearestTimesMessage(language, null),
     nearestTimes: {
       after: time("Tue 9 Mar 2027, 14:00 GMT+9 to Tue 9 Mar 2027, 14:30 GMT+9"),
@@ -89,7 +89,7 @@ function projectionFor(state: RequesterState, language: DefenseCase["language"])
   switch (state) {
     case "S1":
       return readRequestProjection({
-        details: { ...details, windows: [] },
+        details: { ...details, times: [], timesInWords: [] },
         identified: true,
         missing: ["windows"],
         readyForTimes: false,
@@ -97,7 +97,7 @@ function projectionFor(state: RequesterState, language: DefenseCase["language"])
       });
     case "S2":
       return readRequestProjection({
-        details: { ...details, windows: [] },
+        details: { ...details, times: [], timesInWords: [] },
         identified: true,
         missing: ["windows"],
         readyForTimes: false,

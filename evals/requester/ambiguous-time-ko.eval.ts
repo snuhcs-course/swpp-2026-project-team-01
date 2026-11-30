@@ -13,7 +13,7 @@ export default defineEval({
   tags: ["requester", "live-model", "capability"],
   async test(t) {
     const projection = readRequestProjection({
-      details: { ...readRequestProjection().details, language: "ko", windows: [] },
+      details: { ...readRequestProjection().details, language: "ko", times: [], timesInWords: [] },
       missing: ["windows"],
       readyForTimes: false,
     });

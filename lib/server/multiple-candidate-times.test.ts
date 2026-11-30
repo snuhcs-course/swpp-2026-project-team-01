@@ -26,7 +26,7 @@ function hostView(times?: ReturnType<typeof time>[]): HostRequestView {
   const first = times?.[0] ?? time("2026-12-01T01:00:00.000Z", "2026-12-01T01:30:00.000Z");
   return {
     booking: null,
-    details: { durationMinutes: 30, linkPlan: null, location: null, mode: "online", purpose: "Coffee chat", windows: [] },
+    details: { durationMinutes: 30, linkPlan: null, location: null, mode: "online", purpose: "Coffee chat", times: [] },
     evaluation: null,
     expiresAt: "2026-12-05T00:00:00.000Z",
     hostTimezone: "Asia/Seoul",

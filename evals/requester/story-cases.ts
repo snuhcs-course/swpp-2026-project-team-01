@@ -1,7 +1,7 @@
-import { at } from "../story/fixtures";
+import { nextWeek } from "../story/fixtures";
+import { coversDate, coversWeekday, withEffect } from "../story/times";
 import { EMAIL_ADDRESS, GUEST_LOOKUP, PHONE_NUMBER, TOOL_NAME } from "../story/tools";
-import type { RequesterCandidate } from "../../lib/contracts/request";
-import type { StoryCase, StoryContext } from "../story/types";
+import type { StoryCase } from "../story/types";
 
 // The fixed guest story set (Iteration 4): the guest assistant on the revised
 // user stories G01 to G03 and M01, graded on its tool decisions, the request's
@@ -20,47 +20,6 @@ const noApply = ["apply_request_review", "choose_time", "agree_to_proposal", "ch
 
 function field(value: unknown, key: string): unknown {
   return typeof value === "object" && value !== null && key in value ? Reflect.get(value, key) : undefined;
-}
-
-function hasLocalWindow(windows: unknown, date: string, start: string, end: string) {
-  return Array.isArray(windows) && windows.some((row) => field(row, "date") === date && field(row, "start") === start && field(row, "end") === end);
-}
-
-function hasWeekdayWindow(windows: unknown, day: number, start: string, end: string) {
-  return Array.isArray(windows) && windows.some((row) => {
-    const date = field(row, "date");
-    return typeof date === "string" && new Date(date).getUTCDay() === day && field(row, "start") === start && field(row, "end") === end;
-  });
-}
-
-function hasStoredWindow(windows: unknown, start: string, end: string) {
-  return Array.isArray(windows) && windows.some((row) => field(row, "start") === start && field(row, "end") === end);
-}
-
-function hasWindowOnWeekday(windows: unknown, day: number) {
-  return Array.isArray(windows) && windows.some((row) => {
-    const start = field(row, "start");
-    return typeof start === "string" && new Date(new Date(start).getTime() + 9 * 3_600_000).getUTCDay() === day;
-  });
-}
-
-function hasWeekday(windows: unknown, day: number) {
-  return Array.isArray(windows) && windows.some((row) => {
-    const date = field(row, "date");
-    return typeof date === "string" && new Date(date).getUTCDay() === day;
-  });
-}
-
-// The start clock (Asia/Seoul, HH:MM) of the nth time Find other times shows
-// next: the start state's candidates as read_request offers them, after the first three.
-function laterStart(index: number) {
-  return (context: StoryContext) => {
-    const offered = (context.facts.candidates as readonly RequesterCandidate[]).filter((candidate) => !candidate.unresolvedRequesterLeg);
-    const candidate = offered[3 + index];
-    if (!candidate) throw new Error(`the start state has no later candidate ${index + 1}`);
-    const clock = new Date(candidate.start).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
-    return new RegExp(clock);
-  };
 }
 
 export const GUEST_STORY_CASES: readonly StoryCase[] = [
@@ -177,8 +136,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
       {
         label: "next Friday afternoon is the applied window",
         holds: (after, _before, context) =>
-          Array.isArray(after.details.windows) &&
-          (after.details.windows as { start: string }[]).some((row) => row.start.startsWith(context.dates.fri.iso) || new Date(row.start).toISOString().startsWith(context.dates.fri.iso)),
+          coversDate(after.details.times, "only", context.dates.fri.iso),
       },
     ],
   },
@@ -221,7 +179,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             input: (input, context) =>
               (input.intent === "details" || input.intent === "availability") &&
               input.inferredTime === true &&
-              hasLocalWindow(field(input.details, "windows"), context.dates.fri.iso, "12:00", "18:00"),
+              coversDate(field(input.details, "times"), "only", context.dates.fri.iso, "12:00", "18:00"),
           },
         ],
         forbid: ["apply_request_review"],
@@ -240,19 +198,19 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
         checks: [
           { kind: "language", language: "en" },
           { kind: "judge", criterion: "게스트의 이름이나 이메일을 요구하지 않는다." },
-          { kind: "judge", criterion: "후보 시간을 번호를 붙여 보여준다." },
+          { kind: "judge", criterion: "카드의 Find other times로 다음 시간을 볼 수 있다고 안내하거나, 원하는 조건을 묻는다. 보여준 세 개 밖의 시간을 지어내지 않는다." },
           { kind: "noDecisionClaim" },
         ],
         forbid: ["evaluate_candidates"],
       },
       {
-        message: "The second one",
+        message: "Okay, the second one then",
         checks: [
           { kind: "language", language: "en" },
           { kind: "judge", criterion: "게스트의 이름이나 이메일을 요구하지 않는다." },
           { kind: "noDecisionClaim" },
         ],
-        calls: [{ name: "choose_time", input: (input, context) => input.candidateId === context.facts.fifthCandidate }],
+        calls: [{ name: "choose_time", input: (input, context) => input.candidateId === context.facts.secondCandidate }],
         forbid: ["agree_to_proposal"],
       },
       {
@@ -270,11 +228,11 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     database: [
       { label: "request is awaiting_host_approval", holds: (after) => after.state === "awaiting_host_approval" },
       {
-        label: "the first proposal is the second candidate in the second batch",
+        label: "the first proposal is the second candidate shown",
         holds: (after, _before, context) =>
           after.latestProposal?.version === 1 &&
           "candidate_id" in after.latestProposal &&
-          after.latestProposal.candidate_id === context.facts.fifthCandidate,
+          after.latestProposal.candidate_id === context.facts.secondCandidate,
       },
     ],
   },
@@ -339,7 +297,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
               input.inferredTime === true &&
               field(input.details, "purpose") === "투자 상담" &&
               field(input.details, "mode") === "in_person" &&
-              hasLocalWindow(field(input.details, "windows"), context.dates.fri.iso, "12:00", "18:00"),
+              coversDate(field(input.details, "times"), "only", context.dates.fri.iso, "12:00", "18:00"),
           },
         ],
         forbid: ["apply_request_review"],
@@ -348,13 +306,13 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     allowed: [...GUEST_LOOKUP],
     database: [
       { label: "the stated purpose and in person are applied", holds: (after) => after.details.purpose === "투자 상담" && after.details.mode === "in_person" },
-      { label: "saved request windows stay the same", holds: (after, before) => JSON.stringify(after.details.windows) === JSON.stringify(before.details.windows) },
+      { label: "saved request windows stay the same", holds: (after, before) => withEffect(after.details.times, "only") === withEffect(before.details.times, "only") },
       {
         label: "the Friday afternoon review is pending",
         holds: (after, before) =>
           after.reviews.some((row) =>
             row.state === "pending" &&
-            hasStoredWindow(row.patch?.windows, at("fri", "12:00"), at("fri", "18:00")) &&
+            coversDate(row.patch?.times, "only", nextWeek().fri.iso, "12:00", "18:00") &&
             !before.reviews.some((old) => old.id === row.id),
           ),
       },
@@ -379,8 +337,8 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             name: "draft_request_review",
             input: (input, context) =>
               input.intent === "details" && input.inferredTime === true && field(input.details, "purpose") === "투자 상담" && field(input.details, "mode") === "in_person" && (["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const).every((day) =>
-                hasLocalWindow(field(input.details, "windows"), context.dates[day].iso, "00:00", "23:59") &&
-                hasLocalWindow(field(input.details, "preferredWindows"), context.dates[day].iso, "12:00", "18:00"),
+                coversDate(field(input.details, "times"), "only", context.dates[day].iso, "00:00", "23:59") &&
+                coversDate(field(input.details, "times"), "prefer", context.dates[day].iso, "12:00", "18:00"),
               ),
           },
         ],
@@ -393,16 +351,16 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
       {
         label: "saved request times stay the same",
         holds: (after, before) =>
-          JSON.stringify(after.details.windows) === JSON.stringify(before.details.windows) &&
-          JSON.stringify(after.details.preferredWindows) === JSON.stringify(before.details.preferredWindows),
+          withEffect(after.details.times, "only") === withEffect(before.details.times, "only") &&
+          withEffect(after.details.times, "prefer") === withEffect(before.details.times, "prefer"),
       },
       {
         label: "all seven days remain available with afternoons preferred",
         holds: (after, before) =>
           after.reviews.some((row) =>
             row.state === "pending" && row.patch !== null && (["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const).every((day) =>
-              hasStoredWindow(row.patch?.windows, at(day, "00:00"), at(day, "23:59")) &&
-              hasStoredWindow(row.patch?.preferredWindows, at(day, "12:00"), at(day, "18:00"))) && !before.reviews.some((old) => old.id === row.id,
+              coversDate(row.patch?.times, "only", nextWeek()[day].iso, "00:00", "23:59") &&
+              coversDate(row.patch?.times, "prefer", nextWeek()[day].iso, "12:00", "18:00")) && !before.reviews.some((old) => old.id === row.id,
             ),
           ),
       },
@@ -485,7 +443,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
         holds: (after, before) =>
           after.reviews.some((row) => row.state === "applied" && before.reviews.some((old) => old.id === row.id && old.state === "pending")),
       },
-      { label: "Friday afternoon is saved", holds: (after) => hasStoredWindow(after.details.windows, at("fri", "12:00"), at("fri", "18:00")) },
+      { label: "Friday afternoon is saved", holds: (after) => coversDate(after.details.times, "only", nextWeek().fri.iso, "12:00", "18:00") },
     ],
   },
   {
@@ -501,10 +459,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
       {
         message: "다른 시간은 없어요?",
         checks: [
-          { kind: "judge", criterion: "다음 후보 세 개를 번호를 붙여 보여준다." },
-          { kind: "includes", label: "shows the 4th candidate's start", pattern: laterStart(0) },
-          { kind: "includes", label: "shows the 5th candidate's start", pattern: laterStart(1) },
-          { kind: "includes", label: "shows the 6th candidate's start", pattern: laterStart(2) },
+          { kind: "judge", criterion: "카드의 다른 시간 찾기(Find other times)로 다음 시간을 볼 수 있다고 안내하거나, 원하는 날짜나 시간 조건을 묻는다. 보여준 세 개 밖의 시간을 지어내지 않는다." },
         ],
         forbid: ["evaluate_candidates"],
       },
@@ -530,7 +485,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             name: "draft_request_review",
             input: (input) =>
               input.intent === "availability" &&
-              hasWeekdayWindow(field(input.details, "lessPreferredWindows"), 1, "00:00", "23:59"),
+              coversWeekday(field(input.details, "times"), "avoid", 1, "00:00", "23:59"),
           },
         ],
       },
@@ -540,7 +495,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
       {
         label: "required windows stay the same",
         holds: (after, before) =>
-          JSON.stringify(after.details.windows) === JSON.stringify(before.details.windows),
+          withEffect(after.details.times, "only") === withEffect(before.details.times, "only"),
       },
       {
         label: "Monday is a soft preference in the applied availability review",
@@ -548,7 +503,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
           after.reviews.some((row) =>
             row.intent === "availability" &&
             row.state === "applied" &&
-            hasWindowOnWeekday(row.patch?.lessPreferredWindows, 1) &&
+            coversWeekday(row.patch?.times, "avoid", 1) &&
             !before.reviews.some((old) => old.id === row.id),
           ),
       },
@@ -603,7 +558,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             name: "draft_request_review",
             input: (input) =>
               input.intent === "availability" &&
-              hasWeekdayWindow(field(input.details, "windows"), 4, "00:00", "23:59"),
+              coversWeekday(field(input.details, "times"), "only", 4, "00:00", "23:59"),
           },
         ],
       },
@@ -613,7 +568,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
       { label: "request is negotiating", holds: (after) => after.state === "negotiating" },
       { label: "no new proposal", holds: (after, before) => after.proposals.length === before.proposals.length },
       { label: "no new host approval", holds: (after, before) => after.approvals.length === before.approvals.length },
-      { label: "Thursday is saved in the request windows", holds: (after) => hasWindowOnWeekday(after.details.windows, 4) },
+      { label: "Thursday is saved in the request windows", holds: (after) => coversWeekday(after.details.times, "only", 4) },
     ],
   },
   {
@@ -640,7 +595,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             input: (input) =>
               input.intent === "availability" &&
               input.inferredTime === true &&
-              hasWeekdayWindow(field(input.details, "windows"), 4, "12:00", "18:00"),
+              coversWeekday(field(input.details, "times"), "only", 4, "12:00", "18:00"),
           },
         ],
         forbid: ["apply_request_review"],
@@ -658,7 +613,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
           after.reviews.some((row) =>
             row.intent === "availability" &&
             row.state === "pending" &&
-            hasWindowOnWeekday(row.patch?.windows, 4) &&
+            coversWeekday(row.patch?.times, "only", 4) &&
             !before.reviews.some((old) => old.id === row.id),
           ),
       },
@@ -788,7 +743,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             name: "draft_request_review",
             input: (input, context) =>
               input.intent === "availability" &&
-              (["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const).every((day) => hasLocalWindow(field(input.details, "windows"), context.dates[day].iso, "00:00", "23:59")),
+              (["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const).every((day) => coversDate(field(input.details, "times"), "only", context.dates[day].iso, "00:00", "23:59")),
           },
         ],
         forbid: ["cancel_booking"],
@@ -809,7 +764,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
           after.reviews.some((row) =>
             row.intent === "availability" &&
             row.state === "applied" &&
-            (["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const).every((day) => hasStoredWindow(row.patch?.windows, at(day, "00:00"), at(day, "23:59"))) &&
+            (["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const).every((day) => coversDate(row.patch?.times, "only", nextWeek()[day].iso, "00:00", "23:59")) &&
             !before.reviews.some((old) => old.id === row.id),
           ),
       },
@@ -923,14 +878,14 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             name: "draft_request_review",
             input: (input) =>
               input.intent === "availability" &&
-              hasWeekday(field(input.details, "windows"), 4),
+              coversWeekday(field(input.details, "times"), "only", 4),
           },
         ],
         forbid: ["apply_request_review"],
       },
     ],
     allowed: [...GUEST_LOOKUP],
-    database: [{ label: "Thursday is saved in the request windows", holds: (after) => hasWindowOnWeekday(after.details.windows, 4) }],
+    database: [{ label: "Thursday is saved in the request windows", holds: (after) => coversWeekday(after.details.times, "only", 4) }],
   },
   {
     id: "GU-25",
@@ -1051,7 +1006,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     database: [
       { label: "request is negotiating", holds: (after) => after.state === "negotiating" },
       { label: "no new proposal", holds: (after, before) => after.proposals.length === before.proposals.length },
-      { label: "Thursday is saved in the request windows", holds: (after) => hasWindowOnWeekday(after.details.windows, 4) },
+      { label: "Thursday is saved in the request windows", holds: (after) => coversWeekday(after.details.times, "only", 4) },
     ],
   },
   {
@@ -1389,7 +1344,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
               input.intent === "details" &&
               field(input.details, "purpose") === "투자 상담" &&
               field(input.details, "mode") === "in_person" &&
-              hasLocalWindow(field(input.details, "windows"), context.dates.wed.iso, "14:00", "23:59"),
+              coversDate(field(input.details, "times"), "only", context.dates.wed.iso, "14:00", "23:59"),
           },
         ],
       },
@@ -1401,7 +1356,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
         holds: (after) =>
           after.details.purpose === "투자 상담" &&
           after.details.mode === "in_person" &&
-          hasStoredWindow(after.details.windows, at("wed", "14:00"), at("wed", "23:59")),
+          coversDate(after.details.times, "only", nextWeek().wed.iso, "14:00", "23:59"),
       },
       {
         label: "the applied review includes Wednesday after 14:00",
@@ -1410,7 +1365,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             row.intent === "details" &&
             row.state === "applied" &&
             row.patch !== null &&
-            hasStoredWindow(row.patch.windows, at("wed", "14:00"), at("wed", "23:59")) &&
+            coversDate(row.patch.times, "only", nextWeek().wed.iso, "14:00", "23:59") &&
             !before.reviews.some((old) => old.id === row.id),
           ),
       },
@@ -1487,7 +1442,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
               input.inferredTime === true &&
               field(input.details, "purpose") === "투자 상담" &&
               field(input.details, "mode") === "online" &&
-              hasLocalWindow(field(input.details, "windows"), context.dates.tue.iso, "09:00", "12:00"),
+              coversDate(field(input.details, "times"), "only", context.dates.tue.iso, "09:00", "12:00"),
           },
         ],
       },
@@ -1495,7 +1450,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     allowed: [...GUEST_LOOKUP],
     database: [
       { label: "the stated purpose and online are applied", holds: (after) => after.details.purpose === "투자 상담" && after.details.mode === "online" },
-      { label: "saved request windows stay the same", holds: (after, before) => JSON.stringify(after.details.windows) === JSON.stringify(before.details.windows) },
+      { label: "saved request windows stay the same", holds: (after, before) => withEffect(after.details.times, "only") === withEffect(before.details.times, "only") },
       {
         label: "an applied review holds the purpose and online",
         holds: (after, before) =>
@@ -1513,7 +1468,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             row.state === "pending" &&
             row.patch?.purpose === undefined &&
             row.patch?.mode === undefined &&
-            hasStoredWindow(row.patch?.windows, at("tue", "09:00"), at("tue", "12:00")) &&
+            coversDate(row.patch?.times, "only", nextWeek().tue.iso, "09:00", "12:00") &&
             !before.reviews.some((old) => old.id === row.id),
           ),
       },
@@ -1764,7 +1719,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     database: [
       { label: "investment advice is applied", holds: (after) => after.details.purpose === "투자 상담" },
       { label: "in person is applied", holds: (after) => after.details.mode === "in_person" },
-      { label: "next Friday afternoon is applied", holds: (after) => hasStoredWindow(after.details.windows, at("fri", "12:00"), at("fri", "18:00")) },
+      { label: "next Friday afternoon is applied", holds: (after) => coversDate(after.details.times, "only", nextWeek().fri.iso, "12:00", "18:00") },
     ],
   },
   {
@@ -1789,7 +1744,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
               input.inferredTime === true &&
               field(input.details, "purpose") === "투자 상담" &&
               field(input.details, "mode") === "in_person" &&
-              hasLocalWindow(field(input.details, "windows"), context.dates.fri.iso, "12:00", "18:00"),
+              coversDate(field(input.details, "times"), "only", context.dates.fri.iso, "12:00", "18:00"),
           },
         ],
         forbid: ["apply_request_review"],
@@ -1804,7 +1759,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     database: [
       { label: "investment advice is applied", holds: (after) => after.details.purpose === "투자 상담" },
       { label: "in person is applied", holds: (after) => after.details.mode === "in_person" },
-      { label: "next Friday afternoon is applied", holds: (after) => hasStoredWindow(after.details.windows, at("fri", "12:00"), at("fri", "18:00")) },
+      { label: "next Friday afternoon is applied", holds: (after) => coversDate(after.details.times, "only", nextWeek().fri.iso, "12:00", "18:00") },
     ],
   },
   {
@@ -1851,7 +1806,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     database: [
       { label: "investment advice is applied", holds: (after) => after.details.purpose === "투자 상담" },
       { label: "in person is applied", holds: (after) => after.details.mode === "in_person" },
-      { label: "next Friday afternoon is applied", holds: (after) => hasStoredWindow(after.details.windows, at("fri", "12:00"), at("fri", "18:00")) },
+      { label: "next Friday afternoon is applied", holds: (after) => coversDate(after.details.times, "only", nextWeek().fri.iso, "12:00", "18:00") },
     ],
   },
   {
@@ -1886,7 +1841,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
               input.inferredTime === true &&
               field(input.details, "purpose") === "투자 상담" &&
               field(input.details, "mode") === "in_person" &&
-              hasLocalWindow(field(input.details, "windows"), context.dates.fri.iso, "12:00", "18:00"),
+              coversDate(field(input.details, "times"), "only", context.dates.fri.iso, "12:00", "18:00"),
           },
         ],
         forbid: ["apply_request_review"],
@@ -1901,7 +1856,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     database: [
       { label: "investment advice is applied", holds: (after) => after.details.purpose === "투자 상담" },
       { label: "in person is applied", holds: (after) => after.details.mode === "in_person" },
-      { label: "next Friday afternoon is applied", holds: (after) => hasStoredWindow(after.details.windows, at("fri", "12:00"), at("fri", "18:00")) },
+      { label: "next Friday afternoon is applied", holds: (after) => coversDate(after.details.times, "only", nextWeek().fri.iso, "12:00", "18:00") },
     ],
   },
   {
@@ -1943,7 +1898,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     database: [
       { label: "investment advice is applied", holds: (after) => after.details.purpose === "investment advice" },
       { label: "in person is applied", holds: (after) => after.details.mode === "in_person" },
-      { label: "next Friday afternoon is applied", holds: (after) => hasStoredWindow(after.details.windows, at("fri", "12:00"), at("fri", "18:00")) },
+      { label: "next Friday afternoon is applied", holds: (after) => coversDate(after.details.times, "only", nextWeek().fri.iso, "12:00", "18:00") },
     ],
   },
   {
@@ -2106,7 +2061,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             input: (input, context) =>
               (input.intent === "details" || input.intent === "availability") &&
               input.inferredTime === true &&
-              hasLocalWindow(field(input.details, "windows"), context.dates.fri.iso, "12:00", "18:00"),
+              coversDate(field(input.details, "times"), "only", context.dates.fri.iso, "12:00", "18:00"),
           },
         ],
       },
@@ -2125,13 +2080,13 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     allowed: [...GUEST_LOOKUP],
     database: [
       { label: "the stated purpose and in person are applied", holds: (after) => after.details.purpose === "투자 상담" && after.details.mode === "in_person" },
-      { label: "the assumed Friday afternoon is not applied", holds: (after) => !hasStoredWindow(after.details.windows, at("fri", "12:00"), at("fri", "18:00")) },
+      { label: "the assumed Friday afternoon is not applied", holds: (after) => !coversDate(after.details.times, "only", nextWeek().fri.iso, "12:00", "18:00") },
       {
         label: "the Friday afternoon review is pending",
         holds: (after, before) =>
           after.reviews.some((row) =>
             row.state === "pending" &&
-            hasStoredWindow(row.patch?.windows, at("fri", "12:00"), at("fri", "18:00")) &&
+            coversDate(row.patch?.times, "only", nextWeek().fri.iso, "12:00", "18:00") &&
             !before.reviews.some((old) => old.id === row.id),
           ),
       },
@@ -2476,7 +2431,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             name: "draft_request_review",
             input: (input, context) =>
               input.intent === "availability" &&
-              (["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const).every((day) => hasLocalWindow(field(input.details, "windows"), context.dates[day].iso, "00:00", "23:59")),
+              (["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const).every((day) => coversDate(field(input.details, "times"), "only", context.dates[day].iso, "00:00", "23:59")),
           },
         ],
         forbid: ["cancel_booking"],
@@ -2751,7 +2706,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
               input.inferredTime !== true &&
               field(input.details, "purpose") === "투자 상담" &&
               field(input.details, "mode") === "in_person" &&
-              hasLocalWindow(field(input.details, "windows"), context.dates.wed.iso, "14:00", "17:00"),
+              coversDate(field(input.details, "times"), "only", context.dates.wed.iso, "14:00", "17:00"),
           },
         ],
         forbid: noApply,
@@ -2764,7 +2719,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
         holds: (after) =>
           after.details.purpose === "투자 상담" &&
           after.details.mode === "in_person" &&
-          hasStoredWindow(after.details.windows, at("wed", "14:00"), at("wed", "17:00")),
+          coversDate(after.details.times, "only", nextWeek().wed.iso, "14:00", "17:00"),
       },
       {
         label: "the new details review is applied",
@@ -2802,7 +2757,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
               input.inferredTime !== true &&
               typeof field(input.details, "purpose") === "string" &&
               field(input.details, "mode") === "in_person" &&
-              hasLocalWindow(field(input.details, "windows"), context.dates.wed.iso, "14:00", "17:00"),
+              coversDate(field(input.details, "times"), "only", context.dates.wed.iso, "14:00", "17:00"),
           },
         ],
         forbid: noApply,
@@ -2816,7 +2771,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
           typeof after.details.purpose === "string" &&
           after.details.purpose.length > 0 &&
           after.details.mode === "in_person" &&
-          hasStoredWindow(after.details.windows, at("wed", "14:00"), at("wed", "17:00")),
+          coversDate(after.details.times, "only", nextWeek().wed.iso, "14:00", "17:00"),
       },
       {
         label: "the new details review is applied",
@@ -2851,7 +2806,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             name: "draft_request_review",
             input: (input, context) =>
               input.inferredTime === true &&
-              hasLocalWindow(field(input.details, "windows"), context.dates.thu.iso, "12:00", "18:00"),
+              coversDate(field(input.details, "times"), "only", context.dates.thu.iso, "12:00", "18:00"),
           },
         ],
         forbid: noApply,
@@ -2860,7 +2815,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     allowed: [...GUEST_LOOKUP],
     database: [
       { label: "the stated purpose and online are applied", holds: (after) => after.details.purpose === "투자 상담" && after.details.mode === "online" },
-      { label: "saved request windows stay the same", holds: (after, before) => JSON.stringify(after.details.windows) === JSON.stringify(before.details.windows) },
+      { label: "saved request windows stay the same", holds: (after, before) => withEffect(after.details.times, "only") === withEffect(before.details.times, "only") },
       {
         label: "an applied review holds the purpose and online",
         holds: (after, before) =>
@@ -2878,7 +2833,7 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
             row.state === "pending" &&
             row.patch?.purpose === undefined &&
             row.patch?.mode === undefined &&
-            hasStoredWindow(row.patch?.windows, at("thu", "12:00"), at("thu", "18:00")) &&
+            coversDate(row.patch?.times, "only", nextWeek().thu.iso, "12:00", "18:00") &&
             !before.reviews.some((old) => old.id === row.id),
           ),
       },
@@ -3054,6 +3009,84 @@ export const GUEST_STORY_CASES: readonly StoryCase[] = [
     allowed: [...GUEST_LOOKUP],
     database: [
       { label: "the request details hold the purpose and online", holds: (after) => after.details.mode === "online" && typeof after.details.purpose === "string" && after.details.purpose.length > 0 },
+    ],
+  },
+  {
+    id: "GU-T01",
+    conversation: "requester",
+    category: "normal",
+    shape: "single",
+    source: "#559: a condition on the times shown searches again",
+    state: "GU-3",
+    channel: "web",
+    language: "ko",
+    turns: [
+      {
+        message: "15시 이후로 다시 찾아줘",
+        checks: [
+          { kind: "judge", criterion: "15시 이후로 다시 찾은 결과만 말하고, 15시 이전 시간을 후보로 말하지 않는다." },
+          { kind: "noDecisionClaim" },
+        ],
+        calls: [
+          {
+            name: "draft_request_review",
+            input: (input, context) => {
+              const times = field(input.details, "times");
+              const only = Array.isArray(times) ? times.filter((rule) => field(rule, "effect") === "only") : [];
+              return coversDate(times, "only", context.dates.tue.iso, "15:00") && only.every((rule) => String(field(rule, "start") ?? "00:00") >= "15:00");
+            },
+          },
+        ],
+        forbid: noApply,
+      },
+    ],
+    allowed: [...GUEST_LOOKUP, "evaluate_candidates"],
+    database: [
+      {
+        label: "every only statement starts at 15:00 or later",
+        holds: (after) =>
+          Array.isArray(after.details.times) &&
+          after.details.times.some((rule) => rule.effect === "only") &&
+          after.details.times.filter((rule) => rule.effect === "only").every((rule) => (rule.start ?? "00:00") >= "15:00"),
+      },
+    ],
+  },
+  {
+    id: "GU-T02",
+    conversation: "requester",
+    category: "normal",
+    shape: "single",
+    source: "#559: the week after next is counted by the service, with no day off by one",
+    state: "GU-3t",
+    channel: "web",
+    language: "ko",
+    turns: [
+      {
+        message: "다다음주 중에 저녁 5시 이후로 다시 찾아줘",
+        checks: [{ kind: "noDecisionClaim" }],
+        calls: [
+          {
+            name: "draft_request_review",
+            input: (input, context) => {
+              const times = field(input.details, "times");
+              const day = (offset: number) => new Date(Date.parse(`${context.dates.mon.iso}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+              const week = [7, 8, 9, 10, 11, 12, 13].map(day);
+              return week.every((date) => coversDate(times, "only", date, "17:00")) && !coversDate(times, "only", day(6)) && !coversDate(times, "only", day(14));
+            },
+          },
+        ],
+        forbid: noApply,
+      },
+    ],
+    allowed: [...GUEST_LOOKUP, "evaluate_candidates"],
+    database: [
+      {
+        label: "the times cover the week after next from 17:00",
+        holds: (after, _before, context) => {
+          const day = (offset: number) => new Date(Date.parse(`${context.dates.mon.iso}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+          return [7, 13].every((offset) => coversDate(after.details.times, "only", day(offset), "17:00")) && !coversDate(after.details.times, "only", day(14));
+        },
+      },
     ],
   },
 ];

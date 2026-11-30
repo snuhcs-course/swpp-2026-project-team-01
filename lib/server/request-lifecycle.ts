@@ -3,8 +3,8 @@ import {
   isActionableRequestState,
   type RequestDetails,
   type RequestState,
-  type RequestWindow,
 } from "../contracts/request";
+import { isValidTimeZone } from "../contracts/timezone";
 import { assertRevision, type CommandDefinition, CommandError } from "./commands";
 import { supersedeConfirmations } from "./contact-confirmation";
 import type { Database, Transaction } from "./database";
@@ -13,6 +13,7 @@ import { type JobHandler, publishJob } from "./jobs";
 import { enqueueChangeDropped, enqueueStatusNotice, type NoticeDependencies, noticeDependenciesFromEnvironment } from "./booking-notices";
 import { lockOpenRequest } from "./request-guard";
 import { revokeRequestGrants } from "./requester-grants";
+import { timesEnd } from "./time-rules";
 
 // The request lifecycle (design decision 4; meeting-requests: persisted
 // lifecycle and closure guards).
@@ -42,12 +43,14 @@ export const REQUEST_EXPIRY_JOB = "request_expiry";
 export const GROUP_LAPSE_JOB = "group_lapse";
 export const EXPIRY_BATCH = 200;
 
-// The earlier of creation plus seven days and the end of the latest requested
-// window. Lane D recomputes it with this whenever windows are applied.
-export function requestExpiresAt(createdAt: Date, windows: readonly RequestWindow[] = []) {
+// The earlier of creation plus seven days and the end of the latest time the
+// request's `only` statements allow. Lane D recomputes it with this whenever
+// times are applied.
+export function requestExpiresAt(createdAt: Date, details: Partial<Pick<RequestDetails, "times" | "timezone">> = {}) {
   const lifetime = createdAt.getTime() + REQUEST_LIFETIME_DAYS * 86_400_000;
-  const latestEnd = Math.max(...windows.map((window) => Date.parse(window.end)).filter(Number.isFinite), -Infinity);
-  return new Date(Number.isFinite(latestEnd) ? Math.min(lifetime, latestEnd) : lifetime);
+  const zone = details.timezone && isValidTimeZone(details.timezone) ? details.timezone : null;
+  const latestEnd = zone ? timesEnd(details.times ?? [], zone) : null;
+  return new Date(latestEnd ? Math.min(lifetime, latestEnd.getTime()) : lifetime);
 }
 
 export type ClosingState = "withdrawn" | "expired" | "declined" | "booked";

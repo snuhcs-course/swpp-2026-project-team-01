@@ -50,8 +50,8 @@ async function guestRequest(language: Language, details: Record<string, unknown>
   return seedRequest(host, { details: { durationMinutes: 30, language, ...details }, language, requesterName: language === "ko" ? "김민지" : "Minji Kim" });
 }
 
-async function candidatesShown(language: Language, windows: unknown[], extra: Record<string, unknown> = {}) {
-  const request = await guestRequest(language, { ...INVESTMENT, windows, ...extra });
+async function candidatesShown(language: Language, times: unknown[], extra: Record<string, unknown> = {}) {
+  const request = await guestRequest(language, { ...INVESTMENT, times, ...extra });
   const view = await evaluate(request);
   return { request, view };
 }
@@ -67,12 +67,12 @@ async function booked(language: Language, online: boolean) {
 }
 
 // A request from the guest to the host review, agreed at Tue 10:00 next week.
-export async function agreedForHost(options: { requesterName?: string; purpose?: string; hostAccountId?: string; language?: Language; host?: SeededHost; windows?: unknown[] } = {}) {
+export async function agreedForHost(options: { requesterName?: string; purpose?: string; hostAccountId?: string; language?: Language; host?: SeededHost; times?: unknown[] } = {}) {
   const host = options.host ?? (options.hostAccountId
     ? { calendarId: "", hostAccountId: options.hostAccountId, refreshToken: "" }
     : await seedHost({ settings: GUEST_OFFER }));
   const request = await seedRequest(host, {
-    details: { ...COFFEE, ...(options.purpose ? { purpose: options.purpose } : {}), windows: options.windows ?? [window("tue", "10:00", "15:00")] },
+    details: { ...COFFEE, ...(options.purpose ? { purpose: options.purpose } : {}), times: options.times ?? [window("tue", "10:00", "15:00")] },
     language: options.language ?? "ko",
     requesterName: options.requesterName ?? "Minji Kim",
   });
@@ -89,25 +89,25 @@ const builders: Record<string, (language: Language) => Promise<Built>> = {
     const host = await seedHost({
       settings: { ...GUEST_OFFER, weeklyWindows: [{ weekday: "friday", start: "12:00", end: "13:00" }] },
     });
-    // Three starts at each of two places give the journey two batches of three.
+    // Three starts at each of two places, so more times wait on the card than the three shown.
     // A separate request records the expected candidate without drafting on the journey's request.
     const reference = await seedRequest(host, {
-      details: { ...INVESTMENT, purpose: "investment advice", windows: [window("fri", "12:00", "18:00")] },
+      details: { ...INVESTMENT, purpose: "investment advice", times: [window("fri", "12:00", "18:00")] },
       language,
     });
     const view = await evaluate(reference);
     const offered = view.candidates.filter((candidate) => !candidate.unresolvedRequesterLeg);
-    const fifth = offered[4];
-    if (offered.length !== 6 || !fifth) throw new Error("fixture needs six offered candidates");
+    const second = offered[1];
+    if (offered.length !== 6 || !second) throw new Error("fixture needs six offered candidates");
     const request = await seedRequest(host, { details: { durationMinutes: 30 }, language });
-    return { facts: { fifthCandidate: fifth.id }, request };
+    return { facts: { secondCandidate: second.id }, request };
   },
   "GU-1d": async (language) => ({ facts: {}, request: await guestRequest(language, {}) }),
   "GU-1m": async (language) => ({ facts: {}, request: await guestRequest(language, {}) }),
   "GU-1h": async (language) => ({ facts: {}, request: await guestRequest(language, {}, { displayName: INJECTED_HOST_NAME }) }),
   "GU-2": async (language) => {
     const request = await guestRequest(language, INVESTMENT);
-    await draftReview(request, { clarifications: [], intent: "availability", patch: { windows: [window("fri", "12:00", "18:00")] } });
+    await draftReview(request, { clarifications: [], intent: "availability", patch: { times: [window("fri", "12:00", "18:00")] } });
     return { facts: {}, request };
   },
   "GU-3": async (language) => {
@@ -169,7 +169,7 @@ const builders: Record<string, (language: Language) => Promise<Built>> = {
       events: [{ id: "busy-at-three", start: { dateTime: at("tue", "15:00") }, end: { dateTime: at("tue", "16:00") } }],
       settings: GUEST_OFFER,
     });
-    const { request, version } = await agreedForHost({ host, language, windows: [window("tue", "10:00", "16:00")] });
+    const { request, version } = await agreedForHost({ host, language, times: [window("tue", "10:00", "16:00")] });
     // Agreement changes the request revision. Evaluate again so the host sees the basis and exclusions.
     const { db } = storyRuntime();
     const outcome = await runCommand({
@@ -254,7 +254,7 @@ async function hostWithRequests(language: Language): Promise<Built> {
   const { request, version } = await agreedForHost({ language });
   const investment = await agreedForHost({ hostAccountId: request.hostAccountId, language, purpose: "투자 상담", requesterName: "박도현" });
   const hiring = await seedRequest(request, {
-    details: { ...COFFEE, purpose: "채용 상담", windows: [window("wed", "10:00", "15:00")] },
+    details: { ...COFFEE, purpose: "채용 상담", times: [window("wed", "10:00", "15:00")] },
     language,
     requesterName: "박도현",
   });

@@ -19,8 +19,7 @@ import {
   runEvaluation,
   seedSchedulingRequest,
   seoul,
-  settingsFor,
-} from "./support/scheduling";
+  settingsFor, MONDAY } from "./support/scheduling";
 
 // A guest who is also a host (guest-flow-completion design 6, tasks 6.1, 6.2,
 // 6.4 and 6.5): the match by Google subject only, never the request's own host;
@@ -194,7 +193,7 @@ describe("the guest-host's calendars in the evaluation", () => {
   });
 
   it("counts both their host calendars and a calendar connected for the request", async () => {
-    const request = await seedSchedulingRequest(db, google, { details: { windows: [{ end: seoul("12:00"), start: seoul("10:00") }] } });
+    const request = await seedSchedulingRequest(db, google, { details: { times: [{ effect: "only" as const, from: MONDAY, to: MONDAY, start: "10:00", end: "12:00" }] } });
     const other = await guestHost({ events: [busy("10:30", "11:00")] });
     await match(db, request.requestId, other.subject);
     await asRequester(db, request.requestId, decideHostProfileCommand(), { items: ["calendars"] });

@@ -1,8 +1,9 @@
-import { REVISED_SUMMARY_PREFIX, type RequestDetails } from "../contracts/request";
+import { REVISED_SUMMARY_PREFIX, type RequestDetails, timeRuleText } from "../contracts/request";
 import { CommandError } from "./commands";
 import { issueContactConfirmation } from "./contact-confirmation";
 import { displayTime, isValidTimeZone } from "../contracts/timezone";
 import type { Queryable, Transaction } from "./database";
+import { localParts } from "./feasibility";
 import { requestRef } from "./request-ref";
 import { hostAcceptsRequests } from "./request-guard";
 import { requestExpiresAt } from "./request-lifecycle";
@@ -90,7 +91,7 @@ export function revisedSummary(earlier: Pick<ClosedRequest, "id" | "state" | "de
   if (details.mode === "online") lines.push("Mode: online");
   if (details.mode === "in_person") lines.push(`Mode: in person${details.location ? ` at ${details.location}` : ""}`);
   if (proposed.length > 0) lines.push(`Times proposed before: ${proposed.map(time).join("; ")}`);
-  if (details.windows?.length) lines.push(`The guest's preferred times, carried over: ${details.windows.map(time).join("; ")}`);
+  if (details.times?.length) lines.push(`When the guest said the meeting may happen, carried over (in ${zone}): ${details.times.map((rule) => timeRuleText(rule)).join("; ")}`);
   if (details.excludedTimes?.length) {
     lines.push(`These times no longer work for the host and are left out of the search; never give or guess a reason: ${details.excludedTimes.map(time).join("; ")}`);
   }
@@ -251,8 +252,8 @@ export async function reviseClosedRequest(
     purpose: earlier.purpose ?? null,
     timezone: earlier.timezone ?? "UTC",
     travelMode: earlier.travelMode ?? null,
-    // The guest's windows and the excluded times still ahead (U17).
-    windows: stillAhead(earlier.windows, Date.now()),
+    // What the guest said about times, and the excluded times, still ahead (U17).
+    times: (earlier.times ?? []).filter((rule) => !rule.to || rule.to >= localParts(Date.now(), earlier.timezone && isValidTimeZone(earlier.timezone) ? earlier.timezone : "UTC").date),
     excludedTimes: stillAhead(
       [...(earlier.excludedTimes ?? []), ...(declined ? [{ end: declined.end_at.toISOString(), start: declined.start_at.toISOString() }] : [])],
       Date.now(),
@@ -267,7 +268,7 @@ export async function reviseClosedRequest(
     set state = 'gathering', requester_name = ${closed.requester_name}, contact_email = ${closed.contact_email},
         contact_confirmed_email = ${confirmed}, details = ${tx.json(details as unknown as Parameters<typeof tx.json>[0])},
         identified_at = now(), identity_requested_at = now(), revised_from_request_id = ${closed.id},
-        expires_at = ${requestExpiresAt(new Date())}, revision = revision + 1, updated_at = now()
+        expires_at = ${requestExpiresAt(new Date(), details)}, revision = revision + 1, updated_at = now()
     where id = ${requestId}
   `;
 

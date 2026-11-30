@@ -1,7 +1,6 @@
 import { readAccountSentAccess } from "./account-requests";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { clarificationQuestion } from "../contracts/clarifications";
 import { CALENDAR_PRIVACY_REPLY, EVALUATION_FAILURE_MESSAGES, nearestTimesMessage, noMatchMessage, type RequesterEvaluationView, TIMES_SHOWN } from "../contracts/feasibility";
 import {
   CLARIFICATION_CATEGORIES,
@@ -15,6 +14,8 @@ import {
   type RequestWindow,
   REVIEW_INTENTS,
   type ReviewPatch,
+  type TimeRule,
+  timeRuleText,
 } from "../contracts/request";
 import type { LocationAnswer, MeetingMode } from "../contracts/setup";
 import { displayTime, isValidTimeZone } from "../contracts/timezone";
@@ -38,6 +39,7 @@ import {
   readCurrentProposal,
 } from "./request-proposals";
 import { appOriginFromEnvironment } from "./same-origin";
+import { TIMES_FIELD_NOTE } from "./time-rules";
 import { tokenKeyFromEnvironment } from "./token-encryption";
 import { resendLinkCommand } from "./link-resend";
 import { markIdentityRequested } from "./request-start";
@@ -172,29 +174,33 @@ function linkPlanLabel(plan: LinkPlan | null | undefined) {
   return plan.kind === "google_meet" ? "google_meet" : "requester_link";
 }
 
-// A patch for the model: windows as display text, the meeting link as its plan
+// A request's times for the model: the statements as stored, which a change
+// sends back whole, and the same in words with each date's weekday.
+function timesView(times: readonly TimeRule[]) {
+  return { times, timesInWords: times.map((rule) => timeRuleText(rule)) };
+}
+
+// A patch for the model: times with their words, the meeting link as its plan
 // kind, and contact fields as presence indicators. An omitted field stays
 // omitted; an explicitly emptied one is "absent".
-export function minimizedPatch(patch: ReviewPatch, timezone: string) {
-  const { contactEmail, contactName, linkPlan, windows, preferredWindows, lessPreferredWindows, ...fields } = patch;
+export function minimizedPatch(patch: ReviewPatch) {
+  const { contactEmail, contactName, linkPlan, times, ...fields } = patch;
 
   return {
     ...fields,
     ...(linkPlan ? { meetingLink: linkPlanLabel(linkPlan) } : {}),
-    ...(windows ? { windows: windows.map((entry) => window(entry, timezone)) } : {}),
-    ...(preferredWindows ? { preferredWindows: preferredWindows.map((entry) => window(entry, timezone)) } : {}),
-    ...(lessPreferredWindows ? { lessPreferredWindows: lessPreferredWindows.map((entry) => window(entry, timezone)) } : {}),
+    ...(times ? timesView(times) : {}),
     ...(contactName !== undefined ? { contactName: presence(contactName) } : {}),
     ...(contactEmail !== undefined ? { contactEmail: presence(contactEmail) } : {}),
   };
 }
 
-function minimizedReview(review: StoredReview, timezone: string) {
+function minimizedReview(review: StoredReview) {
   return {
     canApply: review.patch !== null && review.clarifications.length === 0,
     clarifications: review.clarifications,
     intent: review.intent,
-    patch: review.patch ? minimizedPatch(review.patch, timezone) : null,
+    patch: review.patch ? minimizedPatch(review.patch) : null,
     questions: review.questions,
   };
 }
@@ -240,11 +246,12 @@ export function minimizedEvaluation(view: RequesterEvaluationView, timezone: str
   };
   const nearestTimes = nearest && (nearest.before || nearest.after) ? { after: nearestTime(nearest.after), before: nearestTime(nearest.before) } : null;
 
-  // The same three the times card shows first; laterCandidates are what
-  // **Find other times** shows next, in groups of three, before searching again.
+  // The same three the times card shows first, and only those: a time the
+  // guest asks for by a condition is found by stating that condition as times
+  // and searching, never picked from a sample here.
   return {
     candidates: offered.slice(0, TIMES_SHOWN),
-    laterCandidates: offered.slice(TIMES_SHOWN),
+    moreOnCard: Math.max(0, offered.length - TIMES_SHOWN),
     evaluationId: view.id,
     failure: view.failure,
     message:
@@ -364,10 +371,7 @@ export async function readRequestForTool(db: Database, call: RequestToolCall) {
       purpose: details.purpose ?? null,
       timezone,
       travelMode: details.travelMode ?? null,
-      windows: (details.windows ?? []).map((entry) => window(entry, timezone)),
-      preferredWindows: (details.preferredWindows ?? []).map((entry) => window(entry, timezone)),
-      lessPreferredWindows: (details.lessPreferredWindows ?? []).map((entry) => window(entry, timezone)),
-      preferredWeeklyWindows: details.preferredWeeklyWindows ?? [],
+      ...timesView(details.times ?? []),
     },
     host: { displayName: encodeDisplayName(row.display_name ?? "Your host"), notes: guestNotesView(row.assistant_notes), offer: hostOffer(row.offer) },
     // The guest's own host calendars when the guest is a host (R01 M-2.1):
@@ -375,7 +379,7 @@ export async function readRequestForTool(db: Database, call: RequestToolCall) {
     ...(hostCalendars ? { yourHostCalendars: hostCalendars } : {}),
     missing: missingFields(details, hostListsPlaces(row.offer)),
     next: nextSteps(row.state, phase, changing),
-    pendingReview: review ? minimizedReview(storedReview(review, language), timezone) : null,
+    pendingReview: review ? minimizedReview(storedReview(review, language)) : null,
     readyForTimes: identified && detailsComplete(details),
     status: {
       expiresAt: displayTime(row.expires_at, timezone),
@@ -457,8 +461,7 @@ const CLARIFICATION_USES: Readonly<Record<ClarificationCategory, string>> = {
   missing_date: "no day that can be worked out from today (next week, a weekday and a date without clock times can)",
   missing_time: "only when a time cannot reasonably be inferred and needs clarification",
   missing_timezone: "clock times whose timezone is unclear",
-  ambiguous_local_time:
-    "only after draft_request_review rejected a time with ambiguous_local_time, because a daylight-saving change makes that clock time occur twice or not at all",
+  ambiguous_local_time: "never for times the guest states: the service settles a clock time a daylight-saving change repeats or skips",
   missing_duration: "no meeting length",
   missing_mode: "not said whether online or in person",
   missing_location: "in person without a place",
@@ -475,7 +478,7 @@ export const draftRequestReviewToolInput = z.object({
   details: localPatchSchema
     .optional()
     .describe(
-      "Omit for question and unknown. windows are required availability; preferredWindows and lessPreferredWindows are date-specific soft preferences; preferredWeeklyWindows are recurring weekday/start/end soft preferences for this request. Preferences never remove other times. Date-specific windows use local dates (YYYY-MM-DD); weekly windows use weekdays. All start/end clock times use HH:MM in the requester's timezone. Set inferredTime when using newly assumed morning or afternoon bounds. Omit durationMinutes unless the guest stated one or host.notes give a length for this kind of meeting.",
+      `Omit for question and unknown. ${TIMES_FIELD_NOTE} Set inferredTime when you chose clock bounds the guest did not say. Omit durationMinutes unless the guest stated one or host.notes give a length for this kind of meeting.`,
     ),
   inferredTime: z.boolean().optional().describe("True if a time-of-day boundary was inferred, so the guest must review it before it is applied."),
   inferredMode: z
@@ -494,20 +497,17 @@ export const draftRequestReviewToolInput = z.object({
 export type DraftRequestReviewToolInput = z.infer<typeof draftRequestReviewToolInput>;
 
 const PROBLEM_MESSAGES: Readonly<Record<PatchProblem, string>> = {
-  ambiguous_local_time: "",
   awaiting_host_approval:
     "The requester already agreed to a proposal that waits for the host; details cannot change here now. Until the host approves, the requester can press Change on the agreed time to reopen the request, then change details or choose another time.",
   empty_patch: "A details or availability draft needs at least one field the requester stated.",
   excluded_window:
     "That time no longer works for the host. Say so without giving or guessing a reason, and ask for another time; any other times the guest named can be drafted without it.",
   invalid_contact: "That name or email address is not usable. Ask the requester to give it again.",
-  invalid_date: "That date does not exist. Ask for the date again.",
   group_terms_fixed: GROUP_TERMS_MESSAGE,
   missing_clarification: "A question or unknown draft names at least one clarification category.",
-  past_window: "That window has already passed. Ask for a time in the future.",
+  past_window: "Those times have already passed. Ask for a time in the future.",
   patch_on_question: "A question or unknown draft carries no details. Nothing was recorded.",
-  started_window: "That window has already started. Ask for a time in the future.",
-  too_short: "That window is shorter than the meeting. Ask for a longer window or a shorter meeting.",
+  too_short: "No time those statements leave ahead is as long as the meeting. Ask for a longer range or a shorter meeting.",
   unsupported_clarification: "Use only the listed clarification categories. Nothing was recorded.",
 };
 
@@ -523,26 +523,19 @@ export type DraftRequestReviewToolResult =
     } & Applied)
   | { readonly recorded: false; readonly problem: PatchProblem; readonly question: string };
 
-function rejected(problem: PatchProblem, language: RequestLanguage): DraftRequestReviewToolResult {
-  return {
-    problem,
-    question: problem === "ambiguous_local_time" ? clarificationQuestion("ambiguous_local_time", language) : PROBLEM_MESSAGES[problem],
-    recorded: false,
-  };
+function rejected(problem: PatchProblem): DraftRequestReviewToolResult {
+  return { problem, question: PROBLEM_MESSAGES[problem], recorded: false };
 }
 
 // What the guest is told was applied, in words the assistant can repeat.
 const APPLIED_LABELS: Readonly<Record<string, string>> = {
   durationMinutes: "length",
-  lessPreferredWindows: "less preferred times",
   linkPlan: "meeting link",
   location: "place",
   mode: "online or in person",
-  preferredWeeklyWindows: "weekly preferences",
-  preferredWindows: "preferred times",
   purpose: "purpose",
+  times: "times",
   travelMode: "travel",
-  windows: "available times",
 };
 
 function appliedLabels(patch: ReviewPatch) {
@@ -562,21 +555,15 @@ export async function draftRequestReviewForTool(
 ): Promise<DraftRequestReviewToolResult> {
   const id = await authorizeRequestTool(db, call);
   const row = await requestRow(db, id);
-  const timezone = zoneOf(row.details);
-  const language = requestLanguage(row.details);
-  if (await groupRefusal(db, id)) return rejected("group_terms_fixed", language);
+  if (await groupRefusal(db, id)) return rejected("group_terms_fixed");
   let patch: ReviewPatch | null = null;
 
-  if (input.details) {
-    const converted = storedPatch(input.details, timezone);
-    if (!converted.ok) return rejected(converted.problem, language);
-    patch = converted.patch;
-  }
+  if (input.details) patch = storedPatch(input.details);
 
   const commandInput = { clarifications: input.clarifications ?? [], intent: input.intent, patch };
   // Invalid classification is rejected before domain execution.
   const declared = intentProblem(commandInput);
-  if (declared) return rejected(declared, language);
+  if (declared) return rejected(declared);
 
   const fence = async (tx: Transaction, locked: string) => {
     const authorized = await authorizeRequestTool(tx, call);
@@ -597,22 +584,22 @@ export async function draftRequestReviewForTool(
   // from a draft that would be rejected; it is also the card if nothing applies.
   const tool = `tool:${call.callId}`;
   const result = await draft(commandInput as DraftReviewInput, tool);
-  if (!result.recorded) return rejected(result.problem, language);
-  if (!patch) return { recorded: true, review: minimizedReview(result.review, timezone) };
+  if (!result.recorded) return rejected(result.problem);
+  if (!patch) return { recorded: true, review: minimizedReview(result.review) };
 
   // What the guest stated applies at once, as their own words are the decision
   // (apply-stated-details, #411; guest-flow-completion U21 for times). What the
   // assistant inferred, a change to a value the request holds, and contact
   // details stay on the review card.
   const split = await statedSplit(db, id, result.review, patch, row.details, { mode: input.inferredMode, time: input.inferredTime }, tool);
-  if (split === "settled") return { recorded: true, review: minimizedReview(result.review, timezone) };
+  if (split === "settled") return { recorded: true, review: minimizedReview(result.review) };
   const { applied, changes, held } = split;
   // With something on the card, a stated part that changes nothing stays on it.
-  if (!applied || (held && !changes)) return { recorded: true, review: minimizedReview(result.review, timezone) };
+  if (!applied || (held && !changes)) return { recorded: true, review: minimizedReview(result.review) };
 
   if (!held) {
     const done = await applyAndEvaluate(db, call, result.review.id, `${tool}:apply`, options);
-    if (!done.recorded) return { ...done, appliedFields: [], review: minimizedReview(result.review, timezone) };
+    if (!done.recorded) return { ...done, appliedFields: [], review: minimizedReview(result.review) };
     return { ...done, appliedFields: appliedLabels(applied), message: `${done.message} ${APPLIED_NOTE}`, review: null };
   }
 
@@ -620,25 +607,24 @@ export async function draftRequestReviewForTool(
   // is drafted again for the card. Times are found once the card is settled, so
   // they never ignore what the guest is still confirming.
   const stated = await draft({ ...commandInput, patch: applied } as DraftReviewInput, `${tool}:stated`);
-  if (!stated.recorded) return { recorded: true, review: minimizedReview(result.review, timezone) };
+  if (!stated.recorded) return { recorded: true, review: minimizedReview(result.review) };
   const done = await applyAndEvaluate(db, call, stated.review.id, `${tool}:apply`, { ...options, findTimes: false });
   if (!done.recorded) {
     // Nothing was applied: the whole draft goes back on the card, so the held
     // part is not lost with the stated one.
     const restored = await draft(commandInput as DraftReviewInput, `${tool}:restore`);
-    return { ...done, appliedFields: [], review: restored.recorded ? minimizedReview(restored.review, timezone) : null };
+    return { ...done, appliedFields: [], review: restored.recorded ? minimizedReview(restored.review) : null };
   }
 
   const rest = await draft({ ...commandInput, patch: held } as DraftReviewInput, `${tool}:held`);
   if (!rest.recorded) {
-    const problem = rest.problem === "ambiguous_local_time" ? clarificationQuestion("ambiguous_local_time", language) : PROBLEM_MESSAGES[rest.problem];
-    return { ...done, appliedFields: appliedLabels(applied), heldProblem: rest.problem, message: `Applied. ${APPLIED_NOTE} The rest is not on a card: ${problem}`, review: null };
+    return { ...done, appliedFields: appliedLabels(applied), heldProblem: rest.problem, message: `Applied. ${APPLIED_NOTE} The rest is not on a card: ${PROBLEM_MESSAGES[rest.problem]}`, review: null };
   }
   return {
     ...done,
     appliedFields: appliedLabels(applied),
     message: `Applied. ${APPLIED_NOTE} ${HELD_NOTE}`,
-    review: minimizedReview(rest.review, timezone),
+    review: minimizedReview(rest.review),
   };
 }
 

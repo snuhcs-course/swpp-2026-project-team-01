@@ -8,21 +8,21 @@ import {
   type RequestLanguage,
   REQUESTER_TRAVEL_MODES,
   type RequestState,
-  type RequestWindow,
   REVIEW_INTENTS,
+  timeRulesSchema,
   type ReviewIntent,
   type ReviewPatch,
 } from "../contracts/request";
-import { MEETING_MODES, weeklyWindowSchema } from "../contracts/setup";
+import { MEETING_MODES } from "../contracts/setup";
 import { isValidTimeZone } from "../contracts/timezone";
 import { assertRevision, canonicalJson, type CommandDefinition, CommandError } from "./commands";
 import { refuseGroupRequest } from "./group-participants";
 import { CONFIRMATION_LIMITS, type ConfirmationLimits, issueContactConfirmation, lockConfirmationBounds } from "./contact-confirmation";
 import type { Transaction } from "./database";
 import { invalidateExceptions } from "./request-exceptions";
-import { type LocalWindow, localWindowSchema, resolveLocalWindow, type WindowProblem } from "./local-windows";
 import { type LockedRequest, lockOpenRequest } from "./request-guard";
 import { readyForTimes, requestExpiresAt } from "./request-lifecycle";
+import { expandTimes, timesProblem, type TimesProblem } from "./time-rules";
 import type { TokenKey } from "./token-encryption";
 
 // Requester reviews and details (design decision 12; meeting-requests: declared
@@ -30,11 +30,11 @@ import type { TokenKey } from "./token-encryption";
 // minimized structured contact context). Extraction is advisory: it declares
 // details, availability, question or unknown intent; question and unknown carry
 // no patch and at least one authored clarification category; details and
-// availability carry a patch whose windows start in the future and fit the known
-// duration (an omitted duration is never invented). A valid draft becomes the
+// availability carry a patch whose times still leave a time ahead that fits the
+// known duration (an omitted duration is never invented). A valid draft becomes the
 // one pending review, superseding the earlier one, and changes nothing else.
 // Only the requester's **Apply these details** (request.apply_review) changes
-// the request, at the expected revision, after rechecking the windows against
+// the request, at the expected revision, after rechecking the times against
 // the clock once the request lock is held. **Dismiss** records rejected. The
 // meeting details card (request.update_details) applies the same validation
 // directly, so details can be set while the model is unavailable.
@@ -59,15 +59,13 @@ const httpsLink = z
     }
   }, "A meeting link must start with https://.");
 
-const isoWindow = z.object({ start: z.iso.datetime({ offset: true }), end: z.iso.datetime({ offset: true }) }).strict();
-
 const linkPlanSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("google_meet") }).strict(),
   z.object({ kind: z.literal("requester_link"), url: httpsLink }).strict(),
 ]);
 
-// A stored patch: instants, not local times, so validation against the clock is
-// the only time-dependent step.
+// A stored patch. Its times are statements in the request's timezone, turned
+// into instants only when checked or searched (time-rules.ts).
 export const reviewPatchSchema = z
   .object({
     purpose: z.string().trim().min(1).max(500).optional(),
@@ -75,10 +73,7 @@ export const reviewPatchSchema = z
     mode: z.enum(MEETING_MODES).optional(),
     location: z.string().trim().min(1).max(300).optional(),
     linkPlan: linkPlanSchema.optional(),
-    windows: z.array(isoWindow).min(1).max(31).optional(),
-    preferredWindows: z.array(isoWindow).max(31).optional(),
-    lessPreferredWindows: z.array(isoWindow).max(31).optional(),
-    preferredWeeklyWindows: z.array(weeklyWindowSchema).max(21).optional(),
+    times: timeRulesSchema.optional(),
     travelMode: z.enum(REQUESTER_TRAVEL_MODES).optional(),
     // Only from a guest-host's Basic details (guest-flow-completion design 6).
     timezone: z.string().refine(isValidTimeZone).optional(),
@@ -87,8 +82,8 @@ export const reviewPatchSchema = z
   })
   .strict();
 
-// What the model and the meeting details card send: local dates and clock times
-// in a named zone, which the service converts, and a meeting link as text.
+// What the model and the meeting details card send: times as statements in the
+// request's timezone, and a meeting link as text.
 export const localPatchSchema = z
   .object({
     purpose: z.string().trim().min(1).max(500).optional(),
@@ -96,10 +91,7 @@ export const localPatchSchema = z
     mode: z.enum(MEETING_MODES).optional(),
     location: z.string().trim().min(1).max(300).optional(),
     meetingLink: httpsLink.optional(),
-    windows: z.array(localWindowSchema).min(1).max(31).optional(),
-    preferredWindows: z.array(localWindowSchema).max(31).optional(),
-    lessPreferredWindows: z.array(localWindowSchema).max(31).optional(),
-    preferredWeeklyWindows: z.array(weeklyWindowSchema).max(21).optional(),
+    times: timeRulesSchema.optional(),
     travelMode: z.enum(REQUESTER_TRAVEL_MODES).optional(),
     contactName: z.string().trim().max(200).optional(),
     contactEmail: z.string().trim().max(320).optional(),
@@ -109,8 +101,7 @@ export const localPatchSchema = z
 export type LocalPatch = z.infer<typeof localPatchSchema>;
 
 export type PatchProblem =
-  | WindowProblem
-  | "started_window"
+  | TimesProblem
   | "empty_patch"
   | "patch_on_question"
   | "missing_clarification"
@@ -121,81 +112,34 @@ export type PatchProblem =
   // A group meeting's terms are the host's (group-scheduling).
   | "group_terms_fixed";
 
-// Converts a local patch to a stored one in `timeZone`. A local time a clock
-// change repeats or skips, or a date that does not exist, rejects the whole
-// patch; nothing about the clock is checked here.
-export function storedPatch(
-  patch: LocalPatch,
-  timeZone: string,
-): { readonly ok: true; readonly patch: ReviewPatch } | { readonly ok: false; readonly problem: WindowProblem; readonly window: LocalWindow } {
-  const zone = isValidTimeZone(timeZone) ? timeZone : "UTC";
-  const { meetingLink, windows: local, preferredWindows: localPreferred, lessPreferredWindows: localLessPreferred, ...fields } = patch;
-  const windows: RequestWindow[] = [];
-  const preferredWindows: RequestWindow[] = [];
-  const lessPreferredWindows: RequestWindow[] = [];
-
-  for (const [source, target] of [[local, windows], [localPreferred, preferredWindows], [localLessPreferred, lessPreferredWindows]] as const) {
-    for (const window of source ?? []) {
-      const resolved = resolveLocalWindow(window, zone, { now: 0 });
-      if (!resolved.ok) return { ok: false, problem: resolved.problem, window };
-      target.push(resolved.window);
-    }
-  }
-
-  return {
-    ok: true,
-    patch: {
-      ...fields,
-      ...(meetingLink ? { linkPlan: { kind: "requester_link", url: meetingLink } satisfies LinkPlan } : {}),
-      ...(local ? { windows: windows.sort((a, b) => a.start.localeCompare(b.start)) } : {}),
-      ...(localPreferred ? { preferredWindows: preferredWindows.sort((a, b) => a.start.localeCompare(b.start)) } : {}),
-      ...(localLessPreferred ? { lessPreferredWindows: lessPreferredWindows.sort((a, b) => a.start.localeCompare(b.start)) } : {}),
-    },
-  };
+// The stored form of a local patch: a meeting link becomes a link plan.
+export function storedPatch(patch: LocalPatch): ReviewPatch {
+  const { meetingLink, ...fields } = patch;
+  return { ...fields, ...(meetingLink ? { linkPlan: { kind: "requester_link", url: meetingLink } satisfies LinkPlan } : {}) };
 }
 
-// Whether the windows the patch proposes still start in the future and, with the
-// duration merged from the patch and the current details, fit it. Windows the
-// patch does not touch are checked for fit only when the patch changes the
-// duration.
-export function checkWindows(details: Partial<RequestDetails>, patch: ReviewPatch, now: number): PatchProblem | null {
-  const duration = patch.durationMinutes ?? details.durationMinutes ?? null;
-
-  const wholeDay = (window: RequestWindow) => {
-    const zone = patch.timezone ?? details.timezone;
-    if (!zone || !isValidTimeZone(zone)) return false;
-    const format = new Intl.DateTimeFormat("en-CA", {
-      timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-    });
-    const parts = (instant: string) => Object.fromEntries(format.formatToParts(new Date(instant)).map((part) => [part.type, part.value]));
-    const start = parts(window.start);
-    const end = parts(window.end);
-    return start.year === end.year && start.month === end.month && start.day === end.day &&
-      start.hour === "00" && start.minute === "00" && end.hour === "23" && end.minute === "59";
-  };
-
-  for (const window of patch.windows ?? []) {
-    if (Date.parse(window.start) <= now && !(wholeDay(window) && Date.parse(window.end) > now)) return "started_window";
-  }
-
-  const windows = patch.windows ?? (patch.durationMinutes ? (details.windows ?? []) : []);
-
-  for (const window of windows) {
-    const length = Date.parse(window.end) - (wholeDay(window) ? Math.max(Date.parse(window.start), now) : Date.parse(window.start));
-    if (length <= 0 || (duration && length < duration * 60_000)) return "too_short";
-  }
-
-  return null;
+// Whether the times the patch states still leave a time ahead that fits the
+// duration merged from the patch and the current details. Times the patch does
+// not touch are checked only when the patch changes the duration.
+export function checkTimes(details: Partial<RequestDetails>, patch: ReviewPatch, now: number): PatchProblem | null {
+  const times = patch.times ?? (patch.durationMinutes ? details.times : undefined);
+  const zone = patch.timezone ?? details.timezone;
+  if (!times || !zone || !isValidTimeZone(zone)) return null;
+  return timesProblem(times, zone, new Date(now), patch.durationMinutes ?? details.durationMinutes ?? null);
 }
 
-// Whether a window the patch proposes lies wholly inside the times the host no
-// longer has (U17), so the assistant says so before drafting it rather than after
-// a search that finds nothing.
-function excludedWindowProblem(details: Partial<RequestDetails>, patch: ReviewPatch): PatchProblem | null {
+// Whether every time the patch's `only` statements allow lies inside the times
+// the host no longer has (U17), so the assistant says so before drafting it
+// rather than after a search that finds nothing.
+function excludedWindowProblem(details: Partial<RequestDetails>, patch: ReviewPatch, now: number): PatchProblem | null {
   const excluded = details.excludedTimes ?? [];
-  const inside = (window: RequestWindow) =>
-    excluded.some((time) => Date.parse(time.start) <= Date.parse(window.start) && Date.parse(window.end) <= Date.parse(time.end));
-  return (patch.windows ?? []).some(inside) ? "excluded_window" : null;
+  const zone = details.timezone;
+  const only = (patch.times ?? []).filter((rule) => rule.effect === "only");
+  if (excluded.length === 0 || only.length === 0 || !zone || !isValidTimeZone(zone)) return null;
+  const inside = (window: { start: Date; end: Date }) =>
+    excluded.some((time) => Date.parse(time.start) <= window.start.getTime() && window.end.getTime() <= Date.parse(time.end));
+  const { windows } = expandTimes(only, zone, new Date(now));
+  return windows.length > 0 && windows.every(inside) ? "excluded_window" : null;
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -243,7 +187,7 @@ export type InferredParts = {
 // The meeting's own details: a different value from the request's is a change
 // the guest confirms on the card.
 const SETTLED_FIELDS = ["purpose", "durationMinutes", "mode", "location", "linkPlan", "travelMode"] as const;
-const TIME_FIELDS = ["windows", "preferredWindows", "lessPreferredWindows", "preferredWeeklyWindows"] as const;
+const TIME_FIELDS = ["times"] as const;
 // Only these apply without the card; name, email and timezone keep their
 // protected review.
 const STATED_FIELDS: readonly string[] = [...SETTLED_FIELDS, ...TIME_FIELDS];
@@ -276,7 +220,7 @@ export function splitStatedPatch(details: Partial<RequestDetails>, patch: Review
   // A change of form waits with the place, link and travel that go with it, so
   // dismissing the card never leaves one form with the other's details.
   if (held.has("mode")) for (const key of ["location", "linkPlan", "travelMode"]) held.add(key);
-  // Windows that must fit a length still waiting on the card wait with it, so
+  // Times that must fit a length still waiting on the card wait with them, so
   // they are never checked against the length the guest is changing.
   if (held.has("durationMinutes")) for (const key of TIME_FIELDS) held.add(key);
 
@@ -351,7 +295,7 @@ async function writeDetails(
     update app.requests
     set details = ${tx.json(details as Parameters<typeof tx.json>[0])}, requester_name = ${name},
         contact_email = ${email}, contact_confirmed_email = ${confirmed && confirmed.toLowerCase() === email.toLowerCase() ? email : null},
-        expires_at = ${requestExpiresAt(request.created_at, details.windows ?? [])},
+        expires_at = ${requestExpiresAt(request.created_at, details)},
         state = ${state}, revision = revision + 1, updated_at = now()
     where id = ${request.id}
   `;
@@ -465,9 +409,10 @@ export function draftReviewCommand(
       const patch = input.intent === "question" || input.intent === "unknown" ? null : input.patch;
 
       if (patch) {
+        const now = await clock(tx);
         const problem =
-          checkWindows(request.details, patch, await clock(tx)) ??
-          excludedWindowProblem(request.details, patch) ??
+          checkTimes(request.details, patch, now) ??
+          excludedWindowProblem(request.details, patch, now) ??
           draftContactProblem(request, patch) ??
           contactProblem(patch, { draft: true });
         if (problem) return reject(problem);
@@ -518,7 +463,7 @@ async function lockPendingReview(tx: Transaction, requestId: string, reviewId: s
 }
 
 // **Apply these details**: at the expected revision, a pending review made at
-// that revision, with no clarification left, whose windows still start in the
+// that revision, with no clarification left, whose times still leave a time in the
 // future and fit the duration once the lock is held. A rejection preserves the
 // pending review and the request; an exact retry returns the saved decision.
 export function applyReviewCommand(options: ContactOptions): CommandDefinition<z.infer<typeof reviewInput>, AppliedReview> {
@@ -537,11 +482,9 @@ export function applyReviewCommand(options: ContactOptions): CommandDefinition<z
       if (request.state === "awaiting_host_approval") throw new CommandError("invalid_input");
 
       const problem =
-        checkWindows(request.details, review.patch, await clock(tx)) ?? draftContactProblem(request, review.patch) ?? contactProblem(review.patch);
+        checkTimes(request.details, review.patch, await clock(tx)) ?? draftContactProblem(request, review.patch) ?? contactProblem(review.patch);
 
-      if (problem) {
-        throw new CommandError("invalid_input", problem === "started_window" ? { reason: "start_passed" } : undefined);
-      }
+      if (problem) throw new CommandError("invalid_input");
 
       const decision = await writeDetails(tx, request, review.patch, options);
       await tx`update app.request_reviews set state = 'applied', resolved_at = now() where id = ${review.id}`;
@@ -567,12 +510,10 @@ export const dismissReviewCommand: CommandDefinition<z.infer<typeof reviewInput>
 // ---------------------------------------------------------------------------
 // request.update_details
 
-const updateDetailsInput = z
-  .object({ details: localPatchSchema, timezone: z.string().min(1).max(64).refine(isValidTimeZone, "Not a timezone.") })
-  .strict();
+const updateDetailsInput = z.object({ details: localPatchSchema }).strict();
 
 // **Save details** on the meeting details card: the same validation as a review,
-// applied at once. The card's local times are in its display zone. A meeting
+// applied at once. Its times are in the request's timezone. A meeting
 // link typed here is the requester's own entry and is not conversation input.
 export function updateDetailsCommand(options: ContactOptions): CommandDefinition<z.infer<typeof updateDetailsInput>, ReviewDecision> {
   return {
@@ -585,21 +526,18 @@ export function updateDetailsCommand(options: ContactOptions): CommandDefinition
 
       if (request.state === "awaiting_host_approval") throw new CommandError("invalid_input");
 
-      const converted = storedPatch(context.input.details, context.input.timezone);
-      if (!converted.ok || !hasPatchFields(converted.patch)) throw new CommandError("invalid_input");
+      const patch = storedPatch(context.input.details);
+      if (!hasPatchFields(patch)) throw new CommandError("invalid_input");
 
-      const problem =
-        checkWindows(request.details, converted.patch, await clock(tx)) ??
-        draftContactProblem(request, converted.patch) ??
-        contactProblem(converted.patch);
-      if (problem) throw new CommandError("invalid_input", problem === "started_window" ? { reason: "start_passed" } : undefined);
+      const problem = checkTimes(request.details, patch, await clock(tx)) ?? draftContactProblem(request, patch) ?? contactProblem(patch);
+      if (problem) throw new CommandError("invalid_input");
 
       // Superseded: a pending review was made against the revision this changes.
       await tx`
         update app.request_reviews set state = 'superseded', resolved_at = now()
         where request_id = ${request.id} and state = 'pending'
       `;
-      return writeDetails(tx, request, converted.patch, options);
+      return writeDetails(tx, request, patch, options);
     },
   };
 }

@@ -55,7 +55,7 @@ async function seed(booked = false, past = false) {
   const [host] = await db<{ id: string }[]>`insert into app.host_accounts default values returning id`;
   const start = new Date(Date.now() + (past ? -1 : 1) * 86_400_000);
   const end = new Date(start.getTime() + 30 * 60_000);
-  const details = { purpose: "Coffee chat", durationMinutes: 30, mode: "online", location: null, linkPlan: { kind: "google_meet" }, timezone: "Asia/Seoul", language: "en", travelMode: "transit", windows: [] };
+  const details = { purpose: "Coffee chat", durationMinutes: 30, mode: "online", location: null, linkPlan: { kind: "google_meet" }, timezone: "Asia/Seoul", language: "en", travelMode: "transit", times: [] };
   const [request] = await db<{ id: string }[]>`
     insert into app.requests (host_account_id, state, revision, details, requester_name, contact_email, expires_at, closed_at)
     values (${host!.id}, ${booked ? "booked" : "awaiting_host_approval"}, 2, ${db.json(details)}, 'Alex', 'alex@example.com',
@@ -96,7 +96,7 @@ async function row(id: string) {
 }
 
 async function edit(id: string) {
-  await db`update app.requests set details = details || '{"purpose":"Changed purpose","durationMinutes":60,"preferredWeeklyWindows":[],"notificationPreference":"email_only","language":"ko"}'::jsonb, revision = revision + 1 where id = ${id}`;
+  await db`update app.requests set details = details || '{"purpose":"Changed purpose","durationMinutes":60,"times":[{"effect":"prefer","weekdays":["monday"]}],"notificationPreference":"email_only","language":"ko"}'::jsonb, revision = revision + 1 where id = ${id}`;
 }
 
 describe("cancel meeting changes", () => {
@@ -111,7 +111,7 @@ describe("cancel meeting changes", () => {
     expect((await listHostRequests(db, request.hostId))[0]).toMatchObject({ state: "awaiting_host_approval", needsDecision: true, purpose: "Coffee chat" });
     const restored = await row(request.id);
     expect(restored.details).toMatchObject({ purpose: "Coffee chat", durationMinutes: 30, notificationPreference: "email_only", language: "ko" });
-    expect(restored.details).not.toHaveProperty("preferredWeeklyWindows");
+    expect(restored.details.times).toEqual([]);
     expect(await db`select state from app.request_reviews where request_id = ${request.id}`).toEqual([{ state: "superseded" }]);
     expect(await db`select 1 from app.proposals where request_id = ${request.id}`).toHaveLength(2);
     expect(await db`select 1 from app.agreements a join app.proposals p on p.id = a.proposal_id where p.request_id = ${request.id}`).toHaveLength(2);

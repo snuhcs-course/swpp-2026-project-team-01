@@ -1,0 +1,23 @@
+{
+  "branch": "fix/guest-chat-retime",
+  "user": "enu3379@gmail.com",
+  "sessions": {
+    "claude:257b33c5-dfa1-4cf9-b17d-1e67cbc39156": {
+      "agent": "claude-code",
+      "client": "cli",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 10,
+          "cache_read": 1926758,
+          "cache_write_5m": 0,
+          "cache_write_1h": 3306,
+          "output": 2238,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T05:42:24.089Z",
+      "last": "2026-11-30T05:42:53.242Z"
+    }
+  }
+}

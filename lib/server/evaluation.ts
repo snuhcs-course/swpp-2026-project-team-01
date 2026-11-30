@@ -4,6 +4,7 @@ import type { NearestOpenTimes, RequesterEvaluationFailure, RequesterEvaluationV
 import type { EvaluationState, RequestDetails } from "../contracts/request";
 import { type ConfirmedSettings, groupTripsOf, isValidTimeZone, WEEKDAYS, weeklyLimitCountsOf } from "../contracts/setup";
 import { CommandError } from "./commands";
+import { expandTimes } from "./time-rules";
 import { database, type Database, type Transaction } from "./database";
 import {
   addDays,
@@ -538,10 +539,6 @@ class FailedEvaluation extends Error {
   }
 }
 
-// The search range when the requester gave no windows (guest-flow-completion
-// U9): from now to two weeks ahead, within the host's weekly windows as always.
-export const DEFAULT_SEARCH_DAYS = 14;
-
 // How far before and after the requester's windows the nearest open times are
 // looked for (nearest-open-times design 1), one day at a time outward, and the
 // part of the deadline kept for the main result: the nearest search stops when
@@ -555,12 +552,6 @@ function nearestRange(windows: readonly { start: Date; end: Date }[], now: Date)
   const first = Math.min(...windows.map((window) => window.start.getTime()));
   const last = Math.max(...windows.map((window) => window.end.getTime()));
   return { end: new Date(last + NEAREST_SEARCH_DAYS * DAY_MS), start: new Date(Math.max(now.getTime(), first - NEAREST_SEARCH_DAYS * DAY_MS)) };
-}
-
-function windowsOf(details: RequestDetails) {
-  return (details.windows ?? [])
-    .map((window) => ({ end: new Date(window.end), start: new Date(window.start) }))
-    .filter((window) => !Number.isNaN(window.start.getTime()) && window.end > window.start);
 }
 
 // The times a host declined or named as no longer working (guest-flow-completion
@@ -687,10 +678,11 @@ async function evaluate(
   const now = new Date((deps.now ?? Date.now)());
   const hash = endpointHasher(deps.tokenKeys[0]!);
   const requesterZone = details.timezone && isValidTimeZone(details.timezone) ? details.timezone : settings.timezone;
-  const requested = options.interval ? [options.interval] : windowsOf(details);
-  // Without the requester's windows: the next two weeks, spread across days.
-  const searchDefault = requested.length === 0;
-  const windows = searchDefault ? [{ end: new Date(now.getTime() + DEFAULT_SEARCH_DAYS * 86_400_000), start: now }] : requested;
+  // What the requester said about times, as instants (time-rules.ts). Without
+  // an `only` statement: the next two weeks, spread across days.
+  const stated = expandTimes(details.times ?? [], requesterZone, now);
+  const searchDefault = !options.interval && !stated.bounded;
+  const windows = options.interval ? [options.interval] : stated.windows;
   const durationMinutes = options.interval
     ? Math.round((options.interval.end.getTime() - options.interval.start.getTime()) / 60_000)
     : (details.durationMinutes ?? settings.durationMinutes);
@@ -723,9 +715,8 @@ async function evaluate(
       location: location ? { key: hash(location), text: location } : null,
       mode: details.mode ?? null,
       places: options.place !== undefined ? [] : hostPlaces(settings).map((text) => ({ key: hash(text), text })),
-      preferredWindows: (details.preferredWindows ?? []).map((window) => ({ start: new Date(window.start), end: new Date(window.end) })),
-      lessPreferredWindows: (details.lessPreferredWindows ?? []).map((window) => ({ start: new Date(window.start), end: new Date(window.end) })),
-      preferredWeeklyWindows: details.preferredWeeklyWindows ?? [],
+      preferredWindows: stated.preferred,
+      lessPreferredWindows: stated.lessPreferred,
       timezone: requesterZone,
       travelMode: details.travelMode ?? null,
       windows,
@@ -918,7 +909,7 @@ async function evaluate(
 
   // The default two-week search is the fixed slot step, before any model call
   // (guest-flow-completion U9): it keeps the deterministic order, spread across days.
-  if (deps.model && valid.length > 1 && options.rank !== false && !searchDefault && !(details.preferredWindows?.length) && !(details.lessPreferredWindows?.length) && !(details.preferredWeeklyWindows?.length) && !requesterPreferences) {
+  if (deps.model && valid.length > 1 && options.rank !== false && !searchDefault && stated.preferred.length === 0 && stated.lessPreferred.length === 0 && !requesterPreferences) {
     const principal: Principal =
       audience === "host"
         ? { id: loaded.request.hostAccountId, type: "host_account" }
@@ -985,7 +976,7 @@ async function nearestOpenTimes(
   const search = async (window: { start: Date; end: Date }): Promise<FeasibilityResult | null> => {
     const day: FeasibilityInput = {
       ...input,
-      request: { ...input.request, lessPreferredWindows: [], preferredWeeklyWindows: [], preferredWindows: [], windows: [window] },
+      request: { ...input.request, lessPreferredWindows: [], preferredWindows: [], windows: [window] },
       requesterPreferences: null,
     };
     try {

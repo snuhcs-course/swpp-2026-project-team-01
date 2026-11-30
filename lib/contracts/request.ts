@@ -1,4 +1,5 @@
-import type { MeetingMode, WeeklyWindow } from "./setup";
+import { z } from "zod";
+import { clockSchema, type MeetingMode, WEEKDAYS } from "./setup";
 
 // The meeting request contract shared by the request domain, the requester
 // tools, the /api/requests routes and the booking page cards. It mirrors
@@ -92,6 +93,76 @@ export type RequestWindow = {
   readonly end: string;
 };
 
+// One statement about when the meeting may happen, in the requester's own
+// timezone. Its fields all hold at once: the local dates from..to (inclusive),
+// the weekdays, and the clock range start..end (an end at or before the start
+// is on the next day; a missing start is the start of the day, a missing end
+// its end). Leaving a field out leaves that part open. The effect says what the
+// times it describes do:
+// - only: the search looks only at times some `only` statement describes;
+// - prefer and avoid: order the times found, and never remove one;
+// - exclude: the search never offers them.
+// Without any `only` statement the search covers the next two weeks. The
+// engine turns statements into times (time-rules.ts); nobody else counts dates.
+export const TIME_RULE_EFFECTS = ["only", "prefer", "avoid", "exclude"] as const;
+export type TimeRuleEffect = (typeof TIME_RULE_EFFECTS)[number];
+
+// The longest from..to span of one statement, in days.
+export const TIME_RULE_MAX_DAYS = 62;
+
+const localDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a YYYY-MM-DD date.")
+  .refine((date) => new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date, "Use a date that exists.");
+
+export const timeRuleSchema = z
+  .object({
+    effect: z.enum(TIME_RULE_EFFECTS),
+    from: localDateSchema.optional(),
+    to: localDateSchema.optional(),
+    weekdays: z.array(z.enum(WEEKDAYS)).min(1).max(7).optional(),
+    start: clockSchema.optional(),
+    end: clockSchema.optional(),
+  })
+  .strict()
+  .refine((rule) => rule.from !== undefined || rule.to !== undefined || rule.weekdays !== undefined || rule.start !== undefined || rule.end !== undefined, {
+    message: "Say which dates, weekdays or clock times the statement is about.",
+  })
+  .refine((rule) => !rule.from || !rule.to || rule.from <= rule.to, { message: "from is after to." })
+  .refine((rule) => !rule.from || !rule.to || Date.parse(rule.to) - Date.parse(rule.from) <= TIME_RULE_MAX_DAYS * 86_400_000, {
+    message: `A statement spans at most ${TIME_RULE_MAX_DAYS} days.`,
+  })
+  .refine((rule) => rule.start === undefined || rule.start !== rule.end, { message: "start and end are the same time." });
+
+export type TimeRule = z.infer<typeof timeRuleSchema>;
+
+export const timeRulesSchema = z.array(timeRuleSchema).max(31);
+
+const EFFECT_WORDS: Record<"en" | "ko", Record<TimeRuleEffect, string>> = {
+  en: { avoid: "Rather not", exclude: "Not", only: "Only", prefer: "Preferably" },
+  ko: { avoid: "가급적 피함", exclude: "제외", only: "가능", prefer: "선호" },
+};
+const KO_WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"];
+
+// One statement in words, such as "Only Tue 2026-12-01 to Sat 2026-12-05, from
+// 15:00": the same text for the cards, the host and the model. Each date shows
+// its weekday. Without the effect it reads as the times alone.
+export function timeRuleText(rule: TimeRule, options: { readonly language?: "en" | "ko"; readonly effect?: boolean } = {}) {
+  const ko = options.language === "ko";
+  const weekday = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const short = (index: number) => (ko ? KO_WEEKDAYS[index]! : WEEKDAYS[index]!.slice(0, 1).toUpperCase() + WEEKDAYS[index]!.slice(1, 3));
+  const day = (date: string) => (ko ? `${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일(${short(weekday(date))})` : `${short(weekday(date))} ${date}`);
+  const parts: string[] = [];
+  if (rule.from && rule.to) parts.push(rule.from === rule.to ? day(rule.from) : `${day(rule.from)}${ko ? "~" : " to "}${day(rule.to)}`);
+  else if (rule.from) parts.push(ko ? `${day(rule.from)}부터` : `from ${day(rule.from)}`);
+  else if (rule.to) parts.push(ko ? `${day(rule.to)}까지` : `until ${day(rule.to)}`);
+  if (rule.weekdays) parts.push(rule.weekdays.map((name) => short(WEEKDAYS.indexOf(name))).join(ko ? "·" : ", "));
+  if (rule.start && rule.end) parts.push(`${rule.start}–${rule.end}${rule.end <= rule.start ? (ko ? " (다음 날)" : " (next day)") : ""}`);
+  else if (rule.start) parts.push(ko ? `${rule.start} 이후` : `from ${rule.start}`);
+  else if (rule.end) parts.push(ko ? `${rule.end} 이전` : `until ${rule.end}`);
+  const text = parts.join(ko ? " " : ", ");
+  if (options.effect === false) return text;
+  return ko ? `${text} ${EFFECT_WORDS.ko[rule.effect]}` : `${EFFECT_WORDS.en[rule.effect]} ${text}`;
+}
+
 // app.requests.details. Unknown values are null until the requester states them.
 export type RequestDetails = {
   // An explicit, request-scoped choice; messaging bindings are ended when set.
@@ -103,11 +174,9 @@ export type RequestDetails = {
   readonly location: string | null;
   // The link plan for an online request.
   readonly linkPlan: LinkPlan | null;
-  readonly windows: readonly RequestWindow[];
-  readonly preferredWindows?: readonly RequestWindow[];
-  readonly lessPreferredWindows?: readonly RequestWindow[];
-  readonly preferredWeeklyWindows?: readonly WeeklyWindow[];
-  // The requester's IANA zone, used to interpret local times in windows.
+  // When the meeting may happen, as the requester stated it (TimeRule).
+  readonly times: readonly TimeRule[];
+  // The requester's IANA zone, the one the times are stated in.
   readonly timezone: string;
   readonly language: RequestLanguage;
   readonly travelMode: RequesterTravelMode | null;
@@ -122,7 +191,7 @@ export type RequestDetails = {
 // are an explicit contact correction: an empty string is an explicit empty edit,
 // kept exactly for protected review and refused when applied.
 export type ReviewPatch = Partial<
-  Pick<RequestDetails, "purpose" | "durationMinutes" | "mode" | "location" | "linkPlan" | "windows" | "preferredWindows" | "lessPreferredWindows" | "preferredWeeklyWindows" | "travelMode" | "timezone">
+  Pick<RequestDetails, "purpose" | "durationMinutes" | "mode" | "location" | "linkPlan" | "times" | "travelMode" | "timezone">
 > & {
   readonly contactName?: string;
   readonly contactEmail?: string;

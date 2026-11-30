@@ -64,7 +64,7 @@ export const COMPLETE_DETAILS = {
   purpose: "Talk about compilers",
   timezone: "Asia/Seoul",
   travelMode: null,
-  windows: [{ end: seoul("11:00"), start: seoul("10:00") }],
+  times: [{ effect: "only", end: "11:00", from: MONDAY, start: "10:00", to: MONDAY }],
 };
 
 export type SchedulingRequest = {

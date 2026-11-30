@@ -9,7 +9,7 @@ import { HOST_NOTES_USE } from "../../lib/server/host-notes";
 export function withHostNotes(notes: string, offer: Record<string, unknown>, overrides: Record<string, unknown> = {}) {
   const base = readRequestProjection();
   return readRequestProjection({
-    details: { ...base.details, mode: null, purpose: null, windows: [] },
+    details: { ...base.details, mode: null, purpose: null, times: [], timesInWords: [] },
     host: { displayName: '"Ada Lovelace"', notes: { quoted: notes, use: HOST_NOTES_USE }, offer },
     missing: ["purpose", "mode"],
     readyForTimes: false,

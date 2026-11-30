@@ -22,7 +22,7 @@ const suggestion = (overrides: Partial<HostSuggestion>): HostSuggestion => ({
 const view = (overrides: Partial<HostRequestView> = {}) =>
   ({
     booking: null,
-    details: { durationMinutes: 30, linkPlan: null, location: "강남역", mode: "in_person", purpose: null, windows: [] },
+    details: { durationMinutes: 30, linkPlan: null, location: "강남역", mode: "in_person", purpose: null, times: [] },
     evaluation: null,
     hostTimezone: "Asia/Seoul",
     proposal: earlier,

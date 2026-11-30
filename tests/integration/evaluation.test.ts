@@ -106,7 +106,7 @@ async function seedRequest(hostAccountId: string, details: Record<string, unknow
         purpose: "Talk about compilers",
         timezone: "Asia/Seoul",
         travelMode: null,
-        windows: [{ end: iso("13:00"), start: iso("10:00") }],
+        times: [{ effect: "only", end: "13:00", from: MONDAY, start: "10:00", to: MONDAY }],
         ...details,
       } as never)}
     )
@@ -225,7 +225,7 @@ describe("evaluation job", () => {
     const cafe = `Cafe ${randomUUID()}, Seongsu`;
     routes.setRoute(office, cafe, "TRANSIT", 50);
     const host = await seedHost({ events: [busyEvent("10:00", "11:00", { location: office })] });
-    const details = { location: cafe, mode: "in_person", travelMode: "transit", windows: [{ end: iso("13:00"), start: iso("10:00") }] };
+    const details = { location: cafe, mode: "in_person", travelMode: "transit", times: [{ effect: "only", end: "13:00", from: MONDAY, start: "10:00", to: MONDAY }] };
     const requestId = await seedRequest(host.hostAccountId, details);
     const before = routes.requests.length;
 
@@ -251,7 +251,7 @@ describe("evaluation job", () => {
     const requestId = await seedRequest(host.hostAccountId, {
       location: `Cafe ${randomUUID()}`,
       mode: "in_person",
-      windows: [{ end: iso("13:00"), start: iso("12:00") }],
+      times: [{ effect: "only", end: "13:00", from: MONDAY, start: "12:00", to: MONDAY }],
     });
     const { evaluationId } = await evaluate(requestId);
 
@@ -436,7 +436,7 @@ describe("evaluation job", () => {
 
   it("searches the next two weeks, one start per day first and unranked, when the request has no windows", async () => {
     const host = await seedHost();
-    const requestId = await seedRequest(host.hostAccountId, { windows: [] });
+    const requestId = await seedRequest(host.hostAccountId, { times: [] });
     const started = Date.now();
     const model = rankingModel((ids) => JSON.stringify({ order: [...ids].reverse() }));
     const { evaluationId } = await evaluate(requestId, deps({ model }));

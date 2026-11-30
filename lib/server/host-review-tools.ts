@@ -7,7 +7,7 @@ import { HOST_QUESTION_PREFIX } from "../contracts/host-question";
 import { tutorialAction } from "../contracts/host-tutorial";
 import { BOOKING_STATUS_TEXT } from "../contracts/booking";
 import type { HostRequestItem, HostRequestView, HostSuggestion } from "../contracts/host-request";
-import { MAX_PROPOSAL_TIMES } from "../contracts/request";
+import { MAX_PROPOSAL_TIMES, timeRuleText } from "../contracts/request";
 import { currentTime, displayTime, weekOf } from "../contracts/timezone";
 import { finishSampleCommand, tutorialCompletionText } from "./host-tutorial";
 import { approveCommand, declinedDatesSchema, declineCommand, readBookingStatus } from "./bookings";
@@ -162,7 +162,9 @@ export function hostModelProjection(view: HostRequestView, now: Date = new Date(
       meetingLink: view.details.linkPlan?.kind ?? null,
       mode: view.details.mode,
       purpose: view.details.purpose === null ? null : encodeDisplayName(view.details.purpose),
-      windows: view.details.windows.map((window) => when(window.start, window.end, zone)),
+      // What the guest said about times, in the guest's timezone.
+      guestTimes: view.details.times.map((rule) => timeRuleText(rule)),
+      guestTimezone: view.requester.timezone,
     },
     evaluation: view.evaluation
       ? {

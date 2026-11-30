@@ -218,7 +218,7 @@ describe("slot preview and acceptance", () => {
     const move = await turn(host, sender, "Can we move it to the other time?", channel);
     expect(await db`select id from app.discussions where request_id = ${requestId}`).toEqual([]);
     const target = await accountRequestCall(db, move, requestRef(requestId));
-    expect(await readAccountRequestForTool(db, target)).toMatchObject({ sample: true, details: { windows: expect.arrayContaining([expect.any(String)]) } });
+    expect(await readAccountRequestForTool(db, target)).toMatchObject({ sample: true, details: { guestTimes: expect.arrayContaining([expect.any(String)]) } });
     expect(await finishSampleForTool(db, { ...target, callId: randomUUID() }, { action: "change" })).toMatchObject({
       finished: true,
       message: "✅ Tutorial complete.\nYou requested changes to the sample.\nNo calendar event or guest notification was created.",
