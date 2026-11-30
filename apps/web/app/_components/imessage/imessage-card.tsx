@@ -8,6 +8,7 @@ import {
   messagesPlatform,
   type MessagesPlatform,
   qrDeepLink,
+  smsQrPayload,
 } from "@lib/contracts/imessage";
 import {
   appLinkTarget,
@@ -27,6 +28,7 @@ import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { renderSVG } from "uqr";
 import { channelCopy, COPY } from "@/app/_components/ink/copy";
 import { NumberForm } from "@/app/_components/ink/number-form";
+import { SmsConsent } from "@/app/_components/sms/sms-consent";
 import { CardActions, cardHeadingId, HEADING_CLASS, QuietButton } from "@/app/_components/setup/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,6 +77,10 @@ import { cn } from "@/lib/utils";
 // first that the chat passes through Kakao and the relay phone and, when the host is linked elsewhere, that
 // linking KakaoTalk ends that link, then shows Thyme's KakaoTalk ID with Copy and the code with Copy code. It
 // links on arrival like the others, and the linked sender is the KakaoTalk profile name.
+// SMS (sms-channel design 5, D6, D8) is every non-Apple device's first channel where it is configured and its
+// gateway is healthy. Connect SMS shows the SMS consent checkbox unticked with the encryption and rates sentence,
+// and Get my code, disabled until it is ticked; the code is then sent to the SMS number from Messages (the sms:
+// deep link on a phone, the number, code, Copy and QR code on a computer). No number is asked for.
 
 export const IMESSAGE_CARD_ID = "imessage-card";
 
@@ -374,6 +380,28 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
       const name = channelName(channel);
       const others = switchChannels(device!, status.channels, channel);
       if (needsNumber(channel) && !numbers[channel]) return numberCard(channel, others);
+      if (channel === "sms") {
+        return (
+          <CardShell
+            description="Get request summaries and approve meetings by text message, from any phone. You text Thyme a code to link your number."
+            label={name}
+            title="Use Find Me a Time by text message"
+          >
+            {notice}
+            <SmsConsent
+              busy={busy !== null}
+              label={busy === "imessage.link.create" ? "Getting your code..." : "Get my code"}
+              onStart={(consentVersion) =>
+                void command("imessage.link.create", { channel: "sms", consentVersion }).then((outcome) => openOnPhone(outcome?.status))
+              }
+            />
+            <CardActions>
+              {switchers(others, setChosen)}
+              {onLater ? <QuietButton onClick={onLater}>Maybe later</QuietButton> : null}
+            </CardActions>
+          </CardShell>
+        );
+      }
       return (
         <CardShell
           description={
@@ -404,11 +432,19 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
       return (
         <PendingCode
           busy={busy !== null}
+          // Each channel's code is its own component, so switching never changes the hooks in place.
+          key={status.channel}
           notice={notice}
           onCancel={() => void command("imessage.link.cancel")}
           platform={platform}
           status={status}
-          switchers={switchers(others, (other) => void connect(other), busy !== null)}
+          switchers={switchers(
+            others,
+            (other) =>
+              // SMS needs the consent box first, so switching to it ends this code and shows the box.
+              other === "sms" ? void command("imessage.link.cancel").then(() => setChosen("sms")) : void connect(other),
+            busy !== null,
+          )}
         />
       );
     }
@@ -621,24 +657,33 @@ export function PendingCode({
   if (status.channel === "kakaotalk") return <PendingKakaoTalk busy={busy} notice={notice} onCancel={onCancel} status={status} switchers={switchers} />;
   if (status.channel === "telegram") return <PendingTelegram busy={busy} notice={notice} onCancel={onCancel} platform={platform} status={status} switchers={switchers} />;
   const whatsapp = status.channel === "whatsapp";
+  const sms = status.channel === "sms";
   const phone = platform === "ios" || platform === "android";
   // A Mac gets the QR code too (D17): only a phone opens Messages from this card. WhatsApp's link opens
   // WhatsApp Web or the desktop app on a computer, so it is offered everywhere, beside the QR code.
   const link = whatsapp ? whatsAppLinkFor(status.lineNumber, status.message) : phone ? deepLinkFor(platform, status.lineNumber, status.message) : null;
   const qr = useMemo(
-    () => (phone ? null : renderSVG(whatsapp ? (whatsAppLinkFor(status.lineNumber, status.message) ?? "") : qrDeepLink(status.lineNumber, status.message), { border: 2 })),
-    [phone, status, whatsapp],
+    () =>
+      phone
+        ? null
+        : renderSVG(
+            whatsapp ? (whatsAppLinkFor(status.lineNumber, status.message) ?? "") : sms ? smsQrPayload(status.lineNumber, status.message) : qrDeepLink(status.lineNumber, status.message),
+            { border: 2 },
+          ),
+    [phone, sms, status, whatsapp],
   );
   const description = whatsapp
     ? phone
       ? "WhatsApp should open with the message written. Tap send there."
       : "Send this message from WhatsApp on your phone, or open WhatsApp on this computer."
     : link
-      ? "Messages should open with the message written. Tap send there."
-      : "Send this message from your iPhone's Messages to link it.";
+      ? "Messages should open with the text written. Tap send there."
+      : sms
+        ? "Text this message to the number from your phone's Messages to link it."
+        : "Send this message from your iPhone's Messages to link it.";
 
   return (
-    <CardShell description={description} label={channelName(status.channel)} title={`Send the message from your ${channelName(status.channel)}`}>
+    <CardShell description={description} label={channelName(status.channel)} title={sms ? "Text the code from your phone" : `Send the message from your ${channelName(status.channel)}`}>
       {notice}
       <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-secondary px-3 py-2">
         <p className="text-xs font-medium text-muted-foreground">To</p>
@@ -662,7 +707,7 @@ export function PendingCode({
       {qr ? (
         <figure className="flex flex-col items-start gap-1">
           <div
-            aria-label={whatsapp ? "QR code that opens WhatsApp with this message on your phone" : "QR code that opens Messages with this message on your iPhone"}
+            aria-label={whatsapp ? "QR code that opens WhatsApp with this message on your phone" : sms ? "QR code that opens Messages with this text on your phone" : "QR code that opens Messages with this message on your iPhone"}
             className="size-40 rounded-lg bg-white p-1 [&_svg]:size-full"
             data-testid="imessage-qr"
             // The SVG is generated locally from the line number and the message.
@@ -670,7 +715,7 @@ export function PendingCode({
             role="img"
           />
           <figcaption className="text-xs text-muted-foreground">
-            {whatsapp ? "Scan with your phone's camera to open WhatsApp." : "Scan with your iPhone's camera to open Messages."}
+            {whatsapp ? "Scan with your phone's camera to open WhatsApp." : sms ? "Scan with your phone's camera to open Messages." : "Scan with your iPhone's camera to open Messages."}
           </figcaption>
         </figure>
       ) : null}

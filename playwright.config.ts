@@ -18,6 +18,7 @@ const FAKE_GOOGLE_PORT = "3103";
 const FAKE_CLOUDFLARE_PORT = "3104";
 const FAKE_ROUTES_PORT = "3105";
 const FAKE_PHOTON_PORT = "3106";
+const FAKE_SMSGATE_PORT = "3107";
 const baseURL = `http://localhost:${PORT}`;
 const ports: StandInPorts = {
   cloudflare: FAKE_CLOUDFLARE_PORT,
@@ -25,6 +26,7 @@ const ports: StandInPorts = {
   openai: FAKE_OPENAI_PORT,
   photon: FAKE_PHOTON_PORT,
   routes: FAKE_ROUTES_PORT,
+  sms: FAKE_SMSGATE_PORT,
 };
 const model = modelEnv(ports);
 
@@ -50,6 +52,15 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      // The SMS tests record a gateway heartbeat, which offers SMS first on every non-Apple device, so they
+      // run on their own once the other browser tests are done (sms-channel task 5.2).
+      testIgnore: /sms-link\.test\.ts$/,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      dependencies: ["chromium"],
+      name: "sms",
+      testMatch: /sms-link\.test\.ts$/,
       use: { ...devices["Desktop Chrome"] },
     },
   ],
@@ -71,6 +82,12 @@ export default defineConfig({
       env: { FAKE_PHOTON_PORT },
       reuseExistingServer: false,
       url: `http://127.0.0.1:${FAKE_PHOTON_PORT}/health`,
+    },
+    {
+      command: "npx tsx tests/e2e/support/fake-sms-gate-server.ts",
+      env: { FAKE_SMSGATE_PORT },
+      reuseExistingServer: false,
+      url: `http://127.0.0.1:${FAKE_SMSGATE_PORT}/health`,
     },
     {
       command: "npx tsx tests/e2e/support/fake-routes-server.ts",

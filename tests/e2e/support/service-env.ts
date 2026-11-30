@@ -14,6 +14,8 @@ export type StandInPorts = {
   readonly openai: string;
   readonly photon: string;
   readonly routes: string;
+  // The SMS Gate stand-in (sms-channel task 3.3); without it SMS is not configured.
+  readonly sms?: string;
 };
 
 export const DEFAULT_STAND_IN_PORTS: StandInPorts = {
@@ -22,6 +24,7 @@ export const DEFAULT_STAND_IN_PORTS: StandInPorts = {
   openai: "3102",
   photon: "3106",
   routes: "3105",
+  sms: "3107",
 };
 
 // Refuses anything but the local stack, so a hosted project is never driven.
@@ -89,6 +92,18 @@ export function serviceEnv(stack: LocalStack, ports: StandInPorts): Record<strin
     KAKAOTALK_ACCOUNT_ID: "findmeatime_test",
     // Room meetings (group-chat-scheduling) are off by default; the claim page's room lines need them on.
     KAKAOTALK_ROOM_MEETINGS: "1",
+    // The SMS gateway phone (sms-channel D1), against the stand-in; nothing reaches SMS Gate. SMS is offered
+    // only while the gateway is healthy, and no heartbeat exists unless a test records one, so the other
+    // browser tests see the screens without SMS (tests/e2e/sms-link.test.ts runs after them).
+    ...(ports.sms
+      ? {
+          SMS_NUMBER: "+821000000000",
+          SMSGATE_API_URL: `http://127.0.0.1:${ports.sms}`,
+          SMSGATE_PASSWORD: "e2e-password",
+          SMSGATE_USERNAME: "e2e-user",
+          SMSGATE_WEBHOOK_KEY: "sms-webhook-test-key",
+        }
+      : {}),
     // The product inbox Continue by email names; nothing reaches AgentMail.
     AGENTMAIL_INBOX_ID: "findmeatime@agentmail.test",
     // One key per run, shared with the tests so they can seal a Calendar grant.

@@ -48,6 +48,7 @@ export async function startFakeSmsGate(options: { readonly port?: number } = {})
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
       const raw = Buffer.concat(chunks).toString("utf8");
+      if (request.url === "/health") return json(response, 200, { status: "ok" });
       const authorization = request.headers.authorization ?? null;
       if (!authorization?.startsWith("Basic ")) return json(response, 401, { message: "Unauthorized" });
 

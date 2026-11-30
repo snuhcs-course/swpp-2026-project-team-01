@@ -10,6 +10,7 @@ import { channelCopy, COPY, type Locale } from "./copy";
 import { AppGlyph, ExternalIcon, StatusMark } from "./icons";
 import { GoogleStart } from "./landing-parts";
 import { NumberForm } from "./number-form";
+import { SmsConsent } from "@/app/_components/sms/sms-consent";
 import { clock, isPhone, SendPanel, shownNumber, useNow, usePlatform } from "./send";
 
 // The landing that starts from iMessage (/?flow=imessage, host-imessage-channel D15). Onboard with iMessage
@@ -43,9 +44,10 @@ async function readStart(): Promise<ImessageStartStatus | null> {
   return response?.ok ? ((await response.json()) as ImessageStartStatus) : null;
 }
 
-async function postStart(locale: Locale, channel: MessagingChannel, number: string | null): Promise<Answer> {
+async function postStart(locale: Locale, channel: MessagingChannel, number: string | null, consentVersion: string | null = null): Promise<Answer> {
   const t = channelCopy(COPY[locale], channel).send;
-  const body = JSON.stringify(channel === "telegram" ? { channel } : { channel, number });
+  // SMS takes no number, only the consent the box gave (sms-channel design 5).
+  const body = JSON.stringify(channel === "telegram" ? { channel } : channel === "sms" ? { channel, consentVersion } : { channel, number });
   const response = await fetch("/api/imessage/start", { body, headers: { "content-type": "application/json" }, method: "POST" }).catch(() => null);
   const answer = (await response?.json().catch(() => null)) as ImessageStartStatus | { error?: { category: string } } | null;
   if (response?.ok && answer && "state" in answer) return { error: "", status: answer };
@@ -66,7 +68,9 @@ export function ImessageStart({
   const platform = usePlatform();
   const phone = isPhone(platform);
   const [status, setStatus] = useState<ImessageStartStatus | null>(null);
-  const [phase, setPhase] = useState<"idle" | "number" | "popup" | "waiting">("idle");
+  const [phase, setPhase] = useState<"idle" | "number" | "consent" | "popup" | "waiting">("idle");
+  // The consent version the SMS box gave on this visit (/?flow=sms).
+  const [consent, setConsent] = useState<string | null>(null);
   // The number entered for this page's channel (iMessage or WhatsApp) on this visit.
   const [number, setNumber] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -111,13 +115,18 @@ export function ImessageStart({
   );
 
   const fresh = useCallback(async () => {
+    // Every SMS code is asked for through the consent box (sms-channel D6).
+    if (flow === "sms") {
+      setPhase("consent");
+      return null;
+    }
     if (flow !== "telegram" && !number) {
       setPhase("number");
       return null;
     }
     setBusy(true);
     setError("");
-    const answer = await postStart(locale, flow, number);
+    const answer = await postStart(locale, flow, number, consent);
     setBusy(false);
     if (!answer.status) {
       setError(answer.error);
@@ -125,7 +134,7 @@ export function ImessageStart({
     }
     setStatus(answer.status);
     return answer.status.state === "pending" ? answer.status : null;
-  }, [flow, locale, number]);
+  }, [consent, flow, locale, number]);
 
   // The number form's submit: a refused number shows under the field, a limit as the screen's notice.
   const submitNumber = useCallback(
@@ -163,7 +172,26 @@ export function ImessageStart({
     const words = channelCopy(COPY[locale], on).link;
     return on === "whatsapp" ? <p className="lede small">{words.optIn}</p> : on === "telegram" ? <p className="lede small">{words.privacyTelegram}</p> : null;
   };
-  const takeover = received ? "received" : phase === "number" ? "number" : phase === "waiting" && pending ? "waiting" : null;
+  const takeover = received ? "received" : phase === "number" ? "number" : phase === "consent" ? "consent" : phase === "waiting" && pending ? "waiting" : null;
+
+  // Get my code after the SMS box is ticked: the code, then Messages on a phone.
+  const startSms = useCallback(
+    async (version: string) => {
+      setBusy(true);
+      setError("");
+      const answer = await postStart(locale, "sms", null, version);
+      setBusy(false);
+      if (!answer.status) {
+        setError(answer.error);
+        return;
+      }
+      setConsent(version);
+      setStatus(answer.status);
+      setPhase("idle");
+      if (answer.status.state === "pending") open(answer.status);
+    },
+    [locale, open],
+  );
 
   // The heading moves with the screen, so a screen reader hears each change.
   useEffect(() => heading.current?.focus({ preventScroll: true }), [takeover, phase]);
@@ -175,6 +203,34 @@ export function ImessageStart({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [phase]);
+
+  if (takeover === "consent") {
+    return (
+      <div className="inner" data-screen="sms-consent">
+        <header className="top site-header">
+          <Brand />
+        </header>
+        <main className="handoff">
+          <h1 ref={heading} tabIndex={-1}>
+            {t.link.heading}
+          </h1>
+          <p className="lede small">{t.link.lede}</p>
+          <SmsConsent busy={busy} onStart={(version) => void startSms(version)} />
+          {error ? (
+            <p className="field-help error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <p className="alt">
+            {t.landing.noImessage}{" "}
+            <a className="link-btn" href="/auth/sign-in">
+              {t.landing.google}
+            </a>
+          </p>
+        </main>
+      </div>
+    );
+  }
 
   if (takeover === "number") {
     const n = channelCopy(COPY[locale], flow).number;

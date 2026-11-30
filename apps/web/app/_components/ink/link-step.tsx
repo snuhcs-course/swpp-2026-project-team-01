@@ -4,6 +4,7 @@ import type { ImessageOperation, ImessageStatus } from "@lib/contracts/imessage"
 import {
   askChannels,
   channelName,
+  shownChannel,
   deviceKind,
   type DeviceKind,
   type MessagingChannel,
@@ -16,6 +17,7 @@ import { Brand, CopyButton, InkStage } from "./chrome";
 import { channelCopy, COPY, type Locale } from "./copy";
 import { AppGlyph, ExternalIcon, StatusMark } from "./icons";
 import { NumberForm } from "./number-form";
+import { SmsConsent } from "@/app/_components/sms/sms-consent";
 import { clock, isPhone, MessagePreview, type SendCode, SendPanel, shownNumber, useNow, usePlatform } from "./send";
 
 // After Google sign-in, an incomplete host chooses a configured messaging app and verifies its sender before
@@ -30,6 +32,10 @@ import { clock, isPhone, MessagePreview, type SendCode, SendPanel, shownNumber, 
 // KakaoTalk (host-kakaotalk-channel design 6) is offered only as Use KakaoTalk instead. Its code has a screen of
 // its own on every device: the privacy sentence and what linking ends, then Thyme's KakaoTalk ID and the code,
 // each with Copy, since no link adds a friend by ID or writes the message.
+// SMS (sms-channel design 5, D8) is the first choice on every non-Apple device where it is configured and its
+// gateway is healthy. Its code needs no number but the SMS consent first: the step shows the checkbox unticked
+// with the encryption and rates sentence and Get my code, disabled until it is ticked, and the code is then sent
+// from Messages to the SMS number like an iMessage code.
 
 const POLL_MS = 2000;
 
@@ -65,6 +71,8 @@ export function LinkStep({
   // wanted channel's.
   const [numbers, setNumbers] = useState<Partial<Record<MessagingChannel, string>>>({});
   const [askingNumber, setAskingNumber] = useState(false);
+  // SMS asks for the consent before its code.
+  const [askingConsent, setAskingConsent] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const idRef = useRef<HTMLSpanElement>(null);
   const codeRef = useRef<HTMLSpanElement>(null);
@@ -96,6 +104,15 @@ export function LinkStep({
     async (channel: MessagingChannel) => {
       setOpened(false);
       setWanted(channel);
+      if (channel === "sms") {
+        // A code on another channel ends here, so only the SMS one can link after the consent.
+        if (status?.state === "pending" && status.channel !== "sms" && !(await command("imessage.link.cancel"))) return;
+        setAsking(false);
+        setAskingNumber(false);
+        setAskingConsent(true);
+        return;
+      }
+      setAskingConsent(false);
       const entered = numbers[channel];
       if (needsNumber(channel) && !entered) {
         setAsking(false);
@@ -107,7 +124,18 @@ export function LinkStep({
         setAskingNumber(false);
       }
     },
-    [command, numbers],
+    [command, numbers, status],
+  );
+
+  // Get my code on the SMS consent screen.
+  const smsCode = useCallback(
+    async (consentVersion: string) => {
+      if (await command("imessage.link.create", { channel: "sms", consentVersion })) {
+        setAskingConsent(false);
+        setOpened(false);
+      }
+    },
+    [command],
   );
 
   // The number form's submit: a refused number shows under the field, anything else as the step's notice.
@@ -182,7 +210,9 @@ export function LinkStep({
       ? "connected"
       : asking
         ? "ask"
-        : askingNumber
+        : askingConsent
+          ? "consent"
+          : askingNumber
           ? "number"
           : !code
             ? "nocode"
@@ -237,13 +267,18 @@ export function LinkStep({
   const channel: MessagingChannel =
     status.state === "linked"
       ? status.channel
-      : screen === "number"
+      : screen === "number" || screen === "consent"
         ? (wanted ?? "imessage")
         : (code?.channel ?? wanted ?? "imessage");
   const c = channelCopy(base, channel);
-  const availableChannels = askChannels(status.channels).filter((option) => device !== "android" || option !== "imessage");
+  // The device's own channel comes first and is recommended (sms-channel D8): iMessage on Apple devices and,
+  // where it is configured, SMS on every other device.
+  const recommended = shownChannel(device, status.channels) ?? "imessage";
+  const availableChannels = askChannels(status.channels)
+    .filter((option) => device !== "android" || option !== "imessage")
+    .sort((a, b) => Number(b === recommended) - Number(a === recommended));
   const others =
-    screen === "number"
+    screen === "number" || screen === "consent"
       ? switchChannels(device, status.channels, channel)
       : code && (screen === "panel" || screen === "send" || screen === "waiting" || screen === "kakaotalk")
         ? switchChannels(device, status.channels, code.channel)
@@ -375,11 +410,11 @@ export function LinkStep({
           <div className={`choices choices-${availableChannels.length}`}>
             {availableChannels.map((option) => (
               <div className="choice-wrap" key={option}>
-                {option === "imessage" ? (
-                  <span className="choice-badge" id="imessage-recommended">Recommended</span>
+                {option === recommended ? (
+                  <span className="choice-badge" id="channel-recommended">Recommended</span>
                 ) : null}
                 <button
-                  aria-describedby={option === "imessage" ? "imessage-recommended" : undefined}
+                  aria-describedby={option === recommended ? "channel-recommended" : undefined}
                   aria-disabled={busy !== null}
                   className="secondary-btn choice-btn"
                   onClick={() => busy === null && void newCode(option)}
@@ -393,6 +428,21 @@ export function LinkStep({
           </div>
           {notice}
           <p className="alt">{skip(c.link.altDesktop)}</p>
+        </main>
+      );
+      break;
+
+    case "consent":
+      body = (
+        <main className="handoff">
+          <h1 ref={heading} tabIndex={-1}>
+            {c.link.heading}
+          </h1>
+          <p className="lede small">{c.link.lede}</p>
+          <SmsConsent busy={busy !== null} onStart={(consentVersion) => void smsCode(consentVersion)} />
+          {notice}
+          {switcher ? <p className="opens">{switcher}</p> : null}
+          <p className="alt">{skip(phone ? c.link.altPhone : c.link.altDesktop)}</p>
         </main>
       );
       break;
@@ -491,6 +541,7 @@ export function LinkStep({
         ? telegramChatLinkFor(linked.lineNumber)
         : linked.channel === "whatsapp"
           ? "https://wa.me/" + linked.lineNumber.replace(/^\+/, "")
+          : linked.channel === "sms" && (platform === "ios" || platform === "android") ? "sms:" + linked.lineNumber
           : platform === "ios" || platform === "mac" ? "sms:" + linked.lineNumber : null;
       body = (
         <main className="handoff verify">
