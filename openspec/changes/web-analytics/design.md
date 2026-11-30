@@ -43,7 +43,7 @@ On `/app`, a signed-in host is identified by their host account ID, the same ID 
 `captureServerEvent` sends one event in the background and never throws: it reads the gate on every call, the client sends each event at once (`flushAt: 1`) with a 3-second timeout, and `waitUntil` from `@vercel/functions` keeps the function alive until it is sent inside a Vercel request. Outside one, as in an eve hook that runs after its request, the send runs unawaited and can be lost if the instance freezes.
 
 - `runCommand` sends the operation's name (`request.start`, `request.approve`, `booking.cancel`, ...) with the actor's kind once a command commits, not when a retry is replayed, and `command_failed` with the operation, category and reason on failure.
-- `runWorkerBatch` sends `job_processed` with the job's kind, attempt and result.
+- `runWorkerBatch` sends `job_processed` with the job's kind, attempt and result. A reply waiting for its agent turn (`TurnNotEndedError`) is retried like a failed attempt but reported with result `deferred`, so `failed` means something went wrong (#583).
 - `storeReceipt` sends `channel_message_received` with the channel (`imessage`, `whatsapp`, `telegram`) and the content and space type; the AgentMail receiver sends it with channel `email`.
 - `agent/hooks/analytics.ts` sends `agent_session_started`, `agent_turn_completed`, `agent_turn_failed` with its code, and `agent_tool_called` with the tool's name and status, each with the session's audience.
 
