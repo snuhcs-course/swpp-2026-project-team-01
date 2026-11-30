@@ -8,7 +8,7 @@ The linked messenger onboarding still sends long paragraphs, switches language u
 
 ## What Changes
 
-- Shorten the fixed calendar, hours, open-times and tutorial messages; separate the preview details and action onto readable lines.
+- Shorten the fixed calendar, hours, open-times and tutorial messages; separate the preview details, tutorial result and action onto readable lines.
 - Use `❓` for an answer or approval, `🔔` for information, and `✅` for a completed save.
 - Instruct the setup assistant to combine place, meeting-mode and travel answers across turns, avoid repeated questions, and keep the host's language.
 

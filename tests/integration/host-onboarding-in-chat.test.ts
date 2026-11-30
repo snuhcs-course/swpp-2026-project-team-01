@@ -221,7 +221,7 @@ describe("slot preview and acceptance", () => {
     expect(await readAccountRequestForTool(db, target)).toMatchObject({ sample: true, details: { windows: expect.arrayContaining([expect.any(String)]) } });
     expect(await finishSampleForTool(db, { ...target, callId: randomUUID() }, { action: "change" })).toMatchObject({
       finished: true,
-      message: "You requested changes to the sample. Tutorial complete. No calendar event or guest notification was created.",
+      message: "✅ Tutorial complete.\nYou requested changes to the sample.\nNo calendar event or guest notification was created.",
     });
     expect(await listHostRequests(db, host.hostAccountId)).toEqual([]);
     expect(await db`select id from app.bookings where request_id = ${requestId}`).toEqual([]);

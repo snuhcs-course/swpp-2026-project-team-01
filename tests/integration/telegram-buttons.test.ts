@@ -96,6 +96,7 @@ describe("decision buttons", () => {
     const { requestId } = started.result;
     await tg.runNotices(requestId);
     const [message] = (await tg.flush(userId)).filter((call) => call.method === "sendMessage");
+    expect(message?.params.text).toMatch(/^❓ /);
     expect(message?.params.text).toContain("Sample request");
     expect(message?.params.text).toContain("Ask me for more details");
     expect(message?.params.reply_markup).toMatchObject({
@@ -120,10 +121,11 @@ describe("decision buttons", () => {
       : telegramCallback({ callbackId: "cb-practice", data: `${action}:${reviewRef(requestId, 1)}`, userId });
     expect((await tg.deliver(decision)).outcome).toBe("command");
     const [reply] = sentTexts(await tg.flush(userId));
+    expect(reply).toMatch(/^✅ /);
     expect(reply).toContain(confirmation);
     expect(reply).toContain(language === "ko"
-      ? "튜토리얼이 끝났어요. 캘린더 일정이나 게스트 알림은 생성되지 않았어요."
-      : "Tutorial complete. No calendar event or guest notification was created.");
+      ? "✅ 튜토리얼이 끝났어요.\n"
+      : "✅ Tutorial complete.\n");
     expect(await tg.runRetirement(requestId)).toBe(1);
     expect((await listHostRequests(db, hostAccountId)).map((item) => item.requestId)).toEqual([real.requestId]);
     expect(await im.bindingOf(hostAccountId)).toMatchObject({ state: "active" });

@@ -13,7 +13,7 @@ export const TUTORIAL_FEEDBACK = {
     decline: "You declined the sample request.",
     change: "You requested changes to the sample.",
     end: "You ended the tutorial.",
-    complete: "Tutorial complete.",
+    complete: "✅ Tutorial complete.",
     practice: "No calendar event or guest notification was created.",
   },
   ko: {
@@ -21,7 +21,7 @@ export const TUTORIAL_FEEDBACK = {
     decline: "샘플 요청을 거절했어요.",
     change: "샘플 요청에 변경을 부탁했어요.",
     end: "튜토리얼을 종료했어요.",
-    complete: "튜토리얼이 끝났어요.",
+    complete: "✅ 튜토리얼이 끝났어요.",
     practice: "캘린더 일정이나 게스트 알림은 생성되지 않았어요.",
   },
 } as const;
