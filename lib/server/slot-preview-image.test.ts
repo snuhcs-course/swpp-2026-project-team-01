@@ -11,6 +11,7 @@ const preview: SlotPreview = {
     weekday,
   })),
   durationMinutes: 30,
+  recommended: [{ date: "2026-11-16", start: "10:30", end: "11:00", reason: "room_around" }],
   grid: { end: "22:00", start: "09:00" },
   meetingMode: "in_person",
   // Characters outside the bundled font (an emoji and Hanja) would make next/og

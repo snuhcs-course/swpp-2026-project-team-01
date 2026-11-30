@@ -15,7 +15,7 @@ Nobody on the team can see how hosts and guests move through the product: how ma
 - **Server events.** The command pipeline, the job worker, the channel receivers and the agent's hook send events with `posthog-node`: operation names and outcomes, job kinds and results, a message's channel and content type, the agent's sessions, turns and tool names. Never content.
 - **Same-origin relay.** The browser sends to `/ingest`, which `next.config.ts` rewrites to PostHog, so the Content Security Policy stays on the app's origin.
 - **Notice.** `/privacy` names PostHog instead of Google Analytics in English and Korean, with what it receives, the replay, the cookies, the region and the retention.
-- **Setup.** `.env.example` and [provider setup](../../../documentations/technical_specification/03_provider_setup.md#posthog) describe the project, the variables, the relay and the checks.
+- **Setup.** `.env.example` lists the variables; the provider setup guide will record the PostHog project, relay and verification checks before release.
 
 ## Decisions
 

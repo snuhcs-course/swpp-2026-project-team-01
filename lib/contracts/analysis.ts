@@ -30,6 +30,14 @@ export type AnalysisEvidence = {
     // minutes from that day's local midnight (an end past midnight exceeds 1440).
     readonly spans: readonly { readonly weekday: Weekday; readonly startMinute: number; readonly endMinute: number }[];
   };
+  // Past, counted meetings only. Titles are reduced to a broad type during the
+  // scan; no title or event identity is retained in this evidence.
+  readonly titlePatterns?: readonly {
+    readonly kind: "coffee_chat" | "meeting";
+    readonly sampleSize: number;
+    readonly distinctWeeks: number;
+    readonly cells: readonly { readonly weekday: Weekday; readonly startMinute: number; readonly count: number; readonly distinctWeeks: number }[];
+  }[];
   readonly meetingLoad: {
     readonly sampleSize: number;
     // Weeks with at least one counted meeting, starting Monday in the host timezone.
