@@ -1,0 +1,142 @@
+{
+  "branch": "feat/dashboard-handle",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:25eb5cfb-020e-408a-9aed-ae2c58ea885f": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-fable-5-2": {
+          "input": 8,
+          "cache_read": 732573,
+          "cache_write_5m": 0,
+          "cache_write_1h": 5321,
+          "output": 1898,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:08:50.580Z",
+      "last": "2026-11-30T04:09:13.688Z"
+    },
+    "claude:25eb5cfb-020e-408a-9aed-ae2c58ea885f/agent-a05f3b8ed04681a45": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 10,
+          "cache_read": 498946,
+          "cache_write_5m": 129480,
+          "cache_write_1h": 0,
+          "output": 55820,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:12:52.027Z",
+      "last": "2026-11-30T04:15:41.352Z"
+    },
+    "claude:25eb5cfb-020e-408a-9aed-ae2c58ea885f/agent-a0a1babd7308bbeab": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 12,
+          "cache_read": 738635,
+          "cache_write_5m": 155702,
+          "cache_write_1h": 0,
+          "output": 55568,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:12:40.769Z",
+      "last": "2026-11-30T04:17:44.331Z"
+    },
+    "claude:25eb5cfb-020e-408a-9aed-ae2c58ea885f/agent-a5cfb919467d00a78": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 28,
+          "cache_read": 1931618,
+          "cache_write_5m": 150889,
+          "cache_write_1h": 0,
+          "output": 50702,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:12:45.779Z",
+      "last": "2026-11-30T04:17:29.354Z"
+    },
+    "claude:25eb5cfb-020e-408a-9aed-ae2c58ea885f/agent-a764c4ae4493b0c3e": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 48,
+          "cache_read": 19901809,
+          "cache_write_5m": 46238,
+          "cache_write_1h": 0,
+          "output": 17756,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:06:17.802Z",
+      "last": "2026-11-30T04:12:20.867Z"
+    },
+    "claude:25eb5cfb-020e-408a-9aed-ae2c58ea885f/agent-ab13f1d0400a8b176": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 14,
+          "cache_read": 805579,
+          "cache_write_5m": 351119,
+          "cache_write_1h": 0,
+          "output": 69467,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:12:33.064Z",
+      "last": "2026-11-30T04:18:42.669Z"
+    },
+    "claude:9efc7ea8-c31b-4923-9ecf-193f899c1381": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 84,
+          "cache_read": 7486126,
+          "cache_write_5m": 0,
+          "cache_write_1h": 48078,
+          "output": 20834,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:05:59.327Z",
+      "last": "2026-11-30T04:19:21.839Z"
+    },
+    "claude:d80ce629-62bb-4011-8cf8-ba0b274eb10b": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 4,
+          "cache_read": 175391,
+          "cache_write_5m": 0,
+          "cache_write_1h": 67062,
+          "output": 664,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:19:02.922Z",
+      "last": "2026-11-30T04:19:09.984Z"
+    }
+  }
+}
