@@ -21,11 +21,9 @@ function SignInShell({ children }: { readonly children: ReactNode }) {
   return (
     <InkStage locale="en">
       <div className="ld" data-screen="sign-in">
+        <header className="ld-top ld-site-header site-header"><Brand /></header>
         <div className="ld-spread">
           <div className="ld-paper">
-            <header className="ld-top">
-              <Brand />
-            </header>
             <main className="ld-pitch">{children}</main>
           </div>
           <div className="ld-page">

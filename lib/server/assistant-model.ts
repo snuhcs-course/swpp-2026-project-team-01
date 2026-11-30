@@ -4,6 +4,7 @@ import { anthropic } from "eve/models/anthropic";
 import { openai } from "eve/models/openai";
 import { type ModelChoice, assistantModelChoice } from "./model-choice";
 import { limitModel, sessionIdHash } from "./model-limits";
+import { openrouterModel } from "./openrouter-model";
 
 // The conversation agent's model fields for agent/agent.ts, from
 // FMAT_ASSISTANT_MODEL (model-choice.ts). Every call passes the model limit
@@ -14,7 +15,8 @@ import { limitModel, sessionIdHash } from "./model-limits";
 // model as before, and production's default is unchanged. Any other provider is
 // resolved before each model call (`step.started`), where the session ID is
 // known, and gets the same key written into the call's options before the limit
-// middleware reads them; the other provider ignores options under `openai`.
+// middleware reads them; the other providers (Anthropic, OpenRouter) ignore
+// options under `openai`.
 
 // Reasoning tokens count against the 4,096-token output cap; medium effort
 // used about 120 of them on a scheduling question (measured 2026-10-19).
@@ -23,7 +25,15 @@ export const ASSISTANT_CONTEXT_WINDOW_TOKENS = 32_000;
 const OPENAI_OPTIONS = { providerOptions: { openai: { serviceTier: "default", store: false } } };
 
 export function providerModel(choice: ModelChoice): LanguageModel {
-  return choice.provider === "openai" ? openai(choice.modelId) : anthropic(choice.modelId);
+  switch (choice.provider) {
+    case "openai":
+      return openai(choice.modelId);
+    case "anthropic":
+      return anthropic(choice.modelId);
+    case "openrouter":
+      // eve applies `reasoning` only to its own helpers' models.
+      return openrouterModel(choice.modelId, ASSISTANT_REASONING);
+  }
 }
 
 // Writes the session's prompt cache key into every call, as eve does for OpenAI.

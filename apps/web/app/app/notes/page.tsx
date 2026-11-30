@@ -35,20 +35,24 @@ async function NotesPage() {
   const locale = localeOf(jar.get(LOCALE_COOKIE)?.value);
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-[960px] flex-col gap-6 px-4 py-6" lang={locale}>
-      <div className="flex items-center justify-between">
-        <Link className="wordmark-lockup" href="/app">
-          Find Me a Time
-        </Link>
-        <WorkspaceMenu />
-      </div>
-      {standing.eligible ? (
-        <section aria-labelledby="note-review-title" className="flex flex-col gap-4 rounded-3xl bg-card px-5 py-5 text-card-foreground">
-          <NoteReviewPanel headingId="note-review-title" locale={locale} />
-        </section>
-      ) : (
-        <p>This host account is suspended, so the workspace is unavailable. Contact support to restore it.</p>
-      )}
-    </main>
+    <div lang={locale}>
+      <header className="site-header flex items-center px-4 sm:px-6">
+        <div className="mx-auto flex w-full max-w-[960px] items-center justify-between">
+          <Link className="wordmark-lockup" href="/app">
+            Find Me a Time
+          </Link>
+          <WorkspaceMenu />
+        </div>
+      </header>
+      <main className="mx-auto flex min-h-[calc(100dvh-76px)] w-full max-w-[960px] flex-col gap-6 px-4 py-6">
+        {standing.eligible ? (
+          <section aria-labelledby="note-review-title" className="flex flex-col gap-4 rounded-3xl bg-card px-5 py-5 text-card-foreground">
+            <NoteReviewPanel headingId="note-review-title" locale={locale} />
+          </section>
+        ) : (
+          <p>This host account is suspended, so the workspace is unavailable. Contact support to restore it.</p>
+        )}
+      </main>
+    </div>
   );
 }

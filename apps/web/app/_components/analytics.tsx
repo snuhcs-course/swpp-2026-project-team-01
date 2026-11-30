@@ -1,6 +1,6 @@
 "use client";
 
-import type { PostHog } from "posthog-js";
+import type { PostHog, PostHogConfig } from "posthog-js";
 import { useEffect } from "react";
 import { ANALYTICS_INGEST_PATH, type AnalyticsConfig, analyticsHosts, redactAnalyticsValue } from "@/lib/analytics";
 
@@ -35,51 +35,53 @@ export function Analytics({ config }: { readonly config: AnalyticsConfig }) {
 
     void import("posthog-js").then(({ default: posthog }) => {
       if (cancelled || client) return;
-      const origin = window.location.origin;
-
-      posthog.init(config.key, {
-        api_host: ANALYTICS_INGEST_PATH,
-        ui_host: analyticsHosts(config.region).ui,
-        defaults: "2026-08-30",
-        autocapture: true,
-        capture_pageview: "history_change",
-        capture_pageleave: true,
-        capture_dead_clicks: true,
-        capture_exceptions: true,
-        capture_performance: { network_timing: true, web_vitals: true },
-        enable_heatmaps: true,
-        rageclick: true,
-        // Clicked elements are described by tag and position only: their text and
-        // attributes can hold a guest's name or a request's details.
-        mask_all_text: true,
-        mask_all_element_attributes: true,
-        // Feature flags are unused; their request would skip before_send.
-        advanced_disable_flags: true,
-        person_profiles: "identified_only",
-        disable_surveys: true,
-        session_recording: {
-          blockSelector: "img, video, canvas",
-          // Uncompressed, so before_send can redact the addresses in snapshots.
-          compress_events: false,
-          maskAllInputs: true,
-          maskAttributeFn: (name, value) => (DESCRIPTIVE_ATTRIBUTE.test(name) ? "*".repeat(Math.min(value.length, 8)) : value),
-          maskTextSelector: "*",
-          maskCapturedNetworkRequestFn: (request) => ({ ...request, name: redactAnalyticsValue(request.name, origin, "url") as string }),
-          recordBody: false,
-          recordHeaders: false,
-        },
-        before_send: (event) => (event ? (redactAnalyticsValue(event, origin) as typeof event) : event),
-      });
+      posthog.init(config.key, posthogOptions(config, window.location.origin));
       client = posthog;
       if (pendingIdentity) identify(posthog, pendingIdentity);
     });
 
-    return () => {
-      cancelled = true;
-    };
   }, [config]);
 
   return null;
+}
+
+// The SDK's options, apart so a test can hold them to the design.
+export function posthogOptions(config: AnalyticsConfig, origin: string): Partial<PostHogConfig> {
+  return {
+    api_host: ANALYTICS_INGEST_PATH,
+    ui_host: analyticsHosts(config.region).ui,
+    defaults: "2026-08-30",
+    autocapture: true,
+    capture_pageview: "history_change",
+    capture_pageleave: true,
+    capture_dead_clicks: true,
+    capture_exceptions: true,
+    capture_performance: { network_timing: true, web_vitals: true },
+    enable_heatmaps: true,
+    rageclick: true,
+    // Clicked elements are described by tag and position only: their text and
+    // attributes can hold a guest's name or a request's details.
+    mask_all_text: true,
+    mask_all_element_attributes: true,
+    // Feature flags are unused; their request would skip before_send. Only the
+    // flags are off: advanced_disable_flags would also stop the project's
+    // remote configuration, which is what starts session replay (#522).
+    advanced_disable_feature_flags: true,
+    person_profiles: "identified_only",
+    disable_surveys: true,
+    session_recording: {
+      blockSelector: "img, video, canvas",
+      // Uncompressed, so before_send can redact the addresses in snapshots.
+      compress_events: false,
+      maskAllInputs: true,
+      maskAttributeFn: (name, value) => (DESCRIPTIVE_ATTRIBUTE.test(name) ? "*".repeat(Math.min(value.length, 8)) : value),
+      maskTextSelector: "*",
+      maskCapturedNetworkRequestFn: (request) => ({ ...request, name: redactAnalyticsValue(request.name, origin, "url") as string }),
+      recordBody: false,
+      recordHeaders: false,
+    },
+    before_send: (event) => (event ? (redactAnalyticsValue(event, origin) as typeof event) : event),
+  };
 }
 
 function identify(posthog: PostHog, identity: HostIdentity) {

@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Brand } from "./chrome";
 import { COPY, type Locale } from "./copy";
 import { ScatterCards } from "./landing-float-tidy";
 import { LiveThread } from "./landing-parts";
@@ -41,15 +40,6 @@ export function FloatHero({ locale, start }: { readonly locale: Locale; readonly
     <>
       <div className="lg-hero">
         <div className="lg-stage">
-          <header className="ld-top lg-top">
-            <Brand />
-            <div className="ld-actions">
-              <a className="ld-signin" href="/auth/sign-in">
-                {t.signIn}
-              </a>
-            </div>
-          </header>
-
           <GridWash locale={locale} />
           <ScatterCards>
             <DayGrid locale={locale} />

@@ -73,6 +73,8 @@ Calm editorial paper with confident ink-blue and ink-night surfaces. The convers
 
 The blue Thyme cat (`apps/web/public/thyme/blue-128.png`) sits next to the live wordmark "Find Me a Time" in `primary` ink blue, Plus Jakarta Sans at weight 700 and 28px (24px on phones), with -0.045em tracking. The cat's box is 36px (32px on phones), giving its face room to read beside the text. `.wordmark-lockup` in `globals.css` draws the same lockup for Tailwind screens from one text node, so a heading or link keeps "Find Me a Time" as its accessible name. The ink screens use the same asset and face. The landing footer uses the same face, colour and tracking at a responsive size that fits the available content width.
 
+The browser favicon, shortcut icon, and Apple touch icon use the same blue cat PNG. The previous Eve glyph icons are no longer part of the site chrome.
+
 Thyme's profile picture is a hand-drawn cat (2026-11-26 meeting): the same character beside Thyme's replies in the web conversations, on the landing's example conversation, in the email signature and as the messenger profile photos. `THYME_AVATAR` in `lib/contracts/thyme-avatar.ts` picks it (blue now, pink also drawn); the files are in `apps/web/public/thyme/`. Show the cat on its own at 40–44px, with no circle, backdrop or crop behind it (the messengers crop their profile photos round themselves). It is decorative where the name "Thyme" sits beside it.
 
 Two more drawings of the same cat close some of Thyme's messages on the guest's web conversation, like the mark at the end of a magazine piece ([`thyme-mood-cats`](openspec/changes/thyme-mood-cats/proposal.md)): the happy cat after a recorded decision, the sorry cat after Thyme's own mistake. Each sits as a 48px sticker on the bubble's bottom-right corner, tilted 8°, with a faint 1px drop shadow, at most one per message. Never draw them smaller than 36px: below that the two faces read the same. They are decorative. In a guest's Telegram chat the same cat follows Thyme's reply as a Telegram sticker, a 512px WEBP on a transparent background.
@@ -116,6 +118,8 @@ The person's own message uses `panel-me` everywhere, on the ink-blue page and on
 **Exceptions:** the Google sign-in button follows Google's dark button specification (fill `#131314`, stroke `#8E918F`, label `#E3E3E3`, coloured G), shaped as a pill like every other button. The link step shows Messages' and WhatsApp's own colours where it depicts them: the green glyphs and the blue (or WhatsApp green) bubble of the message preview.
 
 ## Paper and surfaces
+
+The site header stays visible while the page scrolls. It uses the opaque white `surface` and a one-pixel `hairline` bottom border so the brand and navigation separate from the cool paper. Viewport-height workspaces keep the header outside their internal scroll pane. On the host Dashboard and Requests screens, the other destination, Settings, and Sign out are visible as icon controls with labels on hover and keyboard focus. The Settings modal places the booking URL at the top, drawn from the host's saved setup state and copied when clicked. Its remaining controls are grouped as Availability, Preferences, and Connected apps; on desktop the menu appears in a left rail, and on phones in a compact row. The dashboard calendar's sticky controls sit below the site header.
 
 The paper is flat. There is no grain or texture layer, and nothing at rest casts a shadow. Surfaces separate by tone:
 

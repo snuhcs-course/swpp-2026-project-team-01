@@ -163,8 +163,8 @@ describe("chat setup guidance", () => {
   });
 
   it("says plainly that setup is done, with the booking link", () => {
-    expect(CHANNEL_REPLIES.en.setupDone("https://findmeatime.com/ada")).toBe("✅ Setup is done.\nBooking link: https://findmeatime.com/ada");
-    expect(CHANNEL_REPLIES.ko.setupDone("https://findmeatime.com/ada")).toBe("✅ 설정이 끝났어요.\n예약 링크: https://findmeatime.com/ada");
+    expect(CHANNEL_REPLIES.en.setupDone("https://findmeatime.com/ada")).toBe("✅ Setup is done.\n\nBooking link: https://findmeatime.com/ada\nShare this link with people you want to meet.");
+    expect(CHANNEL_REPLIES.ko.setupDone("https://findmeatime.com/ada")).toBe("✅ 설정이 끝났어요.\n\n예약 링크: https://findmeatime.com/ada\n이 링크를 미팅할 사람에게 공유하면 예약을 받을 수 있어요.");
   });
 
   it("makes the open-times choice and note review easy to scan", () => {

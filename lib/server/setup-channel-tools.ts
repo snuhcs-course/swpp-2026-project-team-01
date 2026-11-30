@@ -190,8 +190,8 @@ export async function confirmSettingsForTool(deps: SetupDependencies, call: Setu
       links: outcome.result.links,
       // The first save ends setup (issue #368); a later one only saves changes.
       message: outcome.result.tutorialOffered
-        ? "Saved, and setup is done. Say plainly in one line that setup is done, then share the booking link."
-        : "Saved. Share the booking link.",
+        ? "Saved, and setup is done. Send reply.text verbatim; it includes the booking link and optional tutorial question."
+        : "Saved. Send reply.text verbatim; it includes the booking link.",
       saved: true as const,
       tutorialOffer: outcome.result.tutorialOffered ? TUTORIAL_TEXT[language].offer : null,
     };
