@@ -17,6 +17,8 @@ import {
 import { anonymousAnalyticsId, setAnalyticsSinkForTests } from "../../lib/server/product-analytics";
 import { createGoogleCallbackHandler, createGoogleStartHandler } from "../../lib/server/requester-google";
 import { createRequestExpiryHandler } from "../../lib/server/request-lifecycle";
+import { addressHash, createLinkResendHandler, createLinkResendRouteHandler, LINK_RESEND_JOB } from "../../lib/server/link-resend";
+import { readRequesterView } from "../../lib/server/requester-routes";
 import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
 import { sourceHash } from "../../lib/server/signup-limits";
 import type { FakeConsent, FakeEvent, FakeGoogle } from "./support/fake-google";
@@ -671,6 +673,20 @@ describe("a room meeting with no host (design 12)", () => {
     // It still changes the times it painted, with no calendar read.
     await settle(joined.requestId);
     expect((await send(joined.bookingId, null, [{ end: at(1, "21:00"), start: at(1, "20:00") }])).status).toBe(200);
+    // A lost link is not emailed again: the way back is Google on the room's link.
+    const retryKey = randomUUID();
+    const asked = await createLinkResendRouteHandler(() => ({ appOrigin: ORIGIN, db, tokenKey: () => testTokenKey }))(
+      new Request(`${ORIGIN}/api/booking-links/resend`, { body: JSON.stringify({ email: joined.email, retryKey }), headers: { "content-type": "application/json", origin: ORIGIN }, method: "POST" }),
+    );
+    expect(asked.status).toBeLessThan(300);
+    const [attempt] = await db<{ id: string }[]>`
+      select id from app.link_resend_attempts where address_hash = ${addressHash(testTokenKey, joined.email)} and retry_key = ${retryKey}
+    `;
+    const resendJob = await jobFor(db, LINK_RESEND_JOB, `attempt:${attempt!.id}`);
+    expect(await runJob(db, resendJob!.id, createLinkResendHandler(() => ({ origin: ORIGIN, tokenKey: testTokenKey, tokenKeys: [testTokenKey] })))).toBe("completed");
+    expect(await db`select 1 from app.email_deliveries where request_id = ${joined.requestId} and kind = 'link_resend'`).toHaveLength(0);
+    // Its own pages speak of the group, never of a host.
+    expect((await readRequesterView(db, joined.requestId))!.host.displayName).toBe("your KakaoTalk group");
     // A requester command that needs a host refuses a participation with none (lockOpenRequest).
     expect((await command(joined.bookingId, "request.withdraw", {})).status).not.toBe(200);
     expect(await db`select state from app.requests where id = ${joined.requestId}`).toEqual([{ state: "gathering" }]);

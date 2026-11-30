@@ -246,6 +246,7 @@ export async function readRequesterView(
       details: Partial<RequestDetails>;
       display_name: string | null;
       expires_at: Date;
+      hostless: boolean;
       handed_over: boolean;
       handle: string | null;
       has_intake: boolean;
@@ -262,6 +263,7 @@ export async function readRequesterView(
            jsonb_build_object('durationMinutes', s.settings -> 'durationMinutes', 'meetingMode', s.settings -> 'meetingMode',
                               'location', s.settings -> 'location') as meeting,
            exists (select 1 from app.intakes i where i.request_id = r.id) as has_intake,
+           r.host_account_id is null as hostless,
            (r.calendar_settled_at is not null or (r.group_meeting_id is null and r.details ->> 'purpose' is not null)
             or exists (select 1 from app.discussions d join app.conversation_inputs ci on ci.discussion_id = d.id
                        where d.principal_type = 'requester_request' and d.principal_id = r.id and d.audience = 'requester')) as handed_over
@@ -273,7 +275,9 @@ export async function readRequesterView(
 
   if (!row) return null;
 
-  const host = { displayName: row.display_name ?? "Your host", handle: row.handle };
+  // A participation in a meeting with no host has no host to name
+  // (group-chat-scheduling design 12): its pages speak of the group.
+  const host = { displayName: row.hostless ? "your KakaoTalk group" : (row.display_name ?? "Your host"), handle: row.handle };
 
   // An actionable request past its expiry reads as expired even before the
   // sweep closes it, as every command treats it.

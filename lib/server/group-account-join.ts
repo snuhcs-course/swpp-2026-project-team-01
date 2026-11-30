@@ -265,7 +265,12 @@ export async function joinGroupForTool(deps: GroupToolDependencies, call: SetupT
     return { joined: false, problem: "This is the host's own group meeting link. Say so: they send it to the people they want to meet, and they hear back once everyone is done." };
   }
   const joined = await joinedRequest(deps.db, group.id, me);
-  if (joined?.done) return { joined: false, problem: "The host already answered this group meeting, and answers cannot change now. The invitation comes from Google by email once its host picks a time." };
+  // A meeting with no host sends no invitation (group-chat-scheduling design 12).
+  const afterChoice =
+    group.host_account_id === null
+      ? "the chosen time is posted in its KakaoTalk group with a calendar file, and no invitation is sent"
+      : "the invitation comes from Google by email once its host picks a time";
+  if (joined?.done) return { joined: false, problem: `The host already answered this group meeting, and answers cannot change now. Say so; ${afterChoice}.` };
   if (group.state !== "collecting" || (await seatedCount(deps.db, group.id)) >= group.participant_limit) {
     return { joined: false, problem: "This group meeting is full or closed, so nothing was sent. Say so." };
   }
@@ -281,7 +286,7 @@ export async function joinGroupForTool(deps: GroupToolDependencies, call: SetupT
   }
   const settings = account.settings;
   if ((await participationsOf(deps.db, group.id, { email: account.email, me })).some((row) => row.done)) {
-    return { joined: false, problem: "Their email address already answered this group meeting on the web, and answers cannot change now. Say so; the invitation comes from Google by email once its host picks a time." };
+    return { joined: false, problem: `Their email address already answered this group meeting on the web, and answers cannot change now. Say so; ${afterChoice}.` };
   }
   const [hostRow] = group.host_account_id
     ? await deps.db<{ name: string | null }[]>`
