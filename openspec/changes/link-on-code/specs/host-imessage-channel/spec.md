@@ -18,3 +18,21 @@ A host's link code on iMessage, WhatsApp or Telegram SHALL bind its sender as so
 #### Scenario: Start before sign-in
 - **WHEN** a visitor sends the code from the iMessage start and then signs in with Google in the same browser
 - **THEN** the sender is bound to that host without any further step
+
+## MODIFIED Requirements
+
+### Requirement: iMessage record retention
+Receipt text SHALL be cleared when its receipt is processed and receipts deleted 30 days after receipt. Outbound text SHALL be cleared when its message reaches a final state. Link attempts and ended bindings SHALL be deleted 30 days after they end. While the operator's public key is configured, the text of a direct text message from a sender with no active, usable binding and no guest binding, on any channel the receipt job handles, SHALL be kept apart from the receipt, sealed to that key and without the sender, conversation or host, and deleted 7 days after it arrived; a group conversation's text, a linked host's or a guest's SHALL NOT be kept this way, and no key the service holds SHALL open it.
+
+#### Scenario: Cleanup
+- **WHEN** the cleanup runs
+- **THEN** receipts, outbound rows, link attempts and ended bindings past their period are deleted and active bindings remain
+
+#### Scenario: Unlinked sender's text
+- **WHEN** a sender whose messenger is not linked writes in a direct conversation while the operator's public key is configured
+- **THEN** the receipt's own text is still cleared when it is processed, and one sealed copy of the text is kept for 7 days that only the operator's private key opens
+
+#### Scenario: No operator key
+- **WHEN** the operator's public key is unset or malformed
+- **THEN** no text is kept and the message is answered as before
+

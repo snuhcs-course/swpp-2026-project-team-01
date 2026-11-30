@@ -18,6 +18,7 @@ import {
 import { DIAGNOSTICS_USAGE, runDiagnosticsAdmin } from "./diagnostics-admin";
 import { RECOVERY_USAGE, runRecoveryAdmin } from "./recovery-operations";
 import { DELETION_USAGE, runDeletionAdmin } from "./data-deletion";
+import { runUnlinkedTextsAdmin, runUnlinkedTextsKeygen, UNLINKED_TEXTS_USAGE } from "./unlinked-texts-admin";
 
 export { type AdminDependencies, AdminUsageError, environmentName, sqlLiteral } from "./operator-shared";
 
@@ -38,6 +39,7 @@ Usage:
   npm run admin -- email-receiver register --inbox <inbox-id> --webhook <webhook-id> --operator <name> (--local | --project <ref>) [--yes]
   npm run admin -- email-receiver disable --receiver <id> --operator <name> (--local | --project <ref>) [--yes]
 ${DIAGNOSTICS_USAGE}
+${UNLINKED_TEXTS_USAGE}
 ${RECOVERY_USAGE}
 ${DELETION_USAGE}
 
@@ -51,7 +53,12 @@ the inbox's earlier receiver. Point the AgentMail webhook at
 {origin}/agentmail/webhooks/{receiver id}. The secret itself is never printed.
 
 diagnostics prints the redacted snapshot, the hourly rejection counts and the
-daily or weekly channel usage counts, and changes nothing. recover job gives an exhausted job more attempts; recover
+daily or weekly channel usage counts, and changes nothing. diagnostics
+unlinked-texts prints the kept texts of messages from senders whose messenger
+is not linked, opened on this machine with the operator's private key from
+--key-file or LINK_TEXT_PRIVATE_KEY, and changes nothing. unlinked-texts keygen
+writes a new private key to a file only you can read, refusing to overwrite
+one, and prints the LINK_TEXT_PUBLIC_KEY value for the deployment. recover job gives an exhausted job more attempts; recover
 booking starts the reconciliation of a booking whose write is uncertain. Neither
 resends an uncertain message, and each is audited. delete-host and
 delete-request erase a host's or a request's data on request; a deleted host
@@ -342,7 +349,9 @@ export async function runAdmin(argv: readonly string[], deps: AdminDependencies)
   }
 
   if (argv[0] === "email-receiver") return runReceiverAdmin(argv, deps);
+  if (argv[0] === "diagnostics" && argv[1] === "unlinked-texts") return runUnlinkedTextsAdmin(argv, deps, ADMIN_USAGE);
   if (argv[0] === "diagnostics") return runDiagnosticsAdmin(argv, deps, ADMIN_USAGE);
+  if (argv[0] === "unlinked-texts") return runUnlinkedTextsKeygen(argv, deps, ADMIN_USAGE);
   if (argv[0] === "recover") return runRecoveryAdmin(argv, deps, ADMIN_USAGE);
   if (argv[0] === "delete-host" || argv[0] === "delete-request") return runDeletionAdmin(argv, deps, ADMIN_USAGE);
 

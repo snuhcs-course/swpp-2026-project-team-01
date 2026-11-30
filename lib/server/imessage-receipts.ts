@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { listSentRequests } from "./host-sent-requests";
 import { getChatMessageLengthError } from "../contracts/chat-message";
 import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, SMS_PREFIX, type StoredChannel, TELEGRAM_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
@@ -14,6 +15,7 @@ import {
 import { database, type Database, type Transaction } from "./database";
 import { findLinkCode, hashLinkCode } from "./email-links";
 import { linkCodeShape } from "./link-code";
+import { linkTextPublicKeyFromEnvironment, sealLinkText } from "./link-text-seal";
 import { readDefaultRoleCalendars } from "./calendar-roles";
 import { acceptGuestMessage, DraftMessageLimitError } from "./guest-conversations";
 import { HostIneligibleError } from "./host-eligibility";
@@ -75,6 +77,9 @@ import { handleSmsKeyword, smsKeyword } from "./sms-keywords";
 // the binding as stop does, with no reply; a "/" command is text. Telegram has
 // no read mark: a forwarded message shows typing until its reply is queued, and
 // a message that only says thanks gets 👍.
+// An unlinked sender's direct text, answered or not, and a refused code from one
+// are also kept for 7 days sealed to the operator's public key, apart from the
+// receipt (keepUnlinkedSenderText; link-on-code design 7).
 // The outcome is recorded with the sealed values cleared in the same write. An
 // admission limit fails the attempt, so the receipt waits and retries no earlier
 // than the job's backoff, and the ordering check keeps later messages behind it.
@@ -784,7 +789,7 @@ export async function telegramLinking(tx: Transaction, deps: ImessageReceiptDepe
   const code = findLinkCode(text);
 
   if (code) {
-    return receiveLinkCode(tx, await arrivalOptions(tx, deps, code, receipt), {
+    const outcome = await receiveLinkCode(tx, await arrivalOptions(tx, deps, code, receipt), {
       channel: "telegram",
       code,
       receiptId: receipt.id,
@@ -794,6 +799,8 @@ export async function telegramLinking(tx: Transaction, deps: ImessageReceiptDepe
       spaceId: receipt.spaceId,
       spaceType: receipt.spaceType,
     });
+    if (outcome === "link_refused") await keepRefusedCodeText(tx, deps, receipt);
+    return outcome;
   }
 
   if (!START_COMMAND.test(text)) return null;
@@ -801,7 +808,11 @@ export async function telegramLinking(tx: Transaction, deps: ImessageReceiptDepe
   if (binding?.channel === "telegram") return null;
   // The bot's Start button pressed again by a linked guest.
   if ((await activeGuestBindings(tx, receipt.senderHash)).length > 0) return "ignored";
-  if (await refusalSentRecently(tx, receipt.senderHash, "telegram")) return "ignored";
+  if (await refusalSentRecently(tx, receipt.senderHash, "telegram")) {
+    await keepUnlinkedSenderText(tx, deps, receipt, "ignored");
+    return "ignored";
+  }
+  await keepUnlinkedSenderText(tx, deps, receipt, "unlinked_reply");
   await recordOutbound(tx, {
     channel: "telegram",
     dedupeKey: `receipt:${receipt.id}`,
@@ -844,6 +855,7 @@ export async function processReceipt(
       spaceId: receipt.spaceId,
       spaceType: receipt.spaceType,
     });
+    if (outcome === "link_refused") await keepRefusedCodeText(tx, deps, receipt);
     // A code that bound this chat makes its user the host's linked identity.
     if (outcome === "link_received" && receipt.channel === "kakaotalk" && receipt.spaceType === "dm" && receipt.kakaotalk?.userHash) {
       const binding = await activeBindingOfSender(tx, receipt.senderHash);
@@ -967,7 +979,14 @@ export async function processReceipt(
       await answerCallback(tx, deps.tokenKey, receipt, recipient, CALLBACK_TEXTS.notLinked);
       return "unlinked_reply";
     }
-    if (await refusalSentRecently(tx, receipt.senderHash, receipt.channel)) return "ignored";
+    const shape = receipt.text ? linkCodeShape(receipt.text) : "none";
+    const tried = shape === "unparsed" || shape === "prefix_only";
+    // A repeat within the day is not answered, but its text is kept too (design 7).
+    if (await refusalSentRecently(tx, receipt.senderHash, receipt.channel)) {
+      await keepUnlinkedSenderText(tx, deps, receipt, "ignored");
+      return "ignored";
+    }
+    await keepUnlinkedSenderText(tx, deps, receipt, "unlinked_reply");
     await recordOutbound(tx, {
       channel: receipt.channel,
       dedupeKey: `receipt:${receipt.id}`,
@@ -976,7 +995,7 @@ export async function processReceipt(
       recipientHash: receipt.senderHash,
       // A message that tried to link but whose code did not read is told so,
       // rather than that the sender is not linked (#587).
-      text: channelReplies(senderLanguage(receipt))[triedToLink(receipt.text) ? "codeMistyped" : "unlinked"][receipt.channel],
+      text: channelReplies(senderLanguage(receipt))[tried ? "codeMistyped" : "unlinked"][receipt.channel],
       tokenKey: deps.tokenKey,
     });
     return "unlinked_reply";
@@ -1241,10 +1260,44 @@ export function createImessageReceiptHandler(load: () => ImessageReceiptDependen
   return handler;
 }
 
-// Whether a text tried to link: it carries the linking sentence or an FMAT that
-// did not read as a code (#587).
-function triedToLink(text: string | null) {
-  if (!text) return false;
-  const shape = linkCodeShape(text);
-  return shape === "unparsed" || shape === "prefix_only";
+// The longest text kept for the operator.
+const KEPT_TEXT_CHARACTERS = 2000;
+
+// Keeps the text of a direct message from a sender whose messenger is not
+// linked (#587; link-on-code design 7), sealed to the operator's public key, so
+// the operator can see what arrived and fix linking problems. Only a text or
+// command with text is kept, never a group conversation's, and never one from a
+// sender bound as a guest. Nothing is kept while LINK_TEXT_PUBLIC_KEY is unset,
+// and a malformed key keeps nothing and logs only the error's class, never the
+// text, so the receipt is still answered.
+async function keepUnlinkedSenderText(
+  tx: Transaction,
+  deps: ImessageReceiptDependencies,
+  receipt: OpenedReceipt,
+  outcome: "unlinked_reply" | "ignored" | "link_refused",
+) {
+  const text = receipt.text;
+  if (receipt.spaceType !== "dm" || (receipt.contentType !== "text" && receipt.contentType !== "command") || !text?.trim()) return;
+  let publicKey;
+  try {
+    publicKey = linkTextPublicKeyFromEnvironment(deps.env ?? process.env);
+  } catch (error) {
+    console.error("unlinked sender text not kept", { error: error instanceof Error ? error.name : typeof error });
+    return;
+  }
+  if (!publicKey || (await activeGuestBindings(tx, receipt.senderHash)).length > 0) return;
+  const id = randomUUID();
+  const kept = Array.from(text).slice(0, KEPT_TEXT_CHARACTERS).join("");
+  await tx`
+    insert into app.unlinked_sender_texts (id, channel, link_code_shape, outcome, text_ciphertext, key_id)
+    values (${id}, ${receipt.channel}, ${linkCodeShape(text)}, ${outcome},
+            ${sealLinkText(publicKey, kept, `unlinked_sender_text:${id}`)}, ${publicKey.id})
+  `;
+}
+
+// A refused code is kept only from a sender with no active binding: a linked
+// host's message is already theirs to read.
+async function keepRefusedCodeText(tx: Transaction, deps: ImessageReceiptDependencies, receipt: OpenedReceipt) {
+  if (await activeBindingOfSender(tx, receipt.senderHash)) return;
+  await keepUnlinkedSenderText(tx, deps, receipt, "link_refused");
 }

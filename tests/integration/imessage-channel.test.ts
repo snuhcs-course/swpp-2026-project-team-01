@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { imessageHash } from "../../lib/server/photon-receiver";
 import { testDatabase } from "./support/database";
 import { type FakePhoton, startFakePhoton } from "./support/fake-photon";
@@ -9,6 +9,9 @@ import { receivePhotonWebhook } from "../../lib/server/photon-receiver";
 import { TEST_WEBHOOK_ID, TEST_WEBHOOK_SECRET } from "./support/photon";
 import { sealToken } from "../../lib/server/token-encryption";
 import { createImessageReceiptHandler } from "../../lib/server/imessage-receipts";
+import { generateLinkTextKeyPair, openLinkText, parseLinkTextPrivateKey } from "../../lib/server/link-text-seal";
+import { runAdmin } from "../../lib/server/operator";
+import { LOCAL_DATABASE_URL } from "./support/database";
 
 // What an inbound message may do before commands and forwarding
 // (host-imessage-channel task 4.1): group conversations and reactions get
@@ -21,6 +24,10 @@ import { createImessageReceiptHandler } from "../../lib/server/imessage-receipts
 const db = testDatabase();
 let photon: FakePhoton;
 const im = imessageHarness(db, () => photon);
+// The operator key pair of this file's kept unlinked senders' texts (link-on-code design 7).
+const operatorKeys = generateLinkTextKeyPair();
+const operatorKey = parseLinkTextPrivateKey(operatorKeys.privateKey);
+const kept = imessageHarness(db, () => photon, { receipt: () => ({ env: { LINK_TEXT_PUBLIC_KEY: operatorKeys.publicKey } }) });
 
 beforeAll(async () => {
   photon = await startFakePhoton();
@@ -34,6 +41,25 @@ afterAll(async () => {
 async function linkedHost() {
   const { hostAccountId } = await hostWithUser(db);
   return im.link(hostAccountId);
+}
+
+// The IDs of every kept text so far, to tell later ones apart.
+async function keptIds() {
+  return new Set((await db<{ id: string }[]>`select id from app.unlinked_sender_texts`).map((row) => row.id));
+}
+
+// The texts kept under this file's operator key since the snapshot, opened.
+async function keptTexts(before: Set<string>) {
+  const rows = await db<{ id: string; channel: string; link_code_shape: string; outcome: string; text_ciphertext: string }[]>`
+    select id, channel, link_code_shape, outcome, text_ciphertext from app.unlinked_sender_texts
+    where key_id = ${operatorKey.id} order by received_at, id
+  `;
+  return rows.filter((row) => !before.has(row.id)).map((row) => ({
+    channel: row.channel,
+    outcome: row.outcome,
+    shape: row.link_code_shape,
+    text: openLinkText(operatorKey, row.text_ciphertext, `unlinked_sender_text:${row.id}`),
+  }));
 }
 
 async function sentTo(sender: string) {
@@ -145,5 +171,78 @@ describe("the receipt job before the channel", () => {
     `;
     expect(row!.space_ciphertext).not.toBeNull();
     expect(row!.last_inbound_at).not.toBeNull();
+  });
+});
+
+describe("unlinked senders' kept texts (#587; link-on-code design 7)", () => {
+  it("keeps an unlinked sender's every text, the throttled repeat too, sealed to the operator's key", async () => {
+    const before = await keptIds();
+    const sender = newSender();
+    expect((await kept.deliver({ sender, text: "Link my Find Me a Time account: FMAT-12" })).outcome).toBe("unlinked_reply");
+    expect((await kept.deliver({ sender, text: "Hello?" })).outcome).toBe("ignored");
+    expect(await keptTexts(before)).toEqual([
+      { channel: "imessage", outcome: "unlinked_reply", shape: "unparsed", text: "Link my Find Me a Time account: FMAT-12" },
+      { channel: "imessage", outcome: "ignored", shape: "none", text: "Hello?" },
+    ]);
+    // The token key does not hold the row's text, and no log or conversation input does.
+    const [row] = await db<{ text_ciphertext: string }[]>`select text_ciphertext from app.unlinked_sender_texts where key_id = ${operatorKey.id} order by received_at desc limit 1`;
+    expect(row!.text_ciphertext).not.toContain("Hello");
+  });
+
+  it("keeps a refused code from an unlinked sender", async () => {
+    const before = await keptIds();
+    const text = "Link my Find Me a Time account: FMAT-ABCDEFGH23";
+    expect((await kept.deliver({ sender: newSender(), text })).outcome).toBe("link_refused");
+    expect(await keptTexts(before)).toEqual([{ channel: "imessage", outcome: "link_refused", shape: "code", text }]);
+  });
+
+  it("keeps nothing from a linked host, a group conversation or without the operator's key", async () => {
+    const before = await keptIds();
+    const { hostAccountId } = await hostWithUser(db);
+    const { sender } = await im.link(hostAccountId);
+    await kept.deliver({ sender, text: "Link my Find Me a Time account: what is on my calendar?" });
+    expect((await kept.deliver({ sender: newSender(), spaceType: "group", text: "Link my Find Me a Time account:" })).outcome).toBe("ignored");
+    expect((await im.deliver({ sender: newSender(), text: "Link my Find Me a Time account:" })).outcome).toBe("unlinked_reply");
+    expect(await keptTexts(before)).toEqual([]);
+    expect((await keptIds()).size).toBe(before.size);
+  });
+
+  it("answers the receipt and keeps nothing when the operator's key is malformed", async () => {
+    const before = await keptIds();
+    const malformed = imessageHarness(db, () => photon, { receipt: () => ({ env: { LINK_TEXT_PUBLIC_KEY: "not-a-key" } }) });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await malformed.deliver({ sender: newSender(), text: "Link my Find Me a Time account: FMAT-99" })).outcome).toBe("unlinked_reply");
+      expect(JSON.stringify(errors.mock.calls)).toContain("LinkTextKeyError");
+      expect(JSON.stringify(errors.mock.calls)).not.toContain("FMAT");
+    } finally {
+      errors.mockRestore();
+    }
+    expect((await keptIds()).size).toBe(before.size);
+  });
+
+  it("is printed, opened on the operator's machine, by diagnostics unlinked-texts", async () => {
+    const marker = `unlinked ${crypto.randomUUID()}`;
+    await kept.deliver({ sender: newSender(), text: `${marker}\u200B` });
+    const stdout: string[] = [];
+    const code = await runAdmin(["diagnostics", "unlinked-texts", "--shape", "none", "--operator", "dana", "--local"], {
+      env: { DATABASE_URL: process.env.TEST_DATABASE_URL ?? LOCAL_DATABASE_URL, LINK_TEXT_PRIVATE_KEY: operatorKeys.privateKey },
+      interactive: false,
+      prompt: async () => "",
+      stderr: (line) => stdout.push(line),
+      stdout: (line) => stdout.push(line),
+    });
+    expect(code).toBe(0);
+    expect(stdout).toContain(`Key: ${operatorKey.id}`);
+    expect(stdout.some((line) => /^\S+Z {2}imessage {2}none {2}unlinked_reply {2}"/.test(line) && line.endsWith(`${marker}\\u{200B}"`))).toBe(true);
+  });
+
+  it("is deleted by the cleanup once it expires", async () => {
+    const sender = newSender();
+    await kept.deliver({ sender, text: `expiring ${crypto.randomUUID()}` });
+    const [row] = await db<{ id: string }[]>`select id from app.unlinked_sender_texts where key_id = ${operatorKey.id} order by received_at desc limit 1`;
+    await db`update app.unlinked_sender_texts set expires_at = now() - interval '1 second' where id = ${row!.id}`;
+    await db`select app.cleanup_imessage_records(500)`;
+    expect(await db`select 1 from app.unlinked_sender_texts where id = ${row!.id}`).toHaveLength(0);
   });
 });
