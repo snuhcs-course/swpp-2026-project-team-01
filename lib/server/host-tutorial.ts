@@ -15,7 +15,7 @@ export { TUTORIAL_TEXT };
 export function tutorialCompletionText(language: ChannelLanguage, result: unknown) {
   const feedback = TUTORIAL_FEEDBACK[language];
   const parsed = tutorialFinishResult.safeParse(result);
-  return `${parsed.data?.action ? feedback[parsed.data.action] + " " : ""}${feedback.complete} ${feedback.practice}`;
+  return [feedback.complete, parsed.data?.action ? feedback[parsed.data.action] : null, feedback.practice].filter(Boolean).join("\n");
 }
 
 // A completed sample remains a completed action even when it disappears from

@@ -342,7 +342,11 @@ A whole message `/kickout` from any member of any group SHALL make the account p
 - **THEN** the account stays in the room
 
 ### Requirement: Confirming the room before posting or leaving
-Before the Mac relay posts in or leaves a group whose name is missing or contained in another room's name, it SHALL open each chat-list row with that room's label in turn and act only in the window that shows the message being answered, with the same sender name and text, and, as the room's database holds them, the two messages before it and every message after it. A post that answers no message SHALL need the window to show the room's three newest messages from the database, in order. When no window or more than one window matches, nothing SHALL be posted or left. A leave in such a group SHALL need the message that asked for it. The Mac relay's check after every send, and its check that only this room left the database after a leave, SHALL still apply.
+Before the Mac relay posts in or leaves a group whose name is missing or contained in another room's name, it SHALL open each chat-list row with that room's label in turn and act only in the window that shows the message being answered, with the same sender name and text, and, as the room's database holds them, the two messages before it and every message after it. A post that answers no message SHALL need the window to show the room's three newest messages from the database, in order. When no window or more than one window matches, nothing SHALL be posted or left. A leave in such a group SHALL need the message that asked for it. The Mac relay's check after every send, and its check that only this room left the database after a leave, SHALL still apply. While room meetings are on, a call in a group with no name of its own SHALL be answered as a call in a named group is, and the reply SHALL be posted through the same check, as the answer to that call; while they are off, such a call SHALL stay context.
+
+#### Scenario: Call in an untitled group
+- **WHEN** room meetings are on and a member calls the account in a group with no name of its own, beside another group of the same members
+- **THEN** the reply is posted only in the window that shows that call, and the other group gets nothing
 
 #### Scenario: Untitled group
 - **WHEN** a member types `/kickout` in a group with no name of its own

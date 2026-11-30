@@ -51,13 +51,13 @@ async function DocumentPage({ en, ko, searchParams }: { readonly en: LegalDocume
             {content.other.label}
           </a>
         </p>
-        <h1 className="mt-10 font-display text-[clamp(44px,7vw,72px)] leading-[1.02]">{content.title}</h1>
+        <h1 className="mt-10 font-display text-[clamp(38px,6vw,56px)] leading-[1.02]">{content.title}</h1>
         <p className="text-muted-foreground text-sm">{content.updated}</p>
         <p className="text-lg text-body">{content.intro}</p>
       </header>
       {content.sections.map((section) => (
         <section aria-labelledby={`${section.id}-heading`} className="flex scroll-mt-8 flex-col gap-3 text-body" id={section.id} key={section.id}>
-          <h2 className="font-display text-[clamp(30px,4vw,40px)] leading-[1.1] text-foreground" id={`${section.id}-heading`}>
+          <h2 className="font-display text-[clamp(28px,3.4vw,36px)] leading-[1.1] text-foreground" id={`${section.id}-heading`}>
             {section.title}
           </h2>
           {section.paragraphs.map((paragraph) => (

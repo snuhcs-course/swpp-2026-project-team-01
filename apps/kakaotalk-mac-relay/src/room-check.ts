@@ -80,6 +80,27 @@ export function windowShows(window: readonly WindowMessage[], run: readonly Expe
   });
 }
 
+// Whether a window might show the run: as windowShows, but a message whose
+// sender the window does not give ("", as after a picture in a member's run)
+// may be any member's. A member can make their own room's window unreadable
+// this way and copy the run into another room with the same label, so a
+// window that might be the room's counts against acting in any other.
+export function windowMayShow(window: readonly WindowMessage[], run: readonly ExpectedMessage[]) {
+  if (run.length === 0 || window.length < run.length) return false;
+  const tail = window.slice(window.length - run.length);
+  return tail.every((shown, index) => {
+    const wanted = run[index]!;
+    if (!same(shown.text, wanted.text)) return false;
+    if (wanted.own) return shown.sender === null;
+    const sender = shown.sender;
+    return sender === "" || (sender !== null && wanted.names.some((name) => same(name, sender)));
+  });
+}
+
+export function possibleWindows(windows: readonly (readonly WindowMessage[])[], run: readonly ExpectedMessage[]) {
+  return windows.flatMap((window, index) => (windowMayShow(window, run) ? [index] : []));
+}
+
 // The windows, by their place among the rows scanned, that show the run.
 export function matchingWindows(windows: readonly (readonly WindowMessage[])[], run: readonly ExpectedMessage[]) {
   return windows.flatMap((window, index) => (windowShows(window, run) ? [index] : []));

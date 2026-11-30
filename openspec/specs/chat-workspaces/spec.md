@@ -195,7 +195,7 @@ A workspace with a confirmed failed runtime SHALL show a safe explanation and an
 - **THEN** the workspace reports that outcome without claiming recovery, exposing credentials or discarding unsent text
 
 ### Requirement: Host calendar Dashboard
-The Dashboard SHALL show confirmed Find Me a Time bookings received by the signed-in account, timed requests the account sent as a verified guest, and events from selected Google calendars in the account's saved timezone. The sources SHALL have distinct colors and text labels. A confirmed booking also present in Google Calendar SHALL appear only once. The Dashboard SHALL provide week and month views, previous and next period navigation, a return to today, source filters, and details for a selected day and event. Calendar details SHALL be available only to the authenticated account. A Google Calendar access error SHALL leave Find Me a Time bookings and sent requests visible with an explanation. Period navigation SHALL keep the date and time grid visible, showing loading feedback in the event area while the period's events are fetched; a period loaded earlier in the visit SHALL show its events at once, the adjacent periods SHALL be fetched ahead, and the events shown SHALL always be those of the selected period. The Week view SHALL cover the hours from the earliest opening to the latest closing of the host's weekly hours, widened to hold every timed event of the week, and from 08:00 to 19:00 when there are neither. The period title, period navigation, view switch, source filters, timezone and the Week view's day headers SHALL stay at the top of the screen while the host scrolls the calendar; on a narrow screen the source filters and timezone MAY scroll away.
+The Dashboard SHALL show confirmed Find Me a Time bookings received by the signed-in account, timed requests the account sent as a verified guest, and events from selected Google calendars in the account's saved timezone. The sources SHALL have distinct colors and text labels. A confirmed booking also present in Google Calendar SHALL appear only once. The Dashboard SHALL provide week and month views, previous and next period navigation, a return to today, source filters, and details for a selected day and event. Calendar details SHALL be available only to the authenticated account. A Google Calendar access error SHALL leave Find Me a Time bookings and sent requests visible with an explanation. Period navigation SHALL keep the date and time grid visible, showing loading feedback in the event area while the period's events are fetched; a period loaded earlier in the visit SHALL show its events at once, the adjacent periods SHALL be fetched ahead, and the events shown SHALL always be those of the selected period. On wide screens, the Week view SHALL show at least 08:00 to 19:00, widening earlier or later to include the host's weekly open hours and every timed event of the week. When the layout narrows, it SHALL show the hours from the earliest opening to the latest closing, widened for timed events, and use 08:00 to 19:00 if there are neither. The period title, period navigation, view switch, source filters, timezone and the Week view's day headers SHALL stay at the top of the screen while the host scrolls the calendar; on a narrow screen the source filters and timezone MAY scroll away.
 
 #### Scenario: Compare sources
 - **WHEN** a host opens a week containing a Google event and a confirmed Find Me a Time booking
@@ -210,8 +210,8 @@ The Dashboard SHALL show confirmed Find Me a Time bookings received by the signe
 - **THEN** confirmed Find Me a Time bookings remain visible and a status message explains the Google Calendar problem
 
 #### Scenario: Week covers the open hours
-- **WHEN** a host whose weekly hours are 10:00 to 20:00 opens the Week view
-- **THEN** the grid runs from 10:00 to 20:00, so the 19:00 hour and its meetings are shown
+- **WHEN** a host whose weekly hours are 10:00 to 20:00 opens the Week view on a wide screen
+- **THEN** the grid runs from 08:00 to 20:00, so the 19:00 hour and its meetings are shown
 
 #### Scenario: No weekly hours yet
 - **WHEN** a host with no weekly hours and no timed events that week opens the Week view
@@ -240,6 +240,18 @@ The Dashboard SHALL show confirmed Find Me a Time bookings received by the signe
 #### Scenario: Guest without a verified account match
 - **WHEN** a guest neither signs in with Google for a request nor has an existing signed-in account session
 - **THEN** that request is absent from the account's sent view
+
+#### Scenario: Short week still shows the day
+- **WHEN** a host whose open hours and events end by 14:00 opens the Week view on a wide screen
+- **THEN** the grid still shows 08:00 to 19:00 rather than ending near 14:00
+
+#### Scenario: Narrow week stays compact
+- **WHEN** the same host narrows the window below the side-by-side layout breakpoint or opens it on a phone
+- **THEN** the grid uses the earliest opening through latest closing or timed event instead of forcing 08:00 to 19:00
+
+#### Scenario: Event outside the default day
+- **WHEN** a timed event starts before 08:00 or after 19:00 in the displayed week
+- **THEN** the grid extends to include it
 
 ### Requirement: Host request controls on the web
 A received request in the host's Requests list SHALL show no chat with the assistant. Besides **Approve** and **Decline**, it SHALL keep **Request changes** with the suggestion review, the rule card for a weekly-limit hold or an unresolved trip, and **Cancel meeting** and **Change meeting** for a booked meeting, each through the authorized request commands with current revisions.
@@ -328,7 +340,7 @@ Selecting a confirmed Find Me a Time meeting on the Dashboard SHALL show its tim
 - **THEN** its block shows the time and the guest's name on one line
 
 ### Requirement: Received requests awaiting a decision on the Dashboard
-The Dashboard SHALL show each received request that needs the host's decision (awaiting approval, or with a pending suggestion), except sample requests, at the time of its current proposal when that time falls in the period shown. It SHALL have its own color, text label and source filter, distinct from Google events, Find Me a Time meetings and sent requests, and SHALL never be shown as booked. Selecting it SHALL show the proposed time, the requester and the purpose, say that it is not booked until the host approves it, and offer **Open request**, which opens that request in the host's Requests view. A received request without a proposal SHALL not appear on the calendar.
+The Dashboard SHALL show each received request that needs the host's decision (awaiting approval, or with a pending suggestion), except sample requests, at the time of its current proposal when that time falls in the period shown. It SHALL have its own soft blue treatment with a dashed edge, text label and source filter, distinct from Google events, Find Me a Time meetings and sent requests, and SHALL never be shown as booked. Selecting it SHALL show the proposed time, the requester and the purpose, say that it is not booked until the host approves it, and offer **Open request**, which opens that request in the host's Requests view. A received request without a proposal SHALL not appear on the calendar.
 
 #### Scenario: A request awaits approval this week
 - **WHEN** a host opens a week in which a received request awaiting approval proposes Wednesday 14:00
@@ -341,6 +353,10 @@ The Dashboard SHALL show each received request that needs the host's decision (a
 #### Scenario: Request decided or only a sample
 - **WHEN** the request is booked, declined or closed, or the only request is the tutorial sample
 - **THEN** no received-request block appears for it; a booked request appears as a Find Me a Time meeting
+
+#### Scenario: Pending request source treatment
+- **WHEN** a host sees a received request needing a decision in the Week or Month view or its selected-day details
+- **THEN** its filter key, event block and details use a consistent soft blue treatment and a dashed edge, with text that identifies it as needing a decision
 
 ### Requirement: Notify a host when the weekly limit holds a requester
 When a requester evaluation finds feasible candidates but offers none because every candidate falls in a full week under the host's current weekly limit, the service SHALL send the host a notice on the host's active linked conversation. The notice SHALL explain that the guest cannot choose a time, ask whether the host wants to adjust the weekly limit, and link directly to that setting. It SHALL be suppressed when the request or settings revision changes before delivery and deduplicated for the same revisions.

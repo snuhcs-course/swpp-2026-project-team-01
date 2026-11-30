@@ -425,7 +425,7 @@ describe("a guest's notices", () => {
     const since = await outboxOf(sender);
     await runGuestNotice(request.requestId, { bookingId: approved.result.bookingId, kind: "booking_confirmation" });
     const [text] = await sentTo(sender, since);
-    expect(text).toMatch(/^Booked with Ada Lovelace: .+\. The invitation is in your email\. Ask here anytime about the time or place\.$/);
+    expect(text).toMatch(/^✅ Booked with Ada Lovelace\n.+\n\nThe invitation is in your email\. Ask here anytime about the time or place\.$/);
     expect(text).not.toContain(request.bookingId);
     const [binding] = await db<{ state: string }[]>`select state from app.requester_imessage_bindings where request_id = ${request.requestId}`;
     expect(binding!.state).toBe("active");

@@ -136,7 +136,7 @@ function Inbox({ initialRequest, onNotice }: { readonly initialRequest: string |
   return (
     <main aria-labelledby="inbox-heading" className="min-h-0 flex-1 overflow-y-auto">
       <div className={`mx-auto flex w-full max-w-2xl flex-col px-4 pb-8 sm:px-6${openId ? " lg:max-w-6xl" : ""}`}>
-        <h2 className="pt-4 text-[clamp(36px,3.5vw,50px)] leading-[1.12] font-bold tracking-[-0.045em] [font-family:var(--font-open-sans),var(--font-geist-sans),Arial,sans-serif]" id="inbox-heading">
+        <h2 className="pt-4 text-[clamp(32px,3vw,42px)] leading-[1.12] font-[650] tracking-[-0.03em]" id="inbox-heading">
           Requests
         </h2>
         <p className="mt-3 mb-7 text-[15px] text-muted-foreground">Every meeting request you sent or received, in one place. Open, booked and closed requests stay here while your account exists.</p>

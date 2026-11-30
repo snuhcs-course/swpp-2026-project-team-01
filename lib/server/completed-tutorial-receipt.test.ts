@@ -11,7 +11,7 @@ it("recovers a finished sample's receipt within the active owner's input even af
   query.mockResolvedValueOnce([{ id }]);
   const receipt = await completedTutorialForTurn(database(), "owner", "session");
   expect(receipt).toMatchObject({ ref: requestRef(id), finished: true, calendarEventCreated: false, guestNotified: false });
-  expect(receipt?.reply.text).toBe("튜토리얼이 끝났어요. 캘린더 일정이나 게스트 알림은 생성되지 않았어요.");
+  expect(receipt?.reply.text).toBe("✅ 튜토리얼이 끝났어요.\n캘린더 일정이나 게스트 알림은 생성되지 않았어요.");
   const sql = String(query.mock.calls[0]?.[0]);
   expect(sql).toContain("r.closed_at >= i.accepted_at");
   expect(sql).toContain("r.state = 'withdrawn'");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HoursSuggestion, SlotPreview } from "../contracts/slot-preview";
-import { calendarListText, CHANNEL_REPLIES, groupSlotText, linkLike, noteReadBack, noteWhenText, quotedTitle, ROOM_LINES, type WeeklyListEntry } from "./channel-texts";
+import { calendarListText, CHANNEL_REPLIES, groupSlotText, linkLike, meetingHeatmap, noteReadBack, noteWhenText, quotedTitle, ROOM_LINES, type WeeklyListEntry } from "./channel-texts";
 
 // No fixed reply asks the host to type a command or a reference
 // (channel-actions-in-words D3), in either language.
@@ -123,21 +123,38 @@ describe("a group join's open times as text, for a chat without pictures", () =>
 });
 
 describe("chat setup guidance", () => {
+  it("explains a familiar-time pick by category without a calendar title", () => {
+    const preview: SlotPreview = { ...PREVIEW, recommended: [
+      { date: "2026-11-17", start: "10:30", end: "11:00", reason: "coffee_chat_pattern" },
+    ] };
+    expect(CHANNEL_REPLIES.ko.onboarding.slotSummary(preview)).toContain("이 시간대에 가벼운 대화를 자주 하셨어요");
+    expect(CHANNEL_REPLIES.en.onboarding.slotSummary(preview)).toContain("you often have casual chats around this time");
+  });
+
+  it("shows a compact meeting pattern with the first question only when the calendar has evidence", () => {
+    const pattern = { sampleSize: 5, cells: [
+      { weekday: "tuesday" as const, hour: 15, count: 4 },
+      { weekday: "thursday" as const, hour: 15, count: 2 },
+    ], spans: [] };
+    expect(meetingHeatmap(pattern, "ko")).toContain("화  ·   ▓   ·");
+    expect(CHANNEL_REPLIES.ko.onboarding.hoursQuestion(HOURS, pattern)).toContain("캘린더 미팅 분포");
+    expect(meetingHeatmap({ ...pattern, sampleSize: 2 }, "ko")).toBe("");
+  });
   it("marks the calendar and hours steps with where they stand", () => {
-    expect(CHANNEL_REPLIES.en.onboarding.rolesDefault("Me").split("\n")[0]).toBe("1/4 · Calendar");
-    expect(CHANNEL_REPLIES.ko.onboarding.rolesNeeded.split("\n")[0]).toBe("1/4 · 캘린더");
-    expect(CHANNEL_REPLIES.en.onboarding.hoursQuestion(HOURS).split("\n")[0]).toBe("2/4 · Meeting hours");
-    expect(CHANNEL_REPLIES.ko.onboarding.hoursQuestion(HOURS).split("\n")[0]).toBe("2/4 · 미팅 시간");
+    expect(CHANNEL_REPLIES.en.onboarding.rolesDefault("Me").split("\n")[0]).toBe("🔔 1/4 · Calendar");
+    expect(CHANNEL_REPLIES.ko.onboarding.rolesNeeded.split("\n")[0]).toBe("❓ 1/4 · 캘린더");
+    expect(CHANNEL_REPLIES.en.onboarding.hoursQuestion(HOURS).split("\n")[0]).toBe("❓ 2/4 · Meeting hours");
+    expect(CHANNEL_REPLIES.ko.onboarding.hoursQuestion(HOURS).split("\n")[0]).toBe("❓ 2/4 · 미팅 시간");
   });
 
   it("asks once about the other calendars it found, keeping the primary with no answer (issue #361)", () => {
     const en = CHANNEL_REPLIES.en.onboarding.rolesDefault("Me", ["Work", "Team"]);
-    expect(en).toContain('You also have "Work" and "Team". Should I check them for busy times too? If not, no need to reply.');
+    expect(en).toContain('Also check "Work" and "Team" for busy times? No reply keeps only Me.');
     expect(en.match(/\?/g)).toHaveLength(1);
-    expect(CHANNEL_REPLIES.en.onboarding.rolesDefault("Me", ["Work"])).toContain('You also have "Work". Should I check it for busy times too?');
+    expect(CHANNEL_REPLIES.en.onboarding.rolesDefault("Me", ["Work"])).toContain('Also check "Work" for busy times?');
     const ko = CHANNEL_REPLIES.ko.onboarding.rolesDefault("Me", ["회사"]);
-    expect(ko).toContain('"회사" 캘린더도 있는데, 같이 확인할까요? 필요 없으면 답하지 않으셔도 돼요.');
-    expect(CHANNEL_REPLIES.en.onboarding.rolesDefault("Me")).toContain("If another calendar should count too, just tell me.");
+    expect(ko).toContain('"회사"도 바쁜 시간 확인에 쓸까요? 답하지 않으면 Me만 확인해요.');
+    expect(CHANNEL_REPLIES.en.onboarding.rolesDefault("Me")).toContain("Tell me if another calendar should count too.");
   });
 
   it("quotes calendar names on one line and names at most three", () => {
@@ -146,8 +163,20 @@ describe("chat setup guidance", () => {
   });
 
   it("says plainly that setup is done, with the booking link", () => {
-    expect(CHANNEL_REPLIES.en.setupDone("https://findmeatime.com/ada")).toBe("Setup is done. Your booking link: https://findmeatime.com/ada");
-    expect(CHANNEL_REPLIES.ko.setupDone("https://findmeatime.com/ada")).toBe("설정이 끝났어요. 예약 링크: https://findmeatime.com/ada");
+    expect(CHANNEL_REPLIES.en.setupDone("https://findmeatime.com/ada")).toBe("✅ Setup is done.\nBooking link: https://findmeatime.com/ada");
+    expect(CHANNEL_REPLIES.ko.setupDone("https://findmeatime.com/ada")).toBe("✅ 설정이 끝났어요.\n예약 링크: https://findmeatime.com/ada");
+  });
+
+  it("makes the open-times choice and note review easy to scan", () => {
+    for (const language of ["en", "ko"] as const) {
+      const onboarding = CHANNEL_REPLIES[language].onboarding;
+      const preview = onboarding.slotSummary(PREVIEW);
+      expect(preview).toMatch(/^❓ /);
+      expect(preview).toContain("\n\n");
+      expect(onboarding.noteReviewLink(2, "https://findmeatime.com/notes")).toMatch(/^❓ /);
+      expect(onboarding.noteReviewLater("https://findmeatime.com/notes")).toMatch(/^🔔 /);
+    }
+    expect(CHANNEL_REPLIES.en.onboarding.slotSummary({ ...PREVIEW, saved: true })).toMatch(/^🔔 /);
   });
 });
 

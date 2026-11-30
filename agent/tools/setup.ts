@@ -117,7 +117,7 @@ export default defineDynamic({
               execute: (_input, ctx) => disconnectCalendarForTool(setupDependenciesFromEnvironment(), { auth: ctx.session.auth.current, callId: ctx.callId, sessionId: ctx.session.id }),
             }),
             preview_next_week: defineTool({
-              description: "Send this or next week's open times as an image and one message in linked chat, from the current draft; when queued, the service sends the whole reply. Record the host's answers first. It may send the note review link instead (noteReviewSent) or report alreadySent (then reply yourself). Before setup is first saved, confirm only after the host agrees; after that, only when the host asks to see open times.",
+              description: "Send an open-times image and booking question in linked chat. First setup shows this week if three starts fit, otherwise next, with up to three picks. Record answers first; pass changeSummary if needed. Uncertain notes stay busy without delaying a new host, but an earlier review link may wait. If alreadySent, reply yourself. Confirm only on the host's yes. After setup, use only on request.",
               inputSchema: previewNextWeekToolInput,
               execute: (input, ctx) => previewNextWeekForTool(setupDependenciesFromEnvironment(), { auth: ctx.session.auth.current, callId: ctx.callId, sessionId: ctx.session.id }, input),
             }),

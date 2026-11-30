@@ -1,0 +1,91 @@
+{
+  "branch": "feat/landing-message-readability",
+  "user": "uzinfamily@naver.com",
+  "sessions": {
+    "codex:01a22521-c1ab-7c20-bb19-67d84e62ad5e": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6-sol": {
+          "input": 191891,
+          "cache_read": 9405824,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 16034,
+          "reasoning": 6187
+        }
+      },
+      "first": "2026-11-30T02:33:21.473Z",
+      "last": "2026-11-30T02:42:07.950Z"
+    },
+    "codex:01a22554-e6e8-7e40-a826-c3d88c890373": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 1112675,
+      "models": {
+        "gpt-6-sol": {
+          "input": 287162,
+          "cache_read": 25393792,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 57747,
+          "reasoning": 23355
+        }
+      },
+      "first": "2026-11-29T03:25:02.328Z",
+      "last": "2026-11-30T02:42:04.045Z"
+    },
+    "codex:01a22555-4c06-7e70-a264-eb00e376ec57": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 181997,
+          "cache_read": 2875136,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 3657,
+          "reasoning": 1135
+        }
+      },
+      "first": "2026-11-29T03:25:02.213Z",
+      "last": "2026-11-30T02:42:11.210Z"
+    },
+    "codex:01a22a4b-fa5d-7411-a322-d2f4bbfa4585": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 71244,
+          "cache_read": 860800,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 2010,
+          "reasoning": 731
+        }
+      },
+      "first": "2026-11-30T02:33:20.728Z",
+      "last": "2026-11-30T02:41:56.445Z"
+    },
+    "codex:01a22a4c-cf4c-7ac3-8276-c1d919376412": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 27349,
+      "models": {
+        "gpt-6-sol": {
+          "input": 189537,
+          "cache_read": 215040,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 592,
+          "reasoning": 441
+        }
+      },
+      "first": "2026-11-30T02:33:48.233Z",
+      "last": "2026-11-30T02:34:09.232Z"
+    }
+  }
+}

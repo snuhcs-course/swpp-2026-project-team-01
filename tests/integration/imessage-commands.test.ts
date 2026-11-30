@@ -72,7 +72,7 @@ describe("request commands", () => {
 
     const selected = await say(sender, request.hostAccountId, `request ${ref.toLowerCase()}`);
     expect(selected.delivered.outcome).toBe("command");
-    expect(selected.reply).toContain("To approve, tell me so");
+    expect(selected.reply).toContain("To approve or decline, name this request or its requester.");
     expect(selected.reply).not.toContain(`approve ${reviewRef(request.requestId, 1)}`);
     expect(await im.bindingOf(request.hostAccountId)).not.toHaveProperty("selected_request_id");
 
@@ -200,7 +200,7 @@ describe("settings commands", () => {
     const [image] = await im.outbox({ hostAccountId: host.hostAccountId, kind: "image" });
     await im.send(image!.id);
     const saved = await say(sender, host.hostAccountId, `confirm ${ref}`);
-    expect(saved.reply).toMatch(/^Setup is done\. Your booking link: https:\/\/findmeatime\.test\//);
+    expect(saved.reply).toMatch(/^✅ Setup is done\.\nBooking link: https:\/\/findmeatime\.test\//);
     expect(saved.reply).toContain(TUTORIAL_TEXT.en.offer);
     expect(await db`select 1 from app.host_settings where host_account_id = ${host.hostAccountId}`).toHaveLength(1);
   });
