@@ -1,31 +1,22 @@
 "use client";
 
-import { InboxIcon, LayoutDashboardIcon, LogOutIcon, MenuIcon, PlugIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { InboxIcon, LayoutDashboardIcon, LogOutIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { resetAnalytics } from "@/app/_components/analytics";
-import { ConnectedAgentsDialog, HOST_GRANT_SOURCE } from "@/app/_components/connected-agents";
+import { HostSettingsDialog } from "@/app/_components/host-settings-dialog";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { readHostRequests } from "@/lib/chat/host-requests";
 import { badgeText, pendingDecisionCount, pendingDecisionLabel, REQUESTS_CHANGED_EVENT } from "@/lib/chat/pending-decisions";
 
-// Compact workspace navigation. Messaging connections and personal agents are
-// managed together in Connected apps. Connected apps opens its dialog only once
-// the menu has closed and returned focus: opened from onSelect, the dialog took
-// the closing menu's `pointer-events: none` on <body> for the page's own and left
-// it behind, freezing the page (#207). Closing the dialog returns focus to the
-// menu button.
-//
-// Where the menu offers Requests, a red count on the menu button and on that
-// item says how many received requests need the host's decision (#295). It
-// reloads when the page regains focus, when the menu opens and when a request
-// changes in this tab, and disappears once nothing is left to decide.
+function HeaderAction({ children, label }: { readonly children: ReactNode; readonly label: string }) {
+  return <span className="group relative inline-flex">
+    {children}
+    <span aria-hidden="true" className="pointer-events-none absolute top-full left-1/2 z-50 mt-1 -translate-x-1/2 rounded-md bg-foreground px-2 py-1 text-xs whitespace-nowrap text-background opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">{label}</span>
+  </span>;
+}
+
+// Two host destinations and two utilities fit in the header. The current
+// destination is omitted; settings keeps its three sections in one dialog.
 export function WorkspaceMenu({
   onSelectDashboard,
   onSelectRequests,
@@ -34,73 +25,15 @@ export function WorkspaceMenu({
   readonly onSelectRequests?: () => void;
 }) {
   const signOutRef = useRef<HTMLFormElement>(null);
-  const agentsSelected = useRef(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const [agentsOpen, setAgentsOpen] = useState(false);
   const pending = usePendingDecisions(onSelectRequests !== undefined);
 
-  return (
-    <>
-      <DropdownMenu onOpenChange={(open) => { if (open) pending.reload(); }}>
-        <DropdownMenuTrigger asChild>
-          <Button aria-label={pending.count > 0 ? `Open menu, ${pendingDecisionLabel(pending.count)}` : "Open menu"} className="relative" ref={triggerRef} size="icon" type="button" variant="ghost">
-            <MenuIcon aria-hidden className="size-5" />
-            <PendingBadge className="absolute -top-0.5 -right-0.5" count={pending.count} />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          className="min-w-48"
-          onCloseAutoFocus={() => {
-            if (!agentsSelected.current) return;
-            agentsSelected.current = false;
-            setAgentsOpen(true);
-          }}
-        >
-          {onSelectDashboard ? (
-            <DropdownMenuItem onSelect={onSelectDashboard}>
-              <LayoutDashboardIcon aria-hidden />
-              Dashboard
-            </DropdownMenuItem>
-          ) : null}
-          {onSelectRequests ? (
-            <DropdownMenuItem onSelect={onSelectRequests}>
-              <InboxIcon aria-hidden />
-              Requests
-              {pending.count > 0 ? <span className="sr-only">, {pendingDecisionLabel(pending.count)}</span> : null}
-              <PendingBadge className="ml-auto" count={pending.count} />
-            </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem
-            onSelect={() => {
-              agentsSelected.current = true;
-            }}
-          >
-            <PlugIcon aria-hidden />
-            Connected apps
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() => {
-              resetAnalytics();
-              signOutRef.current?.requestSubmit();
-            }}
-          >
-            <LogOutIcon aria-hidden />
-            Sign out
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <form action="/auth/sign-out" hidden method="post" ref={signOutRef} />
-      <ConnectedAgentsDialog
-        appsMode
-        onOpenChange={setAgentsOpen}
-        open={agentsOpen}
-        returnFocus={triggerRef}
-        source={HOST_GRANT_SOURCE}
-      />
-    </>
-  );
+  return <nav aria-label="Workspace" className="flex items-center gap-1">
+    {onSelectDashboard ? <HeaderAction label="Dashboard"><Button aria-label="Dashboard" onClick={onSelectDashboard} size="icon" title="Dashboard" type="button" variant="ghost"><LayoutDashboardIcon aria-hidden className="size-5" /></Button></HeaderAction> : null}
+    {onSelectRequests ? <HeaderAction label="Requests"><Button aria-label={pending.count > 0 ? `Requests, ${pendingDecisionLabel(pending.count)}` : "Requests"} className="relative" onClick={onSelectRequests} size="icon" title="Requests" type="button" variant="ghost"><InboxIcon aria-hidden className="size-5" /><PendingBadge className="absolute -top-0.5 -right-0.5" count={pending.count} /></Button></HeaderAction> : null}
+    <HeaderAction label="Settings"><HostSettingsDialog /></HeaderAction>
+    <HeaderAction label="Sign out"><Button aria-label="Sign out" onClick={() => { resetAnalytics(); signOutRef.current?.requestSubmit(); }} size="icon" title="Sign out" type="button" variant="ghost"><LogOutIcon aria-hidden className="size-5" /></Button></HeaderAction>
+    <form action="/auth/sign-out" hidden method="post" ref={signOutRef} />
+  </nav>;
 }
 
 /** The round red count; nothing when no request needs a decision. */

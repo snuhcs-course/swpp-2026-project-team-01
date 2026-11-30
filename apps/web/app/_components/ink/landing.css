@@ -14,9 +14,10 @@
 body:has(.ld) { background: var(--canvas); }
 
 /* the spread: paper on the left, the ink-blue page on the right */
-.ink .ld-spread { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); min-height: min(100dvh, 980px); }
-.ink .ld-paper { display: flex; flex-direction: column; min-width: 0; padding: 28px var(--gutter) 48px; }
+.ink .ld-spread { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); min-height: min(calc(100dvh - 76px), 980px); }
+.ink .ld-paper { display: flex; flex-direction: column; min-width: 0; padding: 0 var(--gutter) 48px; }
 .ink .ld-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.ink .ld-site-header { padding-inline: var(--gutter); }
 .ink .ld-actions { display: flex; align-items: center; gap: 8px; }
 .ink .ld-signin { display: inline-flex; align-items: center; min-height: 40px; padding: 0 18px; border-radius: 9999px; background: var(--ink); color: var(--canvas); white-space: nowrap;
   font-size: 15px; font-weight: 600; text-decoration: none; transition: background-color 150ms; }
