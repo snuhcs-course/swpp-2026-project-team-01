@@ -115,9 +115,9 @@ describe("the room's fixed lines", () => {
     // The name is said to be the Google account's, never read as the caller
     // speaking, and the caller is asked by their KakaoTalk name to confirm or cancel.
     expect(claimed).toBe(
-      `주최자가 정해졌어요(구글 계정 이름: ${FIXTURE.claimer.googleName}). 준비가 끝나면 모두가 답할 링크를 올릴게요. ${FIXTURE.caller}님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를, 아니면 '타임래빗 취소'를 보내 주세요.`,
+      `주최자가 정해졌어요(구글 계정 이름: ${FIXTURE.claimer.googleName}). 준비가 끝나면 모두가 답할 링크를 올릴게요. ${FIXTURE.caller}님, 이 구글 계정이 본인 것이면 'Thyme 맞아'를, 아니면 'Thyme 취소'를 보내 주세요.`,
     );
-    expect(claimedReady.startsWith(`주최자가 정해졌어요(구글 계정 이름: ${FIXTURE.claimer.googleName}). ${FIXTURE.caller}님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를`)).toBe(true);
+    expect(claimedReady.startsWith(`주최자가 정해졌어요(구글 계정 이름: ${FIXTURE.claimer.googleName}). ${FIXTURE.caller}님, 이 구글 계정이 본인 것이면 'Thyme 맞아'를`)).toBe(true);
     // A claimer named as the caller is still shown as a Google account's name.
     expect(ROOM_LINES.claimed(FIXTURE.caller, FIXTURE.caller)).toMatch(/^주최자가 정해졌어요\(구글 계정 이름: 김민수\)\. .+ 김민수님, 이 구글 계정이 본인 것이면 /);
     for (const text of [claimed, claimedReady]) expect(text).not.toContain(FIXTURE.claimer.email);
@@ -130,16 +130,16 @@ describe("the room's fixed lines", () => {
     expect(shown).toContain("1) 12월 7일(월) 19:00–21:00 · 강남역 스터디카페 — 3명 중 3명 가능");
     expect(shown).toContain("2) 12월 8일(화) 19:00–21:00 · 신논현역 — 3명 중 2명 가능");
     expect(shown).toContain("3) 12월 9일(수) 19:00–20:00 · 온라인 — 3명 중 1명 가능");
-    expect(shown).toContain("'1번으로 확정'처럼 보내면 정해져요. 다른 시간이 더 필요하면 '타임래빗 더'를 보내 주세요.");
+    expect(shown).toContain("'1번으로 확정'처럼 보내면 정해져요. 다른 시간이 더 필요하면 'Thyme 더'를 보내 주세요.");
   });
 
   it("states the terms a meeting with no host used and how its caller changes them, and books no invitation", () => {
     const { confirmationNoHost, introductionNoHost, optionsNoHost, replaced } = everyLine(3);
     expect(introductionNoHost).toBe(
-      "안녕하세요, 타임래빗(Find Me a Time)이에요. 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 '스터디 모임' 시간을 정할게요. " +
-        "아무도 답하기 전이면 김민수님이 다시 불러서 바꿀 수 있어요(예: 타임래빗, 다음 주 금요일 저녁 2시간 5명). " +
+      "안녕하세요, Thyme(Find Me a Time)이에요. 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 '스터디 모임' 시간을 정할게요. " +
+        "아무도 답하기 전이면 김민수님이 다시 불러서 바꿀 수 있어요(예: Thyme, 다음 주 금요일 저녁 2시간 5명). " +
         `아래 링크를 열고 구글로 계속하기만 누르면 끝이에요. 캘린더에서 바쁜 시간만 읽어요. 구글이 없으면 같은 링크에서 직접 칠해도 돼요: ${LINK} ` +
-        "각자의 일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 이 방에 올릴게요. 누구든 '타임래빗 그만'을 보내면 이 방에서는 더 말하지 않아요. " +
+        "각자의 일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 이 방에 올릴게요. 누구든 'Thyme 그만'을 보내면 이 방에서는 더 말하지 않아요. " +
         "개인정보 안내: https://findmeatime.com/privacy",
     );
     expect(replaced.startsWith("조건을 바꿔서 새 링크를 만들었어요. 이전 링크는 닫혔어요. 안녕하세요,")).toBe(true);
@@ -177,7 +177,7 @@ describe("the room's fixed lines", () => {
       for (const line of lines) {
         expect(line).not.toMatch(/evil|010-1234|110-123-456789/);
         // The only quotes are the line's own, around the purpose or a command.
-        expect(line.replace(/'(?:타임래빗 (?:맞아|취소|그만)|1번으로 확정)'/gu, "")).not.toMatch(/["「」]|'[^']*'[^']*'[^']*'/u);
+        expect(line.replace(/'(?:Thyme (?:맞아|취소|그만)|1번으로 확정)'/gu, "")).not.toMatch(/["「」]|'[^']*'[^']*'[^']*'/u);
       }
       // The purpose is cut to 40 characters.
       expect(ROOM_LINES.cancelledMeeting(purpose).length).toBeLessThanOrEqual("''".length + 40 + " 모임을 취소했어요. 링크는 닫혔고 아무것도 예약하지 않았어요.".length);

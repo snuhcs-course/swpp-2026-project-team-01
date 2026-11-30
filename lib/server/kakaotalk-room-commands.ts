@@ -5,13 +5,14 @@ import { chooseGroupOption, type GroupCloseDependencies, groupCloseDependenciesF
 import { readGroup } from "./group-meetings";
 import { type JobHandler, publishJob } from "./jobs";
 import { activeRelayOf, type RelayKind } from "./kakaotalk";
-import { callsAssistant, groupSettings } from "./kakaotalk-groups";
+import { callsAssistant, type GroupSettings, groupSettings, keepCall, mayAnswer, ROOM_CALL_JOB } from "./kakaotalk-groups";
 import {
   cancelFromRoom,
   cancelMeeting,
   closeFromRoom,
   confirmClaimFromRoom,
   detachRoom,
+  holdsLiveMeeting,
   kickoutRoom,
   lockRoomRow,
   moreFromRoom,
@@ -44,9 +45,12 @@ import { requestRef } from "./request-ref";
 // display name never counts, and a confirmation, close, cancel or "more" from
 // any other user ID is no command and passes on as an ordinary message. The
 // organizer's call in a room whose meeting was detached re-attaches it here,
-// whatever the model would answer. Nothing here applies to an open chat, to a
-// room whose open-chat flag the relay has not sent, or while the phone is the
-// active relay. Every reply is a fixed line (ROOM_LINES).
+// whatever the model would answer. Any other call in a room with no live
+// meeting starts one here, before the model (design 13): its facts are kept
+// and ROOM_CALL_JOB reads its terms and starts it (kakaotalk-room-call.ts).
+// Nothing here applies to an open chat, to a room whose open-chat flag the
+// relay has not sent, or while the phone is the active relay. Every reply is
+// a fixed line (ROOM_LINES).
 
 export type RoomCommand =
   | { readonly kind: "kickout" }
@@ -60,8 +64,10 @@ export type RoomCommand =
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const LATIN = /^[\x20-\x7e]+$/;
 
-// The message with the account's name taken off its front ("@타임래빗 마감",
-// "타임래빗, 마감", "타임래빗아 마감"), and whether it was there.
+// The message with the account's name taken off its front ("@Thyme 마감",
+// "Thyme, 마감", "타임래빗아 마감"), and whether it was there. The longest name
+// is tried first, so "@Thyme(dev) 마감" is a command when "Thyme(dev)" is one
+// of the names.
 function withoutName(text: string, names: readonly string[]) {
   const normalized = text.normalize("NFKC").replace(/\s+/gu, " ").trim();
   for (const name of [...names].sort((a, b) => b.length - a.length)) {
@@ -94,6 +100,8 @@ export type RoomCommandDependencies = RoomMeetingDependencies & {
   readonly enabled: boolean;
   readonly activeRelay: RelayKind;
   readonly names: readonly string[];
+  // The group's daily reply limits, which a call that starts a meeting counts toward.
+  readonly replyLimits?: Pick<GroupSettings, "groupDailyReplies" | "groupsDailyReplies">;
 };
 
 export type RoomMessage = {
@@ -102,6 +110,9 @@ export type RoomMessage = {
   readonly text: string;
   // The hash of the relay event's senderUserId (kakaotalkUserHash).
   readonly userHash: string | null;
+  // The sender's KakaoTalk name and the room's title, kept with a call that starts a meeting.
+  readonly senderName?: string | null;
+  readonly roomName?: string | null;
 };
 
 export { ROOM_CHOICE_JOB };
@@ -156,12 +167,30 @@ async function confirmFromRoom(tx: Transaction, deps: RoomCommandDependencies, r
   return true;
 }
 
+// A call that starts a meeting (design 13): under the group's daily reply
+// limits, which it counts toward once its job is recorded, its facts are kept
+// and the job queued; over them it is no start, and is kept as context as any
+// call over them is. Whether it was queued.
+async function queueCallStart(tx: Transaction, deps: RoomCommandDependencies, group: { readonly id: string; readonly room_hash: string }, message: RoomMessage & { readonly userHash: string }) {
+  if (!(await mayAnswer(tx, { id: group.id, roomHash: group.room_hash }, deps.replyLimits ?? groupSettings()))) return false;
+  await keepCall(tx, deps.tokenKey, group.id, message.receiptId, {
+    name: message.senderName ?? null,
+    roomName: message.roomName ?? null,
+    text: message.text,
+    userHash: message.userHash,
+  });
+  await publishJob(tx, { dedupeKey: message.receiptId, kind: ROOM_CALL_JOB, maxAttempts: 3, payload: { groupId: group.id, receiptId: message.receiptId } });
+  return true;
+}
+
 // Handles one group message before the group conversation; "command" when it
-// was a command and is not passed on, null to treat it as any group message.
+// was a command, or a call that starts a meeting, and is not passed on, null
+// to treat it as any group message.
 export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDependencies, message: RoomMessage): Promise<"command" | null> {
   if (!deps.enabled || deps.activeRelay !== "mac" || !message.userHash) return null;
-  const [group] = await tx<{ id: string; open_chat: boolean | null }[]>`
-    select id, open_chat from app.kakaotalk_groups
+  const sender = { ...message, userHash: message.userHash };
+  const [group] = await tx<{ id: string; open_chat: boolean | null; room_hash: string }[]>`
+    select id, open_chat, room_hash from app.kakaotalk_groups
     where room_hash = ${channelHash(deps.tokenKey, "kakaotalk", "space", message.roomId)} and left_at is null
   `;
   // An open chat, or a room the relay has not said is not one (design 10).
@@ -183,6 +212,8 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
   // without the room's row lock.
   if (!command && !callsAssistant(message.text, deps.names)) return null;
   const seen = await roomRowOf(tx, group.id);
+  // A call that is no command, in a room with no live meeting, starts one.
+  if (!command && !(await holdsLiveMeeting(tx, seen))) return (await queueCallStart(tx, deps, group, sender)) ? "command" : null;
   if (!seen) return null;
   const organizer = await organizerOf(tx, seen);
   if (organizer === null || organizer !== message.userHash) return null;
@@ -216,7 +247,8 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
 // The room's command settings: the active relay and the account's names, from
 // the environment the receipt job runs in.
 export function roomCommandDependencies(base: RoomMeetingDependencies, env: Readonly<Record<string, string | undefined>> = process.env): RoomCommandDependencies {
-  return { ...base, activeRelay: activeRelayOf(env), enabled: roomMeetingsEnabled(env), names: groupSettings(env).names };
+  const settings = groupSettings(env);
+  return { ...base, activeRelay: activeRelayOf(env), enabled: roomMeetingsEnabled(env), names: settings.names, replyLimits: settings };
 }
 
 // ---------------------------------------------------------------------------

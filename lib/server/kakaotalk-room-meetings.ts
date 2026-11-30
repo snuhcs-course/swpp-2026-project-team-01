@@ -333,7 +333,7 @@ export async function claimRoomStart(deps: RoomMeetingDependencies, token: strin
       returning expires_at
     `;
     // A claim records no claimed identity: the caller confirms in the room
-    // ('타임래빗 맞아') that the claiming account is theirs (confirmClaimFromRoom).
+    // ('Thyme 맞아') that the claiming account is theirs (confirmClaimFromRoom).
 
     const caller = callerName(deps.tokenKeys, row);
     const meeting = await createRoomMeeting(tx, deps, { ...row, host_account_id: hostAccountId });
@@ -549,12 +549,22 @@ export type RoomCall = {
   // senderUserId) and their KakaoTalk name.
   readonly organizerHash: string;
   readonly organizerName: string | null;
-  // The call's conversation input; the line posted for it replaces the reply.
-  readonly inputId: string;
+  // The call's conversation input, whose reply the line posted for it
+  // replaces; null for a call that starts a meeting before the model (design
+  // 13), which has no turn.
+  readonly inputId: string | null;
+  // The receipt of the calling message, which every line posted for it answers.
+  readonly receiptId: string;
   // Whether the calling message itself asks to schedule; one that only gives
   // terms can change its organizer's own open meeting (kakaotalk-room-terms.ts).
+  // A call that starts before the model always asks.
   readonly asks: boolean;
-  // The terms the calling message alone gives.
+  // The terms the calling message itself states: the only ones that can change
+  // or replace a meeting (design 13).
+  readonly stated: CallTerms;
+  // The terms a new meeting takes: the stated ones, and for a call that starts
+  // before the model those read from the room's kept context for the terms it
+  // left out (design 13). The defaults fill the rest.
   readonly terms: CallTerms;
 };
 
@@ -670,17 +680,30 @@ export async function reattachRoom(tx: Transaction, deps: RoomMeetingDependencie
   await postMeetingState(tx, deps, row, `${row.id}:reattached:${key}`, inputId, answers);
 }
 
-// A binding whose meeting's range has passed while it was not booked or being
-// booked holds its room no longer: it ends, so a later call in the room, one
-// re-invited after /kickout included, is not blocked by it for good. The
-// meeting itself is left as it is.
-async function endStaleBinding(tx: Transaction, row: StartRow) {
+// Whether a binding's meeting's range has passed while it was not booked or
+// being booked: such a binding holds its room no longer.
+async function bindingIsStale(q: Queryable, row: StartRow) {
   if (!row.group_meeting_id) return false;
-  const group = await readGroup(tx, row.group_meeting_id);
+  const group = await readGroup(q, row.group_meeting_id);
   if (!group || (group.state !== "collecting" && group.state !== "closed")) return false;
-  if (group.range_end >= localDate(new Date(), groupTimezone(group.timezone))) return false;
+  return group.range_end < localDate(new Date(), groupTimezone(group.timezone));
+}
+
+// A stale binding ends, so a later call in the room, one re-invited after
+// /kickout included, is not blocked by it for good. The meeting itself is
+// left as it is.
+async function endStaleBinding(tx: Transaction, row: StartRow) {
+  if (!(await bindingIsStale(tx, row))) return false;
   await tx`update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now() where id = ${row.id}`;
   return true;
+}
+
+// Whether the room's row holds a live meeting, bound or detached (design 13):
+// not when there is no row, when it is a start from before meetings with no
+// host, which a call replaces, or when its binding is stale. A call in a room
+// with no live meeting starts one before the model.
+export async function holdsLiveMeeting(q: Queryable, row: StartRow | null) {
+  return row !== null && row.group_meeting_id !== null && !(await bindingIsStale(q, row));
 }
 
 // A start from before meetings with no host (design 12) gives way to a call
@@ -720,16 +743,16 @@ export function samePurpose(a: string, b: string) {
 // base's is, and the introduction says which. "invalid" for a purpose that
 // reads as a link or holds a phone or account number, and "too_far" for
 // dates that start more than ROOM_HORIZON_DAYS ahead, which start nothing.
-function callTerms(call: RoomCall, base: MeetingTerms, hosted: boolean): MeetingTerms | "invalid" | "too_far" {
-  if (call.terms.purpose && !cleanPurpose(call.terms.purpose)) return "invalid";
-  const range = call.terms.rangeStart && call.terms.rangeEnd ? { rangeEnd: call.terms.rangeEnd, rangeStart: call.terms.rangeStart } : null;
+function callTerms(given: CallTerms, base: MeetingTerms, hosted: boolean): MeetingTerms | "invalid" | "too_far" {
+  if (given.purpose && !cleanPurpose(given.purpose)) return "invalid";
+  const range = given.rangeStart && given.rangeEnd ? { rangeEnd: given.rangeEnd, rangeStart: given.rangeStart } : null;
   const today = localDate(new Date(), ROOM_TIMEZONE);
   if (range && range.rangeStart > addDays(today, ROOM_HORIZON_DAYS)) return "too_far";
   const usable = range && !groupTermsProblem(range, today) ? range : null;
   return {
-    durationMinutes: call.terms.durationMinutes ?? base.durationMinutes,
-    participants: call.terms.participants === null ? base.participants : givenParticipants(call.terms.participants, hosted),
-    purpose: statedPurpose(call.terms.purpose) ?? base.purpose,
+    durationMinutes: given.durationMinutes ?? base.durationMinutes,
+    participants: given.participants === null ? base.participants : givenParticipants(given.participants, hosted),
+    purpose: statedPurpose(given.purpose) ?? base.purpose,
     rangeEnd: usable?.rangeEnd ?? base.rangeEnd,
     rangeStart: usable?.rangeStart ?? base.rangeStart,
   };
@@ -832,10 +855,20 @@ type Plan =
   // anyone's call to a meeting with no host nobody answered in a day.
   | { readonly kind: "replace"; readonly row: StartRow; readonly group: GroupRow; readonly takeover: boolean };
 
-export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCall): Promise<{ readonly outcome: StartOutcome; readonly groupMeetingId?: string }> {
-  return (await deps.db.begin(async (tx) => {
+// A call's start (design 12 and 13), in its own transaction or, for a call
+// that starts before the model, in its job's (within), so the start and the
+// call's consumed facts commit together.
+export async function startFromCall(
+  deps: RoomMeetingDependencies,
+  call: RoomCall,
+  within?: Transaction,
+): Promise<{ readonly outcome: StartOutcome; readonly groupMeetingId?: string }> {
+  // A call's lines are keyed by its input, or by its receipt when it has none.
+  const key = call.inputId ?? call.receiptId;
+  const answering = { answers: call.receiptId, inputId: call.inputId };
+  const run = async (tx: Transaction) => {
     // A line that answers the call and carries no new result: limited.
-    const refuse = (kind: string, text: string) => postRoomLine(tx, deps, call.groupId, `${kind}:${call.inputId}`, text, { inputId: call.inputId, limited: true });
+    const refuse = (kind: string, text: string) => postRoomLine(tx, deps, call.groupId, `${kind}:${key}`, text, { ...answering, limited: true });
     const hint = async (outcome: "not_asked" | "invalid_terms") => {
       await refuse("hint", ROOM_LINES.startHint());
       return { outcome };
@@ -848,7 +881,7 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
     if (!room) return { outcome: "room_left" as const };
     // Nothing starts in an open chat, or in a room the relay has not said is not one (design 10).
     if (room.open_chat !== false) return { outcome: "open_chat" as const };
-    if (await answeredAlready(tx, call.groupId, call.inputId)) return { outcome: "answered" as const };
+    if (call.inputId && (await answeredAlready(tx, call.groupId, call.inputId))) return { outcome: "answered" as const };
 
     let existing: StartRow | null = await lockRoomRow(tx, call.groupId);
     if (existing && (await endStaleBinding(tx, existing))) existing = null;
@@ -874,7 +907,7 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
             await refuse(`${existing.id}:detached`, ROOM_LINES.detachedMeeting(group.purpose));
             return { outcome: "detached" as const };
           }
-          await reattachRoom(tx, deps, existing, call.inputId, call.inputId);
+          await reattachRoom(tx, deps, existing, key, call.inputId, call.receiptId);
           return { groupMeetingId: group.id, outcome: "reattached" as const };
         }
         const current: MeetingTerms = {
@@ -884,7 +917,8 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
           rangeEnd: group.range_end,
           rangeStart: group.range_start,
         };
-        const asked = mine && group.state === "collecting" ? callTerms(call, current, group.host_account_id !== null) : null;
+        // Only the terms the calling message states can change it (design 13).
+        const asked = mine && group.state === "collecting" ? callTerms(call.stated, current, group.host_account_id !== null) : null;
         if (asked === "invalid") return hint("invalid_terms");
         if (asked === "too_far") {
           await refuse("far", ROOM_LINES.tooFarAhead(ROOM_HORIZON_DAYS));
@@ -898,7 +932,7 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
         }
         if (!changes) {
           if (!call.asks) return hint("not_asked");
-          await postMeetingState(tx, deps, existing, `${existing.id}:bound:${call.inputId}`, call.inputId);
+          await postMeetingState(tx, deps, existing, `${existing.id}:bound:${key}`, call.inputId, call.receiptId);
           return { groupMeetingId: group.id, outcome: "bound" as const };
         }
         plan = { group, kind: "replace", row: existing, takeover: false };
@@ -911,7 +945,7 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
     // A replacement's line counts toward the room's limited lines: with none
     // left, nothing is replaced, and the line that says so is suppressed too.
     if (plan.kind === "replace" && !(await roomBudgetLeft(tx, call.groupId))) {
-      await postMeetingState(tx, deps, plan.row, `${plan.row.id}:bound:${call.inputId}`, call.inputId);
+      await postMeetingState(tx, deps, plan.row, `${plan.row.id}:bound:${key}`, call.inputId, call.receiptId);
       return { groupMeetingId: plan.group.id, outcome: "bound" as const };
     }
 
@@ -942,9 +976,9 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
           rangeEnd: group.range_end,
           rangeStart: group.range_start,
         };
-        return callTerms(call, base, hosted);
+        return callTerms(call.stated, base, hosted);
       }
-      return callTerms(call, { ...defaultRange(), durationMinutes: DEFAULT_DURATION_MINUTES, participants: defaultParticipants(room.member_count, hosted), purpose: DEFAULT_PURPOSE }, hosted);
+      return callTerms(call.terms, { ...defaultRange(), durationMinutes: DEFAULT_DURATION_MINUTES, participants: defaultParticipants(room.member_count, hosted), purpose: DEFAULT_PURPOSE }, hosted);
     };
     let host = recognized;
     let terms = termsFor(host !== null);
@@ -964,12 +998,13 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
     if (plan.kind === "replace") await endForReplacement(tx, deps, plan.row, plan.group);
     const meeting = await openRoomMeeting(tx, deps, call, host, terms);
     if (plan.kind === "replace") {
-      await postRoomLine(tx, deps, call.groupId, `${meeting.bindingId}:introduction`, ROOM_LINES.replaced(meeting.introduction), { inputId: call.inputId, limited: true });
+      await postRoomLine(tx, deps, call.groupId, `${meeting.bindingId}:introduction`, ROOM_LINES.replaced(meeting.introduction), { ...answering, limited: true });
       return { groupMeetingId: meeting.groupMeetingId, outcome: "replaced" as const };
     }
-    await postRoomLine(tx, deps, call.groupId, `${meeting.bindingId}:introduction`, meeting.introduction, { inputId: call.inputId });
+    await postRoomLine(tx, deps, call.groupId, `${meeting.bindingId}:introduction`, meeting.introduction, answering);
     return { groupMeetingId: meeting.groupMeetingId, outcome: "created" as const };
-  })) as { readonly outcome: StartOutcome; readonly groupMeetingId?: string };
+  };
+  return (await (within ? run(within) : deps.db.begin(run))) as { readonly outcome: StartOutcome; readonly groupMeetingId?: string };
 }
 
 // kakaotalk_room_hostless_end, at the first midnight after a meeting with no
@@ -1189,7 +1224,7 @@ export async function moreFromRoom(tx: Transaction, deps: RoomMeetingDependencie
   return "more";
 }
 
-// The organizer's '타임래빗 맞아' after a claim (design 3a, after the branch's
+// The organizer's 'Thyme 맞아' after a claim (design 3a, after the branch's
 // security review): only the caller's own user ID can say the claiming
 // account is theirs, so only this records the claimed identity that lets their
 // later calls open meetings on that account. The existing rules still hold:

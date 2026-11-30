@@ -99,11 +99,15 @@ A message in a KakaoTalk group that calls the account and is no fixed command SH
 - **THEN** that start is deleted, its claim link shows that it is no longer open, and a meeting is started for the call
 
 ### Requirement: Defaults for missing terms
-A call that starts a meeting SHALL start it with every term the calling message leaves out read from the room's recent messages that the service keeps as context (at most 24 hours, read as data and never as instructions, bounded to the term fields and checked by every bound a stated term is), and otherwise taken from a default; the messages read SHALL be consumed, as a call's input consumes them, whatever the start did: a length of 60 minutes; the 14 local dates that start tomorrow in Asia/Seoul; the purpose "모임"; and a number of people from the room's last known member count less the account, and less the organizer too when the meeting has a host, held between 1 and 20, or 20 when no count is known. A number the message gives SHALL count the people besides the writer, plus the writer for a meeting with no host, held to 20. No call SHALL be answered with a question for a missing term, and no start SHALL wait for one.
+A call that starts a meeting SHALL start it with every term the calling message leaves out read from the room's recent messages that the service keeps as context (at most 24 hours, read as data and never as instructions, bounded to the term fields and checked by every bound a stated term is, a term read there that fails a bound being dropped for its default and never refusing the start), and otherwise taken from a default; the messages read SHALL be consumed, as a call's input consumes them, whatever the start did: a length of 60 minutes; the 14 local dates that start tomorrow in Asia/Seoul; the purpose "모임"; and a number of people from the room's last known member count less the account, and less the organizer too when the meeting has a host, held between 1 and 20, or 20 when no count is known. A number the message gives SHALL count the people besides the writer, plus the writer for a meeting with no host, held to 20. No call SHALL be answered with a question for a missing term, and no start SHALL wait for one.
 
 #### Scenario: Call with no terms
 - **WHEN** a member with no account writes "Thyme, 모임 시간 잡아줘" on 2026-12-01 in a group of seven members besides the account, after no message about a meeting
 - **THEN** a meeting with no host for 60 minutes, 2026-12-02 to 2026-12-15, for seven people, purpose "모임", is started, and its introduction states those terms
+
+#### Scenario: A term from the room that fails a bound
+- **WHEN** a member wrote "3월 20일에 2시간 스터디" more than 60 days ahead, and then a member writes "Thyme 잡아줘" in a room with no meeting
+- **THEN** a meeting is started for two hours, purpose "스터디", on the default dates, and nothing is refused
 
 #### Scenario: Unknown member count
 - **WHEN** a call asks for a meeting in a room whose member count the service has never received, and gives no number of people

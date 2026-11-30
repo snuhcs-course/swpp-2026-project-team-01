@@ -34,13 +34,18 @@ import { openToken, sealToken, type TokenKey } from "./token-encryption";
 //     reply waits for that turn and goes to the group (design 4).
 //   - At most KAKAOTALK_GROUP_DAILY_REPLIES calls a group and
 //     KAKAOTALK_GROUPS_DAILY_REPLIES calls across groups are answered in 24
-//     hours; beyond them a call is kept as context. Model costs are charged to
-//     the group as anonymous work (design 5).
+//     hours, a call that starts a room meeting before the model
+//     (ROOM_CALL_JOB, group-chat-scheduling design 13) included; beyond them a
+//     call is kept as context. Model costs are charged to the group as
+//     anonymous work (design 5).
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-// The product account's KakaoTalk name, in English and Korean.
-export const GROUP_NAMES = ["TimeRabbit", "타임래빗"];
+// The product account's KakaoTalk name, Thyme since 2026-11-30
+// (group-chat-scheduling design 13), and its earlier name in English and
+// Korean, which still call it. A deployment whose account name carries a
+// suffix, such as "Thyme(dev)", lists it in KAKAOTALK_GROUP_NAMES.
+export const GROUP_NAMES = ["Thyme", "TimeRabbit", "타임래빗"];
 export const GROUP_DAILY_REPLIES = 30;
 export const GROUPS_DAILY_REPLIES = 300;
 export const GROUP_CONTEXT_HOURS = 24;
@@ -201,7 +206,7 @@ export type GroupCall = {
   readonly roomName: string | null;
 };
 
-async function keepCall(db: Queryable, tokenKey: TokenKey, groupId: string, receiptId: string, call: GroupCall) {
+export async function keepCall(db: Queryable, tokenKey: TokenKey, groupId: string, receiptId: string, call: GroupCall) {
   const id = randomUUID();
   await db`
     insert into app.kakaotalk_group_messages (id, group_id, receipt_id, text_ciphertext, sealed_key_id)
@@ -232,6 +237,37 @@ export async function releaseGroupCall(db: Queryable, receiptId: string) {
   await db`delete from app.kakaotalk_group_messages where receipt_id = ${receiptId}`;
 }
 
+// The group's kept context up to a call that starts a room meeting before the
+// model (group-chat-scheduling design 13), oldest first, with each line's time
+// and the IDs of its rows; empty when the call's facts are gone. The call
+// consumes these rows with its facts (consumeCallContext), as a call's input
+// does, so no later reading sees them again.
+export async function readCallContext(q: Queryable, keys: readonly TokenKey[], groupId: string, receiptId: string) {
+  const rows = await q<{ id: string; text_ciphertext: string; sealed_key_id: string; created_at: Date }[]>`
+    select m.id, m.text_ciphertext, m.sealed_key_id, m.created_at from app.kakaotalk_group_messages m
+    join app.kakaotalk_group_messages c on c.group_id = m.group_id and c.receipt_id = ${receiptId}
+    where m.group_id = ${groupId} and m.id <> c.id and m.created_at <= c.created_at
+      and m.created_at >= now() - make_interval(hours => ${GROUP_CONTEXT_HOURS})
+    order by m.created_at, m.id
+  `;
+  const lines: { readonly id: string; readonly line: string; readonly at: Date }[] = [];
+  for (const row of rows) {
+    try {
+      const line = openToken(keys, { ciphertext: row.text_ciphertext, keyId: row.sealed_key_id }, groupMessageContext(row.id));
+      if (!line.startsWith(CALL_MARK)) lines.push({ at: row.created_at, id: row.id, line });
+    } catch {
+      // A line that no longer opens is dropped.
+    }
+  }
+  return lines;
+}
+
+// The call's facts and the context it read go together.
+export async function consumeCallContext(tx: Transaction, groupId: string, receiptId: string, contextIds: readonly string[]) {
+  if (contextIds.length > 0) await tx`delete from app.kakaotalk_group_messages where group_id = ${groupId} and id = any(${contextIds}::uuid[])`;
+  await tx`delete from app.kakaotalk_group_messages where group_id = ${groupId} and receipt_id = ${receiptId}`;
+}
+
 // The model input of one call: the context, then the calling message.
 export function groupInput(roomName: string | null, context: readonly string[], call: string) {
   const header = roomName ? `${GROUP_PREFIX} ${roomName}` : GROUP_PREFIX;
@@ -249,18 +285,35 @@ export const GROUP_REPLY_PREFIX = "group-input:";
 // while the phone is the active relay it waits (design 10).
 export const GROUP_ROOM_LINE_PREFIX = "group-room:";
 
-// Calls answered in the last 24 hours: in this group, and in every group. The
-// count is taken under one lock, held until the reply row is recorded, so
-// parallel receipts of different groups never pass the total together.
-async function repliesToday(tx: Transaction, roomHash: string) {
+// The job that starts a room meeting for a call in a room with no live
+// meeting, before the model (group-chat-scheduling design 13,
+// kakaotalk-room-call.ts); it counts toward the daily replies.
+export const ROOM_CALL_JOB = "kakaotalk_room_call";
+
+// Calls answered in the last 24 hours, by a reply or by a start before the
+// model: in this group, and in every group. The count is taken under one lock,
+// held until the reply row or the start's job is recorded, so parallel
+// receipts of different groups never pass the total together.
+async function repliesToday(tx: Transaction, groupId: string, roomHash: string) {
   await tx`select pg_advisory_xact_lock(hashtextextended('app.kakaotalk_group_replies', 0))`;
   const [row] = await tx<{ group: number; all: number }[]>`
-    select count(*) filter (where recipient_hash = ${roomHash})::int as group, count(*)::int as all
-    from app.imessage_outbox
-    where channel = 'kakaotalk' and kind = 'turn' and dedupe_key like ${`${GROUP_REPLY_PREFIX}%`}
-      and created_at > now() - interval '24 hours'
+    with answered as (
+      select recipient_hash = ${roomHash} as here from app.imessage_outbox
+      where channel = 'kakaotalk' and kind = 'turn' and dedupe_key like ${`${GROUP_REPLY_PREFIX}%`}
+        and created_at > now() - interval '24 hours'
+      union all
+      select payload ->> 'groupId' = ${groupId} from app.jobs
+      where kind = ${ROOM_CALL_JOB} and created_at > now() - interval '24 hours'
+    )
+    select count(*) filter (where here)::int as group, count(*)::int as all from answered
   `;
   return row!;
+}
+
+// Whether a group's call may be answered today: under both daily limits.
+export async function mayAnswer(tx: Transaction, group: { readonly id: string; readonly roomHash: string }, settings: Pick<GroupSettings, "groupDailyReplies" | "groupsDailyReplies">) {
+  const replies = await repliesToday(tx, group.id, group.roomHash);
+  return replies.group < settings.groupDailyReplies && replies.all < settings.groupsDailyReplies;
 }
 
 async function lockGroupDiscussion(tx: Transaction, groupId: string) {
@@ -425,12 +478,10 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
     // reaches it only through the Mac relay's room check, which the claim
     // uses while room meetings are on (group-chat-scheduling design 10). With
     // them off its calls stay context rather than running a model for nothing.
-    const replies = await repliesToday(tx, group.roomHash);
     const answer =
+      (await mayAnswer(tx, group, settings)) &&
       (Boolean(message.roomName?.trim()) || deps.roomMeetings === true) &&
-      callsAssistant(message.text, settings.names) &&
-      replies.group < settings.groupDailyReplies &&
-      replies.all < settings.groupsDailyReplies;
+      callsAssistant(message.text, settings.names);
     if (!answer) {
       await keepContext(tx, deps.tokenKey, group.id, message.receiptId, line, message.sentAt);
       return "ignored";

@@ -29,6 +29,14 @@ describe("calls", () => {
     }
   });
 
+  it("counts the account's name, Thyme, as a whole word, with a deployment's suffix after it too", () => {
+    for (const text of ["@Thyme(dev) hi", "Thyme, 다음 주 금요일 저녁 2시간 5명", "thyme 마감", "@THYME 안녕", "hey Thyme?"]) {
+      expect(callsAssistant(text), text).toBe(true);
+    }
+    for (const text of ["Thymes", "MyThyme 마감", "thyme2 hi"]) expect(callsAssistant(text), text).toBe(false);
+    expect(callsAssistant("@Thyme(dev) hi", ["Thyme(dev)", "Thyme", "TimeRabbit", "타임래빗"])).toBe(true);
+  });
+
   it("matches a configured Korean name only with a particle or nothing after it", () => {
     expect(callsAssistant("이브야 안녕", ["이브"])).toBe(true);
     expect(callsAssistant("드라이브 가자", ["이브"])).toBe(false);
@@ -37,6 +45,8 @@ describe("calls", () => {
 
   it("takes the names from the environment, and the defaults when it names none", () => {
     expect(groupSettings({}).names).toEqual(GROUP_NAMES);
+    // The account's name since 2026-11-30, and its earlier one, which still calls it.
+    expect(GROUP_NAMES).toEqual(["Thyme", "TimeRabbit", "타임래빗"]);
     expect(groupSettings({ KAKAOTALK_GROUP_NAMES: " 비서 , Helper " }).names).toEqual(["비서", "Helper"]);
     expect(callsAssistant("비서야", ["비서"])).toBe(true);
     expect(groupSettings({ KAKAOTALK_GROUP_DAILY_REPLIES: "5", KAKAOTALK_GROUPS_DAILY_REPLIES: "x" })).toMatchObject({ groupDailyReplies: 5, groupsDailyReplies: 300 });

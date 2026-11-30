@@ -28,6 +28,28 @@ describe("parseRoomCommand", () => {
     for (const bare of ["마감", "취소", "그만", "stop", "더"]) expect(parse(bare)).toBeNull();
   });
 
+  it("reads the commands by the account's name, Thyme, and by its earlier one", () => {
+    expect(parse("Thyme 마감")).toEqual({ kind: "close" });
+    expect(parse("@Thyme 취소")).toEqual({ kind: "cancel" });
+    expect(parse("thyme, 그만")).toEqual({ kind: "stop" });
+    expect(parse("Thyme 더")).toEqual({ kind: "more" });
+    expect(parse("Thyme 맞아")).toEqual({ kind: "own_claim" });
+    expect(parse("Thyme 2번으로 확정")).toEqual({ kind: "confirm", position: 2 });
+    expect(parse("타임래빗 마감")).toEqual({ kind: "close" });
+    expect(parse("Thymes 마감")).toBeNull();
+    expect(parse("Thyme 안녕")).toBeNull();
+  });
+
+  it("takes a suffixed account name off first when the deployment lists it, longest first", () => {
+    const production = ["Thyme(dev)", "Thyme", "TimeRabbit", "타임래빗"];
+    expect(parseRoomCommand("@Thyme(dev) 마감", production)).toEqual({ kind: "close" });
+    expect(parseRoomCommand("Thyme(dev), 취소", production)).toEqual({ kind: "cancel" });
+    expect(parseRoomCommand("@Thyme 마감", production)).toEqual({ kind: "close" });
+    expect(parseRoomCommand("타임래빗 그만", production)).toEqual({ kind: "stop" });
+    // Without it listed, the suffix is left in front of the command, which is then none.
+    expect(parse("@Thyme(dev) 마감")).toBeNull();
+  });
+
   it("treats anything more than the command as an ordinary message", () => {
     expect(parse("타임래빗 마감해줘")).toBeNull();
     expect(parse("타임래빗 그만 좀 해")).toBeNull();

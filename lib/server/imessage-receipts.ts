@@ -859,6 +859,8 @@ export async function processReceipt(
       roomId: receipt.spaceId,
       text: receipt.text,
       userHash: receipt.kakaotalk?.userHash ?? null,
+      senderName: receipt.kakaotalk?.displayName ?? null,
+      roomName: receipt.kakaotalk?.roomName ?? null,
     });
     if (commanded) return commanded;
     try {

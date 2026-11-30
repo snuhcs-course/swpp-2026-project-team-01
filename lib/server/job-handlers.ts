@@ -15,6 +15,7 @@ import { createImessageNoticeHandler } from "./imessage-notice-job";
 import { IMESSAGE_NOTICE_JOB, TELEGRAM_BUTTONS_JOB } from "./imessage-notices";
 import { createImessageReceiptHandler } from "./imessage-receipts";
 import type { JobHandler } from "./jobs";
+import { createRoomCallHandler, ROOM_CALL_JOB } from "./kakaotalk-room-call";
 import { createRoomChoiceHandler, ROOM_CHOICE_JOB } from "./kakaotalk-room-commands";
 import { createRoomHostlessEndHandler, createRoomLapseHandler, createRoomReadyHandler, ROOM_HOSTLESS_END_JOB, ROOM_LAPSE_JOB } from "./kakaotalk-room-meetings";
 import { createRoomProgressHandler, ROOM_PROGRESS_JOB } from "./kakaotalk-room-progress";
@@ -54,6 +55,7 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
   [ROOM_LAPSE_JOB]: createRoomLapseHandler(),
   [ROOM_HOSTLESS_END_JOB]: createRoomHostlessEndHandler(),
   [ROOM_READY_JOB]: createRoomReadyHandler(),
+  [ROOM_CALL_JOB]: createRoomCallHandler(),
   [ROOM_CHOICE_JOB]: createRoomChoiceHandler(),
   [ROOM_PROGRESS_JOB]: createRoomProgressHandler(),
   [TELEGRAM_BUTTONS_JOB]: createTelegramButtonsHandler(),
