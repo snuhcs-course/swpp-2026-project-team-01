@@ -96,17 +96,19 @@ describe("proposalTimes", () => {
 describe("the host's messenger summary of several times", () => {
   it("numbers each time and asks which one to book", () => {
     const summary = requestSummary(hostView(THREE));
-    expect(summary).toContain("Proposal 2: the guest can make any of these 3 times, 30 minutes each. You book one.");
-    expect(summary).toMatch(/^1\. .*online\.$/m);
-    expect(summary).toMatch(/^2\. .*in person at Cafe Mori\.$/m);
+    expect(summary).toContain("Times to choose from\n3 times work for the guest · 30 minutes each. Choose one.");
+    expect(summary).not.toContain("Proposal 2");
+    expect(summary).toMatch(/^1\. .+\n   online\.$/m);
+    expect(summary).toMatch(/^2\. .+\n   in person at Cafe Mori\.$/m);
     expect(summary).toMatch(/^3\. /m);
-    expect(summary).toContain('"book time 2"');
+    expect(summary).toContain("To book one, name its number and this request or its requester.");
   });
 
   it("keeps a proposal of one time as it was", () => {
     const summary = requestSummary(hostView());
-    expect(summary).toMatch(/^Proposal 2: .*, 30 minutes, online\.$/m);
-    expect(summary).toContain('"book it"');
+    expect(summary).toMatch(/^Proposed meeting\nWhen: .+\nLength: 30 minutes\nWhere: online\.$/m);
+    expect(summary).not.toContain("Proposal 2");
+    expect(summary).toContain("To approve or decline, name this request or its requester.");
   });
 
   it("offers one button per time, within WhatsApp's three", () => {

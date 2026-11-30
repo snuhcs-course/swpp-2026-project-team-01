@@ -72,7 +72,7 @@ describe("the WhatsApp window", () => {
     const [notice] = await rows(request.hostAccountId);
     const { sent } = await im.send(notice!.id);
     expect(sent).toEqual([expect.objectContaining({ channel: "whatsapp", recipient: { address: sender, spaceId: sender } })]);
-    expect(sent[0]!.content).toMatchObject({ kind: "text", text: expect.stringMatching(/^Ready for your approval\./) });
+    expect(sent[0]!.content).toMatchObject({ kind: "text", text: expect.stringMatching(/^❓ Your approval is needed\n\n/) });
   });
 
   it("sends one template with only the reference when the window has closed", async () => {

@@ -58,46 +58,46 @@ export const GUEST_NOTICE_TEXTS = {
   en: {
     status_new_version: (host: string, when: string, changes: readonly string[] = []) =>
       changes.length > 0
-        ? [`${host} sent back changed meeting details:`, ...bullets(changes), "Nothing is agreed yet. Reply here to agree or to ask for something else."].join("\n")
-        : `${host} sent back changed meeting details: ${when}. Nothing is agreed yet. Reply here to agree or to ask for something else.`,
-    status_declined: (host: string) => `${host} declined this meeting request, so it is closed. Reply here if you'd like to ask again.`,
-    status_expired: (host: string) => `Your meeting request with ${host} expired. Reply here if you'd like to try again.`,
+        ? [`❓ ${host} changed the meeting details`, ...bullets(changes), "", "Nothing is agreed yet. Reply here to agree or ask for something else."].join("\n")
+        : `❓ ${host} changed the meeting details\n${when}\n\nNothing is agreed yet. Reply here to agree or ask for something else.`,
+    status_declined: (host: string) => `🔔 ${host} declined this meeting request.\nIt is closed. Reply here if you'd like to ask again.`,
+    status_expired: (host: string) => `🔔 Your meeting request with ${host} expired.\nReply here if you'd like to try again.`,
     status_pending: (host: string, when: string) =>
-      `${host} approved ${when}. It's still being confirmed in Google Calendar, so nothing is booked yet. I'll tell you here when it is.`,
+      `🔔 ${host} approved the meeting\n${when}\n\nGoogle Calendar is still confirming it. Nothing is booked yet; I'll tell you when it is.`,
     booking_confirmation: (host: string, when: string) =>
-      `Booked with ${host}: ${when}. The invitation is in your email. Ask here anytime about the time or place.`,
+      `✅ Booked with ${host}\n${when}\n\nThe invitation is in your email. Ask here anytime about the time or place.`,
     status_change_dropped: (host: string, when: string, reason: "declined" | "expired") =>
       reason === "declined"
-        ? `${host} kept your meeting as it was, so it stays at ${when}.`
-        : `Your change wasn't settled in time, so your meeting with ${host} stays at ${when}.`,
+        ? `🔔 ${host} kept your meeting as it was.\n${when}`
+        : `🔔 Your change wasn't settled in time.\nYour meeting with ${host} stays at ${when}.`,
     status_cancelled: (host: string, when: string) =>
-      `${host} cancelled your meeting (${when}). The calendar invitation is cancelled too. Write here if you'd like to ask for a new time.`,
+      `🔔 ${host} cancelled your meeting\n${when}\n\nThe calendar invitation is cancelled too. Write here if you'd like to ask for a new time.`,
   },
   ko: {
     status_new_version: (host: string, when: string, changes: readonly string[] = []) =>
       changes.length > 0
-        ? [`${host}님이 미팅 세부 정보를 바꾸어 다시 보냈습니다:`, ...bullets(changes), "아직 합의된 것은 없습니다. 동의하시거나 다른 것을 원하시면 여기에 답장해 주세요."].join("\n")
-        : `${host}님이 미팅 세부 정보를 바꾸어 다시 보냈습니다: ${when}. 아직 합의된 것은 없습니다. 동의하시거나 다른 것을 원하시면 여기에 답장해 주세요.`,
-    status_declined: (host: string) => `${host}님이 이번 미팅 요청을 거절해 요청이 종료되었습니다. 다시 요청하려면 여기에 답장해 주세요.`,
-    status_expired: (host: string) => `${host}님과의 미팅 요청이 기한이 지나 종료되었습니다. 다시 시도하려면 여기에 답장해 주세요.`,
+        ? [`❓ ${host}님이 미팅 내용을 바꾸어 보냈어요`, ...bullets(changes), "", "아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요."].join("\n")
+        : `❓ ${host}님이 미팅 내용을 바꾸어 보냈어요\n${when}\n\n아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요.`,
+    status_declined: (host: string) => `🔔 ${host}님이 미팅 요청을 거절했어요.\n요청은 종료됐어요. 다시 요청하려면 여기에 답장해 주세요.`,
+    status_expired: (host: string) => `🔔 ${host}님과의 미팅 요청이 만료됐어요.\n다시 시도하려면 여기에 답장해 주세요.`,
     status_pending: (host: string, when: string) =>
-      `${host}님이 ${when} 미팅을 승인했습니다. Google Calendar에서 아직 확인 중이라 예약이 확정된 것은 아닙니다. 확정되면 여기로 알려 드릴게요.`,
+      `🔔 ${host}님이 미팅을 승인했어요\n${when}\n\nGoogle Calendar에서 아직 확인 중이에요. 확정되면 여기로 알려 드릴게요.`,
     booking_confirmation: (host: string, when: string) =>
-      `${host}님과의 미팅이 예약되었습니다: ${when}. 초대장은 이메일에 있습니다. 시간이나 장소가 궁금하면 언제든 여기에 물어보세요.`,
+      `✅ ${host}님과 예약됐어요\n${when}\n\n초대장은 이메일에 있어요. 시간이나 장소가 궁금하면 여기로 물어보세요.`,
     status_change_dropped: (host: string, when: string, reason: "declined" | "expired") =>
       reason === "declined"
-        ? `${host}님이 미팅을 원래대로 유지했습니다. ${when}에 그대로 진행됩니다.`
-        : `변경이 기한 안에 마무리되지 않아 ${host}님과의 미팅은 ${when} 그대로입니다.`,
+        ? `🔔 ${host}님이 미팅을 원래대로 유지했어요.\n${when}에 그대로 진행돼요.`
+        : `🔔 변경이 기한 안에 마무리되지 않았어요.\n${host}님과의 미팅은 ${when} 그대로예요.`,
     status_cancelled: (host: string, when: string) =>
-      `${host}님이 미팅(${when})을 취소했습니다. 캘린더 초대도 함께 취소됩니다. 새로 시간을 잡고 싶으시면 여기에 적어 주세요.`,
+      `🔔 ${host}님이 미팅을 취소했어요\n${when}\n\n캘린더 초대도 취소돼요. 새 시간을 원하시면 여기에 적어 주세요.`,
   },
 } as const;
 
 // #327 host-question: one fixed wrapper around the host's exact words.
 export function hostQuestionNoticeText(language: "en" | "ko", question: string) {
   return language === "ko"
-    ? `미팅 호스트가 묻습니다: ${question}\n여기나 예약 페이지의 대화에서 답해 주세요.`
-    : `${HOST_QUESTION_PREFIX} ${question}\nReply here or in your booking page conversation.`;
+    ? `❓ 미팅 호스트의 질문\n${question}\n\n여기나 예약 페이지의 대화에서 답해 주세요.`
+    : `❓ ${HOST_QUESTION_PREFIX}\n${question}\n\nReply here or in your booking page conversation.`;
 }
 
 // A guest notice's text from the event's own records, or null when the record is gone.
@@ -202,8 +202,8 @@ export function followsText(view: Pick<HostRequestView, "revisedFrom">, language
 
 export function weeklyLimitHoldText(language: ChannelLanguage, ref: string, requester: string, limit: number) {
   return language === "ko"
-    ? `요청 ${ref} · ${requester}님\n가능한 시간이 모두 주간 한도(${limit}회)에 걸려 게스트가 시간을 고르지 못하고 있어요.\n이번 요청만 한도를 넘어 진행할까요?`
-    : `Request ${ref} · ${requester}\nEvery available time falls in a week at your limit of ${limit} meetings, so the guest cannot choose a time.\nAllow this request beyond the weekly limit?`;
+    ? `❓ 한도를 넘겨 진행할까요?\n요청 ${ref} · ${requester}님\n가능한 시간이 모두 주간 한도(${limit}회)에 걸려 게스트가 시간을 고르지 못하고 있어요.\n\n이번 요청만 한도를 넘어 진행할까요?`
+    : `❓ Weekly limit decision needed\nRequest ${ref} · ${requester}\nEvery available time falls in a week at your limit of ${limit} meetings, so the guest cannot choose a time.\n\nAllow this request beyond the weekly limit?`;
 }
 
 // The notice's text, with the decision buttons a WhatsApp summary of a proposal
@@ -234,7 +234,7 @@ async function noticeText(
       const tutorial = TUTORIAL_TEXT[language];
       return {
         buttons: decisionButtons(view, language),
-        text: [tutorial.sample, requestSummary(view, language), channel === "imessage" ? link : "", tutorial.guide].filter(Boolean).join("\n"),
+        text: [`❓ ${tutorial.sample}`, requestSummary(view, language), channel === "imessage" ? link : "", tutorial.guide].filter(Boolean).join("\n\n"),
       };
     }
     // The host's first message about a request (#122): the guest has picked and
@@ -243,7 +243,12 @@ async function noticeText(
       if (view.sample || view.state !== "awaiting_host_approval" || view.proposal?.version !== notice.version) return null;
       return {
         buttons: decisionButtons(view, language),
-        text: [texts.readyForApproval, requestSummary(view, language), follows, texts.decideByRef(ref)].filter(Boolean).join("\n"),
+        text: [
+          texts.readyForApproval,
+          requestSummary(view, language),
+          follows,
+          view.proposal.times && view.proposal.times.length > 1 ? texts.decideTimeByRef(ref) : texts.decideByRef(ref),
+        ].filter(Boolean).join("\n\n"),
       };
     }
     case "weekly_limit_hold": {

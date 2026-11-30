@@ -72,7 +72,7 @@ describe("request commands", () => {
 
     const selected = await say(sender, request.hostAccountId, `request ${ref.toLowerCase()}`);
     expect(selected.delivered.outcome).toBe("command");
-    expect(selected.reply).toContain("To approve, tell me so");
+    expect(selected.reply).toContain("To approve or decline, name this request or its requester.");
     expect(selected.reply).not.toContain(`approve ${reviewRef(request.requestId, 1)}`);
     expect(await im.bindingOf(request.hostAccountId)).not.toHaveProperty("selected_request_id");
 

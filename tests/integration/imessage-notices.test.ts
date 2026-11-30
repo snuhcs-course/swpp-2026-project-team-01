@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { approveCommand, BOOKING_PENDING_JOB, createBookingPendingHandler } from "../../lib/server/bookings";
-import { reviewRef } from "../../lib/server/imessage-commands";
+import { requestRef, reviewRef } from "../../lib/server/imessage-commands";
 import { createImessageNoticeHandler } from "../../lib/server/imessage-notice-job";
 import { enqueueHostNotice, IMESSAGE_NOTICE_JOB } from "../../lib/server/imessage-notices";
 import { publishJob } from "../../lib/server/jobs";
@@ -69,10 +69,10 @@ describe("host summaries", () => {
   it("summarizes a proposal awaiting approval once, asking for no command", async () => {
     const { request } = await linkedAgreed();
     const [text] = await noticesSent(request.hostAccountId, request.requestId);
-    expect(text).toMatch(/^Ready for your approval\./);
+    expect(text).toMatch(/^❓ Your approval is needed\n\n/);
     // Deciding works in words, so the summary says so, names no command and
     // selects the request (D23; channel-actions-in-words D3).
-    expect(text).toContain('To approve, tell me so, such as "book it".');
+    expect(text).toContain(`To decide by message, include its ref: "approve ${requestRef(request.requestId)}"`);
     expect(text).not.toContain(`approve ${reviewRef(request.requestId, 1)}`);
     expect(text).not.toContain(`decline ${reviewRef(request.requestId, 1)}`);
     expect(await im.bindingOf(request.hostAccountId)).not.toHaveProperty("selected_request_id");
@@ -88,7 +88,7 @@ describe("host summaries", () => {
     const { request } = await linkedAgreed();
     await db.begin((tx) => enqueueHostNotice(tx, request.requestId, { kind: "awaiting_approval", version: 9 }));
     const texts = await noticesSent(request.hostAccountId, request.requestId);
-    expect(texts.filter((text) => text.includes("Proposal 9"))).toEqual([]);
+    expect(texts).toEqual([]);
   });
 
   it("reports a confirmed booking", async () => {
@@ -101,7 +101,7 @@ describe("host summaries", () => {
     await runBooking(db, bookingDeps(db, google), approved.result.bookingId);
     expect(await bookingOf(db, approved.result.bookingId)).toMatchObject({ state: "confirmed" });
     const [text] = await noticesSent(request.hostAccountId, request.requestId);
-    expect(text).toMatch(/^Booked with Grace Hopper: .+\. It's on your calendar\.$/);
+    expect(text).toMatch(/^✅ Booked with Grace Hopper\n.+\nIt's on your calendar\.$/);
   });
 
   it("reports a booking that was not confirmed, and none still pending (#173)", async () => {
