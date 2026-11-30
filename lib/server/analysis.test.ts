@@ -41,6 +41,27 @@ function allDay(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
 }
 
 describe("computeEvidence", () => {
+  it("counts repeated past meeting-title types without keeping their titles or future plans", () => {
+    const evidence = computeEvidence([
+      event({ startUtc: "2026-10-13T06:00:00Z", summary: "Coffee chat with Alice" }),
+      event({ startUtc: "2026-10-20T06:00:00Z", summary: "민수 커피챗" }),
+      event({ startUtc: "2026-10-27T06:00:00Z", summary: "Tea time" }),
+      event({ startUtc: "2026-10-14T05:00:00Z", summary: "Team sync" }),
+      event({ startUtc: "2026-11-17T06:00:00Z", summary: "Coffee chat tomorrow" }),
+      event({ startUtc: "2026-10-21T05:00:00Z", summary: "Focus time" }),
+    ], { ...ctx, now: new Date("2026-11-10T00:00:00Z") });
+
+    expect(evidence.titlePatterns).toEqual([
+      { kind: "coffee_chat", sampleSize: 3, distinctWeeks: 3,
+        cells: [{ weekday: "tuesday", startMinute: 15 * 60, count: 3, distinctWeeks: 3 }] },
+      { kind: "meeting", sampleSize: 1, distinctWeeks: 1,
+        cells: [{ weekday: "wednesday", startMinute: 14 * 60, count: 1, distinctWeeks: 1 }] },
+    ]);
+    expect(JSON.stringify(evidence.titlePatterns)).not.toContain("Alice");
+    expect(analysisForModel({ id: "a", state: "completed", range: { start: "", end: "" },
+      calendars: [], evidence, failureCategory: null, createdAt: "", completedAt: "" }).evidence).not.toHaveProperty("titlePatterns");
+  });
+
   it("counts preferred times by weekday and start hour in the host timezone", () => {
     const evidence = computeEvidence(
       [

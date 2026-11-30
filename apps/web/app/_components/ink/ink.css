@@ -1,13 +1,13 @@
 /* The ink screens: the public landing (/ and /?flow=imessage, its own layout in landing.css), the iMessage and
    WhatsApp link step, the send panel and popup, and the guest's booking-link landing and web chat.
    The tokens live on :root in globals.css (DESIGN.md); this file holds these screens' parts in the landing's
-   language: Instrument Serif headings (Hahmlet 500 for Korean), Geist for everything else, pill buttons,
+   language: Geist Sans throughout, with Geist Mono for code, pill buttons,
    16px cards on flat tone instead of hairlines, 22px chat bubbles with a 6px tail corner, and the ink night
    for agent prompts. Nothing at rest casts a shadow. Rules are scoped under .ink. */
 .ink {
   color-scheme: light;
-  --serif: var(--font-instrument-serif), "Instrument Serif", Georgia, serif;
-  --font-body: var(--font-geist-sans), "Geist", system-ui, sans-serif;
+  --display-face: var(--font-sans);
+  --font-body: var(--font-sans);
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
   container-type: inline-size;
   position: relative;
@@ -21,7 +21,6 @@
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
-.ink:lang(ko) { --serif: var(--font-hahmlet), "Hahmlet", serif; }
 .ink h1, .ink h2, .ink h3, .ink p, .ink ol, .ink figure { margin: 0; }
 .ink :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 /* The chat input shows focus by its caret alone: no outline on the textarea (#119). */
@@ -38,14 +37,13 @@
 .ink .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
 .ink .mark { display: block; flex: none; width: 22px; height: 22px; background: var(--primary);
   -webkit-mask: url(/logo-mask.png) center / contain no-repeat; mask: url(/logo-mask.png) center / contain no-repeat; }
-.ink .wordmark { font-family: var(--font-instrument-serif), Georgia, serif; font-weight: 400; font-size: 28px; letter-spacing: -0.01em; line-height: 1; white-space: nowrap; }
-/* the display face: Instrument Serif 400 (italic and ink blue for an emphasised line), Hahmlet 500 for Korean */
+.ink .wordmark { font-family: var(--font-wordmark); font-weight: 600; font-size: 28px; letter-spacing: -0.035em; line-height: 1; white-space: nowrap; }
+/* Bold Geist Sans display type and an ink-blue accent line. */
 .ink h1, .ink .code-digits, .ink .modal h2, .ink .modal h1, .ink .font-display {
-  font-family: var(--serif); font-weight: 400; letter-spacing: -0.02em;
+  font-family: var(--display-face); font-weight: 650; letter-spacing: -0.03em;
 }
-.ink h1 em, .ink .modal h2 em { font-style: italic; color: var(--primary); }
-.ink:lang(ko) :is(h1, .code-digits, .modal h2, .modal h1, .font-display) { font-weight: 500; letter-spacing: -0.03em; word-break: keep-all; }
-.ink:lang(ko) :is(h1, .modal h2) em { font-style: normal; }
+.ink h1 em, .ink .modal h2 em { font-style: normal; color: var(--primary); }
+.ink:lang(ko) :is(h1, .code-digits, .modal h2, .modal h1, .font-display) { word-break: keep-all; }
 .ink .link-btn { color: var(--primary); font: inherit; font-weight: 500; font-size: 15px; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; padding: 12px 0; background: none; border: 0; cursor: pointer; }
 .ink .link-btn:disabled { color: var(--muted-ink); text-decoration: none; cursor: default; }
 .ink .link-btn.faint { color: var(--muted-ink); font-size: 15px; font-weight: 400; }
@@ -71,8 +69,8 @@
 
 /* the agent way in: the prompt on the ink night, as on the landing */
 .ink .agent-start { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 560px; padding-top: 8px; }
-.ink .or { font-family: var(--serif); font-size: 26px; line-height: 1.15; letter-spacing: -0.015em; color: var(--ink); }
-.ink:lang(ko) .or { font-weight: 500; letter-spacing: -0.03em; }
+.ink .or { font-family: var(--display-face); font-weight: 650; font-size: 26px; line-height: 1.15; letter-spacing: -0.03em; color: var(--ink); }
+.ink:lang(ko) .or { letter-spacing: -0.03em; word-break: keep-all; }
 .ink .prompt { background: var(--night); color: var(--canvas); border-radius: 20px; min-width: 0; overflow: hidden; }
 .ink .prompt :focus-visible { outline-color: var(--night-accent); }
 .ink .prompt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 0 20px; }
@@ -93,8 +91,8 @@
 
 /* after sign-in and the iMessage start: the handoff screens */
 .ink .handoff { width: 100%; max-width: 520px; margin-inline: auto; padding-top: clamp(16px, 6cqi, 72px); display: flex; flex-direction: column; align-items: flex-start; gap: 22px; box-sizing: border-box; }
-.ink .handoff h1 { font-size: clamp(40px, 5.2cqi, 60px); line-height: 1.02; text-wrap: balance; }
-.ink:lang(ko) .handoff h1 { font-size: clamp(32px, 4.2cqi, 46px); line-height: 1.25; }
+.ink .handoff h1 { font-size: clamp(34px, 4.2cqi, 48px); line-height: 1.08; text-wrap: balance; }
+.ink:lang(ko) .handoff h1 { font-size: clamp(30px, 3.8cqi, 42px); line-height: 1.25; }
 .ink .handoff h1:focus, .ink .modal h2:focus, .ink .modal h1:focus { outline: none; }
 .ink .handoff .lede { font-size: 19px; }
 .ink .handoff .lede.small { font-size: 15px; line-height: 1.5; max-width: 42ch; color: var(--muted-ink); }
@@ -204,8 +202,8 @@
 .ink.ink-layer { container-type: normal; min-height: 0; padding: 0; background: none; position: static; }
 .ink .scrim { position: fixed; inset: 0; z-index: 50; background: rgb(30 36 48 / 0.5); display: flex; align-items: flex-start; justify-content: center; padding: 72px 16px 24px; box-sizing: border-box; overflow-y: auto; }
 .ink .modal { position: relative; width: min(760px, 100%); box-sizing: border-box; background: var(--soft-surface); color: var(--ink); border-radius: 24px; box-shadow: var(--float-shadow); padding: 36px 16px 20px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 16px; }
-.ink .modal h2, .ink .modal h1 { font-size: clamp(32px, 4cqi, 42px); line-height: 1.08; text-wrap: balance; }
-.ink:lang(ko) :is(.modal h2, .modal h1) { font-size: clamp(26px, 3.2cqi, 34px); line-height: 1.3; }
+.ink .modal h2, .ink .modal h1 { font-size: clamp(28px, 3.2cqi, 34px); line-height: 1.08; text-wrap: balance; }
+.ink:lang(ko) :is(.modal h2, .modal h1) { font-size: clamp(24px, 3cqi, 30px); line-height: 1.3; }
 .ink .modal > p { font-size: 15px; color: var(--muted-ink); max-width: 46ch; }
 .ink .modal-close { position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; border: 0; border-radius: 9999px; background: transparent; color: var(--muted-ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .ink .modal-close:hover { background: var(--surface); color: var(--ink); }

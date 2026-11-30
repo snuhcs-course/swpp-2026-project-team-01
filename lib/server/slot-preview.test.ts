@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { computeSlotPreview } from "./slot-preview";
+import { computeSlotPreview, recommendSlots } from "./slot-preview";
 import { STARTER_DEFAULTS } from "../contracts/setup";
 
 it("shows all next week's ranges, removing busy time with buffers and short gaps", () => {
@@ -38,4 +38,33 @@ it("uses feasibility's rule that an ambiguous DST boundary has no open window", 
   }, [], new Date("2026-10-25T12:00:00Z"));
   expect(preview.weekStart).toBe("2026-10-26");
   expect(preview.days[6]?.open).toEqual([]);
+});
+
+it("recommends meeting-length times on separate days inside genuinely open ranges", () => {
+  const days = [
+    { date: "2026-11-30", weekday: "monday" as const, open: [{ start: "10:00", end: "13:00" }] },
+    { date: "2026-12-01", weekday: "tuesday" as const, open: [{ start: "10:00", end: "11:30" }] },
+    { date: "2026-12-02", weekday: "wednesday" as const, open: [{ start: "16:00", end: "18:00" }] },
+  ];
+  expect(recommendSlots(days, 60)).toEqual([
+    { date: "2026-11-30", start: "11:00", end: "12:00", reason: "room_around" },
+    { date: "2026-12-02", start: "16:30", end: "17:30", reason: "room_around" },
+    { date: "2026-12-01", start: "10:00", end: "11:00", reason: "another_day" },
+  ]);
+  expect(recommendSlots([{ ...days[0]!, open: [{ start: "10:15", end: "10:45" }] }], 60)).toEqual([]);
+});
+
+it("prefers a repeated past conversation time only when that start is open", () => {
+  const days = [
+    { date: "2026-11-30", weekday: "monday" as const, open: [{ start: "10:00", end: "14:00" }] },
+    { date: "2026-12-01", weekday: "tuesday" as const, open: [{ start: "14:00", end: "16:30" }] },
+  ];
+  const pattern = [{ kind: "coffee_chat" as const, sampleSize: 3, distinctWeeks: 3,
+    cells: [{ weekday: "tuesday" as const, startMinute: 15 * 60, count: 3, distinctWeeks: 3 }] }];
+  expect(recommendSlots(days, 30, pattern)[0]).toEqual({
+    date: "2026-12-01", start: "15:00", end: "15:30", reason: "coffee_chat_pattern",
+  });
+  expect(recommendSlots([{ ...days[1]!, open: [{ start: "14:00", end: "14:30" }] }], 30, pattern)[0]?.reason).not.toBe("coffee_chat_pattern");
+  expect(recommendSlots(days, 30, [{ ...pattern[0]!, sampleSize: 2 }])[0]?.reason).not.toBe("coffee_chat_pattern");
+  expect(recommendSlots(days, 30, [{ ...pattern[0]!, cells: [{ ...pattern[0]!.cells[0]!, distinctWeeks: 1 }] }])[0]?.reason).not.toBe("coffee_chat_pattern");
 });

@@ -20,9 +20,18 @@ export type SlotPreviewDay = {
   readonly open: readonly LocalRange[];
 };
 
+export type RecommendedSlot = {
+  readonly date: string;
+  readonly start: string;
+  readonly end: string;
+  readonly reason: "room_around" | "another_day" | "available" | "coffee_chat_pattern" | "meeting_pattern";
+};
+
 // Next week's open slots for one settings review, as the image and its summary show them (design 5).
 export type SlotPreview = {
   readonly week?: "this_week" | "next_week";
+  readonly fallbackFromThisWeek?: boolean;
+  readonly informational?: boolean;
   readonly timezone: string;
   // The Monday the week starts on, YYYY-MM-DD.
   readonly weekStart: string;
@@ -30,6 +39,8 @@ export type SlotPreview = {
   readonly grid: LocalRange;
   // Monday to Sunday.
   readonly days: readonly SlotPreviewDay[];
+  // Up to three feasible meeting-length starts, spread across days.
+  readonly recommended?: readonly RecommendedSlot[];
   // The place the host stated, as one display string, or null when online only.
   readonly place: string | null;
   readonly meetingMode: MeetingMode;

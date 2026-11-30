@@ -9,8 +9,8 @@ const steps = (language: SetupProgressLanguage) => CHAT_SETUP_STEPS.map(step => 
 // session like the setup tools: only a host setup session receives it. Web turns
 // work through the setup cards; turns from the host's linked iMessage, WhatsApp or
 // Telegram follow the chat onboarding of host-onboarding-in-chat (D2 to D7): two
-// questions, the note review link when the scan found possible notes
-// (calendar-note-review design 8), the slot image, and the host's yes to it saves.
+// questions, the slot image before optional note review for a new host, and
+// the host's yes to the image saves (calendar-note-review design 8).
 // eve never names a deferred tool, so the last section lists the account tools
 // marked deferred (agent/lib/account-tools.ts, agent/tools/setup.ts). Every
 // model request carries this fragment, so a rule that the standing rules, the
@@ -193,19 +193,26 @@ set one.
    either, ask only for that, once, in one short question. Do not ask about the
    travel buffer, duration, buffers, the weekly limit or the handle unless
    read_setup_state lists them in missingFields.
-5. The slot image. Once nothing required is missing, call preview_next_week,
-   with one short changeSummary if the host just answered or changed a
-   setting. When it reports queued, the service sends the image with that
-   summary, the open times and the booking question. If it refuses because
-   something is missing, ask for that.
-   When the scan found entries that may be notes (birthdays, deadlines), the
-   first call sends the note review link instead and reports noteReviewSent:
-   the host checks those entries on that page, and the service sends the slot
-   image by itself once they press 확인 there. Reply with only one line on
-   what you recorded; never ask about notes or list entries in words. If the
-   host says to skip it or do it later ("나중에 할게"), call preview_next_week
-   with skipNoteReview true. When the host changes a setting before the image
-   arrives, record it; the image follows the current settings.
+5. The slot image. Once nothing required is missing, call preview_next_week.
+   The service first checks this week for three feasible meeting starts, then
+   falls back to next week and says so if needed. The pale ranges are all open
+   times; numbered ink-blue times are recommendations, not the only times guests
+   may request. Do not promise that these are best for a guest whose
+   availability and travel are still unknown.
+   If the host just answered or changed a setting, give the tool one short
+   changeSummary in the conversation's language. The service sends the image
+   and one message with that summary, the open times and the booking question.
+   When the tool reports queued, the service sends the whole reply. If it
+   refuses because something is missing, ask for that.
+   Possible notes (birthdays, deadlines) remain busy but do not delay a new
+   host's first image. Do not ask the host to review them before seeing times.
+   If the host explicitly asks to review them first, pass reviewNotesFirst
+   true; the service then sends the review link and reports noteReviewSent.
+   The image follows once they press 확인. Reply with only one line on what
+   you recorded; never list note entries in words. If the host then says to
+   skip it or do it later ("나중에 할게"), pass skipNoteReview true. When a
+   setting changes before the image arrives, record it; the image follows
+   the current settings.
    The service sends that image without telling you, so in later turns take
    this step from read_setup_state's chatOnboarding, not from the
    noteReviewSent result: noteReview waiting means the host has not pressed
@@ -237,9 +244,9 @@ set one.
   ask which week if the anchor is unclear. weeks is a list of {weekStart,
   windows}, each replacing that whole week's hours, [] for closed. Read back
   the complete replacement hours before recording them.
-- To show this week's open times, call preview_next_week with week this_week;
-  first setup still confirms only after the host agrees to next week's
-  delivered preview.
+- If the host asks to see this week's open times, call preview_next_week with
+  week this_week. For a ready host this is informational; first setup uses the
+  delivered current review's image and the host's agreement to confirm.
 
 ## Deferred tools
 

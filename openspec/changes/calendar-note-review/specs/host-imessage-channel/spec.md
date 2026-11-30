@@ -33,7 +33,7 @@ In the linked conversation the host SHALL be able to answer the current weekly r
 ## MODIFIED Requirements
 
 ### Requirement: Setup over iMessage
-A linked host SHALL be able to finish setup in the linked conversation without opening `/app`. Sign-in, Google consent and protected fields SHALL stay browser steps; Thyme SHALL send a link for connecting Google Calendar that returns the host to the conversation. Linking SHALL send a welcome by where the host stands: a ready host is told what Thyme can do, a host without a usable Calendar gets the Calendar link, and any other host is told which calendar is used. Once the analysis settles, the service SHALL send the hours question once, with the suggested hours. Thyme SHALL then ask one place question that also asks how the host meets and travels, and ask again only for an answer that is missing. After the place answer, when the scan has note candidates, the service SHALL send the note review page link on every channel, and SHALL send the image of next week's open slots and their place only after the host confirms the review, with the confirmed notes no longer blocking it; with no candidates, or when the host skips the review in words, the image SHALL follow without it and the candidates SHALL stay busy; when the host neither confirms nor skips within a day (on WhatsApp, before Meta's 24-hour window closes), the image SHALL follow once with the candidates busy and one line that they can still be chosen later from the link. Thyme SHALL ask whether to open the slots. Settings SHALL be saved only for the current settings review whose image was sent, by the host's clear words to the assistant or the exact `confirm <ref>` command, under the same checks as the web confirmation, and the reply SHALL carry the booking link.
+A linked host SHALL be able to finish setup in the linked conversation without opening `/app`. Sign-in, Google consent and protected fields SHALL stay browser steps; Thyme SHALL send a link for connecting Google Calendar that returns the host to the conversation. Linking SHALL send a welcome by where the host stands: a ready host is told what Thyme can do, a host without a usable Calendar gets the Calendar link, and any other host is told which calendar is used. Once the analysis settles, the service SHALL send the hours question once, with the suggested hours. Thyme SHALL then ask one place question that also asks how the host meets and travels, and ask again only for an answer that is missing. For a new host, unanswered note candidates SHALL stay busy but SHALL NOT postpone the first slot image behind a review link. A review link already sent to the host SHALL retain its confirmation, skip and timeout continuation: confirmed free notes stop blocking that image, while unanswered notes stay busy. Thyme SHALL ask whether to open the settings. Settings SHALL be saved only for the current settings review whose image was sent, by the host's clear words to the assistant or the exact `confirm <ref>` command, under the same checks as the web confirmation, and the reply SHALL carry the booking link.
 
 #### Scenario: Welcome into setup
 - **WHEN** a host with a usable grant who is not ready links a sender
@@ -43,9 +43,13 @@ A linked host SHALL be able to finish setup in the linked conversation without o
 - **WHEN** a linked host signs in with Google from Thyme's Calendar link
 - **THEN** one message is queued to the linked conversation even if the sign-in is replayed, it does not claim Calendar was granted, and the browser returns to `/app`, which says Google Calendar is connected when the grant can use it
 
-#### Scenario: Note review before the image
-- **WHEN** the host answers the place question and the scan has note candidates
-- **THEN** the service sends the review page link, no slot image is sent yet, and after the host confirms "엄마 생일" as free the image shows that day open and is followed by one message with the open times and booking question
+#### Scenario: New host has possible notes
+- **WHEN** the host answers the place question and the scan has unanswered note candidates but no review link was sent
+- **THEN** the service sends the slot image with those entries still busy, without waiting for a review page
+
+#### Scenario: Previously sent review link
+- **WHEN** the chat is already waiting after a note review link and the host confirms "엄마 생일" as free
+- **THEN** the image shows that day open and is followed by one message with the open times and booking question
 
 #### Scenario: No note candidates
 - **WHEN** the host answers the hours question and then "역삼역 근처, 대면이고 지하철로 다녀요" and the scan has no note candidates

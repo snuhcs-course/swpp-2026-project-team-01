@@ -7,7 +7,7 @@ export default function NotFound() {
         Find Me a Time
       </a>
       <main className="flex w-full max-w-xl flex-1 flex-col justify-center gap-5 py-16">
-        <h1 className="font-display text-[clamp(48px,8vw,96px)] leading-[0.96]">Not available</h1>
+        <h1 className="font-display text-[clamp(40px,7vw,72px)] leading-[0.96]">Not available</h1>
         <p className="text-lg text-body">Nothing is available at this address. Check the link with the person who shared it.</p>
         <a className="self-start text-sm font-medium text-primary underline underline-offset-4" href="/">
           Find Me a Time home

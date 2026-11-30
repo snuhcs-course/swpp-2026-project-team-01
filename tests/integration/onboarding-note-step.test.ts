@@ -24,11 +24,8 @@ import { runJob, testTokenKey } from "./support/requests";
 import { unlinkImessageCommand } from "../../lib/server/imessage-links";
 import { hostCommandDeps, prepareReviewableHost, seedHost, setupDependencies, type SeededHost } from "./support/setup-host";
 
-// The note step of the chat onboarding (calendar-note-review task 4.1, design 8):
-// after the place answer the review link goes out instead of the slot image, the
-// image follows the review's 확인 with the confirmed notes free, and without
-// candidates, or after a skip in words, the image is sent at once. The classifier
-// runs under the host's usage limit.
+// New hosts get the image with possible notes still busy. A host who explicitly
+// asks to review notes first keeps the link-and-wait path (design 8).
 
 const db = testDatabase();
 let google: FakeGoogle;
@@ -124,10 +121,20 @@ function confirm(hostAccountId: string, input: { analysisId: string; choices: { 
 }
 
 describe("the note step after the place answer", () => {
+  it("sends the first result without waiting on possible notes", async () => {
+    const { call, host } = await placeAnswered();
+    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() })).toMatchObject({ queued: true });
+    expect(await noteLinks(host.hostAccountId)).toHaveLength(0);
+    const [image] = await images(host.hostAccountId);
+    const preview = await sentImage(image!.id);
+    if (preview.weekStart === week.weekStart) expect(openOn(preview, BIRTHDAY_DAY)).toEqual([]);
+    expect(preview.recommended?.length).toBeGreaterThan(0);
+  });
+
   it("sends the review link, holds the image until 확인, then sends it with the confirmed note free", async () => {
     const { call, host, sender } = await placeAnswered();
 
-    const first = await previewNextWeekForTool(deps, { ...call, callId: randomUUID() });
+    const first = await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true });
     expect(first).toMatchObject({ queued: false, noteReviewSent: true });
     expect(await images(host.hostAccountId)).toHaveLength(0);
     const [link] = await noteLinks(host.hostAccountId);
@@ -136,7 +143,7 @@ describe("the note step after the place answer", () => {
     expect(sent[0]?.content).toMatchObject({ kind: "text", text: channelReplies("en").onboarding.noteReviewLink(1, `${deps.appOrigin}/app/notes`) });
 
     // Asked again while the chat waits, the tool sends nothing new.
-    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() })).toMatchObject({ queued: false, waitingForNoteReview: true });
+    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true })).toMatchObject({ queued: false, waitingForNoteReview: true });
     expect(await noteLinks(host.hostAccountId)).toHaveLength(1);
     expect(await images(host.hostAccountId)).toHaveLength(0);
     expect(await slotImageWaits(db, host.hostAccountId)).toBe(true);
@@ -163,7 +170,7 @@ describe("the note step after the place answer", () => {
     expect(image!.review_hash).toBe(proposal!.proposalHash);
     const preview = await sentImage(image!.id);
     expect(openOn(preview, BIRTHDAY_DAY).length).toBeGreaterThan(0);
-    expect(photon.sends.at(-1)?.content).toMatchObject({ summary: expect.stringMatching(/Shall I open these for booking\?$/) });
+    expect(photon.sends.at(-1)?.content).toMatchObject({ summary: expect.stringMatching(/Shall I open these settings for booking\?$/) });
     expect(await slotImageWaits(db, host.hostAccountId)).toBe(false);
 
     // 확인 after the image went out sends no second image.
@@ -177,7 +184,7 @@ describe("the note step after the place answer", () => {
 
   it("keeps an unconfirmed note busy in the image of a skipped review", async () => {
     const { call, host } = await placeAnswered();
-    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() })).toMatchObject({ noteReviewSent: true });
+    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true })).toMatchObject({ noteReviewSent: true });
 
     const skipped = await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { skipNoteReview: true });
     expect(skipped).toMatchObject({ queued: true, reviewRef: expect.any(String) });
@@ -195,7 +202,7 @@ describe("the note step after the place answer", () => {
 
   it("sends the image at once, with no link, when the scan has no candidates", async () => {
     const { call, host } = await placeAnswered({ notes: false });
-    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() })).toMatchObject({ queued: true });
+    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true })).toMatchObject({ queued: true });
     expect(await noteLinks(host.hostAccountId)).toHaveLength(0);
     expect(await images(host.hostAccountId)).toHaveLength(1);
   });
@@ -204,13 +211,13 @@ describe("the note step after the place answer", () => {
     const { call, host } = await placeAnswered();
     const review = await readNoteReview(db, host.hostAccountId);
     expect(await confirm(host.hostAccountId, { analysisId: review.analysisId!, choices: review.items.map(item => ({ key: item.key, decision: "keep_busy" as const })) })).toMatchObject({ ok: true, result: { slotImage: false } });
-    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() })).toMatchObject({ queued: true });
+    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true })).toMatchObject({ queued: true });
     expect(await noteLinks(host.hostAccountId)).toHaveLength(0);
   });
 
   it("sends nothing from a job whose chat was unlinked meanwhile", async () => {
     const { call, host } = await placeAnswered();
-    await previewNextWeekForTool(deps, { ...call, callId: randomUUID() });
+    await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true });
     const review = await readNoteReview(db, host.hostAccountId);
     expect(await confirm(host.hostAccountId, { analysisId: review.analysisId!, choices: [] })).toMatchObject({ result: { slotImage: true } });
     expect(await runCommand(hostCommandDeps(db, host.hostAccountId), unlinkImessageCommand, { input: {}, resourceId: host.hostAccountId, retryKey: randomUUID() })).toMatchObject({ ok: true });
@@ -235,7 +242,7 @@ describe("a review left unanswered (design 8)", () => {
 
   it("sends the image with the notes busy after a day without 확인 or a skip, once, with one line on choosing later", async () => {
     const { call, host } = await placeAnswered();
-    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() })).toMatchObject({ noteReviewSent: true });
+    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true })).toMatchObject({ noteReviewSent: true });
     const job = await waitJob(host.hostAccountId);
     expect(job.hours).toBe(24);
     // The day has passed: the worker runs the job.
@@ -246,7 +253,7 @@ describe("a review left unanswered (design 8)", () => {
 
     expect(await laterNotes(host.hostAccountId)).toHaveLength(0);
     expect(photon.sends.at(-1)?.content).toMatchObject({ kind: "image", summary: expect.stringContaining(channelReplies("en").onboarding.noteReviewLater(`${deps.appOrigin}/app/notes`)) });
-    expect(photon.sends.at(-1)?.content).toMatchObject({ summary: expect.stringMatching(/Shall I open these for booking\?$/) });
+    expect(photon.sends.at(-1)?.content).toMatchObject({ summary: expect.stringMatching(/Shall I open these settings for booking\?$/) });
 
     // A 확인 after that records the answer and sends no second image.
     const review = await readNoteReview(db, host.hostAccountId);
@@ -257,7 +264,7 @@ describe("a review left unanswered (design 8)", () => {
 
   it("says the times are already open if the host saves on the web during the wait", async () => {
     const { call, host } = await placeAnswered();
-    expect(await previewNextWeekForTool(deps, call)).toMatchObject({ noteReviewSent: true });
+    expect(await previewNextWeekForTool(deps, call, { reviewNotesFirst: true })).toMatchObject({ noteReviewSent: true });
 
     const live = await prepareReviewableHost(db, host);
     const state = await readSetupState(deps, host.hostAccountId);
@@ -271,12 +278,12 @@ describe("a review left unanswered (design 8)", () => {
     expect(await runJob(db, (await waitJob(host.hostAccountId)).id, createOnboardingSlotImageHandler(() => deps))).toBe("completed");
     const [image] = await images(host.hostAccountId);
     expect(await sentImage(image!.id)).toMatchObject({ saved: true });
-    expect(photon.sends.at(-1)?.content).toMatchObject({ summary: expect.stringMatching(/Guests can book these now\.$/) });
+    expect(photon.sends.at(-1)?.content).toMatchObject({ summary: expect.stringMatching(/Guests can book available times now\.$/) });
   });
 
   it("sends nothing after the wait once 확인 sent the image", async () => {
     const { call, host } = await placeAnswered();
-    await previewNextWeekForTool(deps, { ...call, callId: randomUUID() });
+    await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true });
     const review = await readNoteReview(db, host.hostAccountId);
     expect(await confirm(host.hostAccountId, { analysisId: review.analysisId!, choices: [] })).toMatchObject({ result: { slotImage: true } });
     const [confirmed] = await imageJobs(host.hostAccountId);
@@ -289,7 +296,7 @@ describe("a review left unanswered (design 8)", () => {
 
   it("sends nothing after the wait once a skip in words sent the image", async () => {
     const { call, host } = await placeAnswered();
-    await previewNextWeekForTool(deps, { ...call, callId: randomUUID() });
+    await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true });
     expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { skipNoteReview: true })).toMatchObject({ queued: true });
     expect(await runJob(db, (await waitJob(host.hostAccountId)).id, createOnboardingSlotImageHandler(() => deps))).toBe("completed");
     expect(await images(host.hostAccountId)).toHaveLength(1);
@@ -298,7 +305,7 @@ describe("a review left unanswered (design 8)", () => {
 
   it("waits 23 hours on WhatsApp, so the image leaves inside the window", async () => {
     const { call, host } = await placeAnswered({ channel: "whatsapp" });
-    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() })).toMatchObject({ noteReviewSent: true });
+    expect(await previewNextWeekForTool(deps, { ...call, callId: randomUUID() }, { reviewNotesFirst: true })).toMatchObject({ noteReviewSent: true });
     const job = await waitJob(host.hostAccountId);
     expect(job.hours).toBe(23);
     expect(await runJob(db, job.id, createOnboardingSlotImageHandler(() => deps))).toBe("completed");

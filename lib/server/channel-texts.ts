@@ -2,6 +2,7 @@ import type { StoredChannel } from "../contracts/messaging-channel";
 import type { RequestState } from "../contracts/request";
 import { type MeetingMode, type SetupFieldName, type TravelMode, WEEKDAYS, type Weekday, type WeeklyWindow } from "../contracts/setup";
 import type { HoursSuggestion, LocalRange, SlotPreview, SlotPreviewDay } from "../contracts/slot-preview";
+import type { AnalysisEvidence } from "../contracts/analysis";
 import { PERMISSION_REASONS } from "../contracts/permission-reasons";
 import type { ChannelLanguage } from "./channel-language";
 import { withSetupStep } from "../contracts/setup-progress";
@@ -296,6 +297,21 @@ function meetingDetails(preview: SlotPreview, language: ChannelLanguage) {
   return parts.filter(Boolean).join(", ");
 }
 
+function recommendedText(preview: SlotPreview, language: ChannelLanguage) {
+  const slots = preview.recommended ?? [];
+  if (!slots.length) return "";
+  const reason = {
+    en: { room_around: "room around it", another_day: "another day to choose from", available: "fits your meeting hours", coffee_chat_pattern: "you often have casual chats around this time", meeting_pattern: "you often meet around this time" },
+    ko: { room_around: "앞뒤로 빈 시간이 남아요", another_day: "다른 날에도 선택지를 남겼어요", available: "이 시간에 미팅이 가능해요", coffee_chat_pattern: "이 시간대에 가벼운 대화를 자주 하셨어요", meeting_pattern: "이 시간대에 미팅을 자주 하셨어요" },
+  }[language];
+  return slots.map((slot, index) => {
+    const day = preview.days.find(value => value.date === slot.date)!;
+    return language === "ko"
+      ? `${index + 1}. ${Number(slot.date.slice(5, 7))}/${Number(slot.date.slice(8))}(${weekdayShort(day.weekday, "ko")}) ${rangeText(slot, "ko")} — ${reason[slot.reason]}`
+      : `${index + 1}. ${dayShort(day.weekday, "en")} ${Number(slot.date.slice(8))}, ${rangeText(slot, "en")} — ${reason[slot.reason]}`;
+  }).join("\n");
+}
+
 // ---------------------------------------------------------------------------
 // The weekly note check's list (calendar-note-review design 10 and 11). Titles
 // are calendar text the host or someone else wrote, so each is one line in
@@ -406,6 +422,18 @@ function hoursQuestionKo(hours: HoursSuggestion) {
   return `캘린더를 보니 ${seen} 보통 약속이 있으시네요. 미팅 가능 시간을 ${ro(proposed)} 잡아둘까요?`;
 }
 
+export function meetingHeatmap(times: AnalysisEvidence["preferredTimes"] | null | undefined, language: ChannelLanguage) {
+  if (!times || times.sampleSize < 5 || times.cells.length === 0) return "";
+  const weekdays: Weekday[] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+  const bins = weekdays.map(weekday => [0, 1, 2].map(part =>
+    times.cells.filter(cell => cell.weekday === weekday && (cell.hour < 12 ? 0 : cell.hour < 18 ? 1 : 2) === part)
+      .reduce((total, cell) => total + cell.count, 0)));
+  const maximum = Math.max(1, ...bins.flat());
+  const shade = (count: number) => count === 0 ? "·" : count / maximum < 0.34 ? "░" : count / maximum < 0.67 ? "▒" : "▓";
+  const heading = language === "ko" ? "캘린더 미팅 분포  오전 오후 저녁" : "Calendar meeting pattern  AM PM Eve";
+  return `${heading}\n${weekdays.map((weekday, index) => `${weekdayShort(weekday, language)}  ${bins[index]!.map(shade).join("   ")}`).join("\n")}\n${language === "ko" ? "진할수록 미팅이 많았어요." : "Darker means more meetings."}`;
+}
+
 const hasOpenTime = (preview: SlotPreview) => preview.days.some((day) => day.open.length > 0);
 
 export const CHANNEL_REPLIES = {
@@ -436,14 +464,14 @@ export const CHANNEL_REPLIES = {
     callbackStale: "This proposal has changed. Here is the current one.",
     callbackNotLinked: "Not linked",
     request: (ref: string, name: string, purpose: string | null) => `Request ${ref} from ${name}${purpose ? `: ${purpose}` : ""}.`,
-    proposal: (version: number, time: string, minutes: number, place: string) => `Proposal ${version}: ${time}, ${minutes} minutes, ${place}.`,
-    proposalTimes: (version: number, count: number, minutes: number) => `Proposal ${version}: the guest can make any of these ${count} times, ${minutes} minutes each. You book one.`,
-    proposalTime: (option: number, time: string, place: string) => `${option}. ${time}, ${place}.`,
+    proposal: (_version: number, time: string, minutes: number, place: string) => `Proposed meeting\nWhen: ${time}\nLength: ${minutes} minutes\nWhere: ${place}.`,
+    proposalTimes: (_version: number, count: number, minutes: number) => `Times to choose from\n${count} times work for the guest · ${minutes} minutes each. Choose one.`,
+    proposalTime: (option: number, time: string, place: string) => `${option}. ${time}\n   ${place}.`,
     online: "online",
     inPerson: (location: string | null) => `in person${location ? ` at ${location}` : ""}`,
     status: (state: string) => `Status: ${state}.`,
-    decideInWords: 'To approve, tell me so, such as "book it". To decline, tell me to decline it.',
-    decideTimeInWords: 'To book one, tell me which, such as "book time 2". To decline, tell me to decline it.',
+    decideInWords: "To approve or decline, name this request or its requester.",
+    decideTimeInWords: "To book one, name its number and this request or its requester.",
     decidePrompt: (ref: string) => `Decide on request ${ref}?`,
     buttons: { approve: "Approve", confirm: "Confirm settings", decline: "Decline", details: "Show details" },
     approveTime: (option: number) => `Book time ${option}`,
@@ -451,6 +479,7 @@ export const CHANNEL_REPLIES = {
     // An undirected "yes" answers only the pending question, so the notice
     // says how to decide this request by message (account-assistant-session).
     decideByRef: (ref: string) => `To decide by message, include its ref: "approve ${ref}" or "decline ${ref}".`,
+    decideTimeByRef: (ref: string) => `To choose by message, say "book time 2 for ${ref}", or "decline ${ref}".`,
     selectedSetup: "We're now talking about your setup.",
     onboarding: {
       // The primary calendar the service saved, and once, the other calendars
@@ -466,7 +495,8 @@ export const CHANNEL_REPLIES = {
           } I'm looking over your calendar now; meeting hours come next.\n${PERMISSION_REASONS.en.calendarRoles}`,
         ),
       rolesNeeded: withSetupStep("en", "calendar", `Which calendars should I check for busy times, and which one should bookings go into? Just tell me their names.\n${PERMISSION_REASONS.en.calendarRoles}`),
-      hoursQuestion: (hours: HoursSuggestion) => withSetupStep("en", "hours", hoursQuestionEn(hours)),
+      hoursQuestion: (hours: HoursSuggestion, pattern?: AnalysisEvidence["preferredTimes"] | null) =>
+        withSetupStep("en", "hours", [meetingHeatmap(pattern, "en"), hoursQuestionEn(hours)].filter(Boolean).join("\n\n")),
       // The note review link (calendar-note-review design 8), between the place
       // answer and the slot image.
       noteReviewLink: (count: number, url: string) =>
@@ -475,7 +505,7 @@ export const CHANNEL_REPLIES = {
       noteReviewLater: (url: string) => `I kept the entries that look like notes busy for now. You can still choose which ones can be free here: ${url}`,
       slotSummary: (preview: SlotPreview) =>
         hasOpenTime(preview)
-          ? `${preview.week === "this_week" ? "This week's" : "Next week's"} open times (${weekText(preview.weekStart, "en")}): ${openSummary(preview, "en")} (${meetingDetails(preview, "en")}). ${preview.week === "this_week" ? "This is a preview only." : preview.saved ? "Guests can book these now." : "Shall I open these for booking?"}`
+          ? `${preview.fallbackFromThisWeek ? "I found fewer than three meeting times left this week, so I checked next week. " : ""}${preview.week === "this_week" ? "This week's" : "Next week's"} open times (${weekText(preview.weekStart, "en")}): ${openSummary(preview, "en")} (${meetingDetails(preview, "en")}).\nMy suggestions from your open calendar time:\n${recommendedText(preview, "en")}\nThe shaded ranges are all available; the numbered times are my picks. ${preview.saved ? "Guests can book available times now." : preview.informational ? "This is a preview only." : "Shall I open these settings for booking?"}`
           : `${preview.week === "this_week" ? "This week" : "Next week"} (${weekText(preview.weekStart, "en")}) has no open time with these settings (${meetingDetails(preview, "en")}). Want to change your meeting hours?`,
     },
     notes: {
@@ -592,17 +622,17 @@ export const CHANNEL_REPLIES = {
         ...(host ? ["- your own account as a host"] : []),
         "Tell me which one, for example by the person's name, or say \"I'm the host\".",
       ].join("\n"),
-    readyForApproval: "Ready for your approval.",
+    readyForApproval: "❓ Your approval is needed",
     followsDecline: (ref: string) => `It follows your decline of request ${ref}.`,
     followsExpired: (ref: string) => `It follows request ${ref}, which expired.`,
     followsWithdrawal: (ref: string) => `It follows request ${ref}, which the guest withdrew.`,
-    newRequest: (summary: string) => `New request: ${summary} Tell me if you'd like to talk about it here.`,
-    booked: (name: string, when: string) => `Booked with ${name}: ${when}. It's on your calendar.`,
-    bookingFailed: (ref: string, when: string, link: string) => `The booking for request ${ref} (${when}) wasn't confirmed. Check it in Find Me a Time: ${link}`,
-    bookingSlow: (ref: string, when: string, link: string) => `The booking for request ${ref} (${when}) is taking longer than usual to confirm. Check it in Find Me a Time: ${link}`,
-    bookingCancelled: (name: string, when: string) => `${name} cancelled your meeting (${when}). It's being removed from your calendar.`,
+    newRequest: (summary: string) => `❓ New request\n${summary}\n\nTell me if you'd like to talk about it here.`,
+    booked: (name: string, when: string) => `✅ Booked with ${name}\n${when}\nIt's on your calendar.`,
+    bookingFailed: (ref: string, when: string, link: string) => `⚠️ Booking not confirmed\nRequest ${ref} · ${when}\n\nCheck it in Find Me a Time: ${link}`,
+    bookingSlow: (ref: string, when: string, link: string) => `🔔 Booking is still being confirmed\nRequest ${ref} · ${when}\n\nCheck it in Find Me a Time: ${link}`,
+    bookingCancelled: (name: string, when: string) => `🔔 ${name} cancelled your meeting\n${when}\nIt's being removed from your calendar.`,
     bookingEventLeft: (ref: string, when: string, link: string) =>
-      `The meeting for request ${ref} (${when}) is cancelled, but its event couldn't be removed from Google Calendar. Please delete it there yourself: ${link}`,
+      `⚠️ Calendar action needed\nRequest ${ref} · ${when}\nThe meeting is cancelled, but its event couldn't be removed from Google Calendar.\n\nPlease delete it there yourself: ${link}`,
   },
   ko: {
     help: (origin: string) =>
@@ -631,19 +661,20 @@ export const CHANNEL_REPLIES = {
     callbackStale: "제안이 바뀌었어요. 현재 제안을 보내 드릴게요.",
     callbackNotLinked: "연결되지 않음",
     request: (ref: string, name: string, purpose: string | null) => `${name}님의 요청 ${ref}${purpose ? `: ${purpose}` : ""}`,
-    proposal: (version: number, time: string, minutes: number, place: string) => `제안 ${version}: ${time}, ${minutes}분, ${place}`,
-    proposalTimes: (version: number, count: number, minutes: number) => `제안 ${version}: 게스트는 아래 ${count}개 시간 모두 가능해요. 각 ${minutes}분이고, 하나를 골라 예약해 주세요.`,
-    proposalTime: (option: number, time: string, place: string) => `${option}. ${time}, ${place}`,
+    proposal: (_version: number, time: string, minutes: number, place: string) => `예약 제안\n시간: ${time}\n길이: ${minutes}분\n장소: ${place}`,
+    proposalTimes: (_version: number, count: number, minutes: number) => `고를 수 있는 시간\n게스트는 아래 ${count}개 시간 모두 가능해요 · 각 ${minutes}분. 하나를 골라 주세요.`,
+    proposalTime: (option: number, time: string, place: string) => `${option}. ${time}\n   ${place}`,
     online: "온라인",
     inPerson: (location: string | null) => (location ? `대면 (${location})` : "대면"),
     status: (state: string) => `상태: ${state}`,
-    decideInWords: "승인하시려면 \"예약해 줘\"처럼 말씀해 주세요. 거절하시려면 거절해 달라고 말씀해 주세요.",
-    decideTimeInWords: "하나를 예약하시려면 \"2번 시간으로 예약해 줘\"처럼 말씀해 주세요. 거절하시려면 거절해 달라고 말씀해 주세요.",
+    decideInWords: "승인하거나 거절하려면 요청 번호나 상대방 이름을 함께 말해 주세요.",
+    decideTimeInWords: "하나를 고르려면 시간 번호와 요청 번호나 상대방 이름을 함께 말해 주세요.",
     decidePrompt: (ref: string) => `요청 ${ref}을 결정할까요?`,
     buttons: { approve: "승인", confirm: "설정 저장", decline: "거절", details: "자세히 보기" },
     approveTime: (option: number) => `${option}번 시간 예약`,
     savePrompt: "이 설정을 저장할까요?",
     decideByRef: (ref: string) => `메시지로 결정하려면 요청 번호를 함께 보내 주세요: "${ref} 승인" 또는 "${ref} 거절".`,
+    decideTimeByRef: (ref: string) => `시간을 고르려면 "${ref} 2번 시간 예약"처럼 말해 주세요. 거절하려면 "${ref} 거절"이라고 말해 주세요.`,
     selectedSetup: "이제 설정에 대해 이야기해요.",
     onboarding: {
       rolesDefault: (calendar: string, others: readonly string[] = []) =>
@@ -657,13 +688,14 @@ export const CHANNEL_REPLIES = {
           } 지금 캘린더를 살펴보고 있어요. 다음은 미팅 시간이에요.\n${PERMISSION_REASONS.ko.calendarRoles}`,
         ),
       rolesNeeded: withSetupStep("ko", "calendar", `어떤 캘린더로 일정을 확인하고, 예약은 어느 캘린더에 넣을까요? 캘린더 이름으로 말씀해 주세요.\n${PERMISSION_REASONS.ko.calendarRoles}`),
-      hoursQuestion: (hours: HoursSuggestion) => withSetupStep("ko", "hours", hoursQuestionKo(hours)),
+      hoursQuestion: (hours: HoursSuggestion, pattern?: AnalysisEvidence["preferredTimes"] | null) =>
+        withSetupStep("ko", "hours", [meetingHeatmap(pattern, "ko"), hoursQuestionKo(hours)].filter(Boolean).join("\n\n")),
       noteReviewLink: (count: number, url: string) =>
         `메모처럼 보이는 일정이 ${count}개 있어요. 비워도 되는 일정을 골라주세요. 고르시면 가능한 시간을 보내드릴게요: ${url}\n${PERMISSION_REASONS.ko.noteReview}`,
       noteReviewLater: (url: string) => `메모처럼 보이는 일정은 일단 바쁨으로 두었어요. 비워도 되는 일정은 나중에 여기서 고를 수 있어요: ${url}`,
       slotSummary: (preview: SlotPreview) =>
         hasOpenTime(preview)
-          ? `${preview.week === "this_week" ? "이번 주" : "다음 주"}(${weekText(preview.weekStart, "ko")}) 비어 있는 시간이에요: ${openSummary(preview, "ko")} (${meetingDetails(preview, "ko")}). ${preview.week === "this_week" ? "이번 주 미리보기예요." : preview.saved ? "지금 게스트가 이 시간으로 예약할 수 있어요." : "이 시간들로 예약을 열어둘까요?"}`
+          ? `${preview.fallbackFromThisWeek ? "이번 주엔 미팅 시간 세 개가 남지 않아 다음 주를 살펴봤어요. " : ""}${preview.week === "this_week" ? "이번 주" : "다음 주"}(${weekText(preview.weekStart, "ko")}) 가능한 시간: ${openSummary(preview, "ko")} (${meetingDetails(preview, "ko")}).\n캘린더의 빈 시간을 바탕으로 고른 추천이에요:\n${recommendedText(preview, "ko")}\n옅게 표시한 곳은 모두 가능한 시간이고, 번호를 붙인 곳이 추천이에요. ${preview.saved ? "지금 게스트가 가능한 시간으로 예약할 수 있어요." : preview.informational ? "이번 주 미리보기예요." : "이 설정으로 예약을 열까요?"}`
           : `${preview.week === "this_week" ? "이번 주" : "다음 주"}(${weekText(preview.weekStart, "ko")})에는 이 설정으로 비어 있는 시간이 없어요 (${meetingDetails(preview, "ko")}). 미팅 가능 시간을 바꿔볼까요?`,
     },
     notes: {
@@ -775,17 +807,17 @@ export const CHANNEL_REPLIES = {
         ...(host ? ["- 호스트로서 내 계정"] : []),
         "상대방 이름으로 말씀하시거나, \"호스트예요\"라고 말씀해 주세요.",
       ].join("\n"),
-    readyForApproval: "승인을 기다리고 있어요.",
+    readyForApproval: "❓ 승인이 필요해요",
     followsDecline: (ref: string) => `거절하신 요청 ${ref}에 이어진 요청이에요.`,
     followsExpired: (ref: string) => `만료된 요청 ${ref}에 이어진 요청이에요.`,
     followsWithdrawal: (ref: string) => `게스트가 철회한 요청 ${ref}에 이어진 요청이에요.`,
-    newRequest: (summary: string) => `새 요청: ${summary} 여기서 이야기하고 싶으시면 말씀해 주세요.`,
-    booked: (name: string, when: string) => `${name}님과 예약됐어요: ${when}. 캘린더에 들어가 있어요.`,
-    bookingFailed: (ref: string, when: string, link: string) => `요청 ${ref}(${when})의 예약이 확정되지 않았어요. Find Me a Time에서 확인해 주세요: ${link}`,
-    bookingSlow: (ref: string, when: string, link: string) => `요청 ${ref}(${when})의 예약 확정이 평소보다 오래 걸리고 있어요. Find Me a Time에서 확인해 주세요: ${link}`,
-    bookingCancelled: (name: string, when: string) => `${name}님이 미팅(${when})을 취소했어요. 캘린더에서 지우고 있어요.`,
+    newRequest: (summary: string) => `❓ 새 요청\n${summary}\n\n여기서 이야기하고 싶으시면 말씀해 주세요.`,
+    booked: (name: string, when: string) => `✅ ${name}님과 예약됐어요\n${when}\n캘린더에 들어가 있어요.`,
+    bookingFailed: (ref: string, when: string, link: string) => `⚠️ 예약이 확정되지 않았어요\n요청 ${ref} · ${when}\n\nFind Me a Time에서 확인해 주세요: ${link}`,
+    bookingSlow: (ref: string, when: string, link: string) => `🔔 예약을 확인 중이에요\n요청 ${ref} · ${when}\n\nFind Me a Time에서 확인해 주세요: ${link}`,
+    bookingCancelled: (name: string, when: string) => `🔔 ${name}님이 미팅을 취소했어요\n${when}\n캘린더에서 지우고 있어요.`,
     bookingEventLeft: (ref: string, when: string, link: string) =>
-      `요청 ${ref}(${when})의 미팅은 취소됐지만 Google Calendar 일정을 지우지 못했어요. 직접 삭제해 주세요: ${link}`,
+      `⚠️ 캘린더에서 직접 삭제해 주세요\n요청 ${ref} · ${when}\n미팅은 취소됐지만 Google Calendar 일정을 지우지 못했어요.\n\n확인: ${link}`,
   },
 } as const;
 
