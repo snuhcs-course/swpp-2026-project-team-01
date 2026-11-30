@@ -5,7 +5,7 @@ import { expect as baseExpect, test } from "./support/session";
 
 // The guest's journey from the booking link (guest-flow-completion U6 to U13),
 // by keyboard only, at phone and desktop widths: the ink landing names whose
-// link it is and offers Start with agent and Continue with web; the web start
+// link it is and offers Start with your AI agent and Continue with web; the web start
 // shows two fixed messages and the identity card, with the composer closed, and
 // nothing is written or asked of the model until a button is pressed; Continue
 // without Google identifies the request and opens the booking page, whose
@@ -86,16 +86,16 @@ for (const viewport of [
     const requests = async () =>
       (await db<{ count: number }[]>`select count(*)::int as count from app.requests where host_account_id = ${host.hostAccountId}`)[0]!.count;
 
-    // U6: the landing names whose link it is; the agent section stays visible.
+    // U6: the landing names whose link it is; the agent section is collapsed.
     await page.goto(`/${host.handle}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Ada Lovelace" })).toBeVisible();
-    await expect(page.getByText("Booking link", { exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: `/${host.handle}/SKILL.md` })).toHaveAttribute("href", `/${host.handle}/SKILL.md`);
+    await expect(page.getByRole("heading", { level: 1, name: "Book a meeting with Ada Lovelace" })).toBeVisible();
     await noHorizontalScroll(page);
 
-    // Start with agent shows the prompt to paste into the guest's own agent.
-    await press(page, /^Start with agent$/);
+    // Start with your AI agent shows the prompt to paste into the guest's own agent.
+    await press(page, /^Start with your AI agent$/);
     await expect(page.getByLabel("Prompt for your AI agent")).toContainText(`/${host.handle}/SKILL.md`);
+    await expect(page.getByRole("link", { name: `/${host.handle}/SKILL.md` })).toHaveAttribute("href", `/${host.handle}/SKILL.md`);
+    await noHorizontalScroll(page);
 
     // U7, U8: the web start's two fixed messages and the identity card; no
     // request exists yet and no message went to the model.

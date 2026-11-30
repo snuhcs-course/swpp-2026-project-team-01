@@ -1,0 +1,23 @@
+{
+  "branch": "test/e2e-booking-landing-settings",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:c3d3d978-9f87-480f-ad5f-8cb51eef471a": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 12,
+          "cache_read": 1527349,
+          "cache_write_5m": 0,
+          "cache_write_1h": 7050,
+          "output": 4557,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T07:46:59.853Z",
+      "last": "2026-11-30T07:47:39.609Z"
+    }
+  }
+}

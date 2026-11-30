@@ -56,6 +56,7 @@ test("a signed-in host's own booking link says it is theirs", async ({ baseURL, 
   `;
 
   await page.goto(`/${row!.handle}`);
-  await expect(page.getByRole("note")).toContainText("This is your own booking link");
+  await expect(page.getByRole("heading", { level: 1, name: "Your booking page" })).toBeVisible();
+  await expect(page.getByText("Guests use this page to book a meeting with you.")).toBeVisible();
   await expect(page.getByRole("note").getByRole("link", { name: "Back to your workspace" })).toHaveAttribute("href", "/app");
 });
