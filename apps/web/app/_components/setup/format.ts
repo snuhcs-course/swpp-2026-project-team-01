@@ -233,7 +233,7 @@ export function handleMessage(availability: HandleAvailability | null) {
     case "reserved":
       return "That name is reserved. Choose another.";
     case "taken":
-      return "That handle belongs to someone else. Choose another.";
+      return "That handle is already in use. Choose another.";
     case "change_limit":
       return "You've changed your handle twice in the last 30 days. Keep the current one for now.";
     default:

@@ -12,6 +12,8 @@ describe("handleFromText", () => {
     expect(handleFromText("https://findmeatime.com/dodo?x=1", origin)).toBe("dodo");
     expect(handleFromText("Can you book me with https://www.findmeatime.com/@Dodo.", origin)).toBe("dodo");
     expect(handleFromText("http://localhost:3000/dodo", "http://localhost:3000")).toBe("dodo");
+    expect(handleFromText("https://findmeatime.com/agent/dodo", origin)).toBe("dodo");
+    expect(handleFromText("http://localhost:3000/agent/Dodo", "http://localhost:3000")).toBe("dodo");
   });
 
   it("reads an @handle, also the full-width one, and a bare handle", () => {

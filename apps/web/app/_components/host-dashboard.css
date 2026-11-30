@@ -37,8 +37,8 @@
 .hd-agenda-item.hd-received{border-color:var(--botanical);border-left-style:dashed;background:color-mix(in srgb,var(--panel-me) 65%,white)}
 .hd-source.hd-received{background:var(--panel-me);color:var(--primary);border:1px dashed var(--botanical)}
 
-/* The host's booking link under the heading, laid out as at the top of Settings. */
-.hd-handle{margin-top:16px;max-width:560px;min-width:0}
+/* The host's booking link sits below the Dashboard heading. */
+.hd-handle{margin-top:16px;max-width:720px;min-width:0}
 
 /* The handle field's focus shows on its wrapper, which holds the link prefix. */
 .hd-handle-input{font-family:var(--font-mono)}

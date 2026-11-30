@@ -434,6 +434,12 @@ export function setupLinks(appOrigin: string, handle: string): SetupLinks {
   return { booking: `${appOrigin}/${handle}`, skill: `${appOrigin}/${handle}/SKILL.md` };
 }
 
+// A host's agent shares a distinct public URL; the web Dashboard keeps the
+// canonical link while both URLs lead to the same host booking page.
+export function agentShareLinks(appOrigin: string, handle: string): SetupLinks {
+  return { ...setupLinks(appOrigin, handle), booking: `${appOrigin}/agent/${handle}` };
+}
+
 // ---------------------------------------------------------------------------
 // Records
 
