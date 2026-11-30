@@ -48,7 +48,7 @@ import { hostCommandDeps, PRIMARY, prepareReviewableHost, type SeededHost, SETUP
 // meeting, created through group-scheduling's creation only once its host can
 // take requests, at the claim or by the job after setup confirmation, with its
 // introduction in the room; and the lapse sweep. A claim records no identity:
-// the caller's own '타임래빗 맞아' in the room does (the security review's H1).
+// the caller's own 'Thyme 맞아' in the room does (the security review's H1).
 // Each test starts a room meeting with createClaimableStart, with room meetings
 // switched on (KAKAOTALK_ROOM_MEETINGS).
 
@@ -117,7 +117,7 @@ async function startIn(room: Room, caller: Caller, terms = TERMS, name: string |
   return { ...created, token };
 }
 
-// The caller's '타임래빗 맞아' in a room the relay says is no open chat, the
+// The caller's 'Thyme 맞아' in a room the relay says is no open chat, the
 // fixed command that alone records the claimed identity.
 async function confirmInRoom(room: Room, caller: Caller) {
   await db`update app.kakaotalk_groups set open_chat = false where id = ${room.groupId}`;
@@ -274,7 +274,7 @@ describe("claiming a room start (task 2.4)", () => {
     const [claimed, ...more] = await roomLines(room);
     expect(more).toEqual([]);
     expect(claimed!.text).toBe(
-      "주최자가 정해졌어요(구글 계정 이름: 김주최). 준비가 끝나면 모두가 답할 링크를 올릴게요. 김민수님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를, 아니면 '타임래빗 취소'를 보내 주세요.",
+      "주최자가 정해졌어요(구글 계정 이름: 김주최). 준비가 끝나면 모두가 답할 링크를 올릴게요. 김민수님, 이 구글 계정이 본인 것이면 'Thyme 맞아'를, 아니면 'Thyme 취소'를 보내 주세요.",
     );
     expect(claimed!.text).not.toContain("/g/");
     // The claimer reopening the link sees that the meeting waits for its setup.
@@ -293,7 +293,7 @@ describe("claiming a room start (task 2.4)", () => {
     const lines = await roomLines(room);
     expect(lines).toHaveLength(2);
     const introduction = lines[1]!.text;
-    expect(introduction).toMatch(new RegExp(`^안녕하세요, 타임래빗\\(Find Me a Time\\)이에요. 김주최님이 .+ 중 2시간, \\d+명 기준으로 '스터디 모임' 시간을 정하려고 해요.`));
+    expect(introduction).toMatch(new RegExp(`^안녕하세요, Thyme\\(Find Me a Time\\)이에요. 김주최님이 .+ 중 2시간, \\d+명 기준으로 '스터디 모임' 시간을 정하려고 해요.`));
     expect(introduction).toContain(`${origin}/g/`);
     expect(introduction).not.toContain(start.token);
     const view = await readClaimPage(start.token, signedIn.cookie, routeDeps);
@@ -325,7 +325,7 @@ describe("claiming a room start (task 2.4)", () => {
     const lines = await roomLines(room);
     expect(lines).toHaveLength(1);
     expect(lines[0]!.text).toMatch(
-      /^주최자가 정해졌어요\(구글 계정 이름: 박준비\)\. 김민수님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를, 아니면 '타임래빗 취소'를 보내 주세요\. 안녕하세요, 타임래빗/,
+      /^주최자가 정해졌어요\(구글 계정 이름: 박준비\)\. 김민수님, 이 구글 계정이 본인 것이면 'Thyme 맞아'를, 아니면 'Thyme 취소'를 보내 주세요\. 안녕하세요, Thyme/,
     );
     expect(await identityOf(caller)).toBeNull();
     expect(lines[0]!.text).toContain(`${origin}/g/`);
@@ -567,7 +567,7 @@ describe("the lapse sweep (task 2.4)", () => {
     expect(await startRow(start.startId)).toBeNull();
     expect(await startRow(live.startId)).not.toBeNull();
     const lines = await roomLines(room);
-    expect(lines.map((line) => line.text)).toEqual(["'스터디 모임' 모임은 주최자가 정해지지 않아 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요."]);
+    expect(lines.map((line) => line.text)).toEqual(["'스터디 모임' 모임은 주최자가 정해지지 않아 닫혔어요. 다시 잡으려면 Thyme을 불러 주세요."]);
     // The link names no one now, and the room can start again.
     expect(await readClaimPage(start.token, "", routeDeps)).toEqual({ state: "closed" });
     await startIn(room, newCaller());
@@ -602,7 +602,7 @@ describe("the lapse sweep (task 2.4)", () => {
     expect(await meetingsOf(host.hostAccountId)).toEqual([]);
     expect((await roomLines(room)).map((line) => line.text)).toEqual([
       expect.stringContaining("주최자가 정해졌어요"),
-      "'스터디 모임' 모임은 주최자 준비가 끝나지 않아 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.",
+      "'스터디 모임' 모임은 주최자 준비가 끝나지 않아 닫혔어요. 다시 잡으려면 Thyme을 불러 주세요.",
     ]);
     expect(await readClaimPage(start.token, host.cookie, routeDeps)).toEqual({ state: "closed" });
     // The caller never confirmed it in the room, so nothing was kept.

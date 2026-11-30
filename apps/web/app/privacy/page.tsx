@@ -10,8 +10,10 @@ import { type LegalDocument, LegalPage, type LegalSearchParams } from "../_compo
 // what the code does; change it together with the retention rules in
 // supabase/schemas/app/functions/cleanup_retained_records.sql. /privacy-policy
 // serves the same notice. The text-message section carries the statements the
-// Photon 10DLC campaign review checks (#488); keep it consistent with the SMS
-// consent beside the number field and with the terms' SMS section.
+// Photon 10DLC campaign review checks (#488) and the SMS channel's relay,
+// carrier, gateway phone and consent record (sms-channel D11, D15); keep it
+// consistent with the SMS consent (lib/contracts/sms-consent.ts), the consent
+// beside the number field and the terms' SMS section.
 export const metadata: Metadata = {
   description: "How Find Me a Time uses, keeps and deletes the data of hosts and the people who book with them.",
   title: "Privacy and your data",
@@ -41,7 +43,7 @@ const EN: LegalDocument = {
         "If you upload a weekly schedule image, it is sent to OpenAI to suggest visible free hours. We do not keep the image or extracted private text. Suggested hours are held in your setup draft; only hours you review and confirm become booking settings. Google Calendar remains connected so confirmed bookings can be added to your chosen calendar.",
         "The settings you confirm, your public handle, the requests made to you and your conversations with the assistant.",
         "Private assistant memory from your own words, such as conversational preferences and dated life context, and unresolved questions. Every memory save is acknowledged; you can ask what is remembered or ask to forget it. Memory never changes booking rules and is never shared with requesters.",
-        "If you link them: the iMessage address you link, or for Telegram your Telegram user ID with the first name and username Telegram shows (never your phone number), or for KakaoTalk the chat's room ID and the profile name KakaoTalk shows and, once you write through our relay computer, a keyed hash of your KakaoTalk user ID (never the ID itself), kept with your account until the link ends and, encrypted, with each message you send until our service has handled it (at most 30 days), and the personal agents you connect.",
+        "If you link them: the iMessage address you link, or for Telegram your Telegram user ID with the first name and username Telegram shows (never your phone number), or for SMS the mobile number you text us from, or for KakaoTalk the chat's room ID and the profile name KakaoTalk shows and, once you write through our relay computer, a keyed hash of your KakaoTalk user ID (never the ID itself), kept with your account until the link ends and, encrypted, with each message you send until our service has handled it (at most 30 days), and the personal agents you connect.",
       ],
       paragraphs: ["When you become a host we collect:"],
       title: "Hosts",
@@ -92,11 +94,12 @@ const EN: LegalDocument = {
         "OpenAI, which runs the assistant and reads optional calendar screenshots. We call it with storage turned off; under OpenAI's API terms the data is not used to train models, and OpenAI may keep it for up to 30 days to monitor abuse. We have no zero-retention agreement with OpenAI.",
         "Google, for sign-in and Calendar.",
         "Cloudflare, which sends our transactional email from no-reply@findmeatime.com and runs our domain.",
-        "AgentMail, which holds the email threads of requests made by email, and Photon, which carries iMessage and WhatsApp conversations and will carry our text messages (SMS).",
+        "AgentMail, which holds the email threads of requests made by email, and Photon, which carries iMessage and WhatsApp conversations.",
+        "For anyone who links SMS: our gateway phone, an Android phone we run with its own Korean SIM, which sends and receives our text messages; the phone carriers, which carry them and can read them, since SMS is not end-to-end encrypted; and SMS Gate, whose cloud service hands the texts we send to the gateway phone. When SMS Gate's end-to-end encryption is turned on, the texts and numbers we send reach its cloud encrypted. Texts you send go from the gateway phone straight to our service and never pass through SMS Gate's cloud. The gateway phone's message app and the SMS Gate app keep their own copies of the texts.",
         "Telegram, for a host who links it, which carries the host's chat with our bot and keeps it on its servers. Bot chats are not end-to-end encrypted. Unlinking, sending stop or blocking the bot ends every later message.",
         "PostHog, which measures how the web app and the assistant are used. In your browser it receives the pages you open with any booking link, code or query removed, your clicks and scrolls (which element, not its text), page load times, errors in the page, the referring site, your browser and device type and an approximate location derived from your IP address, and a recording of the page's layout and your clicks in which all text, typed values and images are hidden. It sets first-party cookies and local storage (ph_*) to tell repeat visits apart. When you sign in as a host, it links these to your host account ID, handle, sign-up date, linked messaging channel and whether a calendar is connected. From our servers it receives which actions happened, such as a request started, a booking confirmed or cancelled, a message received on a channel or a tool the assistant used, without their content. It does not receive conversations, messages, calendars, names, email addresses or phone numbers. PostHog stores this data in the United States and keeps events for up to 1 year and recordings for 30 days.",
         "Kakao and our relay phone, for a host who links KakaoTalk. Kakao carries the chat between the host and our KakaoTalk account, and our relay phone, an Android phone we run that is signed in to that account, reads the host's messages and sends our replies. The relay phone's KakaoTalk app keeps the chat history of every linked host for as long as our KakaoTalk account exists. The relay app itself keeps no message text once our service has received it. Unlinking or sending stop ends every later message.",
-        "KakaoTalk group chats that our KakaoTalk account is in. Our relay computer, a Mac we run that is signed in to that account, sends every member's text messages in such a group to our service, with each sender's KakaoTalk user ID and name and the group's name. It also sends how many members the group has and whether it is an open chat, which we keep with the group, and, when the group's members change, their KakaoTalk user IDs, which our service checks and does not keep. A message that calls our assistant by name is answered in the group, and it reaches the assistant's model together with the group's other messages since the last call. Messages that do not call it are kept for at most 24 hours and only for that purpose. A call and the messages sent with it are part of that group's conversation with the assistant, deleted 30 days after the group's last call. When the group's meetings are on, we also keep, while the assistant answers a call, that call's text, its sender's KakaoTalk name, a keyed hash of their KakaoTalk user ID and the group's name, and delete them once the answer is sent, or after 24 hours at most. A member who asks the assistant to set up a meeting is kept as its organizer by that hash, and their name is kept with the meeting's start only until it becomes a meeting or closes. A member who then sends 타임래빗 맞아 in the group to confirm that the Google account that took their meeting is theirs is kept with that account by the same hash, until its host removes them in Connected apps. Anyone in the group can remove our account, which ends every later message.",
+        "KakaoTalk group chats that our KakaoTalk account is in. Our relay computer, a Mac we run that is signed in to that account, sends every member's text messages in such a group to our service, with each sender's KakaoTalk user ID and name and the group's name. It also sends how many members the group has and whether it is an open chat, which we keep with the group, and, when the group's members change, their KakaoTalk user IDs, which our service checks and does not keep. A message that calls our assistant by name is answered in the group, and it reaches the assistant's model together with the group's other messages since the last call. Messages that do not call it are kept for at most 24 hours and only for that purpose. A call and the messages sent with it are part of that group's conversation with the assistant, deleted 30 days after the group's last call. When the group's meetings are on, we also keep, while the assistant answers a call, that call's text, its sender's KakaoTalk name, a keyed hash of their KakaoTalk user ID and the group's name, and delete them once the answer is sent, or after 24 hours at most. In a group with no meeting, a call starts one instead of an answer from the assistant: a model reads the call's text and, for the terms it leaves out, the group's messages kept before it, for the meeting's purpose, length, dates and number of people only, and the group's kept messages up to the call are then deleted. A member whose call starts a meeting is kept as its organizer by that hash, and their name is kept with the meeting's start only until it becomes a meeting or closes. A member who then sends Thyme 맞아 in the group to confirm that the Google account that took their meeting is theirs is kept with that account by the same hash, until its host removes them in Connected apps. Anyone in the group can remove our account, which ends every later message.",
       ],
       paragraphs: [
         "These providers process data for us. The assistant sees only what the person it is talking to may see, with booking links and codes removed first.",
@@ -106,9 +109,10 @@ const EN: LegalDocument = {
     {
       id: "sms",
       paragraphs: [
-        "When you enter a mobile number to link iMessage or WhatsApp, a separate box lets you agree to receive meeting notifications and assistant replies by text message (SMS) from Find Me a Time. The box starts unticked, and you can link your number without ticking it. We do not send text messages yet and do not keep this choice until we do; before the first text we will ask for your consent again and record it with your number. Photon will carry the texts for us.",
-        `Message frequency may vary. Message and data rates may apply. Reply STOP to any text from us to stop them, and reply HELP for help or write to ${SUPPORT_ADDRESS}.`,
-        "Mobile information will not be sold or shared with third parties for promotional or marketing purposes. SMS opt-in data and consent are excluded from all other sharing on this page: once we keep them, we will share them only with the providers that deliver our text messages, such as Photon and the phone carriers, and never for purposes unrelated to sending you those messages.",
+        "To link SMS, as a host or for updates on one request, you tick a box agreeing to receive meeting notifications and assistant replies by text message (SMS) from Find Me a Time, and then text us a code. The box starts unticked, no code is given without it, we never ask for your number and we never text first. When you enter a mobile number to link iMessage or WhatsApp, a separate box offers the same agreement; you can link your number without ticking it, and we do not keep that choice.",
+        "When your number is linked by SMS we keep a consent record: a keyed hash of your number (never the number itself), whether you linked as a host or a guest, the version of the consent text, when you agreed, and when and why the link ended. We keep it for four years after the link ends, as proof of your consent, and then delete it.",
+        `Message frequency may vary. Message and data rates may apply. Reply STOP (or 수신거부) to any text from us to stop them, and reply HELP for help or write to ${SUPPORT_ADDRESS}.`,
+        "Mobile information will not be sold or shared with third parties for promotional or marketing purposes. SMS opt-in data and consent are excluded from all other sharing on this page: we share them only with the providers that deliver our text messages, SMS Gate and the phone carriers, and never for purposes unrelated to sending you those messages.",
       ],
       title: "Text messages (SMS)",
     },
@@ -131,13 +135,13 @@ const EN: LegalDocument = {
         "A closed request (booked, declined, withdrawn or expired) and everything under it, including the conversation: deleted 90 days after it closed.",
         "A request you sent while signed in to your account, with its conversation: kept while the account exists, so your Requests list shows it. When the account is deleted, the request follows the 90-day rule above.",
         "A draft started on a host's page and never completed: deleted after 24 hours.",
-        "Email threads, and iMessage, Telegram and KakaoTalk records: deleted after 30 days.",
+        "Email threads, and iMessage, Telegram, SMS and KakaoTalk records: deleted after 30 days. SMS consent records: deleted four years after the link ends.",
         "Records that prevent duplicate actions and enforce limits: deleted after 30 days; spending records of the assistant after 90 days.",
         "An account and its settings: kept until you delete the account, 7 days after you ask for it in Settings.",
         "Private assistant memories last until you ask to forget them, their dated context expires or the account is deleted. Resolved questions are cleared. Content-free replay keys can remain until account deletion; forgetting memory does not erase conversation history or provider-side copies.",
       ],
       paragraphs: [
-        "Copies outside our database are not removed by these rules: the event in a host's calendar, emails in your own mailbox, threads in AgentMail, messages on your phone, the chat Telegram keeps (a bot cannot delete its messages after 48 hours), the KakaoTalk chat history on Kakao's servers and on our relay phone, OpenAI's abuse-monitoring logs, and the conversation runtime's own session record at our host.",
+        "Copies outside our database are not removed by these rules: the event in a host's calendar, emails in your own mailbox, threads in AgentMail, messages on your phone, the chat Telegram keeps (a bot cannot delete its messages after 48 hours), the KakaoTalk chat history on Kakao's servers and on our relay phone, the texts on our SMS gateway phone and in SMS Gate's records, OpenAI's abuse-monitoring logs, and the conversation runtime's own session record at our host.",
       ],
       title: "How long we keep it",
     },
@@ -177,7 +181,7 @@ const KO: LegalDocument = {
         "선택한 Google 캘린더에 대한 접근 권한. 일정 규칙을 제안하고, 빈 시간을 찾고, 확정된 일정을 캘린더에 만드는 데 씁니다. 선택한 캘린더의 일정 시간, 바쁨 여부, 장소를 읽으며, 제안에 쓴 분석은 24시간 뒤 삭제합니다.",
         "주간 시간표 이미지를 올리면 OpenAI로 전송하여 화면에 보이는 빈 시간을 제안합니다. 이미지와 추출된 비공개 내용은 저장하지 않습니다. 제안된 시간은 설정 초안에 보관되며, 직접 검토·확인한 시간만 예약 설정이 됩니다. Google 캘린더 연결은 유지하며, 확정된 예약은 선택한 캘린더에 추가됩니다.",
         "확인한 설정, 공개 핸들, 받은 요청, 어시스턴트와의 대화.",
-        "연결한 경우: 연결한 iMessage 주소, Telegram이라면 Telegram 사용자 ID와 Telegram에 표시되는 이름과 사용자 이름(전화번호는 받지 않습니다), KakaoTalk이라면 대화방 ID와 KakaoTalk에 표시되는 프로필 이름, 저희 중계 컴퓨터를 통해 메시지를 보낸 뒤로는 KakaoTalk 사용자 ID를 키로 해시한 값(ID 자체는 저장하지 않습니다. 연결이 끝날 때까지 계정과 함께 보관하고, 보내신 각 메시지와 함께 암호화해 저희 서비스가 그 메시지를 처리할 때까지, 길어도 30일 동안 보관합니다), 그리고 연결한 개인 에이전트.",
+        "연결한 경우: 연결한 iMessage 주소, Telegram이라면 Telegram 사용자 ID와 Telegram에 표시되는 이름과 사용자 이름(전화번호는 받지 않습니다), SMS라면 저희에게 문자를 보낸 휴대폰 번호, KakaoTalk이라면 대화방 ID와 KakaoTalk에 표시되는 프로필 이름, 저희 중계 컴퓨터를 통해 메시지를 보낸 뒤로는 KakaoTalk 사용자 ID를 키로 해시한 값(ID 자체는 저장하지 않습니다. 연결이 끝날 때까지 계정과 함께 보관하고, 보내신 각 메시지와 함께 암호화해 저희 서비스가 그 메시지를 처리할 때까지, 길어도 30일 동안 보관합니다), 그리고 연결한 개인 에이전트.",
         "본인의 말에서 저장한 대화 선호·기한이 있는 생활 맥락 등의 비공개 기억과 미해결 질문. 기억을 저장할 때마다 알리며, 무엇을 기억하는지 묻거나 잊어 달라고 할 수 있습니다. 기억은 예약 규칙을 바꾸지 않고 요청자에게 공유되지 않습니다.",
       ],
       paragraphs: ["호스트가 되면 다음을 수집합니다."],
@@ -229,11 +233,12 @@ const KO: LegalDocument = {
         "어시스턴트를 실행하고 선택적으로 올린 캘린더 스크린샷을 읽는 OpenAI. 저장을 끈 상태로 호출하며, OpenAI API 약관에 따라 모델 학습에 쓰이지 않습니다. OpenAI는 남용 감시를 위해 최대 30일 보관할 수 있습니다. OpenAI와 무보관 계약은 맺지 않았습니다.",
         "로그인과 캘린더를 위한 Google.",
         "no-reply@findmeatime.com에서 거래 이메일을 보내고 도메인을 운영하는 Cloudflare.",
-        "이메일로 시작한 요청의 스레드를 보관하는 AgentMail, iMessage와 WhatsApp 대화를 전달하고 앞으로 저희 문자 메시지(SMS)를 전달할 Photon.",
+        "이메일로 시작한 요청의 스레드를 보관하는 AgentMail, iMessage와 WhatsApp 대화를 전달하는 Photon.",
+        "SMS를 연결한 분의 경우: 저희가 운영하는 한국 SIM이 꽂힌 Android 폰인 게이트웨이 폰이 저희 문자 메시지를 보내고 받습니다. 통신사가 문자를 전달하며, SMS는 종단 간 암호화되지 않으므로 통신사는 내용을 읽을 수 있습니다. SMS Gate의 클라우드 서비스는 저희가 보내는 문자를 게이트웨이 폰에 넘겨 줍니다. SMS Gate의 종단 간 암호화를 켜 두면 저희가 보내는 문자와 번호는 암호화된 채로 클라우드에 도착합니다. 보내신 문자는 게이트웨이 폰에서 저희 서비스로 바로 오며 SMS Gate의 클라우드를 거치지 않습니다. 게이트웨이 폰의 메시지 앱과 SMS Gate 앱은 문자의 사본을 따로 보관합니다.",
         "Telegram을 연결한 호스트의 경우 Telegram. 호스트와 저희 봇의 대화를 전달하고 Telegram 서버에 보관합니다. 봇 대화는 종단 간 암호화되지 않습니다. 연결을 해제하거나 stop을 보내거나 봇을 차단하면 이후 메시지는 모두 멈춥니다.",
         "웹 앱과 어시스턴트가 어떻게 쓰이는지 측정하는 PostHog. 브라우저에서는 예약 링크, 코드, 쿼리를 지운 열어 본 페이지, 클릭과 스크롤(어떤 요소인지만, 그 글자는 제외), 페이지 로딩 시간, 페이지 오류, 유입된 사이트, 브라우저와 기기 종류, IP 주소로 추정한 대략적인 위치, 그리고 모든 글자와 입력값, 이미지를 가린 페이지 배치와 클릭의 녹화를 받습니다. 재방문을 구분하려고 자사 쿠키와 로컬 저장소(ph_*)를 설정합니다. 호스트로 로그인하면 이를 호스트 계정 ID, 핸들, 가입일, 연결한 메시징 채널, 캘린더 연결 여부와 연결합니다. 서버에서는 요청 시작, 예약 확정이나 취소, 채널로 받은 메시지, 어시스턴트가 쓴 도구처럼 어떤 동작이 있었는지만 내용 없이 받습니다. 대화, 메시지, 캘린더, 이름, 이메일 주소, 전화번호는 받지 않습니다. PostHog는 이 데이터를 미국에 저장하고, 이벤트는 최대 1년, 녹화는 30일 동안 보관합니다.",
         "KakaoTalk을 연결한 호스트의 경우 Kakao와 저희 중계폰. Kakao는 호스트와 저희 KakaoTalk 계정 사이의 대화를 전달하고, 저희 중계폰(그 계정에 로그인된, 저희가 운영하는 Android 휴대폰)은 호스트의 메시지를 읽고 답장을 보냅니다. 중계폰의 KakaoTalk 앱은 저희 KakaoTalk 계정이 있는 동안 연결한 모든 호스트의 대화 기록을 보관합니다. 중계 앱 자체는 저희 서비스가 메시지를 받은 뒤 메시지 내용을 남기지 않습니다. 연결을 해제하거나 stop을 보내면 이후 메시지는 모두 멈춥니다.",
-        "저희 KakaoTalk 계정이 들어가 있는 KakaoTalk 단체 채팅방. 그 계정에 로그인된, 저희가 운영하는 Mac(중계 컴퓨터)은 단체방 멤버들의 텍스트 메시지를 모두 저희 서비스로 보내며, 보낸 사람의 KakaoTalk 사용자 ID와 이름, 단체방 이름도 함께 보냅니다. 단체방의 멤버 수와 오픈채팅인지 여부도 보내며 이는 단체방 기록에 보관하고, 멤버가 바뀔 때는 멤버들의 KakaoTalk 사용자 ID도 보내는데 저희 서비스는 이를 확인만 하고 보관하지 않습니다. 어시스턴트를 이름으로 부르는 메시지에는 단체방에 답장하며, 이 메시지는 지난번 호출 이후 단체방의 다른 메시지와 함께 어시스턴트의 모델로 전달됩니다. 어시스턴트를 부르지 않은 메시지는 이 목적으로만 최대 24시간 보관합니다. 호출과 함께 보낸 메시지는 그 단체방과 어시스턴트의 대화 기록이 되며, 단체방의 마지막 호출 후 30일 뒤 삭제합니다. 단체방 모임 기능이 켜져 있으면, 어시스턴트가 호출에 답하는 동안 그 호출의 내용, 보낸 사람의 KakaoTalk 이름, KakaoTalk 사용자 ID의 키 해시, 단체방 이름도 보관하고, 답을 보내면 지우며 길어도 24시간 뒤에는 지웁니다. 어시스턴트에게 모임을 잡아 달라고 한 멤버는 그 해시로 모임의 주최자로 보관하고, 그 이름은 모임 시작이 모임이 되거나 닫힐 때까지만 보관합니다. 그 멤버가 단체방에서 타임래빗 맞아를 보내 모임을 맡은 구글 계정이 본인 것이라고 확인하면, 같은 해시로 그 계정에 연결해 보관하며, 호스트가 연결된 앱에서 지울 때까지 보관합니다. 단체방의 누구든 저희 계정을 내보낼 수 있으며, 그러면 이후 메시지는 모두 멈춥니다.",
+        "저희 KakaoTalk 계정이 들어가 있는 KakaoTalk 단체 채팅방. 그 계정에 로그인된, 저희가 운영하는 Mac(중계 컴퓨터)은 단체방 멤버들의 텍스트 메시지를 모두 저희 서비스로 보내며, 보낸 사람의 KakaoTalk 사용자 ID와 이름, 단체방 이름도 함께 보냅니다. 단체방의 멤버 수와 오픈채팅인지 여부도 보내며 이는 단체방 기록에 보관하고, 멤버가 바뀔 때는 멤버들의 KakaoTalk 사용자 ID도 보내는데 저희 서비스는 이를 확인만 하고 보관하지 않습니다. 어시스턴트를 이름으로 부르는 메시지에는 단체방에 답장하며, 이 메시지는 지난번 호출 이후 단체방의 다른 메시지와 함께 어시스턴트의 모델로 전달됩니다. 어시스턴트를 부르지 않은 메시지는 이 목적으로만 최대 24시간 보관합니다. 호출과 함께 보낸 메시지는 그 단체방과 어시스턴트의 대화 기록이 되며, 단체방의 마지막 호출 후 30일 뒤 삭제합니다. 단체방 모임 기능이 켜져 있으면, 어시스턴트가 호출에 답하는 동안 그 호출의 내용, 보낸 사람의 KakaoTalk 이름, KakaoTalk 사용자 ID의 키 해시, 단체방 이름도 보관하고, 답을 보내면 지우며 길어도 24시간 뒤에는 지웁니다. 모임이 없는 단체방에서는 어시스턴트의 답 대신 호출이 모임을 시작합니다. 이때 모델이 호출 내용을 읽고, 호출에 없는 조건은 그 전에 보관한 단체방 메시지에서 모임의 목적, 길이, 날짜, 인원만 읽으며, 호출까지 보관한 단체방 메시지는 그 뒤 삭제합니다. 호출로 모임을 시작한 멤버는 그 해시로 모임의 주최자로 보관하고, 그 이름은 모임 시작이 모임이 되거나 닫힐 때까지만 보관합니다. 그 멤버가 단체방에서 Thyme 맞아를 보내 모임을 맡은 구글 계정이 본인 것이라고 확인하면, 같은 해시로 그 계정에 연결해 보관하며, 호스트가 연결된 앱에서 지울 때까지 보관합니다. 단체방의 누구든 저희 계정을 내보낼 수 있으며, 그러면 이후 메시지는 모두 멈춥니다.",
       ],
       paragraphs: ["다음 업체가 저희를 대신해 데이터를 처리합니다. 어시스턴트는 대화 상대가 볼 수 있는 내용만 보며, 예약 링크와 코드는 먼저 지웁니다."],
       title: "데이터를 처리하는 곳",
@@ -241,9 +246,10 @@ const KO: LegalDocument = {
     {
       id: "sms",
       paragraphs: [
-        "iMessage나 WhatsApp을 연결하려고 휴대폰 번호를 입력할 때, 별도의 체크박스로 Find Me a Time의 미팅 알림과 어시스턴트 답장을 문자 메시지(SMS)로 받는 데 동의할 수 있습니다. 체크박스는 처음에 선택되어 있지 않으며, 선택하지 않아도 번호를 연결할 수 있습니다. 아직 문자 메시지는 보내지 않으며, 보내기 전까지는 이 선택을 보관하지 않습니다. 첫 문자를 보내기 전에 다시 동의를 받아 번호와 함께 기록합니다. 문자는 Photon이 저희를 대신해 전달합니다.",
-        `메시지 빈도는 달라질 수 있습니다. 메시지 및 데이터 요금이 부과될 수 있습니다. 저희가 보낸 문자에 STOP으로 답하면 수신이 중단되고, HELP로 답하거나 ${SUPPORT_ADDRESS}로 문의하면 도움을 받을 수 있습니다.`,
-        "휴대폰 정보는 판촉이나 마케팅 목적으로 제3자에게 판매하거나 공유하지 않습니다. SMS 수신 동의 정보와 동의 여부는 이 페이지에 적힌 다른 모든 공유에서 제외됩니다. 이를 보관하게 되면 저희 문자 메시지를 전달하는 Photon과 통신사 같은 업체에만 공유하며, 그 메시지를 보내는 것과 관계없는 목적으로는 공유하지 않습니다.",
+        "호스트로서 또는 요청 하나의 소식을 받으려고 SMS를 연결할 때는, Find Me a Time의 미팅 알림과 어시스턴트 답장을 문자 메시지(SMS)로 받는 데 동의하는 체크박스를 선택한 뒤 코드를 문자로 보내 주시면 됩니다. 체크박스는 처음에 선택되어 있지 않고, 선택하지 않으면 코드를 드리지 않습니다. 번호를 묻지 않으며, 저희가 먼저 문자를 보내지 않습니다. iMessage나 WhatsApp을 연결하려고 휴대폰 번호를 입력할 때도 같은 동의를 묻는 별도의 체크박스가 있지만, 선택하지 않아도 번호를 연결할 수 있으며 그 선택은 보관하지 않습니다.",
+        "SMS로 번호가 연결되면 동의 기록을 보관합니다: 번호를 키로 해시한 값(번호 자체는 저장하지 않습니다), 호스트와 게스트 중 어느 쪽으로 연결했는지, 동의 문구의 버전, 동의한 시각, 연결이 언제 왜 끝났는지. 동의의 증거로 연결이 끝난 뒤 4년 동안 보관하고, 그 뒤 삭제합니다.",
+        `메시지 빈도는 달라질 수 있습니다. 메시지 및 데이터 요금이 부과될 수 있습니다. 저희가 보낸 문자에 STOP(또는 수신거부)으로 답하면 수신이 중단되고, HELP로 답하거나 ${SUPPORT_ADDRESS}로 문의하면 도움을 받을 수 있습니다.`,
+        "휴대폰 정보는 판촉이나 마케팅 목적으로 제3자에게 판매하거나 공유하지 않습니다. SMS 수신 동의 정보와 동의 여부는 이 페이지에 적힌 다른 모든 공유에서 제외됩니다. 저희 문자 메시지를 전달하는 SMS Gate와 통신사에만 공유하며, 그 메시지를 보내는 것과 관계없는 목적으로는 공유하지 않습니다.",
       ],
       title: "문자 메시지(SMS)",
     },
@@ -266,13 +272,13 @@ const KO: LegalDocument = {
         "닫힌 요청(확정, 거절, 철회, 만료)과 대화를 포함한 그 아래 모든 기록: 닫힌 뒤 90일이 지나면 삭제합니다.",
         "본인 계정에 로그인한 채 보낸 요청과 그 대화: 요청 목록에 보이도록 계정이 있는 동안 보관합니다. 계정을 삭제하면 그 요청은 위의 90일 규칙을 따릅니다.",
         "호스트 페이지에서 시작했지만 완성하지 않은 초안: 24시간 뒤 삭제합니다.",
-        "이메일 스레드, iMessage, Telegram, KakaoTalk 기록: 30일 뒤 삭제합니다.",
+        "이메일 스레드, iMessage, Telegram, SMS, KakaoTalk 기록: 30일 뒤 삭제합니다. SMS 동의 기록: 연결이 끝나고 4년 뒤 삭제합니다.",
         "중복 동작을 막고 한도를 지키기 위한 기록: 30일 뒤, 어시스턴트 비용 기록은 90일 뒤 삭제합니다.",
         "계정과 설정: 설정에서 삭제를 요청하면 7일 뒤 삭제합니다.",
         "비공개 기억은 잊어 달라고 하거나 기한이 지나거나 계정이 삭제될 때까지 보관합니다. 해결된 질문의 내용은 지웁니다. 재처리 방지용 내용 없는 키는 계정 삭제까지 남을 수 있으며, 기억을 잊는 것은 대화 기록이나 제공자 측 사본을 지우는 뜻은 아닙니다.",
       ],
       paragraphs: [
-        "저희 데이터베이스 밖의 사본은 이 규칙으로 지워지지 않습니다: 호스트 캘린더의 일정, 본인 메일함의 이메일, AgentMail의 스레드, 휴대폰의 메시지, Telegram이 보관하는 대화(봇은 48시간이 지난 메시지를 지울 수 없습니다), Kakao 서버와 저희 중계폰에 남는 KakaoTalk 대화 기록, OpenAI의 남용 감시 기록, 호스팅 업체에 있는 대화 런타임의 세션 기록.",
+        "저희 데이터베이스 밖의 사본은 이 규칙으로 지워지지 않습니다: 호스트 캘린더의 일정, 본인 메일함의 이메일, AgentMail의 스레드, 휴대폰의 메시지, Telegram이 보관하는 대화(봇은 48시간이 지난 메시지를 지울 수 없습니다), Kakao 서버와 저희 중계폰에 남는 KakaoTalk 대화 기록, 저희 SMS 게이트웨이 폰과 SMS Gate 기록에 남는 문자, OpenAI의 남용 감시 기록, 호스팅 업체에 있는 대화 런타임의 세션 기록.",
       ],
       title: "보관 기간",
     },

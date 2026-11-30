@@ -15,6 +15,7 @@ import { createImessageNoticeHandler } from "./imessage-notice-job";
 import { IMESSAGE_NOTICE_JOB, TELEGRAM_BUTTONS_JOB } from "./imessage-notices";
 import { createImessageReceiptHandler } from "./imessage-receipts";
 import type { JobHandler } from "./jobs";
+import { createRoomCallHandler, ROOM_CALL_JOB } from "./kakaotalk-room-call";
 import { createRoomChoiceHandler, ROOM_CHOICE_JOB } from "./kakaotalk-room-commands";
 import { createRoomHostlessEndHandler, createRoomLapseHandler, createRoomReadyHandler, ROOM_HOSTLESS_END_JOB, ROOM_LAPSE_JOB } from "./kakaotalk-room-meetings";
 import { createRoomProgressHandler, ROOM_PROGRESS_JOB } from "./kakaotalk-room-progress";
@@ -54,6 +55,7 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
   [ROOM_LAPSE_JOB]: createRoomLapseHandler(),
   [ROOM_HOSTLESS_END_JOB]: createRoomHostlessEndHandler(),
   [ROOM_READY_JOB]: createRoomReadyHandler(),
+  [ROOM_CALL_JOB]: createRoomCallHandler(),
   [ROOM_CHOICE_JOB]: createRoomChoiceHandler(),
   [ROOM_PROGRESS_JOB]: createRoomProgressHandler(),
   [TELEGRAM_BUTTONS_JOB]: createTelegramButtonsHandler(),
@@ -78,11 +80,18 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
 // A weekly note list re-sent on WhatsApp may read the listed calendars, so two
 // do; the weekly check and its review only read the database. A group close
 // reads the host's calendars and runs the engine once per participant and
-// place tier with their Routes estimates, so one runs at a time.
+// place tier with their Routes estimates, so one runs at a time. A KakaoTalk
+// room call's start reads its message and, at most once more, the room's kept
+// messages with the ranking model, each reading under a 15-second deadline
+// with one retry (60 seconds at the very worst, a few seconds as a rule), so
+// three are claimed together; a third that outlives its lease is reclaimed
+// under a new fence and starts nothing twice, since its start commits with
+// the job's completion.
 export const JOB_BATCH_LIMITS: Readonly<Record<string, number>> = {
   [WEEKLY_NOTE_LIST_JOB]: 2,
   [BOOKING_JOB]: 3,
   [CALENDAR_ANALYSIS_JOB]: 1,
+  [ROOM_CALL_JOB]: 3,
   [EMAIL_RECEIPT_JOB]: 4,
   [EVALUATION_JOB]: 4,
   [GROUP_CLOSE_JOB]: 1,

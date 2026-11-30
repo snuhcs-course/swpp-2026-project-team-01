@@ -170,6 +170,13 @@ export function qrDeepLink(number: string, text: string) {
   return deepLinkFor("ios", number, text)!;
 }
 
+// The QR code for an SMS code (sms-channel design 5): SMSTO:<number>:<text>,
+// which both iPhone and Android cameras open as a text to that number, whereas
+// the sms: link's body parameter differs between them.
+export function smsQrPayload(number: string, text: string) {
+  return `SMSTO:${number}:${text}`;
+}
+
 export const E164_NUMBER = /^\+[1-9]\d{6,14}$/;
 
 // An entered number in E.164, with spaces, dashes, dots and parentheses removed.

@@ -1,7 +1,7 @@
 import type { Queryable, Transaction } from "./database";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
 import { recordOutbound } from "./imessage-outbox";
-import { answeredLogId, GROUP_ROOM_LINE_PREFIX, groupContext } from "./kakaotalk-groups";
+import { answeredLogId, dropGroupContext, GROUP_ROOM_LINE_PREFIX, groupContext } from "./kakaotalk-groups";
 
 export { answeredLogId };
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
@@ -203,13 +203,15 @@ export async function roomBindingOf(q: Queryable, groupMeetingId: string, option
 
 // Ends a meeting's binding when the meeting is booked, cancelled or lapses:
 // whatever books or cancels a bound meeting ends its binding (directive of
-// task 2.1; no trigger does it). Returns the binding as it was, or null when
-// the meeting has none that is open.
+// task 2.1; no trigger does it), and the room's kept context goes with it
+// (group-chat-scheduling design 13). Returns the binding as it was, or null
+// when the meeting has none that is open.
 export async function endRoomBinding(tx: Transaction, groupMeetingId: string) {
   const [row] = await tx<RoomBinding[]>`
     update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now()
     where group_meeting_id = ${groupMeetingId} and ended_at is null
     returning id, group_id, group_meeting_id, detached_at is not null as detached
   `;
+  if (row) await dropGroupContext(tx, row.group_id);
   return row ?? null;
 }

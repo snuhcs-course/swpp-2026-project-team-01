@@ -21,7 +21,7 @@ import { MONDAY } from "./support/scheduling";
 // The claimed KakaoTalk identity in Connected apps (group-chat-scheduling task
 // 2.6, design 3a, "What a claim records") against the local stack, through the
 // routes the browser calls: the host sees that a KakaoTalk member is tied to
-// their account by a claim the member confirmed in the room with '타임래빗
+// their account by a claim the member confirmed in the room with 'Thyme
 // 맞아', with when it was recorded and the member's name only while the claimed
 // start still waits, and removes it with the same
 // command route, authorization, retry key and audit row as Unlink. Removing it
@@ -83,7 +83,7 @@ function newCaller() {
 type Caller = ReturnType<typeof newCaller>;
 
 // A start in a new room for the caller, claimed by the account, and the
-// caller's '타임래빗 맞아' in that room, which alone records the identity.
+// caller's 'Thyme 맞아' in that room, which alone records the identity.
 async function claimFor(hostAccountId: string, caller: Caller, name: string | null = "김민수", confirm = true) {
   const roomId = newKakaoTalkRoom();
   const group = await groupOfRoom(db, testTokenKey, roomId);

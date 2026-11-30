@@ -421,6 +421,13 @@ export function meetingHeatmap(times: AnalysisEvidence["preferredTimes"] | null 
 
 const hasOpenTime = (preview: SlotPreview) => preview.days.some((day) => day.open.length > 0);
 
+// The reply to a message that tried to link but whose code did not read (#587):
+// what a code looks like, and how to send it again without typing it.
+const mistypedEn = (tail: string) =>
+  `That link code didn't come through right. A code is FMAT- and 10 letters and digits. Open findmeatime.com/app and send the whole prepared message again without changing it.${tail}`;
+const mistypedKo = (tail: string) =>
+  `연동 코드를 제대로 읽지 못했어요. 코드는 FMAT- 뒤에 영문과 숫자 10자예요. findmeatime.com/app 에서 준비된 메시지를 고치지 말고 그대로 다시 보내 주세요.${tail}`;
+
 export const CHANNEL_REPLIES = {
   en: {
     help: (origin: string) =>
@@ -593,6 +600,14 @@ export const CHANNEL_REPLIES = {
       sms: "Find Me a Time: This number isn't linked to a host. Sign in at findmeatime.com/app and choose Connect SMS. Reply STOP to opt out.",
       telegram: "This Telegram account isn't linked to a Find Me a Time host. Sign in at findmeatime.com/app and choose Connect Telegram.",
       whatsapp: "This number isn't linked to a Find Me a Time host. Sign in at findmeatime.com/app and choose Connect WhatsApp.",
+    } satisfies Record<StoredChannel, string>,
+    // A message that tried to link but whose code did not read (#587).
+    codeMistyped: {
+      imessage: mistypedEn(""),
+      kakaotalk: mistypedEn(""),
+      sms: `Find Me a Time: ${mistypedEn(" Reply STOP to opt out.")}`,
+      telegram: mistypedEn(""),
+      whatsapp: mistypedEn(""),
     } satisfies Record<StoredChannel, string>,
     textOnly: "I can read text messages only.",
     textOnlyTelegram: "I can read text messages only. Photos, stickers and voice messages don't reach Thyme.",
@@ -787,6 +802,13 @@ export const CHANNEL_REPLIES = {
       telegram: "이 Telegram 계정은 Find Me a Time 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect Telegram을 선택해 주세요.",
       whatsapp: "이 번호는 Find Me a Time 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect WhatsApp을 선택해 주세요.",
     } satisfies Record<StoredChannel, string>,
+    codeMistyped: {
+      imessage: mistypedKo(""),
+      kakaotalk: mistypedKo(""),
+      sms: `Find Me a Time: ${mistypedKo(" 수신을 원하지 않으면 STOP을 보내 주세요.")}`,
+      telegram: mistypedKo(""),
+      whatsapp: mistypedKo(""),
+    } satisfies Record<StoredChannel, string>,
     textOnly: "텍스트 메시지만 읽을 수 있어요.",
     textOnlyTelegram: "텍스트 메시지만 읽을 수 있어요. 사진, 스티커, 음성 메시지는 Thyme에게 전달되지 않아요.",
     kakaotalkSlotReview: (url: string) => `카카오톡에서는 사진을 보여드릴 수 없어서, 열 시간은 웹에서 확인하고 확정해 주세요: ${url}`,
@@ -932,14 +954,14 @@ const bracketName = (value: string | null | undefined) => {
 // The claimed line (design 3a, after the security review of the branch): it
 // says the name is the Google account's, so it cannot read as the caller
 // speaking, and asks the caller by their KakaoTalk name to confirm it is them
-// ('타임래빗 맞아', which alone ties their user ID to the account) or cancel.
+// ('Thyme 맞아', which alone ties their user ID to the account) or cancel.
 const claimedBy = (claimer: string | null) => {
   const name = bracketName(claimer);
   return name ? `주최자가 정해졌어요(구글 계정 이름: ${name}).` : "주최자가 정해졌어요(이름이 없는 구글 계정).";
 };
 const notYou = (caller: string | null) => {
   const name = roomName(caller);
-  return `${name ? `${name}님,` : "부른 분,"} 이 구글 계정이 본인 것이면 '타임래빗 맞아'를, 아니면 '타임래빗 취소'를 보내 주세요.`;
+  return `${name ? `${name}님,` : "부른 분,"} 이 구글 계정이 본인 것이면 'Thyme 맞아'를, 아니면 'Thyme 취소'를 보내 주세요.`;
 };
 // The caller as a room line addresses them: their KakaoTalk name, or "부른 분".
 const callerWho = (caller: string | null) => {
@@ -994,7 +1016,7 @@ function roomOptionLine(option: RoomOption, done: number) {
 const termsUsed = (meeting: RoomMeetingTerms & { readonly participants: number }) =>
   `${roomRangeText(meeting.rangeStart, meeting.rangeEnd)} 중 ${durationText(meeting.durationMinutes, "ko")}, ${meeting.participants}명 기준으로 '${roomPurpose(meeting.purpose)}' 시간을 정할게요.`;
 const changeHint = (caller: string | null) =>
-  `아무도 답하기 전이면 ${callerWho(caller)}이 다시 불러서 바꿀 수 있어요(예: 타임래빗, 다음 주 금요일 저녁 2시간 5명).`;
+  `아무도 답하기 전이면 ${callerWho(caller)}이 다시 불러서 바꿀 수 있어요(예: Thyme, 다음 주 금요일 저녁 2시간 5명).`;
 
 export const ROOM_LINES = {
   // The room's meeting, its host and its link again: a call to a bound room, and group_meeting_link.
@@ -1004,28 +1026,30 @@ export const ROOM_LINES = {
   meetingLinkNoHost: (purpose: string, link: string) => `이 방의 '${roomPurpose(purpose)}' 모임 링크예요. 아직이면 링크에서 답해 주세요: ${link}`,
   // The organizer's call with other terms once someone answered (design 12).
   termsLocked: (purpose: string) =>
-    `'${roomPurpose(purpose)}' 모임은 이미 답한 분이 있어서 조건을 바꿀 수 없어요. 바꾸려면 '타임래빗 취소'를 보낸 뒤 다시 불러 주세요.`,
+    `'${roomPurpose(purpose)}' 모임은 이미 답한 분이 있어서 조건을 바꿀 수 없어요. 바꾸려면 'Thyme 취소'를 보낸 뒤 다시 불러 주세요.`,
   // The organizer's call with other terms before anyone answered, or a call that takes over a meeting
   // with no host nobody answered in 24 hours: the new meeting's introduction (design 12).
   replaced: (introduction: string) => `조건을 바꿔서 새 링크를 만들었어요. 이전 링크는 닫혔어요. ${introduction}`,
   // A call for dates that start more than ROOM_HORIZON_DAYS ahead (design 12).
   tooFarAhead: (days: number) => `모임은 오늘부터 ${days}일 안에 시작하는 날짜로만 잡을 수 있어요. 날짜를 바꿔서 다시 불러 주세요.`,
   // A meeting with no host whose dates passed with no time confirmed (design 12).
-  meetingEnded: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 날짜가 지나 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.`,
+  meetingEnded: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 날짜가 지나 닫혔어요. 다시 잡으려면 Thyme을 불러 주세요.`,
   // A call in a room whose meeting was detached, from anyone but its organizer (design 3).
   detachedMeeting: (purpose: string) => `이 방에는 이미 열린 '${roomPurpose(purpose)}' 모임이 있어요. 모임을 부른 분만 다시 이어 가거나 취소할 수 있어요.`,
   // A caller at the limit of three live starts and meetings (design 3).
   limitReached: (caller: string | null) => `${callerWho(caller)}은 이미 모임 세 개를 열고 있어요. 하나가 끝나면 다시 불러 주세요.`,
+  // A caller who started ORGANIZER_DAILY_STARTS meetings in 24 hours (design 13).
+  startsToday: (caller: string | null) => `${callerWho(caller)}은 최근 하루 동안 모임을 다섯 번 시작해서 지금은 더 시작할 수 없어요. 나중에 다시 불러 주세요.`,
   // A caller recognized as a suspended host: neutral, never why (design 3, host-admission).
   cannotStart: () => "지금은 이 모임을 시작할 수 없어요.",
   // The calling message could not be read again just now: nothing starts.
   startFailed: () => "지금은 모임을 시작하지 못했어요. 잠시 뒤에 다시 불러 주세요.",
   // A call whose own text asks for no meeting, or disagrees with what the model read (design 3).
-  startHint: () => "모임을 잡으려면 타임래빗을 부르는 메시지 하나에 무엇을, 언제, 얼마나 할지 적어 주세요. 예: 타임래빗, 다음 주 금요일 저녁 2시간 잡아줘",
+  startHint: () => "모임을 잡으려면 Thyme을 부르는 메시지 하나에 무엇을, 언제, 얼마나 할지 적어 주세요. 예: Thyme, 다음 주 금요일 저녁 2시간 잡아줘",
   // When members finish, at most once every 30 minutes, with no names (D16).
   doneCount: (done: number, participants: number, link: string) => `${done}/${participants}명 완료했어요. 아직이면 링크에서 해 주세요: ${link}`,
   // The done count reached the number with painted answers among them (design 4).
-  everyoneAnswered: () => "모두 답했어요. 모임을 부른 분이 '타임래빗 마감'을 보내면 후보를 올릴게요.",
+  everyoneAnswered: () => "모두 답했어요. 모임을 부른 분이 'Thyme 마감'을 보내면 후보를 올릴게요.",
   // The organizer's 마감 (design 6), before the options arrive.
   closing: () => "마감했어요. 후보를 찾는 대로 이 방에 올릴게요.",
   // 마감 with nobody done (group-scheduling: Host closes the group early).
@@ -1033,18 +1057,18 @@ export const ROOM_LINES = {
   // The options, with group-scheduling's numbers (design 6). more: options remain to show.
   options: (purpose: string, options: readonly RoomOption[], done: number, more: boolean) => {
     if (options.length === 0) {
-      return `'${roomPurpose(purpose)}' 모임은 범위 안에서 가능한 시간을 찾지 못했어요. 모임을 부른 분이 '타임래빗 취소'를 보내고 다시 잡을 수 있어요.`;
+      return `'${roomPurpose(purpose)}' 모임은 범위 안에서 가능한 시간을 찾지 못했어요. 모임을 부른 분이 'Thyme 취소'를 보내고 다시 잡을 수 있어요.`;
     }
     const example = options[0]!.position;
     return [
       `'${roomPurpose(purpose)}' 후보예요.`,
       ...options.map((option) => roomOptionLine(option, done)),
-      `모임을 부른 분이 '${example}번으로 확정'처럼 보내면 정해져요.${more ? " 다른 시간이 더 필요하면 '타임래빗 더'를 보내 주세요." : ""}`,
+      `모임을 부른 분이 '${example}번으로 확정'처럼 보내면 정해져요.${more ? " 다른 시간이 더 필요하면 'Thyme 더'를 보내 주세요." : ""}`,
     ].join("\n");
   },
   noMoreOptions: () => "더 보여 드릴 후보가 없어요.",
   // A confirmation before the close.
-  notClosed: () => "아직 후보가 없어요. '타임래빗 마감'을 보내면 지금 답한 사람들로 후보를 올릴게요.",
+  notClosed: () => "아직 후보가 없어요. 'Thyme 마감'을 보내면 지금 답한 사람들로 후보를 올릴게요.",
   // A number the room was not shown (a stale option).
   noSuchOption: (position: number) => `${position}번 후보는 없어요. 올린 후보의 번호로 확정해 주세요.`,
   // The host's calendar no longer fits the option: no reason (design 6).
@@ -1069,11 +1093,11 @@ export const ROOM_LINES = {
   cancelledStart: (purpose: string) => `'${roomPurpose(purpose)}' 모임을 취소했어요.`,
   cancelledMeeting: (purpose: string) => `'${roomPurpose(purpose)}' 모임을 취소했어요. 링크는 닫혔고 아무것도 예약하지 않았어요.`,
   // A closed meeting everyone who answered has left (group-scheduling's lapse).
-  meetingLapsed: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 답한 분이 남지 않아 예약하지 않고 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.`,
+  meetingLapsed: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 답한 분이 남지 않아 예약하지 않고 닫혔어요. 다시 잡으려면 Thyme을 불러 주세요.`,
   // stop or 그만 (design 8): the last line about the meeting in this room.
   stopped: () => "알겠어요. 이 방에서는 더 말하지 않을게요.",
   // /kickout (design 9).
-  goodbye: () => "타임래빗이 이 방에서 나갈게요. 다시 부르려면 초대한 뒤 이름을 불러 주세요.",
+  goodbye: () => "이제 이 방에서 나갈게요. 다시 부르려면 Thyme을 초대한 뒤 이름을 불러 주세요.",
   // At the claim, while the host is not ready yet (design 3a, "What the room is told" 2).
   claimed: (claimer: string | null, caller: string | null) =>
     `${claimedBy(claimer)} 준비가 끝나면 모두가 답할 링크를 올릴게요. ${notYou(caller)}`,
@@ -1093,10 +1117,10 @@ export const ROOM_LINES = {
       readonly privacyUrl: string;
     },
   ) => {
-    const stop = "누구든 '타임래빗 그만'을 보내면 이 방에서는 더 말하지 않아요. ";
+    const stop = "누구든 'Thyme 그만'을 보내면 이 방에서는 더 말하지 않아요. ";
     if (meeting.host === null) {
       return (
-        `안녕하세요, 타임래빗(Find Me a Time)이에요. ${termsUsed(meeting)} ${changeHint(meeting.caller)} ` +
+        `안녕하세요, Thyme(Find Me a Time)이에요. ${termsUsed(meeting)} ${changeHint(meeting.caller)} ` +
         `아래 링크를 열고 구글로 계속하기만 누르면 끝이에요. 캘린더에서 바쁜 시간만 읽어요. 구글이 없으면 같은 링크에서 직접 칠해도 돼요: ${meeting.link} ` +
         `각자의 일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 이 방에 올릴게요. ${stop}` +
         `개인정보 안내: ${meeting.privacyUrl}`
@@ -1104,7 +1128,7 @@ export const ROOM_LINES = {
     }
     const host = roomName(meeting.host) ?? "주최자";
     return (
-      `안녕하세요, 타임래빗(Find Me a Time)이에요. ${host}님이 ${roomRangeText(meeting.rangeStart, meeting.rangeEnd)} 중 ` +
+      `안녕하세요, Thyme(Find Me a Time)이에요. ${host}님이 ${roomRangeText(meeting.rangeStart, meeting.rangeEnd)} 중 ` +
       `${durationText(meeting.durationMinutes, "ko")}, ${meeting.participants}명 기준으로 '${roomPurpose(meeting.purpose)}' 시간을 정하려고 해요. ${changeHint(meeting.caller)} ` +
       `아래 링크를 열고 구글로 계속하기만 누르면 끝이에요. ` +
       `캘린더에서 바쁜 시간만 읽고, 답은 ${host}님에게만 가요. 구글이 없으면 같은 링크에서 직접 칠해도 돼요: ${meeting.link} ` +
@@ -1115,13 +1139,13 @@ export const ROOM_LINES = {
   // A claimer who can already take requests: the claimed line and the introduction as one post.
   claimedReady: (claimer: string | null, caller: string | null, introduction: string) =>
     `${claimedBy(claimer)} ${notYou(caller)} ${introduction}`,
-  // The caller's '타임래빗 맞아' (design 3a): their user ID now opens meetings on the claiming account.
+  // The caller's 'Thyme 맞아' (design 3a): their user ID now opens meetings on the claiming account.
   claimConfirmed: () => "확인했어요. 다음부터 이 방이나 다른 방에서 부르면 링크 없이 이 주최자 계정으로 모임을 열어요.",
-  // '타임래빗 맞아' that records nothing: the ID is held elsewhere, or the account has its own KakaoTalk.
+  // 'Thyme 맞아' that records nothing: the ID is held elsewhere, or the account has its own KakaoTalk.
   claimNoted: () => "확인했어요.",
   // The lapses (design 3a, "Lapse"): an unclaimed start, and a claimed one whose host never became ready.
-  lapsedUnclaimed: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 주최자가 정해지지 않아 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.`,
-  lapsedWaiting: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 주최자 준비가 끝나지 않아 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.`,
+  lapsedUnclaimed: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 주최자가 정해지지 않아 닫혔어요. 다시 잡으려면 Thyme을 불러 주세요.`,
+  lapsedWaiting: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 주최자 준비가 끝나지 않아 닫혔어요. 다시 잡으려면 Thyme을 불러 주세요.`,
 } as const;
 
 // An option's or a booking's time as a room post shows it, in the meeting's

@@ -11,7 +11,7 @@ export function ClaimBody({ token, view }: { readonly token: string; readonly vi
     return (
       <>
         <h1>이 링크는 닫혔어요</h1>
-        <p className="lede">이미 쓰였거나 기한이 지난 링크예요. 모임을 다시 잡으려면 카카오톡 방에서 타임래빗을 불러 주세요.</p>
+        <p className="lede">이미 쓰였거나 기한이 지난 링크예요. 모임을 다시 잡으려면 카카오톡 방에서 Thyme을 불러 주세요.</p>
       </>
     );
   }
@@ -69,7 +69,7 @@ export function ClaimBody({ token, view }: { readonly token: string; readonly vi
   // in the room. Told before either way of claiming.
   const standing = (
     <p className="lede small" data-claim="standing">
-      주최해도 이 모임 하나만 이 계정으로 열려요. {caller}이 방에서 &lsquo;타임래빗 맞아&rsquo;를 보내 확인하면, 그다음부터 {caller}이 카카오톡 방에서 타임래빗을 부를 때마다 이 계정으로 모임이 열려요.
+      주최해도 이 모임 하나만 이 계정으로 열려요. {caller}이 방에서 &lsquo;Thyme 맞아&rsquo;를 보내 확인하면, 그다음부터 {caller}이 카카오톡 방에서 Thyme을 부를 때마다 이 계정으로 모임이 열려요.
     </p>
   );
   return (
@@ -81,7 +81,7 @@ export function ClaimBody({ token, view }: { readonly token: string; readonly vi
       </p>
       <p className="lede small">
         계속하는 사람이 이 모임의 주최자가 돼요. 주최자의 구글 캘린더로 시간을 찾고, 초대도 주최자 캘린더에서 보내요. 방에는 주최한 구글 계정의 이름을
-        알려요. {caller}은 방에서 &lsquo;타임래빗 취소&rsquo;로 언제든 취소할 수 있어요. 처음이라면 설정을 마친 뒤에 방에 모임 링크가 올라가요.
+        알려요. {caller}은 방에서 &lsquo;Thyme 취소&rsquo;로 언제든 취소할 수 있어요. 처음이라면 설정을 마친 뒤에 방에 모임 링크가 올라가요.
       </p>
       {view.viewer === "signed_out" ? (
         <>

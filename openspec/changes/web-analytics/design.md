@@ -44,7 +44,7 @@ On `/app`, a signed-in host is identified by their host account ID, the same ID 
 
 - `runCommand` sends the operation's name (`request.start`, `request.approve`, `booking.cancel`, ...) with the actor's kind once a command commits, not when a retry is replayed, and `command_failed` with the operation, category and reason on failure.
 - `runWorkerBatch` sends `job_processed` with the job's kind, attempt and result. A reply waiting for its agent turn (`TurnNotEndedError`) is retried like a failed attempt but reported with result `deferred`, so `failed` means something went wrong (#583).
-- `storeReceipt` sends `channel_message_received` with the channel (`imessage`, `whatsapp`, `telegram`) and the content and space type; the AgentMail receiver sends it with channel `email`.
+- `storeReceipt` sends `channel_message_received` with the channel (`imessage`, `whatsapp`, `telegram`) and the content and space type, and for a text `link_code`, the shape of any link code in it (`code`, `unparsed`, `prefix_only` or `none`, never the code or the text, #587); the AgentMail receiver sends it with channel `email`.
 - `agent/hooks/analytics.ts` sends `agent_session_started`, `agent_turn_completed`, `agent_turn_failed` with its code, and `agent_tool_called` with the tool's name and status, each with the session's audience.
 
 A host is identified by their host account ID, with a person profile. Anyone else is a pseudonym, the scope plus 20 hex characters of a SHA-256 of its ID (`request:…`, `guest:…`, `agent:…`), or the scope alone, with `$process_person_profile: false`. No resource ID, message text, phone number, email address, name or calendar is sent.

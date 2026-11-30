@@ -31,7 +31,7 @@
   - the same ID with another body gets `409`;
   - an unconfigured key gets `404`;
   - `sms:failed` annotates the row without a resend.
-- [ ] 3.3 Add an SMS Gate stand-in to `tests/integration/support/` and `tests/e2e/support/`: the send endpoint with error answers, plus a signed event sender for `sms:received`, `mms:downloaded`, sent, delivered, failed and ping events (verify: the tests in 3.2 and groups 4–5 run against it).
+- [x] 3.3 Add an SMS Gate stand-in to `tests/integration/support/` and `tests/e2e/support/`: the send endpoint with error answers, plus a signed event sender for `sms:received`, `mms:downloaded`, sent, delivered, failed and ping events (verify: the tests in 3.2 and groups 4–5 run against it).
 - [x] 3.0 Add `npm run sms:webhooks`, which registers the seven events through `POST /3rdparty/v1/webhooks`, lists the registrations and reminds the operator to restart the phone's service (verify: running it against the stand-in registers seven and a second run changes nothing).
 - [x] 3.4 Route SMS rows through the SMS transport in the outbox, parking rows that are unavailable for the phone cap or a stale gateway without spending send attempts. Add the per-recipient 24-hour cap with its single notice, the per-phone hourly cap, and the stale-gateway gate, and send no buttons, pictures or extras on SMS. Verify with integration tests:
   - the notice at the recipient cap, and a message suppressed after it;
@@ -52,12 +52,12 @@
 
 ## 5. Web
 
-- [ ] 5.1 Add the SMS card states to the link step, the linking card, the landing's `/?flow=sms`, the booking page's **Get updates by text** and the agent connect page. Each shows the consent checkbox, **Get my code** disabled until ticked, the encryption and rates sentence, the deep link (QR and **Copy** on computers), and the masked number with unlink (verify: component tests, and a Playwright test that the code stays hidden until the box is ticked and the link completes against the stand-in).
-- [ ] 5.2 The device rule in the UI: Apple devices offer iMessage first, every other device offers SMS first, and a stale gateway removes SMS (verify: Playwright tests with Android, iPhone and Windows user agents).
+- [x] 5.1 Add the SMS card states to the link step, the linking card, the landing's `/?flow=sms`, the booking page's **Get updates by text** and the agent connect page. Each shows the consent checkbox, **Get my code** disabled until ticked, the encryption and rates sentence, the deep link (QR and **Copy** on computers), and the masked number with unlink (verify: component tests, and a Playwright test that the code stays hidden until the box is ticked and the link completes against the stand-in).
+- [x] 5.2 The device rule in the UI: Apple devices offer iMessage first, every other device offers SMS first, and a stale gateway removes SMS (verify: Playwright tests with Android, iPhone and Windows user agents).
 
 ## 6. Documents
 
-- [ ] 6.1 Update the owning documents and regenerate their `ko/` mirrors (verify: `npm run lint` and the documentation check pass, and each document names SMS where it lists channels):
+- [x] 6.1 Update the owning documents and regenerate their `ko/` mirrors (verify: `npm run lint` and the documentation check pass, and each document names SMS where it lists channels):
   - provider setup's SMS Gate section, env vars and the phone's operating routine;
   - `.env.example`, fixing the malformed `TELEGRAM_API_URL` line too;
   - the PRD channel lists and FR-37;

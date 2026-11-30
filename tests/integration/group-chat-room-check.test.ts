@@ -5,7 +5,8 @@ import type { RoomAnswerView } from "../../lib/contracts/group-meeting";
 import { createGroupCloseHandler, readOptions } from "../../lib/server/group-close";
 import { GROUP_CLOSE_JOB, openGroupToken, readGroup } from "../../lib/server/group-meetings";
 import { IMESSAGE_SEND_JOB, outboxSealContext } from "../../lib/server/imessage-outbox";
-import { GROUP_NAMES } from "../../lib/server/kakaotalk-groups";
+import { GROUP_NAMES, ROOM_CALL_JOB } from "../../lib/server/kakaotalk-groups";
+import { createRoomCallHandler } from "../../lib/server/kakaotalk-room-call";
 import { kakaotalkUserHash } from "../../lib/server/kakaotalk-identities";
 import { createRoomChoiceHandler, ROOM_CHOICE_JOB, type RoomCommandDependencies } from "../../lib/server/kakaotalk-room-commands";
 import { claimRoomStart, createClaimableStart, createRoomReadyHandler, type RoomMeetingDependencies } from "../../lib/server/kakaotalk-room-meetings";
@@ -124,6 +125,18 @@ async function say(roomId: string, who: Member, text: string) {
   return { logId, outcome: after!.outcome, receiptId: receipt!.id };
 }
 
+// A call in a room with no meeting starts one before the model
+// (group-chat-scheduling design 13): its job, with readings that state
+// nothing, so the defaults hold.
+async function runCallStart(receiptId: string) {
+  const job = await jobFor(db, ROOM_CALL_JOB, receiptId);
+  expect(job).not.toBeNull();
+  const deps = { ...roomDeps, activeRelay: "mac" as const, callExtractor: () => async () => null, contextExtractor: () => async () => null, conversation: im.receiptDeps().conversation, enabled: true };
+  expect(await runJob(db, job!.id, createRoomCallHandler(() => deps))).toBe("completed");
+}
+
+const INTRODUCTION = /^안녕하세요, Thyme\(Find Me a Time\)이에요\. /;
+
 // The answered message a room's open row carries for the relay, from its sealed recipient.
 async function answersOf(roomId: string, kind: string) {
   const [row] = await db<{ id: string; recipient_ciphertext: string; sealed_key_id: string }[]>`
@@ -207,7 +220,7 @@ async function readyHost(displayName = "박주최") {
 // A ready host linked from iMessage, who is told in that conversation.
 const toldHost = async () => (await linkedHost()).hostAccountId;
 
-const GOODBYE = "타임래빗이 이 방에서 나갈게요. 다시 부르려면 초대한 뒤 이름을 불러 주세요.";
+const GOODBYE = "이제 이 방에서 나갈게요. 다시 부르려면 Thyme을 초대한 뒤 이름을 불러 주세요.";
 
 // ---------------------------------------------------------------------------
 
@@ -322,16 +335,23 @@ describe("the room check (design 10)", () => {
     const roomId = group("", [kim, park]);
     await known(twin, kim);
     await known(roomId, kim);
-    const called = await say(roomId, park, "타임래빗, 안녕");
-    // With room meetings on, the call is no longer kept as context.
+    // With room meetings on, a call in a room with no meeting starts one, and its introduction answers it.
+    const started = await say(roomId, park, "Thyme, 안녕");
+    expect(started.outcome).toBe("command");
+    await runCallStart(started.receiptId);
+    expect(await answersOf(roomId, "notice")).toBe(started.logId);
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
+    expect(current.ui.roomPosts).toEqual([{ chatId: roomId, text: expect.stringMatching(INTRODUCTION) }]);
+    // A call in the room with its meeting goes to the conversation, and its reply names that call.
+    const called = await say(roomId, kim, "Thyme, 안녕");
     expect(called.outcome).toBe("forwarded");
     expect(await answersOf(roomId, "turn")).toBe(called.logId);
     const [input] = await db<{ id: string }[]>`select id from app.conversation_inputs where client_input_id = ${called.receiptId}`;
     await im.endTurn(input!.id, "안녕하세요! 무엇을 도와드릴까요?");
     const done = await drain();
     expect(done.map((entry) => entry.outcome)).toEqual(["accepted"]);
-    expect(current.ui.scanned).toEqual(["김민지, 박서준"]);
-    expect(current.ui.roomPosts).toEqual([{ chatId: roomId, text: "안녕하세요! 무엇을 도와드릴까요?" }]);
+    expect(current.ui.scanned).toEqual(["김민지, 박서준", "김민지, 박서준"]);
+    expect(current.ui.roomPosts.at(-1)).toEqual({ chatId: roomId, text: "안녕하세요! 무엇을 도와드릴까요?" });
     expect(posted(twin)).toEqual([]);
     // kakaocli, which opens the first row that contains a name, is never used.
     expect(current.messenger.sent).toEqual([]);
@@ -341,17 +361,16 @@ describe("the room check (design 10)", () => {
     const kim = member("김민지");
     const roomId = group("", [kim, member("박서준")]);
     await known(roomId, kim);
-    const called = await say(roomId, kim, "타임래빗, 안녕");
-    expect(called.outcome).toBe("forwarded");
-    const [input] = await db<{ id: string }[]>`select id from app.conversation_inputs where client_input_id = ${called.receiptId}`;
-    await im.endTurn(input!.id, "안녕하세요!");
+    const called = await say(roomId, kim, "Thyme, 안녕");
+    expect(called.outcome).toBe("command");
+    await runCallStart(called.receiptId);
     // A helper that cannot read a chat window: the relay asks for no room check.
     current.ui.probed = { ...current.ui.probed, roomCheck: false };
     expect(await drain()).toEqual([]);
     expect(posted(roomId)).toEqual([]);
     current.ui.probed = { ...current.ui.probed, roomCheck: true };
     expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
-    expect(posted(roomId)).toEqual(["안녕하세요!"]);
+    expect(posted(roomId)).toEqual([expect.stringMatching(INTRODUCTION)]);
   });
 
   it("two rooms with the same name: the meeting's lines and the leave reach only the room they belong to", async () => {
@@ -361,11 +380,11 @@ describe("the room check (design 10)", () => {
     const other = group("스터디방", [stranger, member("남2")]);
     await known(roomId, organizer);
     // The other room has as many messages, so only what they say tells the two windows apart.
-    for (const text of ["안녕하세요", "타임래빗 마감", "/kickout", "또 있어요", "그리고요"]) current.kakao.add(other, stranger.userId, text);
+    for (const text of ["안녕하세요", "Thyme 마감", "/kickout", "또 있어요", "그리고요"]) current.kakao.add(other, stranger.userId, text);
     const host = await readyHost();
     await claimedStart(roomId, organizer, host);
     // The organizer closes with nobody done: a line that answers the organizer's message.
-    expect((await say(roomId, organizer, "타임래빗 마감")).outcome).toBe("command");
+    expect((await say(roomId, organizer, "Thyme 마감")).outcome).toBe("command");
     expect((await say(roomId, member("내보냄"), "/kickout")).outcome).toBe("command");
     const done = await drain();
     expect(done.map((entry) => entry.outcome)).toEqual(["accepted", "accepted", "accepted", "accepted"]);
@@ -382,7 +401,11 @@ describe("the room check (design 10)", () => {
   it("a fixed line for a call's input names that call as the message it answers, and never another room's", async () => {
     const caller = member("부른분");
     const roomId = group("이름방", [caller]);
-    const called = await say(roomId, caller, "타임래빗, 안녕");
+    // The first call starts the room's meeting; the next reaches the conversation as an input.
+    const started = await say(roomId, caller, "Thyme");
+    await runCallStart(started.receiptId);
+    expect(await answeredLogId(db, roomId, { answers: started.receiptId })).toBe(started.logId);
+    const called = await say(roomId, caller, "Thyme, 안녕");
     expect(called.outcome).toBe("forwarded");
     const [input] = await db<{ id: string }[]>`select id from app.conversation_inputs where client_input_id = ${called.receiptId}`;
     expect(await answeredLogId(db, roomId, { inputId: input!.id })).toBe(called.logId);
@@ -444,7 +467,7 @@ describe("the room check (design 10)", () => {
     expect(introduction).toBeDefined();
     const done = await drain();
     expect(done).toEqual([{ detail: "landed", id: introduction.id, outcome: "accepted" }]);
-    expect(current.ui.roomPosts.at(-1)).toEqual({ chatId: roomId, text: expect.stringContaining("안녕하세요, 타임래빗(Find Me a Time)이에요. 새주최님이") });
+    expect(current.ui.roomPosts.at(-1)).toEqual({ chatId: roomId, text: expect.stringContaining("안녕하세요, Thyme(Find Me a Time)이에요. 새주최님이") });
     expect(posted(other)).toEqual([]);
   });
 
