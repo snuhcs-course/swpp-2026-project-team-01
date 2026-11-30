@@ -11,7 +11,7 @@ import { MAX_PROPOSAL_TIMES, timeRuleText } from "../contracts/request";
 import { currentTime, displayTime, weekOf } from "../contracts/timezone";
 import { finishSampleCommand, tutorialCompletionText } from "./host-tutorial";
 import { approveCommand, declinedDatesSchema, declineCommand, readBookingStatus } from "./bookings";
-import { channelOfTurn, matchHostRequests } from "./channel-selection";
+import { channelOfTurn, matchHostRequests, smsReferenceProblem } from "./channel-selection";
 import { type Actor, runCommand } from "./commands";
 import { agentUrlFromEnvironment, type ConversationRuntime, eveRuntime } from "./conversations";
 import type { Database, Queryable } from "./database";
@@ -26,6 +26,9 @@ import { internalSigningKey } from "./internal-bearer";
 import { allowHostTripCommand, allowHostTripInput, hostEvaluateCommand, waiveWeeklyLimitCommand } from "./request-exceptions";
 import { listSentRequests, type SentRequestItem } from "./host-sent-requests";
 import { requestRef } from "./request-ref";
+
+// A proposal version's reference, as imessage-commands names it.
+const reviewRef = (requestId: string, version: number) => `${requestRef(requestId)}-${version}`;
 import { authorizeSetupTool, isHostSetupSession, type SessionPrincipal } from "./setup-tools";
 import { dismissChangesCommand, shareChangesCommand, sharedChangesSchema, suggestChangesCommand } from "./shared-changes";
 
@@ -37,7 +40,7 @@ import { dismissChangesCommand, shareChangesCommand, sharedChangesSchema, sugges
 // its review discussion's current, active generation. The host can allow
 // rule and trip exceptions on the web cards or in their linked conversation.
 // The decisions that are tools act in the host's own words from their
-// linked iMessage, WhatsApp or Telegram, and only while the message being
+// linked iMessage, WhatsApp, Telegram or SMS, and only while the message being
 // answered came from there: approve_proposal (host-imessage-channel D23), and
 // decline_request, share_changes and dismiss_changes (channel-actions-in-words
 // D1). Each names what it decides (the current proposal version or the pending
@@ -121,7 +124,7 @@ export const LANGUAGE_NOTE =
   "Reply in the language of the host's latest message. The requester's name, purpose and place keep the requester's language and never decide the language of the reply.";
 
 const NEXT_STEPS =
-  "On the web, only the cards decide: Approve this proposal, Request changes and Decline on the proposal review card; Share revised details and Dismiss suggestions on the suggestion card; Allow N minutes for this trip and Allow this request beyond my weekly limit on the rule and travel review. A message typed on the web such as approve it records nothing; point to the button instead. From the host's linked iMessage, WhatsApp or Telegram, approve_proposal, decline_request, share_changes, dismiss_changes, waive_weekly_limit and allow_host_trip act on the host's clear words. A request-specific waiver does not change the saved weekly limit.";
+  "On the web, only the cards decide: Approve this proposal, Request changes and Decline on the proposal review card; Share revised details and Dismiss suggestions on the suggestion card; Allow N minutes for this trip and Allow this request beyond my weekly limit on the rule and travel review. A message typed on the web such as approve it records nothing; point to the button instead. From the host's linked iMessage, WhatsApp, Telegram or SMS, approve_proposal, decline_request, share_changes, dismiss_changes, waive_weekly_limit and allow_host_trip act on the host's clear words. A request-specific waiver does not change the saved weekly limit.";
 
 function when(start: string, end: string, timezone: string) {
   return `${displayTime(new Date(start), timezone)} to ${displayTime(new Date(end), timezone)}`;
@@ -444,8 +447,11 @@ async function hostExceptionForTool(
 ) {
   const { hostAccountId, requestId } = await authorizeHostReviewTool(db, call);
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { allowed: false as const, problem: "This exception works in words only from the host's linked iMessage, WhatsApp or Telegram. On the web, use the rule and travel card." };
+    return { allowed: false as const, problem: "This exception works in words only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, use the rule and travel card." };
   }
+  const exceptionRef = requestRef(requestId);
+  const unreferenced = await smsReferenceProblem(db, call.sessionId, hostAccountId, exceptionRef, `${kind === "weekly_limit" ? "allow over the weekly limit" : "allow the trip for"} ${exceptionRef}`);
+  if (unreferenced) return { allowed: false as const, problem: unreferenced };
   const view = await readHostRequest(db, hostAccountId, requestId);
   if (!view || ENDED_STATES.has(view.state)) return { allowed: false as const, problem: "This request is closed; nothing changed." };
   if (view.sample) return { allowed: false as const, problem: "This is a tutorial request; no exception was recorded." };
@@ -507,8 +513,11 @@ export async function askGuestForHostTool(
 ) {
   const { hostAccountId, requestId } = await authorizeHostReviewTool(db, call);
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { asked: false as const, problem: "Ask the guest works only from the host's linked iMessage, WhatsApp or Telegram." };
+    return { asked: false as const, problem: "Ask the guest works only from the host's linked iMessage, WhatsApp, Telegram or SMS." };
   }
+  const questionRef = requestRef(requestId);
+  const unreferenced = await smsReferenceProblem(db, call.sessionId, hostAccountId, questionRef, `ask ${questionRef}: ${input.question}`);
+  if (unreferenced) return { asked: false as const, problem: unreferenced };
   const view = await readHostRequest(db, hostAccountId, requestId);
   if (!view || ENDED_STATES.has(view.state) || view.state === "booking" || view.state === "booked" || view.sample) {
     return { asked: false as const, problem: "This request cannot take a host question now; nothing was sent." };
@@ -606,7 +615,7 @@ export const approveProposalToolInput = z
   .strict();
 
 // Approval in the host's own words (host-imessage-channel D23, design 19): only
-// for a message from the linked iMessage, WhatsApp or Telegram, the turn's input, which
+// for a message from the linked iMessage, WhatsApp, Telegram or SMS, the turn's input, which
 // carries its channel prefix; the web keeps its Approve button and external
 // agents use approve_proposal. The command is the one the button and
 // `approve <ref>` run, so the version must still be current and agreed, and
@@ -616,7 +625,7 @@ export async function approveProposalForTool(db: Database, call: HostReviewToolC
 
   // The message this turn answers is the session's current input.
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { approved: false as const, problem: "Approval in words works only from the host's linked iMessage, WhatsApp or Telegram. On the web, the host presses Approve this proposal." };
+    return { approved: false as const, problem: "Approval in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses Approve this proposal." };
   }
 
   const target = await decisionTarget(db, hostAccountId, boundRequestId, input.request, "approve");
@@ -632,6 +641,11 @@ export async function approveProposalForTool(db: Database, call: HostReviewToolC
   }
 
   const times = view.proposal.times ?? [];
+  // By SMS the text must carry the proposal's reference (sms-channel D14).
+  const decision = reviewRef(requestId, view.proposal.version);
+  const option = times.length > 1 && input.option !== undefined ? `${decision}-${input.option}` : decision;
+  const unreferenced = await smsReferenceProblem(db, call.sessionId, hostAccountId, option, `approve ${option}`);
+  if (unreferenced) return { approved: false as const, ...named, problem: unreferenced };
   if (times.length > 1 && (input.option === undefined || input.option > times.length)) {
     return {
       approved: false as const,
@@ -704,7 +718,7 @@ export async function declineRequestForTool(
 ) {
   const { hostAccountId, requestId: boundRequestId } = await authorizeHostReviewTool(db, call);
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { declined: false as const, problem: "Declining in words works only from the host's linked iMessage, WhatsApp or Telegram. On the web, the host presses Decline." };
+    return { declined: false as const, problem: "Declining in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses Decline." };
   }
 
   const target = await decisionTarget(db, hostAccountId, boundRequestId, input.request, "decline");
@@ -729,6 +743,9 @@ export async function declineRequestForTool(
   }
 
   const dates = [...new Set(input.excludedDates ?? [])];
+  const declineRef = current === null ? requestRef(requestId) : reviewRef(requestId, current);
+  const unreferenced = await smsReferenceProblem(db, call.sessionId, hostAccountId, declineRef, `decline ${declineRef}${dates.length ? ` ${dates.join(" ")}` : ""}`);
+  if (unreferenced) return { declined: false as const, ...named, problem: unreferenced };
   const outcome = await runCommand({ authenticate: async () => hostActor(hostAccountId), db }, declineCommand(loadNotices), {
     expectedRevision: call.expectedRevision ?? view.revision,
     input: dates.length > 0 ? { excludedDates: dates } : {},
@@ -764,12 +781,15 @@ export async function declineRequestForTool(
 export async function cancelBookingForHostTool(db: Database, call: HostReviewToolCall, loadNotices?: () => NoticeDependencies) {
   const { hostAccountId, requestId } = await authorizeHostReviewTool(db, call);
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { cancelled: false as const, problem: "Cancelling in words works only from the host's linked iMessage, WhatsApp or Telegram. On the web, the host presses Cancel meeting on the booking." };
+    return { cancelled: false as const, problem: "Cancelling in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses Cancel meeting on the booking." };
   }
 
   const view = await readHostRequest(db, hostAccountId, requestId);
   if (!view) throw new HostReviewToolDeniedError();
   if (view.state === "cancelled") return { cancelled: true as const, message: "The meeting was already cancelled; nothing else changed." };
+  const cancelRef = requestRef(requestId);
+  const unreferenced = await smsReferenceProblem(db, call.sessionId, hostAccountId, cancelRef, `cancel meeting ${cancelRef}`);
+  if (unreferenced) return { cancelled: false as const, problem: unreferenced };
 
   const outcome = await runCommand({ authenticate: async () => hostActor(hostAccountId), db }, cancelBookingCommand(loadNotices), {
     expectedRevision: call.expectedRevision ?? view.revision,
@@ -791,8 +811,11 @@ export async function cancelBookingForHostTool(db: Database, call: HostReviewToo
 export async function changeBookingForHostTool(db: Database, call: HostReviewToolCall) {
   const { hostAccountId, requestId } = await authorizeHostReviewTool(db, call);
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { opened: false as const, problem: "Changing in words works only from the host's linked iMessage, WhatsApp or Telegram. On the web, the host presses Change meeting on the booking." };
+    return { opened: false as const, problem: "Changing in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses Change meeting on the booking." };
   }
+  const changeRef = requestRef(requestId);
+  const unreferencedChange = await smsReferenceProblem(db, call.sessionId, hostAccountId, changeRef, `change meeting ${changeRef}`);
+  if (unreferencedChange) return { opened: false as const, problem: unreferencedChange };
   const view = await readHostRequest(db, hostAccountId, requestId);
   if (!view) throw new HostReviewToolDeniedError();
 
@@ -841,7 +864,7 @@ export async function resolveChangesForTool(db: Database, call: HostReviewToolCa
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
     return {
       done: false as const,
-      problem: `${verb} changes in words works only from the host's linked iMessage, WhatsApp or Telegram. On the web, the host presses ${kind === "share" ? "Share revised details" : "Dismiss suggestions"}.`,
+      problem: `${verb} changes in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses ${kind === "share" ? "Share revised details" : "Dismiss suggestions"}.`,
     };
   }
 
@@ -861,6 +884,11 @@ export async function resolveChangesForTool(db: Database, call: HostReviewToolCa
   if (kind === "dismiss" && suggestion.state === "dismissed") return { done: true as const, message: "Those suggestions were already dismissed." };
   if (suggestion.state !== "pending") return { done: false as const, problem: `Those suggestions are ${suggestion.state} and can no longer be ${kind === "share" ? "shared" : "dismissed"}.` };
   if (CLOSED_STATES.has(view.state)) return { done: false as const, problem: "The request is closed; nothing changed." };
+  // The suggestion's reference, as the changes command names it: <ref>-S<n>.
+  const drafts = await db<{ id: string }[]>`select id from app.shared_change_drafts where request_id = ${requestId} order by created_at, id`;
+  const ref = `${requestRef(requestId)}-S${drafts.findIndex((draft) => draft.id === suggestion.id) + 1}`;
+  const unreferenced = await smsReferenceProblem(db, call.sessionId, hostAccountId, ref, `${kind} ${ref}`);
+  if (unreferenced) return { done: false as const, problem: unreferenced };
 
   const pipeline = { authenticate: async () => hostActor(hostAccountId), db };
   const request = { expectedRevision: call.expectedRevision ?? view.revision, input: { suggestionId: suggestion.id }, resourceId: requestId, retryKey: `tool:${call.callId}` };

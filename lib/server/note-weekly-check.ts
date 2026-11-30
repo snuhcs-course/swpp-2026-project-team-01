@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { CalendarRef } from "../contracts/setup";
 import { lockActiveHost, publishAnalysis, readLatestAnalysis } from "./analysis";
 import { hostConversationLanguage } from "./channel-language";
-import { channelOfTurn } from "./channel-selection";
+import { channelOfTurn, smsReferenceProblem } from "./channel-selection";
 import { channelReplies, noteReadBack, type WeeklyListEntry } from "./channel-texts";
 import { CommandError, runCommand } from "./commands";
 import type { Queryable, Transaction } from "./database";
@@ -289,6 +289,9 @@ async function answerableReview(deps: SetupDependencies, call: SetupToolCall, re
   const actor = await authorizeSetupTool(deps.db, call.auth, call.sessionId);
   const channel = await channelOfTurn(deps.db, call.sessionId, actor.id);
   const binding = await activeBindingOfHost(deps.db, actor.id);
+  // By SMS the answer names the list's reference (sms-channel D14).
+  const unreferenced = channel === "sms" ? await smsReferenceProblem(deps.db, call.sessionId, actor.id, reviewRef.toUpperCase(), reviewRef.toUpperCase()) : null;
+  if (unreferenced) return { refusal: { done: false, problem: unreferenced } as Refusal };
   if (!channel || binding?.channel !== channel) {
     return {
       refusal: {

@@ -4,7 +4,7 @@ import { listSentRequests } from "./host-sent-requests";
 import { z } from "zod";
 import { readHostSchedule, readHostScheduleImage, type ReadScheduleInput, readScheduleToolInput, type ScheduleImageInput, scheduleImageToolInput } from "./host-schedule";
 import { readCalendarRoles, saveCalendarRolesCommand, recordDestinationAccess } from "./calendar-roles";
-import { channelOfTurn, linkedMessagingTurn } from "./channel-selection";
+import { channelOfTurn, linkedMessagingTurn, smsReferenceProblem } from "./channel-selection";
 import { CommandError, runCommand } from "./commands";
 import { CalendarAccessError, openHostCalendar } from "./google-calendar";
 import { hostRequestsForModel, openProposalVersions } from "./host-review-tools";
@@ -13,7 +13,7 @@ import { listHostRequests, readHostTimezone } from "./host-requests";
 import { settingsRef } from "./request-ref";
 import { agentShareLinks, computeSetupProposal, differsFromConfirmed, readSetupState, missingFields, setupDependenciesFromEnvironment, withStatedAnswers, type SetupDependencies } from "./setup";
 import { confirmSettingsCommand } from "./setup-commands";
-import { saveReadyHostChange } from "./setup-saved-change";
+import { savedChangeProblem, saveReadyHostChange } from "./setup-saved-change";
 import { authorizeSetupTool, type SetupToolCall } from "./setup-tools";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
 import { disconnectHostCalendar } from "./host-calendar-disconnect";
@@ -40,7 +40,7 @@ import { enqueueSettingsButtonRetirement } from "./telegram-jobs";
 // D1, issue #138). list_host_requests answers "do I have any requests?" in setup,
 // on the web and in the linked conversation alike, since it only reads.
 // confirm_settings saves the reviewed settings when the host, writing from
-// their linked iMessage, WhatsApp or Telegram, clearly says to save them; on
+// their linked iMessage, WhatsApp, Telegram or SMS, clearly says to save them; on
 // the web the host presses Confirm and save proposed settings. It names the
 // review it confirms by its reference, as `confirm <ref>` does, and runs the
 // same command, so a review that moved on saves nothing.
@@ -52,16 +52,22 @@ export async function listHostRequestsForSetupTool(deps: SetupDependencies, call
   return { reply: completedTutorial?.reply ?? null, completedTutorial, ...listing };
 }
 
+// What an SMS turn is told for an action with no reference to name (sms-channel D14).
+export const SMS_WEB_ONLY = "By SMS this is not available, so nothing changed: caller ID can be forged. Tell the host to do it on the web at findmeatime.com/app.";
+
 export async function disconnectCalendarForTool(deps: SetupDependencies, call: SetupToolCall) {
   const disconnected = await deps.db.begin(async (tx) => {
     const actor = await authorizeSetupTool(tx, call.auth, call.sessionId, { allowReview: true, lock: true });
     const channel = await channelOfTurn(tx, call.sessionId, actor.id);
     const binding = await activeBindingOfHost(tx, actor.id);
     if (!channel || binding?.channel !== channel) return false;
+    // A forged text must not cut the host's calendar off (sms-channel D14).
+    if (channel === "sms") return "sms" as const;
     await disconnectHostCalendar(tx, actor.id);
     return true;
   });
 
+  if (disconnected === "sms") return { disconnected: false as const, problem: SMS_WEB_ONLY };
   return disconnected
     ? {
         disconnected: true as const,
@@ -69,7 +75,7 @@ export async function disconnectCalendarForTool(deps: SetupDependencies, call: S
       }
     : {
         disconnected: false as const,
-        problem: "Disconnecting Google Calendar works only in your linked iMessage, WhatsApp or Telegram conversation. Nothing changed.",
+        problem: "Disconnecting Google Calendar works only in your linked iMessage, WhatsApp, Telegram or SMS conversation. Nothing changed.",
       };
 }
 
@@ -99,6 +105,10 @@ export async function sendScheduleImageForTool(deps: SetupDependencies, call: Se
   const binding = await activeBindingOfHost(deps.db, actor.id);
   if (!turn || binding?.channel !== turn.channel) {
     return { queued: false as const, problem: "The schedule image goes only to the host's linked iMessage, WhatsApp or Telegram, for a message from there. Answer from read_schedule in words." };
+  }
+  // SMS carries no pictures (host-schedule-lookup, sms-channel D12): the schedule is answered in words.
+  if (turn.channel === "sms") {
+    return { queued: false as const, problem: "SMS cannot carry pictures, so nothing was sent. Call read_schedule and give the period in words, saying a picture is not available by text." };
   }
   const { image, schedule } = await readHostScheduleImage(deps.db, deps.calendar, actor.id, scheduleImageToolInput.parse(input));
   const outcome = await runCommand({ authenticate: async () => actor, db: deps.db }, {
@@ -135,7 +145,7 @@ export async function confirmSettingsForTool(deps: SetupDependencies, call: Setu
   const actor = await authorizeSetupTool(deps.db, call.auth, call.sessionId);
   const channel = await channelOfTurn(deps.db, call.sessionId, actor.id);
   if (!channel) {
-    return { problem: "Saving in words works only from the host's linked iMessage, WhatsApp or Telegram. On the web, the host presses Confirm and save proposed settings.", saved: false as const };
+    return { problem: "Saving in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses Confirm and save proposed settings.", saved: false as const };
   }
 
   const binding = await activeBindingOfHost(deps.db, actor.id);
@@ -151,6 +161,9 @@ export async function confirmSettingsForTool(deps: SetupDependencies, call: Setu
   if (current !== input.reviewRef.toUpperCase()) {
     return { problem: `That is not the current settings review; the current one is ${current}. Read setup again and tell the host what changed.`, saved: false as const };
   }
+  // By SMS the host's text must carry the review's reference (sms-channel D14).
+  const unreferenced = await smsReferenceProblem(deps.db, call.sessionId, actor.id, current, `confirm ${current}`);
+  if (unreferenced) return { problem: unreferenced, saved: false as const };
 
   const proposal = await computeSetupProposal(deps.db, actor.id);
   if (!proposal || settingsRef(proposal.proposalHash) !== current) {
@@ -243,6 +256,7 @@ export async function setCalendarRolesForTool(deps: SetupDependencies, call: Set
   const channel = await channelOfTurn(deps.db, call.sessionId, actor.id);
   const binding = await activeBindingOfHost(deps.db, actor.id);
   if (!channel || binding?.channel !== channel) return { saved: false, problem: "Calendar roles can be changed only from the linked conversation." };
+  if (channel === "sms") return { saved: false, problem: SMS_WEB_ONLY };
   let live;
   try {
     live = (await (await openHostCalendar(deps.calendar, actor.id)).listCalendars()).calendars;
@@ -275,7 +289,8 @@ export async function setCalendarRolesForTool(deps: SetupDependencies, call: Set
   if (!outcome.ok) return { saved: false, problem: "The calendars could not be saved. The destination must be writable; read setup again." };
   // A host whose settings are already confirmed books against the new calendars at once.
   const savedChange = await saveReadyHostChange(deps, actor, { call, retryKey: `tool:${call.callId}:save` });
-  return { saved: true, analysisStarted: true, savedChange };
+  const savedChangeNote = savedChangeProblem(savedChange, (await computeSetupProposal(deps.db, actor.id))?.proposalHash ?? null);
+  return { saved: true, analysisStarted: true, savedChange, ...(savedChangeNote ? { savedChangeProblem: savedChangeNote } : {}) };
 }
 
 export const previewNextWeekToolInput = z

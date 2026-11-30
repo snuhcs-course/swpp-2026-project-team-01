@@ -3,6 +3,7 @@ import type { Queryable, Transaction } from "./database";
 import { awaitingAgreementVersion, enqueueAgreementNotice } from "./imessage-notices";
 import { recordOutbound } from "./imessage-outbox";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
+import { recordSmsConsent } from "./sms";
 
 // A guest's linked iMessage sender for one request (guest-flow-completion design
 // 2). Unlike a host binding (imessage-links.ts), a sender may be bound on several
@@ -105,6 +106,8 @@ export async function bindRequester(
             (select r.received_at from app.imessage_links l join app.imessage_receipts r on r.id = l.received_by_receipt_id
              where l.id = ${binding.linkId}))
   `;
+  // A guest SMS binding keeps its consent record (guest-sms-channel, design 4).
+  if (binding.channel === "sms") await recordSmsConsent(tx, "guest", bindingId, binding.senderHash, binding.linkId);
   if (binding.welcome === false) return bindingId;
   await recordOutbound(tx, {
     dedupeKey: `requester-binding:${bindingId}`,

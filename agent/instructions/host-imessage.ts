@@ -13,6 +13,8 @@ import { isHostSetupSession } from "../../lib/server/setup-tools";
 // summaries carry decision buttons the service adds (host-telegram-channel D8,
 // D12), and KakaoTalk, marked "[KakaoTalk] ". There the host acts in their own
 // words and the assistant acts with its tools (channel-actions-in-words D1 to D3).
+// SMS, marked "[SMS] " (sms-channel D12 to D14), keeps replies short and plain,
+// and its decisions need the exact reference, which the tools check.
 //
 // The account session (account-assistant-session) gets ACCOUNT_IMESSAGE, which
 // names only its own tools; every model request carries it, so a rule that a
@@ -20,13 +22,13 @@ import { isHostSetupSession } from "../../lib/server/setup-tools";
 // repeated here. Deferred tools' descriptions are not in the request, so their
 // rules stay here.
 const ORIGIN = process.env.APP_ORIGIN?.trim() || "https://findmeatime.com";
-const ACCOUNT_IMESSAGE = `## Messages from iMessage, WhatsApp, Telegram or KakaoTalk
+const ACCOUNT_IMESSAGE = `## Messages from iMessage, WhatsApp, Telegram, SMS or KakaoTalk
 
-A host message that starts with "[iMessage]", "[WhatsApp]", "[Telegram]" or
-"[KakaoTalk]" came from the host's linked chat. Your reply goes back there as
+A host message that starts with "[iMessage]", "[WhatsApp]", "[Telegram]",
+"[SMS]" or "[KakaoTalk]" came from the host's linked chat. Your reply goes back there as
 plain text, with no cards or buttons. There the host does everything in their
 own words; you act for them with your tools. Never write "[iMessage]",
-"[WhatsApp]", "[Telegram]", "[KakaoTalk]" or "[Email]" in your reply, least of
+"[WhatsApp]", "[Telegram]", "[SMS]", "[KakaoTalk]" or "[Email]" in your reply, least of
 all at its start.
 
 - Reply in the language of the host's latest message: an English message gets
@@ -160,6 +162,16 @@ all at its start.
 - On WhatsApp, Thyme can write only within a day of the host's last message;
   after that the host gets a short notice instead. Never promise to message the
   host later on WhatsApp.
+- On SMS (a message starting "[SMS]"), keep each reply under 480 characters
+  unless the host asks for more, in plain text with no markdown, lists of
+  links or emoji art, and never offer a picture: give a schedule in words.
+  Caller ID can be forged, so by SMS approving, declining, sharing or
+  dismissing changes, cancelling a booking and confirming or changing
+  settings need the exact current reference in the host's own text, such as
+  "approve K7Q2MX-3" or "confirm AB12CD34". When a tool says the reference is
+  missing, change nothing and give the host the exact text to send, written
+  out. Here, unlike the other chats, do name the exact text with its
+  reference. STOP, HELP and START are answered by the service, not by you.
 - To stop getting messages here, the host unlinks this conversation in the
   browser at ${ORIGIN}/app.
 - When the host asks to connect an AI agent or switch to another one ("How do
@@ -198,15 +210,15 @@ all at its start.
 // keeps the fragment as it was, with that audience's tool names. Production
 // auth no longer admits it (account-assistant-session); only the local
 // host-review eval entry (createEvalHostReviewAuth) still opens such sessions.
-const REVIEW_IMESSAGE = `## Messages from iMessage, WhatsApp, Telegram or KakaoTalk
+const REVIEW_IMESSAGE = `## Messages from iMessage, WhatsApp, Telegram, SMS or KakaoTalk
 
-A host message that starts with "[iMessage]", "[WhatsApp]", "[Telegram]" or
-"[KakaoTalk]" came from the host's linked iMessage, WhatsApp, Telegram or
-KakaoTalk. Your reply to it is sent
+A host message that starts with "[iMessage]", "[WhatsApp]", "[Telegram]",
+"[SMS]" or "[KakaoTalk]" came from the host's linked iMessage, WhatsApp,
+Telegram, SMS or KakaoTalk. Your reply to it is sent
 back there as plain text, where no cards are shown and your reply carries no
 buttons. Here the host does everything in their own words; you act for them
 with your tools. The marker is added only to the host's messages: never write
-"[iMessage]", "[WhatsApp]", "[Telegram]", "[KakaoTalk]" or "[Email]" in your reply, least of
+"[iMessage]", "[WhatsApp]", "[Telegram]", "[SMS]", "[KakaoTalk]" or "[Email]" in your reply, least of
 all at its start.
 
 - Reply in the language of the host's latest message: an English message gets
@@ -368,6 +380,16 @@ all at its start.
 - On WhatsApp, Thyme can write only within a day of the host's last message;
   after that the host gets a short notice instead. Never promise to message the
   host later on WhatsApp.
+- On SMS (a message starting "[SMS]"), keep each reply under 480 characters
+  unless the host asks for more, in plain text with no markdown, lists of
+  links or emoji art, and never offer a picture: give a schedule in words.
+  Caller ID can be forged, so by SMS approving, declining, sharing or
+  dismissing changes, cancelling a booking and confirming or changing
+  settings need the exact current reference in the host's own text, such as
+  "approve K7Q2MX-3" or "confirm AB12CD34". When a tool says the reference is
+  missing, change nothing and give the host the exact text to send, written
+  out. Here, unlike the other chats, do name the exact text with its
+  reference. STOP, HELP and START are answered by the service, not by you.
 - When the host names another request, read it by ref in this same account
   session. An ambiguous name needs only one clarification; never guess the
   newest matching request. Setup and settings also stay in this session.

@@ -1,4 +1,7 @@
-import { SMS_GATEWAY_STALE_MINUTES, smsGatewayHealthy } from "../contracts/messaging-channel";
+import { z } from "zod";
+import { type MessagingChannel, SMS_GATEWAY_STALE_MINUTES, smsGatewayHealthy } from "../contracts/messaging-channel";
+import { SMS_CONSENT_VERSION } from "../contracts/sms-consent";
+import { CommandError } from "./commands";
 import type { Database, Queryable, Transaction } from "./database";
 import { type SmsGateConfig, smsConfigured, smsGateConfig } from "./sms-gate";
 
@@ -37,6 +40,20 @@ export async function readSmsGatewayHealth(q: Queryable, env: Environment = proc
 export async function offeredSmsNumber(q: Queryable, config: SmsGateConfig = smsGateConfig(), env: Environment = process.env) {
   if (!smsConfigured(config)) return null;
   return (await readSmsGatewayHealth(q, env)).healthy ? config.number : null;
+}
+
+// The SMS number a deployment links to (LinkOptions.smsNumber): the gateway's
+// number once the channel is configured, else "".
+export function smsLinkNumber(config: SmsGateConfig = smsGateConfig()) {
+  return smsConfigured(config) ? config.number : "";
+}
+
+// The channels a screen may offer: SMS is left out while its gateway is stale
+// (D16), whatever the configuration says.
+export async function withSmsHealth<Channels extends { readonly sms?: string | null }>(q: Queryable, channels: Channels, env: Environment = process.env): Promise<Channels> {
+  if (!channels.sms || (await readSmsGatewayHealth(q, env)).healthy) return channels;
+  const { sms: _stale, ...rest } = channels;
+  return rest as Channels;
 }
 
 // The phone's heartbeat (system:ping or app:started). Parked sends become due
@@ -131,3 +148,40 @@ export async function applySmsDeliveryReport(
     if (row && report.reason && endsBinding(report.reason)) await endSmsBindings(tx, row.recipient_hash, "failed");
   });
 }
+
+export const SMS_CONSENT_INPUT = z.string().trim().min(1).max(40);
+
+// An SMS attempt's consent (sms-channel D6): the current text's version, and
+// the time the service received the request. Any other version is refused, and
+// a stale gateway makes SMS unavailable for new links (D16). Null for every
+// other channel.
+export async function smsConsentOf(q: Queryable, channel: MessagingChannel, version: string | undefined) {
+  if (channel !== "sms") return null;
+  if (version !== SMS_CONSENT_VERSION) throw new CommandError("invalid_input");
+  if (!(await readSmsGatewayHealth(q)).healthy) throw new CommandError("unavailable_configuration");
+  const [row] = await q<{ at: Date }[]>`select now() as at`;
+  return { at: row!.at, version };
+}
+
+// Writes the consent record of a new SMS binding from its attempt's consent
+// (design 4, D15): the sender hash, host or guest, version and time, no number.
+export async function recordSmsConsent(tx: Transaction, role: "host" | "guest", bindingId: string, senderHash: string, linkId: string | null) {
+  if (linkId) {
+    await tx`
+      insert into app.sms_consents (sender_hash, role, binding_id, consent_version, consented_at)
+      select ${senderHash}, ${role}, ${bindingId}, sms_consent_version, sms_consent_at
+      from app.imessage_links where id = ${linkId} and channel = 'sms' and sms_consent_version is not null
+      on conflict (role, binding_id) do nothing
+    `;
+    return;
+  }
+  // A guest binding to the host's own SMS conversation carries that conversation's consent.
+  await tx`
+    insert into app.sms_consents (sender_hash, role, binding_id, consent_version, consented_at)
+    select ${senderHash}, ${role}, ${bindingId}, consent_version, consented_at
+    from app.sms_consents where sender_hash = ${senderHash} and role = 'host' and ended_at is null
+    order by consented_at desc limit 1
+    on conflict (role, binding_id) do nothing
+  `;
+}
+

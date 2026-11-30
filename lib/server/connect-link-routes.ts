@@ -3,11 +3,11 @@ import type { ImessageStatus } from "../contracts/imessage";
 import type { RequesterImessageStatus } from "../contracts/requester-imessage";
 import { json } from "./chat-routes";
 import { CommandError, runCommand, type CommandDefinition } from "./commands";
-import { readConnectAttempt, CLOSED_LINK, connectAttemptLinked } from "./connect-link";
+import { readConnectAttempt, CLOSED_LINK, connectAttemptLinked, openSmsConnect } from "./connect-link";
 import { readHostStanding } from "./host-eligibility";
-import { cancelImessageLinkCommand, linkChannels, linkLockKey, lockHostLinking, readImessageStatus } from "./imessage-links";
+import { cancelImessageLinkCommand, createImessageLinkCommand, linkChannels, linkLockKey, lockHostLinking, readImessageStatus, SMS_CONSENT_INPUT } from "./imessage-links";
 import { imessageRouteDependenciesFromEnvironment, type ImessageRouteDependencies } from "./imessage-routes";
-import { readRequesterImessageStatus, unlinkRequesterImessageCommand } from "./requester-imessage-links";
+import { createRequesterImessageLinkCommand, readRequesterImessageStatus, unlinkRequesterImessageCommand } from "./requester-imessage-links";
 import { crossSiteRefusal, requestAppOrigin, unknownHost } from "./same-origin";
 import { verifiedUserId } from "./supabase-auth";
 
@@ -17,11 +17,26 @@ export type ConnectLinkView =
   | { state: "closed" }
   | { state: "sign_in" }
   | { state: "linked" }
-  | { state: "open"; status: Extract<ImessageStatus | RequesterImessageStatus, { state: "pending" }> };
+  | { state: "open"; status: Extract<ImessageStatus | RequesterImessageStatus, { state: "pending" }> }
+  // An SMS link before its box is ticked (sms-channel design 5): the consent
+  // checkbox and Get my code, which creates the attempt.
+  | { state: "consent"; channel: "sms" };
+
+async function authorizedSms(deps: ImessageRouteDependencies, request: Request, token: string) {
+  const sms = openSmsConnect(deps.tokenKeys, token);
+  if (!sms) return null;
+  if (sms.role === "host") {
+    const user = await verifiedUserId(request, deps.auth);
+    if (!user) return { state: "sign_in" as const };
+    const host = await readHostStanding(deps.db, user);
+    if (!host.eligible || host.hostAccountId !== sms.resourceId) return { state: "closed" as const };
+  }
+  return { sms, state: "consent" as const };
+}
 
 async function authorized(deps: ImessageRouteDependencies, request: Request, token: string) {
   const attempt = await readConnectAttempt(deps.db, deps.tokenKeys, token);
-  if (!attempt) return { state: "closed" as const };
+  if (!attempt) return (await authorizedSms(deps, request, token)) ?? { state: "closed" as const };
   if (attempt.role === "host") {
     const user = await verifiedUserId(request, deps.auth);
     if (!user) return { state: "sign_in" as const };
@@ -34,6 +49,10 @@ async function authorized(deps: ImessageRouteDependencies, request: Request, tok
 export async function readConnectLink(deps: ImessageRouteDependencies, request: Request, token: string): Promise<ConnectLinkView> {
   const access = await authorized(deps, request, token);
   if (access.state === "closed" && (await connectAttemptLinked(deps.db, deps.tokenKeys, token))) return { state: "linked" as const };
+  if (access.state === "consent") {
+    if (await connectAttemptLinked(deps.db, deps.tokenKeys, token)) return { state: "linked" as const };
+    return { channel: "sms" as const, state: "consent" as const };
+  }
   if (access.state !== "open") return access;
   // Serialize against replacement so this token never shows another attempt's code.
   return await deps.db.begin(async tx => {
@@ -42,13 +61,17 @@ export async function readConnectLink(deps: ImessageRouteDependencies, request: 
     if (!(await readConnectAttempt(tx, deps.tokenKeys, token))) return { state: "closed" as const };
     const status = attempt.role === "host"
       ? await readImessageStatus(tx, deps.tokenKeys, attempt.host_account_id!, linkChannels(deps))
-      : await readRequesterImessageStatus(tx, deps.tokenKeys, attempt.request_id!, deps.lineNumber, deps.whatsappNumber, deps.telegramUsername);
+      : await readRequesterImessageStatus(tx, deps.tokenKeys, attempt.request_id!, deps.lineNumber, deps.whatsappNumber, deps.telegramUsername, deps.smsNumber);
     if (status.state !== "pending") return { state: "closed" as const };
     return { state: "open" as const, status };
   });
 }
 
-const bodySchema = z.object({ action: z.literal("cancel"), retryKey: z.string().min(8).max(200) }).strict();
+const bodySchema = z.union([
+  z.object({ action: z.literal("cancel"), retryKey: z.string().min(8).max(200) }).strict(),
+  // Get my code on an SMS link, with the consent the box gave.
+  z.object({ action: z.literal("start"), consentVersion: SMS_CONSENT_INPUT, retryKey: z.string().min(8).max(200) }).strict(),
+]);
 export function createConnectLinkHandler(load: () => ImessageRouteDependencies = imessageRouteDependenciesFromEnvironment) {
   return async (request: Request, token: string) => {
     const deps = load();
@@ -61,7 +84,20 @@ export function createConnectLinkHandler(load: () => ImessageRouteDependencies =
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return json({ error: "Invalid input." }, 400);
     const access = await authorized(deps, request, token);
-    if (access.state !== "open") return json({ error: CLOSED_LINK }, 410);
+    if (access.state === "consent" && parsed.data.action === "start") {
+      const { sms } = access;
+      const options = { ...deps, origin: deps.appOrigin, smsNumber: deps.smsNumber };
+      const command = sms.role === "host" ? createImessageLinkCommand(options) : createRequesterImessageLinkCommand(options);
+      const outcome = await runCommand(
+        { db: deps.db, authenticate: async () => ({ id: sms.resourceId, kind: sms.role === "host" ? "host_account" : "requester_request" }) },
+        command as CommandDefinition<{ channel: "sms"; consentVersion: string }, { linkId: string }>,
+        { input: { channel: "sms", consentVersion: parsed.data.consentVersion }, resourceId: sms.resourceId, retryKey: `connect-link:sms:${sms.issuedAt}:${parsed.data.retryKey}` },
+      );
+      return outcome.ok ? json(await readConnectLink(deps, request, token), 201) : json({ error: outcome.error.message }, outcome.error.category === "invalid_input" ? 400 : 409);
+    }
+    // A repeated Get my code finds the attempt the first one made.
+    if (access.state === "open" && parsed.data.action === "start") return json(await readConnectLink(deps, request, token));
+    if (access.state !== "open" || parsed.data.action !== "cancel") return json({ error: CLOSED_LINK }, 410);
     const { attempt } = access;
     const { retryKey } = parsed.data;
     const resourceId = (attempt.role === "host" ? attempt.host_account_id : attempt.request_id)!;

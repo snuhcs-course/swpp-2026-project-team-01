@@ -25,8 +25,8 @@ import { checkHandle } from "./handles";
 import { weeklyNoteListForModel } from "./note-weekly-store";
 import { chatOnboardingForModel } from "./onboarding-note-step";
 import { settingsRef } from "./request-ref";
-import { agentShareLinks, draftedEntry, missingFields, withStatedAnswers, readSetupState, type ProposedFields, type SetupDependencies, type SetupLinks, type SetupStateView } from "./setup";
-import { saveReadyHostChange, type SavedChangeOutcome } from "./setup-saved-change";
+import { agentShareLinks, computeSetupProposal, draftedEntry, missingFields, withStatedAnswers, readSetupState, type ProposedFields, type SetupDependencies, type SetupLinks, type SetupStateView } from "./setup";
+import { savedChangeProblem, saveReadyHostChange, type SavedChangeOutcome } from "./setup-saved-change";
 
 // The setup assistant's two tools (design decision 10), behind the agent's
 // dynamic tool resolver. They exist only in host setup sessions; each call
@@ -88,7 +88,7 @@ function isHostReviewPrincipal(principal: SessionPrincipal | undefined) {
 // until the transaction ends, so a concurrent suspension waits.
 // With `allowReview` (read_settings and change_settings only), a request's
 // review discussion passes too, but only while the turn answers a
-// message from the host's linked iMessage, WhatsApp or Telegram: a linked
+// message from the host's linked iMessage, WhatsApp, Telegram or SMS: a linked
 // conversation stays on the latest request once its summary arrived, and the
 // host still changes their saved settings there in words (issue #367). On the
 // web the host changes them under Settings.
@@ -504,7 +504,8 @@ export async function draftSettingsForTool(
   // no second approval (first-time setup still ends with the host's own save).
   const savedChange = await saveReadyHostChange(deps, actor, { call, retryKey: `tool:${call.callId}:save` });
   const state = await readSetupStateForTool(deps, call);
-  return { reply: state.nextQuestion ? { kind: "next_setup_question", text: state.nextQuestion.text } : null, changed: outcome.result.changed, revision: outcome.result.revision, saved: true, savedChange, state,
+  const savedChangeNote = savedChangeProblem(savedChange, (await computeSetupProposal(deps.db, actor.id))?.proposalHash ?? null);
+  return { ...(savedChangeNote ? { savedChangeProblem: savedChangeNote } : {}), reply: state.nextQuestion ? { kind: "next_setup_question", text: state.nextQuestion.text } : null, changed: outcome.result.changed, revision: outcome.result.revision, saved: true, savedChange, state,
     message: outcome.result.changed ? "Draft updated. Continue from state.nextAction; first setup is saved only by confirm_settings after a delivered preview and agreement."
       : "The draft already contains these exact values. No further write is needed. Continue from state.nextAction and chatOnboarding, without repeating this write or claiming a new change." };
 }
@@ -560,7 +561,7 @@ export async function saveAssistantNotesForTool(
 // such as a message typed on the web, gets a problem to tell the host instead
 // of an error; any other refusal stays an error, as in setup.
 const SETTINGS_ELSEWHERE = {
-  problem: "Saved settings change in words only from the host's linked iMessage, WhatsApp or Telegram. On the web, the host changes them under Settings in /app. Nothing changed.",
+  problem: "Saved settings change in words only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host changes them under Settings in /app. Nothing changed.",
   saved: false as const,
 };
 

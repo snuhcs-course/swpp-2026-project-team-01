@@ -15,6 +15,7 @@ import {
   endOpenAttempts,
   IMESSAGE_LINK_LIMITS,
   linkChannels,
+  smsConsentOf,
   linkLockKey,
   lockHostLinking,
   senderContext,
@@ -23,6 +24,7 @@ import {
 import type { PhotonRegistrar } from "./photon";
 import { imessageHash } from "./photon-receiver";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
+import { withSmsHealth } from "./sms";
 
 // The iMessage start on the public page (host-imessage-channel D15): a visitor
 // who is not signed in gets the same one-time FMAT- code and Messages deep link as
@@ -57,6 +59,7 @@ export type StartOptions = {
   readonly lineNumber: string;
   readonly whatsappNumber?: string;
   readonly telegramUsername?: string;
+  readonly smsNumber?: string;
   readonly limits?: Partial<typeof IMESSAGE_START_LIMITS>;
   // Registers the entered number with Photon; the deployment's by default.
   readonly registrar?: PhotonRegistrar;
@@ -97,8 +100,11 @@ export async function startImessageLink(
   source: string,
   channel: MessagingChannel = "imessage",
   number = "",
+  consentVersion?: string,
 ) {
   if (!linkChannels(options)[channel]) throw new CommandError("unavailable_configuration");
+  // The SMS start shows the same consent gate before any code (sms-channel design 5).
+  const consent = await smsConsentOf(db, channel, consentVersion);
   const limits = { ...IMESSAGE_START_LIMITS, ...options.limits };
   const starter = starterHash(options.tokenKey, secret);
 
@@ -124,16 +130,17 @@ export async function startImessageLink(
     const [row] = await tx<{ id: string }[]>`select gen_random_uuid() as id`;
     const sealed = sealToken(options.tokenKey, code, codeContext(row!.id));
     await tx`
-      insert into app.imessage_links (id, channel, method, starter_hash, source_hash, code_hash, code_ciphertext, sealed_key_id, line_number, expires_at)
+      insert into app.imessage_links
+        (id, channel, method, starter_hash, source_hash, code_hash, code_ciphertext, sealed_key_id, line_number, expires_at, sms_consent_version, sms_consent_at)
       values (${row!.id}, ${channel}, 'code', ${starter}, ${source}, ${hashLinkCode(code)}, ${sealed.ciphertext}, ${sealed.keyId}, ${lineNumber},
-              now() + make_interval(mins => ${IMESSAGE_LINK_LIMITS.validMinutes}))
+              now() + make_interval(mins => ${IMESSAGE_LINK_LIMITS.validMinutes}), ${consent?.version ?? null}, ${consent ? consent.at : null})
     `;
   });
 }
 
 // What this browser's open attempt shows: the code to send, or the masked sender.
 export async function readStartStatus(db: Queryable, options: StartOptions, secret: string | null): Promise<ImessageStartStatus> {
-  const channels = linkChannels(options);
+  const channels = await withSmsHealth(db, linkChannels(options));
   if (configuredChannels(channels).length === 0) return { state: "unavailable" };
   const none = { channels, lineNumber: channels.imessage ?? "", state: "none" } as const;
   if (!secret) return none;
