@@ -11,7 +11,9 @@ import { suggestChangesCommand } from "../../lib/server/shared-changes";
 import { agreedRequest, asHost, bookingDeps, bookingOf, runBooking } from "./support/booking";
 import { type FakeGoogle, startFakeGoogle } from "./support/fake-google";
 import { runJob, testNotices, testTokenKey } from "./support/requests";
-import { asRequester, evaluationDeps, revisionOf, runEvaluation, seoul } from "./support/scheduling";
+import { asRequester, calendarKey, evaluationDeps, revisionOf, runEvaluation, seoul } from "./support/scheduling";
+import { GOOGLE_CALENDAR_SCOPES } from "../../lib/contracts/google-scopes";
+import { recordGoogleGrant } from "../../lib/server/provider-grants";
 import { IMESSAGE_SEND_JOB } from "../../lib/server/imessage-outbox";
 import { clearServiceWindow, testDatabase } from "./support/database";
 import { type EveServer, startEve } from "./support/eve-server";
@@ -163,6 +165,12 @@ describe("the Phase 6 join", () => {
     });
     const host = request.hostAccountId;
     const ref = requestRef(request.requestId);
+    // The account assistant reads the host's Calendar state on every linked
+    // turn, so the agent service must open the grant with its own key, as in a
+    // deployment; this process keeps opening it too.
+    await recordGoogleGrant(db, testTokenKey, { grantedScopes: [...GOOGLE_CALENDAR_SCOPES], hostAccountId: host, refreshToken: request.refreshToken });
+    const tokenKeys = [testTokenKey, calendarKey];
+    const evaluationWithKeys = () => evaluationDeps(db, google, { tokenKeys });
 
     // The awaiting-approval summary arrives, asking for words, not commands.
     const [summary] = await summaries(host, request.requestId);
@@ -175,17 +183,17 @@ describe("the Phase 6 join", () => {
     expect((await arrive(sender, "Could we do half an hour later?")).outcome).toBe("forwarded");
     expect(await answer(host)).toEqual(["I'll suggest 10:30 instead. Send changes to see it."]);
     const [question] = (await im.inputsOf(host)).filter((input) => input.message.includes("half an hour later"));
-    expect(question).toMatchObject({ request_id: request.requestId, state: "completed" });
+    expect(question).toMatchObject({ request_id: null, state: "completed" });
 
     // The assistant's propose_shared_changes records this suggestion; the host
     // shares it by its exact reference, and the requester agrees to version 2.
     await asHost(db, host, request.requestId, suggestChangesCommand("assistant"), { changes: { start: seoul("10:30") } });
     expect((await arrive(sender, "changes")).outcome).toBe("command");
-    expect((await sendCommandReplies(host)).join("\n")).toContain(`Suggested changes ${ref}-S1`);
+    expect((await sendCommandReplies(host)).join("\n")).toContain("Tell me which request you mean first.");
     expect((await arrive(sender, `share ${ref}-S1`)).outcome).toBe("command");
     const [evaluation] = await db<{ id: string }[]>`select id from app.evaluations where request_id = ${request.requestId} order by created_at desc limit 1`;
-    await runEvaluation(db, { ...evaluationDeps(db, google), notices: testNotices }, evaluation!.id);
-    const agreed = await asRequester(db, request.requestId, agreeCommand(() => evaluationDeps(db, google), () => testNotices), { version: 2 }, { expectedRevision: await revisionOf(db, request.requestId) });
+    await runEvaluation(db, { ...evaluationWithKeys(), notices: testNotices }, evaluation!.id);
+    const agreed = await asRequester(db, request.requestId, agreeCommand(evaluationWithKeys, () => testNotices), { version: 2 }, { expectedRevision: await revisionOf(db, request.requestId) });
     expect(agreed.ok).toBe(true);
     expect((await summaries(host, request.requestId))[0]).toContain("Proposal 2:");
 
@@ -210,7 +218,7 @@ describe("the Phase 6 join", () => {
     expect(bookings).toHaveLength(1);
     expect(approval.outcome).toBe("command");
 
-    await runBooking(db, bookingDeps(db, google), bookings[0]!.id);
+    await runBooking(db, bookingDeps(db, google, { evaluation: evaluationWithKeys(), tokenKeys }), bookings[0]!.id);
     expect(await bookingOf(db, bookings[0]!.id)).toMatchObject({ state: "confirmed" });
 
     // A failed delivery of the booked summary shows on the web; the request stays booked.

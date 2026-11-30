@@ -1,0 +1,188 @@
+import type { RoomMeetingTerms, RoomProgress } from "@lib/contracts/group-meeting";
+
+// The words of a room meeting's link (group-chat-scheduling design 4), in the
+// meeting's language. The button names are the design's: 구글로 계속하기,
+// 이대로 보내기 and 구글 없이 직접 칠하기. Nothing here names another member.
+
+type Language = RoomMeetingTerms["language"];
+export type CellState = "locked" | "painted" | "free";
+
+function dateParts(day: string, language: Language) {
+  const date = new Date(`${day}T00:00:00Z`);
+  const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(language === "ko" ? "ko-KR" : "en-GB", { ...options, timeZone: "UTC" }).format(date);
+  return language === "ko"
+    ? { date: `${date.getUTCMonth() + 1}.${date.getUTCDate()}`, long: format({ day: "numeric", month: "long", weekday: "long" }), short: `${format({ day: "numeric", month: "long" })}(${format({ weekday: "short" })})`, weekday: format({ weekday: "short" }) }
+    : { date: format({ day: "numeric", month: "short" }), long: format({ day: "numeric", month: "short", weekday: "long" }), short: format({ day: "numeric", month: "short", weekday: "short" }), weekday: format({ weekday: "short" }) };
+}
+
+function lengthText(minutes: number, language: Language) {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (language === "ko") return [hours ? `${hours}시간` : "", rest ? `${rest}분` : ""].filter(Boolean).join(" ");
+  return minutes % 60 === 0 ? `${hours} ${hours === 1 ? "hour" : "hours"}` : `${minutes} minutes`;
+}
+
+function rangeText(terms: Pick<RoomMeetingTerms, "rangeStart" | "rangeEnd" | "language">) {
+  const first = dateParts(terms.rangeStart, terms.language).short;
+  const last = dateParts(terms.rangeEnd, terms.language).short;
+  return terms.rangeStart === terms.rangeEnd ? first : `${first}–${last}`;
+}
+
+const ko = {
+  back: "뒤로",
+  cell: {
+    busy: { free: "돼요", locked: "캘린더 일정이 있어요", painted: "안 되는 시간으로 칠했어요" },
+    free: { free: "칠하지 않았어요, 안 되는 시간", locked: "칠할 수 없어요", painted: "되는 시간으로 칠했어요" },
+  } satisfies Record<string, Record<CellState, string>>,
+  closed: (host: string) => `답을 더 받지 않아요. ${host}님이 시간을 고르고 있거나, 모임이 마감됐어요.`,
+  closedTitle: "마감된 모임이에요",
+  count: (progress: RoomProgress) =>
+    progress.done > progress.participants ? `${progress.done}명 완료` : `${progress.participants}명 중 ${progress.done}명 완료`,
+  day: (day: string) => dateParts(day, "ko"),
+  google: "구글로 계속하기",
+  googleNote: (host: string) => `캘린더에서 바쁜 시간만 읽고, 답은 ${host}님에게만 가요. 계정 만들기도, 다른 질문도 없어요.`,
+  grid: "시간표",
+  gridHint: "칸을 누르면 칠해지고, 다시 누르면 지워져요. 길게 누른 채로(마우스는 누른 채로) 끌면 여러 칸을 한 번에 칠해요. 키보드는 화살표로 옮기고 스페이스로 칠해요.",
+  kicker: "모임 시간 정하기",
+  notice: {
+    cancelled: "구글 로그인을 취소했어요. 바뀐 건 없어요.",
+    failed: "구글 로그인을 끝내지 못했어요. 바뀐 건 없어요. 다시 해 주세요.",
+    joined: "이 구글 계정은 이미 답했어요. 보낸 답은 메일로 받은 링크에서 볼 수 있어요.",
+    painted: "이 기기에서는 이미 구글 없이 칠한 답을 보냈어요. 그 답을 바꿔 주세요.",
+  } as Record<string, string>,
+  answeredWithGoogle: "이 기기에서는 구글로 답했어요. 같은 구글 계정으로 계속하면 보낸 답을 보고 바꿀 수 있어요.",
+  paint: "구글 없이 직접 칠하기",
+  paintNote: "로그인 없이 이름을 적고 되는 시간을 칠해요.",
+  privacy: "개인정보 안내",
+  returning: "이미 답했다면 같은 구글 계정으로 계속하면 보낸 답을 보고 바꿀 수 있어요.",
+  terms: (terms: RoomMeetingTerms) => `${terms.hostName}님이 ${rangeText(terms)} 중 ${lengthText(terms.durationMinutes, "ko")} 모일 시간을 정하려고 해요.`,
+  time: "시간",
+  zone: (zone: string) => `시간은 모두 ${zone} 기준이에요.`,
+  answer: {
+    calendarConnect: "캘린더 연결하기",
+    calendarMissing: "캘린더를 읽을 권한이 없어요. 바쁜 시간을 채우려면 구글에서 캘린더 권한을 켜 주세요.",
+    busy: "지금 답이 몰려 있어요. 잠시 뒤에 다시 보내 주세요.",
+    calendarUnavailable: "캘린더를 지금 읽을 수 없어요. 잠시 뒤에 다시 해 주세요.",
+    closed: (host: string) => `답이 마감됐어요. ${host}님이 시간을 고르면 구글 캘린더 초대가 메일로 와요.`,
+    doneLede: (host: string) => `${host}님에게 보냈어요. 마감 전까지 이 링크에서 칠한 시간을 바꿀 수 있어요. 캘린더는 다시 읽지 않아요.`,
+    doneTitle: "보냈어요",
+    failed: "보내지 못했어요. 다시 해 주세요.",
+    legendFree: "되는 시간",
+    legendLocked: "캘린더 일정",
+    legendPainted: "내가 칠한 안 되는 시간",
+    lede: "캘린더의 바쁜 시간을 채웠어요. 더 안 되는 시간이 있으면 칠한 뒤 보내 주세요.",
+    loaded: (count: number): string => (count === 0 ? "이 기간에는 캘린더 일정이 없어요." : "캘린더의 바쁜 시간을 채웠어요."),
+    loading: "캘린더에서 바쁜 시간을 읽고 있어요…",
+    resend: "바꾼 내용 보내기",
+    retry: "다시 읽기",
+    send: "이대로 보내기",
+    sending: "보내는 중…",
+    sent: "보냈어요.",
+    stale: "그 사이 캘린더가 바뀌어서 다시 채웠어요. 확인하고 다시 보내 주세요.",
+    title: "안 되는 시간이 맞나요?",
+  },
+  painted: {
+    answeredWithGoogle: "이 기기에서는 구글로 답했어요. 구글로 계속해서 그 답을 바꿔 주세요.",
+    busy: "지금 답이 몰려 있어요. 잠시 뒤에 다시 보내 주세요.",
+    doneLede: "마감 전까지 이 기기에서 이 링크를 다시 열면 바꿀 수 있어요. 구글 초대는 가지 않고, 정해진 시간은 방에 올라와요.",
+    invalidName: "이름에는 링크나 주소를 쓸 수 없어요. 60자 안으로 이름만 적어 주세요.",
+    doneTitle: "보냈어요",
+    failed: "보내지 못했어요. 다시 해 주세요.",
+    full: "이 모임은 직접 칠한 답을 사람 수만큼 받았어요. 더 받지 않아요.",
+    legendFree: "안 되는 시간",
+    legendPainted: "되는 시간",
+    lede: (host: string) => `칠한 시간만 된다고 보고, 칠하지 않은 시간은 안 되는 시간으로 ${host}님에게 가요.`,
+    nameHelp: (host: string) => `${host}님에게 이 이름으로 보여요. 방의 다른 사람에게는 보이지 않아요.`,
+    nameLabel: "이름",
+    nameMissing: "이름을 적어 주세요.",
+    nothing: "되는 시간을 한 칸 이상 칠해 주세요.",
+    notYours: "이 답은 처음 보낸 기기에서만 바꿀 수 있어요. 바뀐 건 없어요.",
+    rateLimited: "지금은 답이 너무 많아요. 잠시 뒤에 다시 해 주세요.",
+    resend: "바꾼 내용 보내기",
+    send: "보내기",
+    sending: "보내는 중…",
+    sent: "보냈어요.",
+    title: "되는 시간을 칠해 주세요",
+  },
+};
+
+export type RoomCopy = typeof ko;
+
+const en: RoomCopy = {
+  answer: {
+    calendarConnect: "Connect Calendar",
+    calendarMissing: "Calendar access is off. Turn it on with Google to fill in your busy times.",
+    busy: "Many answers are arriving at once. Send again in a moment.",
+    calendarUnavailable: "Your calendar can't be read right now. Try again in a moment.",
+    closed: (host) => `Answers are closed. When ${host} picks a time, Google Calendar emails you the invitation.`,
+    doneLede: (host) => `Sent to ${host}. Until answers close you can change the times you painted on this link. Your calendar isn't read again.`,
+    doneTitle: "Sent",
+    failed: "That didn't go through. Try again.",
+    legendFree: "Free",
+    legendLocked: "In your calendar",
+    legendPainted: "Painted as a time you can't make",
+    lede: "Your calendar's busy times are filled in. Paint any other time you can't make, then send.",
+    loaded: (count) => (count === 0 ? "Your calendar has nothing in these dates." : "Your calendar's busy times are filled in."),
+    loading: "Reading the busy times in your calendar…",
+    resend: "Send the changes",
+    retry: "Read again",
+    send: "Send as is",
+    sending: "Sending…",
+    sent: "Sent.",
+    stale: "Your calendar changed meanwhile, so the grid was filled in again. Check it and send again.",
+    title: "Are these the times you can't make?",
+  },
+  back: "Back",
+  cell: {
+    busy: { free: "free", locked: "busy in your calendar", painted: "painted as a time you can't make" },
+    free: { free: "not painted, a time you can't make", locked: "can't be painted", painted: "painted as a time you can make" },
+  },
+  closed: (host) => `This meeting takes no more answers: ${host} is choosing a time, or it has closed.`,
+  closedTitle: "This meeting is closed",
+  count: (progress) => (progress.done > progress.participants ? `${progress.done} done` : `${progress.done} of ${progress.participants} done`),
+  day: (day) => dateParts(day, "en"),
+  google: "Continue with Google",
+  googleNote: (host) => `Only your calendar's busy times are read, and your answer goes to ${host} alone. No account and no questions.`,
+  grid: "Times",
+  gridHint: "Tap a slot to paint it and tap again to clear it. Press and hold (or hold the mouse button), then drag to paint several. With a keyboard, move with the arrow keys and paint with Space.",
+  kicker: "Finding a time",
+  notice: {
+    cancelled: "Google sign-in was cancelled. Nothing changed.",
+    failed: "Google sign-in couldn't finish. Nothing changed; try again.",
+    joined: "This Google account has already answered. Your answer is on the link you were emailed.",
+    painted: "This device already sent a painted answer. Change that one instead.",
+  },
+  answeredWithGoogle: "This device answered with Google. Continue with the same Google account to see and change your answer.",
+  paint: "Paint without Google",
+  paintNote: "No sign-in: type your name and paint the times you can make.",
+  painted: {
+    answeredWithGoogle: "This device answered with Google. Continue with Google to change that answer.",
+    busy: "Many answers are arriving at once. Send again in a moment.",
+    doneLede: "Until answers close, open this link again on this device to change it. No Google invitation comes; the chosen time is posted in the room.",
+    invalidName: "A name can't hold a link or an address. Type just a name, up to 60 characters.",
+    doneTitle: "Sent",
+    failed: "That didn't go through. Try again.",
+    full: "This meeting has as many painted answers as it has people, and takes no more.",
+    legendFree: "Can't make it",
+    legendPainted: "Can make it",
+    lede: (host) => `Only the times you paint count as free; every other time goes to ${host} as one you can't make.`,
+    nameHelp: (host) => `${host} sees this name. Nobody else in the room does.`,
+    nameLabel: "Your name",
+    nameMissing: "Type your name.",
+    nothing: "Paint at least one time you can make.",
+    notYours: "This answer can be changed only on the device that sent it. Nothing changed.",
+    rateLimited: "Too many answers right now. Try again in a moment.",
+    resend: "Send the changes",
+    send: "Send",
+    sending: "Sending…",
+    sent: "Sent.",
+    title: "Paint the times you can make",
+  },
+  privacy: "How we handle your data",
+  returning: "Already answered? Continue with the same Google account to see and change your answer.",
+  terms: (terms) => `${terms.hostName} is finding ${lengthText(terms.durationMinutes, "en")} ${terms.rangeStart === terms.rangeEnd ? "on" : "between"} ${rangeText(terms)}.`,
+  time: "Time",
+  zone: (zone) => `Times are in ${zone}.`,
+};
+
+export const ROOM_COPY: Record<Language, RoomCopy> = { en, ko };

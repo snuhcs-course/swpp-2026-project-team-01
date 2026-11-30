@@ -36,17 +36,17 @@ const NEEDS_DECISION = `
   or exists (select 1 from app.shared_change_drafts d where d.request_id = r.id and d.state = 'pending')
 `;
 
-export async function listHostRequests(db: Queryable, hostAccountId: string): Promise<HostRequestItem[]> {
+export async function listHostRequests(db: Queryable, hostAccountId: string, options: { readonly limit?: number | null; readonly includeFinishedSamples?: boolean } = {}): Promise<HostRequestItem[]> {
   const rows = await db<ListRow[]>`
     select r.id, r.state, r.details, r.requester_name, r.updated_at, r.is_sample,
            (select p.start_at from app.proposals p where p.request_id = r.id order by p.version desc limit 1) as proposal_start,
            (select b.start_at from app.bookings b where b.request_id = r.id and b.state = 'confirmed' order by b.start_at desc limit 1) as booked_start,
            (not r.is_sample and (${db.unsafe(NEEDS_DECISION)})) as needs
     from app.requests r
-    where r.host_account_id = ${hostAccountId} and r.state <> 'draft'
-      and (not r.is_sample or (r.closed_at is null and r.expires_at > now()))
+    where r.host_account_id = ${hostAccountId} and r.state <> 'draft' and r.group_meeting_id is null
+      and (${options.includeFinishedSamples === true} or not r.is_sample or (r.closed_at is null and r.expires_at > now()))
     order by r.updated_at desc
-    limit 100
+    limit ${options.limit === undefined ? 100 : options.limit}
   `;
 
   return rows.map((row) => ({
@@ -155,7 +155,7 @@ export async function readHostRequest(db: Database | Transaction, hostAccountId:
            p.state as revised_from_state
     from app.requests r left join app.host_settings s on s.host_account_id = r.host_account_id
     left join app.requests p on p.id = r.revised_from_request_id
-    where r.id = ${requestId} and r.host_account_id = ${hostAccountId} and r.state <> 'draft'
+    where r.id = ${requestId} and r.host_account_id = ${hostAccountId} and r.state <> 'draft' and r.group_meeting_id is null
   `;
   if (!request) return null;
 

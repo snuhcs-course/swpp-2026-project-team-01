@@ -1,0 +1,633 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { RoomAnswerView } from "../../lib/contracts/group-meeting";
+import { MAX_ROOM_SPANS } from "../../lib/contracts/room-grid";
+import { createGroupCloseHandler, readOptions } from "../../lib/server/group-close";
+import { chooseGroupOptionForTool, closeGroupForTool, groupProgressForTool } from "../../lib/server/group-host-tools";
+import { doneCount, GROUP_CLOSE_JOB, readGroup, seatedCount } from "../../lib/server/group-meetings";
+import {
+  createRoomPaintHandler,
+  EDIT_INTERVAL_SECONDS,
+  PAINT_COOKIE,
+  PAINTED_PER_SOURCE_HOST_DAY,
+  readPaintedAnswer,
+  ROOM_GOOGLE_COOKIE,
+  ROOM_PAINT_OPERATION,
+} from "../../lib/server/group-room-answers";
+import { anonymousAnalyticsId, setAnalyticsSinkForTests } from "../../lib/server/product-analytics";
+import { createGoogleCallbackHandler, createGoogleStartHandler } from "../../lib/server/requester-google";
+import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
+import { sourceHash } from "../../lib/server/signup-limits";
+import type { FakeConsent, FakeEvent, FakeGoogle } from "./support/fake-google";
+import { ALL_SCOPES, at, day, groupMeetingHarness, type Joined, PEOPLE, type Person } from "./support/group-meetings";
+import { call, ORIGIN } from "./support/guests";
+import { textOf } from "./support/imessage";
+import { jobFor, runJob, testTokenKey } from "./support/requests";
+import { bindRoom } from "./support/room-meetings";
+
+// A room meeting's link (group-chat-scheduling task 2.5; design 4, D4, D15):
+// a group meeting bound to a KakaoTalk room, over the routes the browser calls.
+// A member continues with Google and is done with one send of a grid that
+// holds their calendar's busy times; comes back and changes the times they
+// painted until the close, and their calendar is not read again; another
+// member paints the times they can make with no sign-in, as a participant
+// request with no grant and no email that only the device holding its edit
+// token can change; painted answers never close the meeting; and the booked
+// event invites only the members who signed in. A group meeting with no room
+// binding keeps group-scheduling's flow. The room binding is inserted
+// directly, since nothing outside tests creates one yet.
+
+const harness = groupMeetingHarness();
+const { closeDeps, command, db, fixtureOf, guest, hostSays, im, joinAgain, joinWithGoogle, linkedHost, newGroup, startGroup, toolDeps } = harness;
+let google: FakeGoogle;
+beforeAll(() => {
+  google = harness.google;
+});
+
+const paintRoute = createRoomPaintHandler(() => ({ appOrigin: ORIGIN, db, tokenKey: () => testTokenKey }));
+
+function paint(token: string, body: unknown, cookie?: string, source?: string) {
+  return call(paintRoute, { token }, `/g/${token}/answer`, { body, headers: cookie ? { cookie } : {}, ...(source ? { source } : {}) });
+}
+
+// A cookie a response set, as the browser sends it back ("name=value"); the
+// edit token's by default.
+function cookieOf(response: Response, prefix = `${PAINT_COOKIE}=`) {
+  return response.headers.getSetCookie().find((entry) => entry.startsWith(prefix))?.split(";")[0] ?? "";
+}
+
+// Lets an answer's next change through, as the seconds after a change pass.
+async function settle(requestId: string) {
+  await db`update app.group_participants set updated_at = now() - interval '1 minute' where request_id = ${requestId}`;
+}
+
+const sha256 = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
+
+async function roomView(bookingId: string) {
+  const response = await call(createRoomAnswerHandler(() => guest), { bookingId }, `/api/requests/${bookingId}/room-answer`);
+  return { body: (await response.json()) as RoomAnswerView, status: response.status };
+}
+
+function send(bookingId: string, fingerprint: string | null, unavailable: { start: string; end: string }[] = []) {
+  return command(bookingId, "request.group.room_answer", { fingerprint, unavailable });
+}
+
+async function roomGroup(participants: number) {
+  const host = await linkedHost();
+  const group = await newGroup(host, participants, "스터디");
+  await bindRoom(db, group.groupId);
+  return { ...group, host };
+}
+
+// Google consent, then one send of the grid as it is.
+async function googleMember(token: string, person: Person): Promise<Joined> {
+  const joined = await joinWithGoogle(token, person);
+  const { body } = await roomView(joined.bookingId);
+  expect(body.calendar).toBe("read");
+  expect((await send(joined.bookingId, body.fingerprint)).status).toBe(200);
+  return joined;
+}
+
+async function times(requestId: string) {
+  const rows = await db<{ ends_at: Date; place: string | null; source: string; starts_at: Date }[]>`
+    select source, starts_at, ends_at, place from app.group_unavailable_times where request_id = ${requestId} order by source, starts_at
+  `;
+  return rows.map((row) => ({ end: row.ends_at.toISOString(), place: row.place, source: row.source, start: row.starts_at.toISOString() }));
+}
+
+const eventReads = () => google.requests.filter((entry) => entry.method === "GET" && /\/calendars\/[^/]+\/events$/.test(entry.path)).length;
+
+describe("the two-tap Google path of a room meeting", () => {
+  it("shows the range with the member's busy times, and one send stores them with what they painted", async () => {
+    const { groupId, token } = await roomGroup(3);
+    // Tap one: Google, with Calendar on the same consent screen.
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+
+    // No calendar choice and no question come first: the primary calendar's
+    // busy times are on the grid, with no event titles.
+    const shown = await roomView(joined.bookingId);
+    expect(shown.status).toBe(200);
+    expect(shown.body).toMatchObject({ calendar: "read", done: false, progress: { done: 0, open: true, participants: 3 }, unavailable: [] });
+    expect(shown.body.busy).toEqual([
+      { end: at(1, "22:00"), start: at(1, "18:00") },
+      { end: at(2, "21:00"), start: at(2, "19:00") },
+    ]);
+    expect(JSON.stringify(shown.body)).not.toContain("알바");
+
+    // Tap two: 이대로 보내기, here after painting Monday evening out.
+    const sent = await send(joined.bookingId, shown.body.fingerprint, [{ end: at(0, "20:00"), start: at(0, "19:00") }]);
+    expect(sent.status).toBe(200);
+    expect(((await sent.json()) as { result: unknown }).result).toEqual({ closed: false, done: true, progress: { done: 1, open: true, participants: 3 } });
+    expect(await times(joined.requestId)).toEqual([
+      { end: at(1, "22:00"), place: "홍대입구역", source: "calendar", start: at(1, "18:00") },
+      { end: at(2, "21:00"), place: "홍대입구역", source: "calendar", start: at(2, "19:00") },
+      { end: at(0, "20:00"), place: null, source: "stated", start: at(0, "19:00") },
+    ]);
+    const [participant] = await db<{ done: boolean; travel_mode: string | null; usual_place: string | null }[]>`
+      select done_at is not null as done, usual_place, travel_mode from app.group_participants where request_id = ${joined.requestId}
+    `;
+    expect(participant).toEqual({ done: true, travel_mode: null, usual_place: null });
+    expect(await doneCount(db, groupId)).toBe(1);
+  });
+
+  it("refuses a send whose busy times changed since they were shown, and stores nothing", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[3]!);
+    const shown = await roomView(joined.bookingId);
+    const { fixture } = fixtureOf(PEOPLE[3]!, joined.email, [{ day: 2, end: "12:00", start: "11:00", title: "새 미팅" }]);
+    google.setFixture(joined.refreshToken, fixture({ 일정: joined.email }));
+
+    const sent = await send(joined.bookingId, shown.body.fingerprint);
+    expect(sent.status).toBe(409);
+    expect(await times(joined.requestId)).toEqual([]);
+    const fresh = await roomView(joined.bookingId);
+    expect(fresh.body.busy).toContainEqual({ end: at(2, "12:00"), start: at(2, "11:00") });
+  });
+
+  it("lets a member change their painted times until the close, without reading their calendar again", async () => {
+    const { host, token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const shown = await roomView(joined.bookingId);
+    expect((await send(joined.bookingId, shown.body.fingerprint, [{ end: at(0, "20:00"), start: at(0, "19:00") }])).status).toBe(200);
+    await settle(joined.requestId);
+
+    // Their calendar gains an event after they sent; nothing reads it.
+    const { fixture } = fixtureOf(PEOPLE[0]!, joined.email, [{ day: 3, end: "21:00", start: "18:00", title: "새 일정" }]);
+    google.setFixture(joined.refreshToken, fixture({ ...joined.calendarIds }));
+    const reads = eventReads();
+
+    // Opening their link again shows what they sent and the done count.
+    const again = await roomView(joined.bookingId);
+    expect(again.body).toEqual({ ...shown.body, done: true, fingerprint: null, progress: { done: 1, open: true, participants: 3 }, unavailable: [{ end: at(0, "20:00"), start: at(0, "19:00") }] });
+    const changed = await send(joined.bookingId, null, [{ end: at(3, "12:00"), start: at(3, "10:00") }]);
+    expect(changed.status).toBe(200);
+    expect((await times(joined.requestId)).filter((time) => time.source === "stated")).toEqual([{ end: at(3, "12:00"), place: null, source: "stated", start: at(3, "10:00") }]);
+    expect((await times(joined.requestId)).filter((time) => time.source === "calendar")).toHaveLength(2);
+    expect(eventReads()).toBe(reads);
+
+    // Continuing with Google again on the shared link leads back to their own answer.
+    expect(await joinAgain(token, joined)).toBe(`${ORIGIN}/booking/${joined.bookingId}?google=returned`);
+
+    // Once the host closes the meeting, the answer stays as it is.
+    await settle(joined.requestId);
+    expect(await closeGroupForTool(toolDeps(), await hostSays(host, "지금 있는 사람들로 정하자"), {})).toMatchObject({ closed: true });
+    expect((await send(joined.bookingId, null, [])).status).toBe(409);
+    expect((await times(joined.requestId)).filter((time) => time.source === "stated")).toHaveLength(1);
+  });
+});
+
+describe("painting without Google", () => {
+  it("stores a painted answer with a typed name, no email and no grant, and its unpainted times as unavailable", async () => {
+    const { groupId, token } = await roomGroup(3);
+    const response = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" });
+    expect(response.status).toBe(200);
+    // The edit token lives only in an HttpOnly cookie scoped to this link; a
+    // second cookie on the Google consent's path marks the browser as painted.
+    const [tokenCookie, marker] = response.headers.getSetCookie();
+    expect(tokenCookie).toMatch(new RegExp(`^${PAINT_COOKIE}=[A-Za-z0-9_-]{43}; Path=/g/${token}; Max-Age=\\d+; HttpOnly; SameSite=Lax$`));
+    expect(marker).toMatch(/^fmat_painted_[0-9a-f]{16}=1; Path=\/connections\/google; Max-Age=\d+; HttpOnly; SameSite=Lax$/);
+    const device = cookieOf(response).slice(PAINT_COOKIE.length + 1);
+    const { answerId, progress } = (await response.json()) as { answerId: string; progress: unknown };
+    expect(progress).toEqual({ done: 1, open: true, participants: 3 });
+
+    const [row] = await db<{ contact_email: string | null; edit_token_hash: string; group_meeting_id: string; requester_name: string; state: string }[]>`
+      select requester_name, contact_email, edit_token_hash, state, group_meeting_id from app.requests where id = ${answerId}
+    `;
+    expect(row).toEqual({ contact_email: null, edit_token_hash: sha256(device), group_meeting_id: groupId, requester_name: "박서연", state: "gathering" });
+    expect(await db`select 1 from app.requester_grants where request_id = ${answerId}`).toHaveLength(0);
+    // Only Friday evening is a time they can meet.
+    expect(await times(answerId)).toEqual([
+      { end: at(4, "18:00"), place: null, source: "stated", start: at(0, "00:00") },
+      { end: new Date(`${day(5)}T00:00:00+09:00`).toISOString(), place: null, source: "stated", start: at(4, "21:00") },
+    ]);
+    // It is done and counted, but takes no place.
+    expect(await doneCount(db, groupId)).toBe(1);
+    expect(await seatedCount(db, groupId)).toBe(0);
+
+    const group = (await readGroup(db, groupId))!;
+    expect(await readPaintedAnswer(db, group, device)).toEqual({ answerId, available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" });
+    expect(await readPaintedAnswer(db, group, randomBytes(32).toString("base64url"))).toBeNull();
+  });
+
+  it("changes the device's own answer on its next send instead of adding one", async () => {
+    const { groupId, token } = await roomGroup(3);
+    const first = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" });
+    const cookie = cookieOf(first);
+    const { answerId } = (await first.json()) as { answerId: string };
+    await settle(answerId);
+
+    const second = await paint(token, { available: [{ end: at(2, "20:00"), start: at(2, "18:00") }], name: "박서연 (수정)" }, cookie);
+    expect(second.status).toBe(200);
+    expect(second.headers.get("set-cookie")).toBeNull();
+    expect(((await second.json()) as { answerId: string }).answerId).toBe(answerId);
+    const painted = await db<{ id: string; requester_name: string }[]>`
+      select id, requester_name from app.requests where group_meeting_id = ${groupId} and edit_token_hash is not null
+    `;
+    expect(painted).toEqual([{ id: answerId, requester_name: "박서연 (수정)" }]);
+    expect((await times(answerId)).map((time) => [time.start, time.end])).toEqual([
+      [at(0, "00:00"), at(2, "18:00")],
+      [at(2, "20:00"), new Date(`${day(5)}T00:00:00+09:00`).toISOString()],
+    ]);
+    expect(await doneCount(db, groupId)).toBe(1);
+  });
+
+  it("refuses a change of a painted answer from another device, and changes nothing", async () => {
+    const { token } = await roomGroup(3);
+    const mine = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" });
+    const { answerId } = (await mine.json()) as { answerId: string };
+    const before = await times(answerId);
+    const other = cookieOf(await paint(token, { available: [{ end: at(1, "21:00"), start: at(1, "18:00") }], name: "최우진" }));
+
+    for (const cookie of [undefined, other, `${PAINT_COOKIE}=${randomBytes(32).toString("base64url")}`]) {
+      const refused = await paint(token, { answer: answerId, available: [{ end: at(0, "12:00"), start: at(0, "10:00") }], name: "바꿔치기" }, cookie);
+      expect(refused.status).toBe(403);
+      expect(((await refused.json()) as { code: string }).code).toBe("not_your_answer");
+    }
+    expect(await times(answerId)).toEqual(before);
+    const [row] = await db<{ requester_name: string }[]>`select requester_name from app.requests where id = ${answerId}`;
+    expect(row!.requester_name).toBe("박서연");
+  });
+
+  it("never closes the meeting on painted answers: the link still admits, and signed-in members fill it", async () => {
+    const { groupId, token } = await roomGroup(2);
+    for (const name of ["박서연", "최우진"]) {
+      expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name })).status).toBe(200);
+    }
+    // Painted answers reach the number: still collecting, still admitting.
+    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    expect((await startGroup(token, randomUUID())).status).toBe(201);
+
+    const first = await googleMember(token, PEOPLE[3]!);
+    expect((await roomView(first.bookingId)).body.progress).toEqual({ done: 3, open: true, participants: 2 });
+    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    // The second signed-in member takes the last place and closes it.
+    await googleMember(token, PEOPLE[1]!);
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+  });
+
+  it("refuses painted times off the grid, and painted answers past the meeting's own number of people", async () => {
+    const { token } = await roomGroup(3);
+    const slots = (offset: number) => Array.from({ length: 16 }, (_, index) => ({ end: at(offset, `${String(8 + index).padStart(2, "0")}:30`), start: at(offset, `${String(8 + index).padStart(2, "0")}:00`) }));
+    for (const available of [
+      // Off the 30-minute slots, after the range, reversed, before the range.
+      [{ end: at(0, "09:00"), start: at(0, "08:10") }],
+      [{ end: at(5, "21:00"), start: at(5, "18:00") }],
+      [{ end: at(0, "18:00"), start: at(0, "19:00") }],
+      [{ end: at(-1, "21:00"), start: at(-1, "18:00") }],
+      // Outside the drawn hours, 08:00 to midnight.
+      [{ end: at(1, "04:00"), start: at(1, "03:00") }],
+      [{ end: at(1, "09:00"), start: at(1, "07:30") }],
+      // More runs than the grid can hold.
+      [...slots(0), ...slots(1), ...slots(2), ...slots(3), ...slots(4)].concat(Array.from({ length: MAX_ROOM_SPANS - 80 + 1 }, () => slots(0)[0]!)),
+    ]) {
+      expect((await paint(token, { available, name: "박서연" })).status).toBe(400);
+    }
+    // Every other slot of every day is the most a real answer paints, and is taken.
+    const most = await paint(token, { available: [0, 1, 2, 3, 4].flatMap(slots), name: "박서연" });
+    expect(most.status).toBe(200);
+    const { answerId } = (await most.json()) as { answerId: string };
+    expect(await times(answerId)).toHaveLength(5 * 16 + 1);
+    for (let index = 1; index < 3; index += 1) {
+      expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: `칠한 사람 ${index}` })).status).toBe(200);
+    }
+    // A meeting for three takes three painted answers.
+    const past = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "한 명 더" });
+    expect(past.status).toBe(409);
+    expect(((await past.json()) as { code: string }).code).toBe("painted_full");
+  });
+});
+
+describe("a group meeting with no room binding", () => {
+  it("keeps group-scheduling's flow: no grid, no one-send answer and no painting", async () => {
+    const host = await linkedHost();
+    const { groupId, token } = await newGroup(host, 2);
+    const joined = await joinWithGoogle(token, PEOPLE[1]!);
+    expect((await roomView(joined.bookingId)).status).toBe(404);
+    expect((await send(joined.bookingId, "0".repeat(64))).status).toBe(404);
+    expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" })).status).toBe(404);
+    expect(await doneCount(db, groupId)).toBe(0);
+    // The same account continuing again is told it already joined, as before.
+    expect(await joinAgain(token, joined)).toBe(`${ORIGIN}/g/${token}?google=joined`);
+  });
+});
+
+describe("booking a room meeting with a painted participant", () => {
+  it("finds options with the painted answer and invites only the members who signed in with Google", async () => {
+    const { groupId, host, token } = await roomGroup(3);
+    const signedIn = [await googleMember(token, PEOPLE[3]!), await googleMember(token, PEOPLE[1]!)];
+    // The painted member can make any weekday from 18:00.
+    const evenings = [0, 1, 2, 3, 4].map((offset) => ({ end: new Date(`${day(offset + 1)}T00:00:00+09:00`).toISOString(), start: at(offset, "18:00") }));
+    expect((await paint(token, { available: evenings, name: "직접 칠한 사람" })).status).toBe(200);
+    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+
+    expect(await closeGroupForTool(toolDeps(), await hostSays(host, "지금 있는 사람들로 정하자"), {})).toMatchObject({ closed: true });
+    const job = (await jobFor(db, GROUP_CLOSE_JOB, `group:${groupId}`))!;
+    expect(await runJob(db, job.id, createGroupCloseHandler(() => closeDeps()))).toBe("completed");
+    const options = await readOptions(db, groupId);
+    expect(options.length).toBeGreaterThan(0);
+    // The painted answer is in the options: each fits it, or names it as missing.
+    for (const option of options) {
+      const fits = evenings.some((span) => Date.parse(span.start) <= option.start.getTime() && option.end.getTime() <= Date.parse(span.end));
+      expect(fits || option.missing.includes("직접 칠한 사람")).toBe(true);
+    }
+
+    const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 });
+    expect(choice).toMatchObject({ attendees: 2, booked: true });
+    const events = google.createdEvents(host.email) as (FakeEvent & { attendees: { email: string; displayName?: string }[] })[];
+    expect(events).toHaveLength(1);
+    expect(events[0]!.attendees.map((attendee) => attendee.email).sort()).toEqual(signedIn.map((entry) => entry.email).sort());
+    expect(JSON.stringify(events[0])).not.toContain("직접 칠한 사람");
+    const states = await db<{ state: string }[]>`select state from app.requests where group_meeting_id = ${groupId} and state <> 'draft'`;
+    expect(states.map((row) => row.state)).toEqual(["booked", "booked", "booked"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The security review's fixes (H1, M1 to M3, L1 to L6)
+
+// Continue with Google on a new draft of the link and come back with this
+// consent, the browser carrying any extra cookie; returns the callback's answer.
+async function googleReturnWith(token: string, consent: FakeConsent, extraCookie = "") {
+  const started = await startGroup(token, randomUUID());
+  expect(started.status).toBe(201);
+  const { bookingId } = (await started.json()) as { bookingId: string };
+  google.setConsent(consent);
+  const deps = harness.googleDeps();
+  const consentStart = await createGoogleStartHandler(() => deps)(
+    new Request(`${ORIGIN}/connections/google/start`, {
+      body: new URLSearchParams({ bookingId, language: "ko", purpose: "request", timezone: "Asia/Seoul" }),
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: ORIGIN, "x-forwarded-for": "10.9.8.7" },
+      method: "POST",
+    }),
+  );
+  const binding = (consentStart.headers.get("set-cookie") ?? "").split(";")[0]!;
+  const screen = await fetch(consentStart.headers.get("location")!, { redirect: "manual" });
+  const back = await createGoogleCallbackHandler(() => deps)(
+    new Request(screen.headers.get("location")!, { headers: { cookie: [binding, extraCookie].filter(Boolean).join("; "), "x-forwarded-for": "10.9.8.7" } }),
+  );
+  return { back, bookingId };
+}
+
+const consentOf = (email: string, overrides: Partial<NonNullable<FakeConsent["identity"]>> = {}): FakeConsent => ({
+  decision: "approve",
+  identity: { email, email_verified: true, name: "새 사람", sub: `sub-${randomUUID()}`, ...overrides },
+  refreshToken: `1//room-${randomUUID()}`,
+  scopes: ALL_SCOPES,
+});
+
+describe("bounded writes under the meeting's lock", () => {
+  it("refuses a change of the same answer within a couple of seconds, painted or Google", async () => {
+    const { token } = await roomGroup(3);
+    const first = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" });
+    const cookie = cookieOf(first);
+    const { answerId } = (await first.json()) as { answerId: string };
+    const soon = await paint(token, { available: [{ end: at(2, "20:00"), start: at(2, "18:00") }], name: "박서연" }, cookie);
+    expect(soon.status).toBe(429);
+    expect(soon.headers.get("retry-after")).toBe(String(EDIT_INTERVAL_SECONDS));
+    expect(((await soon.json()) as { code: string }).code).toBe("too_soon");
+    expect((await times(answerId)).map((time) => time.end)).toContain(at(4, "18:00"));
+    await settle(answerId);
+    expect((await paint(token, { available: [{ end: at(2, "20:00"), start: at(2, "18:00") }], name: "박서연" }, cookie)).status).toBe(200);
+
+    const joined = await googleMember(token, PEOPLE[3]!);
+    const again = await send(joined.bookingId, null, [{ end: at(3, "12:00"), start: at(3, "10:00") }]);
+    expect(again.status).toBe(429);
+    expect(((await again.json()) as { error: { reason: string } }).error.reason).toBe("answer_changed_recently");
+    await settle(joined.requestId);
+    expect((await send(joined.bookingId, null, [{ end: at(3, "12:00"), start: at(3, "10:00") }])).status).toBe(200);
+  });
+
+  it("answers busy at once instead of queueing behind a meeting row another write holds", async () => {
+    const { groupId, token } = await roomGroup(3);
+    const joined = await googleMember(token, PEOPLE[3]!);
+    await settle(joined.requestId);
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let held!: () => void;
+    const holding = new Promise<void>((resolve) => (held = resolve));
+    const holder = db.begin(async (tx) => {
+      await tx`select id from app.group_meetings where id = ${groupId} for update`;
+      held();
+      await released;
+    });
+    await holding;
+    try {
+      const started = Date.now();
+      const painted = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" });
+      expect(painted.status).toBe(503);
+      expect(painted.headers.get("retry-after")).toBe(String(EDIT_INTERVAL_SECONDS));
+      expect(((await painted.json()) as { code: string }).code).toBe("busy");
+      const changed = await send(joined.bookingId, null, [{ end: at(3, "12:00"), start: at(3, "10:00") }]);
+      expect(changed.status).toBe(429);
+      expect(((await changed.json()) as { error: { reason: string } }).error.reason).toBe("answer_busy");
+      expect(Date.now() - started).toBeLessThan(8_000);
+    } finally {
+      release();
+      await holder;
+    }
+    expect(await db`select 1 from app.requests where group_meeting_id = ${groupId} and edit_token_hash is not null`).toHaveLength(0);
+  });
+
+  it("refuses bad spans on the Google path too, and stores nothing", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[3]!);
+    const { body } = await roomView(joined.bookingId);
+    for (const unavailable of [[{ end: at(0, "04:00"), start: at(0, "03:00") }], [{ end: at(-1, "20:00"), start: at(-1, "19:00") }], [{ end: at(0, "19:10"), start: at(0, "19:00") }]]) {
+      expect((await send(joined.bookingId, body.fingerprint, unavailable)).status).toBe(400);
+    }
+    expect(await times(joined.requestId)).toEqual([]);
+    expect((await roomView(joined.bookingId)).body.done).toBe(false);
+  });
+});
+
+describe("painted answers bounded per meeting, per network and per browser", () => {
+  it("counts painted answers toward the network's creations and refuses past the bound for one host", async () => {
+    const { host, token } = await roomGroup(3);
+    const address = "203.0.113.77";
+    const source = sourceHash(testTokenKey, new Request(ORIGIN, { headers: { "x-forwarded-for": address } }));
+    await db`
+      insert into app.request_creations (source_hash, host_account_id)
+      select ${source}, ${host.hostAccountId} from generate_series(1, ${PAINTED_PER_SOURCE_HOST_DAY - 1})
+    `;
+    try {
+      expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" }, undefined, address)).status).toBe(200);
+      const [counted] = await db<{ count: number }[]>`
+        select count(*)::int as count from app.request_creations where source_hash = ${source} and host_account_id = ${host.hostAccountId}
+      `;
+      expect(counted!.count).toBe(PAINTED_PER_SOURCE_HOST_DAY);
+      const past = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "최우진" }, undefined, address);
+      expect(past.status).toBe(429);
+      expect(((await past.json()) as { code: string }).code).toBe("rate_limited");
+      // Another network still paints.
+      expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "최우진" })).status).toBe(200);
+    } finally {
+      await db`delete from app.request_creations where source_hash = ${source}`;
+    }
+  });
+
+  it("keeps a browser that answered with Google from painting, and one that painted from adding a Google answer", async () => {
+    const { groupId, token } = await roomGroup(3);
+    // A Google return marks its browser on the link's path.
+    const email = `room-${randomUUID().slice(0, 8)}@example.test`;
+    const { back } = await googleReturnWith(token, consentOf(email));
+    expect(back.status).toBe(303);
+    const marker = back.headers.getSetCookie().find((entry) => entry.startsWith(`${ROOM_GOOGLE_COOKIE}=`))!;
+    expect(marker).toMatch(new RegExp(`^${ROOM_GOOGLE_COOKIE}=1; Path=/g/${token}; Max-Age=\\d+; HttpOnly; SameSite=Lax$`));
+    const refused = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "또 다른 나" }, marker.split(";")[0]);
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { code: string }).code).toBe("answered_with_google");
+
+    // A painted browser's Google return adds no participation.
+    const painted = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" });
+    const paintedMarker = cookieOf(painted, "fmat_painted_");
+    expect(paintedMarker).toMatch(/^fmat_painted_[0-9a-f]{16}=1$/);
+    const second = await googleReturnWith(token, consentOf(`room-${randomUUID().slice(0, 8)}@example.test`), paintedMarker);
+    expect(second.back.headers.get("location")).toBe(`${ORIGIN}/g/${token}?google=painted`);
+    const [draft] = await db<{ state: string }[]>`
+      select r.state from app.requests r join app.booking_links l on l.request_id = r.id
+      where l.link_hash = encode(sha256(convert_to(${second.bookingId}, 'UTF8')), 'hex')
+    `;
+    expect(draft!.state).toBe("draft");
+    const identified = await db`select 1 from app.requests where group_meeting_id = ${groupId} and contact_email is not null`;
+    expect(identified).toHaveLength(1);
+  });
+});
+
+describe("what the host reads of painted answers", () => {
+  it("cleans a typed name, and refuses one that is empty or reads as a link", async () => {
+    const { token } = await roomGroup(3);
+    for (const name of ["www.example.com", "박서연 bit.ly/x", " ​‮ ", "가".repeat(61)]) {
+      const refused = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name });
+      expect(refused.status).toBe(400);
+      expect(((await refused.json()) as { code: string }).code).toBe("invalid_name");
+    }
+    const cleaned = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: " 박\u0000서‮연\n " });
+    const { answerId } = (await cleaned.json()) as { answerId: string };
+    const [row] = await db<{ requester_name: string }[]>`select requester_name from app.requests where id = ${answerId}`;
+    expect(row!.requester_name).toBe("박 서연");
+  });
+
+  it("marks painted names in the host's progress, options and close notice, and says they get no invitation", async () => {
+    const { groupId, host, token } = await roomGroup(3);
+    await googleMember(token, PEOPLE[3]!);
+    await googleMember(token, PEOPLE[1]!);
+    // Late at night only, when the host never meets: in no option for everyone.
+    expect((await paint(token, { available: [{ end: at(1, "23:30"), start: at(1, "22:30") }], name: "직접 칠한 사람" })).status).toBe(200);
+
+    const progress = await groupProgressForTool(toolDeps(), await hostSays(host, "몇 명 했어?"));
+    expect(progress.groups[0]).toMatchObject({ done: 3, painted: 1 });
+    expect(progress.groups[0]!.doneNames).toContain("직접 칠한 사람(직접 칠함, 로그인 안 함)");
+
+    expect(await closeGroupForTool(toolDeps(), await hostSays(host, "지금 있는 사람들로 정하자"), {})).toMatchObject({ closed: true });
+    const job = (await jobFor(db, GROUP_CLOSE_JOB, `group:${groupId}`))!;
+    expect(await runJob(db, job.id, createGroupCloseHandler(() => closeDeps()))).toBe("completed");
+    const notices = (await im.outbox({ hostAccountId: host.hostAccountId, kind: "notice" })).filter((row) => row.state !== "cancelled");
+    const text = textOf((await im.send(notices.at(-1)!.id)).sent).join("\n");
+    expect(text).toContain("3명이 답했어요. 그중 1명은 구글 없이 직접 칠해서 초대장이 가지 않아요.");
+    expect(text).toContain("직접 칠한 사람(직접 칠함, 로그인 안 함)님 불가");
+
+    const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 });
+    expect(choice).toMatchObject({ attendees: 2, booked: true, painted: 1 });
+    expect((choice as { message: string }).message).toContain("get no invitation");
+  });
+
+  it("books an event with no attendees when every participant painted", async () => {
+    const { groupId, host, token } = await roomGroup(2);
+    const daytime = [0, 1, 2, 3, 4].map((offset) => ({ end: at(offset, "21:00"), start: at(offset, "10:00") }));
+    for (const name of ["박서연", "최우진"]) expect((await paint(token, { available: daytime, name })).status).toBe(200);
+    expect(await closeGroupForTool(toolDeps(), await hostSays(host, "지금 있는 사람들로 정하자"), {})).toMatchObject({ closed: true });
+    const job = (await jobFor(db, GROUP_CLOSE_JOB, `group:${groupId}`))!;
+    expect(await runJob(db, job.id, createGroupCloseHandler(() => closeDeps()))).toBe("completed");
+    const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 });
+    expect(choice).toMatchObject({ attendees: 0, booked: true, painted: 2 });
+    const events = google.createdEvents(host.email) as (FakeEvent & { attendees?: unknown[] })[];
+    expect(events).toHaveLength(1);
+    expect(events[0]!.attendees ?? []).toEqual([]);
+  });
+});
+
+describe("the room flow's edges", () => {
+  it("leads back to the answer only for the same verified address", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await googleMember(token, PEOPLE[3]!);
+    // Another address is another member.
+    const other = await googleReturnWith(token, consentOf(`room-${randomUUID().slice(0, 8)}@example.test`));
+    expect(other.back.headers.get("location")).toBe(`${ORIGIN}/booking/${other.bookingId}?google=identified`);
+    // The same address unverified by Google is told it already joined, and is not led in.
+    const unverified = await googleReturnWith(token, consentOf(joined.email, { email_verified: false }));
+    expect(unverified.back.headers.get("location")).toBe(`${ORIGIN}/g/${token}?google=joined`);
+  });
+
+  it("keeps the room flow for a meeting whose binding is detached or ended", async () => {
+    for (const binding of [{ detached: true }, { ended: true }]) {
+      const host = await linkedHost();
+      const { token, groupId } = await newGroup(host, 3, "스터디");
+      await bindRoom(db, groupId, binding);
+      const joined = await joinWithGoogle(token, PEOPLE[3]!);
+      expect((await roomView(joined.bookingId)).status).toBe(200);
+      expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" })).status).toBe(200);
+    }
+  });
+
+  it("never takes group-scheduling's question from a room meeting's member", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[3]!);
+    expect((await command(joined.bookingId, "calendar.select", { calendarIds: [joined.email] })).status).toBe(200);
+    const answered = await command(joined.bookingId, "request.group.answer", { commitments: [{ allDay: false, end: at(2, "12:00"), start: at(2, "10:00") }] });
+    expect(answered.status).toBe(404);
+    const { body } = await roomView(joined.bookingId);
+    expect((await send(joined.bookingId, body.fingerprint)).status).toBe(200);
+    expect((await times(joined.requestId)).every((time) => time.source === "calendar")).toBe(true);
+  });
+});
+
+describe("the paint route", () => {
+  it("refuses a cross-site request and one that is not JSON", async () => {
+    const { token } = await roomGroup(3);
+    const body = { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" };
+    expect((await call(paintRoute, { token }, `/g/${token}/answer`, { body, headers: { origin: "https://elsewhere.example" } })).status).toBe(403);
+    expect((await call(paintRoute, { token }, `/g/${token}/answer`, { body, headers: { "content-type": "text/plain" } })).status).toBe(415);
+  });
+
+  it("sets its cookies Secure under an https origin", async () => {
+    const { token } = await roomGroup(3);
+    const https = "https://findmeatime.test";
+    const route = createRoomPaintHandler(() => ({ appOrigin: https, db, tokenKey: () => testTokenKey }));
+    const response = await route(
+      new Request(`${https}/g/${token}/answer`, {
+        body: JSON.stringify({ available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" }),
+        headers: { "content-type": "application/json", origin: https, "x-forwarded-for": "10.4.5.6" },
+        method: "POST",
+      }),
+      { params: Promise.resolve({ token }) },
+    );
+    expect(response.status).toBe(200);
+    const cookies = response.headers.getSetCookie();
+    expect(cookies).toHaveLength(2);
+    for (const entry of cookies) expect(entry.endsWith("; Secure")).toBe(true);
+  });
+
+  it("reports what happened to a painted answer, never its token or name", async () => {
+    const { groupId, token } = await roomGroup(3);
+    const events: { distinctId: string; event: string; properties: Record<string, unknown> }[] = [];
+    setAnalyticsSinkForTests({ capture: (message) => events.push(message), flush: () => Promise.resolve() });
+    try {
+      const first = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" });
+      const { answerId } = (await first.json()) as { answerId: string };
+      await settle(answerId);
+      await paint(token, { available: [{ end: at(3, "21:00"), start: at(3, "18:00") }], name: "박서연" }, cookieOf(first));
+      await paint(token, { answer: answerId, available: [{ end: at(3, "21:00"), start: at(3, "18:00") }], name: "남" });
+      const mine = events.filter((entry) => entry.event === ROOM_PAINT_OPERATION || entry.properties.operation === ROOM_PAINT_OPERATION);
+      expect(mine.map((entry) => [entry.event, entry.properties.outcome ?? entry.properties.reason])).toEqual([
+        [ROOM_PAINT_OPERATION, "created"],
+        [ROOM_PAINT_OPERATION, "changed"],
+        ["command_failed", "painted_answer_not_yours"],
+      ]);
+      expect(new Set(mine.map((entry) => entry.distinctId))).toEqual(new Set([anonymousAnalyticsId("group_meeting", groupId)]));
+      const sent = JSON.stringify(mine);
+      for (const secret of ["박서연", cookieOf(first).split("=")[1]!, groupId, answerId]) expect(sent).not.toContain(secret);
+    } finally {
+      setAnalyticsSinkForTests(undefined);
+    }
+  });
+});

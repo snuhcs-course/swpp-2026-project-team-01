@@ -19,6 +19,9 @@ import type { ConfiguredChannels, MessagingChannel } from "./messaging-channel";
 // What a host can link to, null where a channel is not configured.
 export type LinkChannels = ConfiguredChannels;
 
+// Removes the account's claimed KakaoTalk identity (ClaimedKakaotalkIdentity).
+export const CLAIMED_IDENTITY_REMOVE_OPERATION = "kakaotalk.claimed_identity.remove";
+
 export const IMESSAGE_OPERATIONS = [
   "imessage.link.create",
   "imessage.link.cancel",
@@ -26,9 +29,20 @@ export const IMESSAGE_OPERATIONS = [
   "imessage.link.verify_code",
   "imessage.unlink",
   "imessage.contact_card.share",
+  CLAIMED_IDENTITY_REMOVE_OPERATION,
 ] as const;
 
 export type ImessageOperation = (typeof IMESSAGE_OPERATIONS)[number];
+
+// The account's claimed KakaoTalk identity (group-chat-scheduling design 3a,
+// task 2.6), as GET /api/host/imessage/claimed-identity answers it: when the
+// claim recorded it and, only while a start that member called and this
+// account claimed still waits, the KakaoTalk name the claim page showed.
+// Never the user ID or its hash. Connected apps removes it with
+// CLAIMED_IDENTITY_REMOVE_OPERATION through the card's command route.
+export type ClaimedKakaotalkIdentity = { readonly recordedAt: string; readonly memberName: string | null };
+
+export type ClaimedIdentityStatus = { readonly claimed: ClaimedKakaotalkIdentity | null };
 
 export type ImessageDeliveryState = "queued" | "sent" | "failed" | "uncertain";
 

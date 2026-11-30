@@ -1,0 +1,40 @@
+{
+  "branch": "claude/kakaotalk-relay-durable-b88720",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:a3d68dca-a1d2-4b2d-8119-9984cfac1431": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-fable-5-2": {
+          "input": 148,
+          "cache_read": 10134495,
+          "cache_write_5m": 0,
+          "cache_write_1h": 557136,
+          "output": 50314,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-28T19:58:23.071Z",
+      "last": "2026-11-29T10:17:31.354Z"
+    },
+    "claude:a3d68dca-a1d2-4b2d-8119-9984cfac1431/agent-adbcbc7e530a26fe6": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 10,
+          "cache_read": 325904,
+          "cache_write_5m": 87674,
+          "cache_write_1h": 0,
+          "output": 2662,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-28T20:13:22.903Z",
+      "last": "2026-11-28T20:13:40.133Z"
+    }
+  }
+}

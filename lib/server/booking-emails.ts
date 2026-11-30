@@ -562,17 +562,17 @@ export function renderBookingEmail(
 // ---------------------------------------------------------------------------
 // The calendar part
 
-function icsDate(instant: string) {
+export function icsDate(instant: string) {
   return new Date(instant).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 }
 
 // Escapes a TEXT value (RFC 5545 3.3.11).
-function icsText(value: string) {
+export function icsText(value: string) {
   return value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 }
 
 // Folds a content line at 75 octets (RFC 5545 3.1).
-function fold(line: string) {
+export function fold(line: string) {
   const bytes = Buffer.from(line, "utf8");
   if (bytes.length <= 75) return line;
 

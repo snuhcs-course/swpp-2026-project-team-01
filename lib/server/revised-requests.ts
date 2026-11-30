@@ -200,9 +200,11 @@ export async function reviseClosedRequest(
 ): Promise<RevisedOutcome> {
   const [closed] = await tx<ClosedRequest[]>`
     select id, host_account_id, state, details, requester_name, contact_email, contact_confirmed_email
-    from app.requests where id = ${closedRequestId}
+    from app.requests where id = ${closedRequestId} and group_meeting_id is null
     for update
   `;
+  // A group's participant is never revised: the terms were the host's, and a
+  // new request would be an ordinary one the host never asked for (D18).
   if (!closed || !isRevisable(closed.state) || !closed.contact_email || !closed.requester_name) return { kind: "refused" };
 
   // A retried receipt finds the channel already moved; a reply in the other

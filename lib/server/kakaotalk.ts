@@ -171,13 +171,35 @@ export type KakaoTalkDetails = {
   readonly displayName: string | null;
   // A group chat's title, from the Mac relay (kakaotalk-group-conversations design 1).
   readonly roomName?: string | null;
+  // The keyed hash of a 1:1 sender's KakaoTalk user ID, from the Mac relay
+  // (group-chat-scheduling design 2); the ID itself is never stored.
+  readonly userHash?: string | null;
+};
+
+// What a Mac relay event says about its group room (group-chat-scheduling
+// design 2 and 10): its activeMembersCount and whether it is an open chat,
+// each null when the event does not say, as an older relay build's do not.
+export type KakaoTalkRoomFacts = {
+  readonly roomId: string;
+  readonly memberCount: number | null;
+  readonly openChat: boolean | null;
 };
 
 export type KakaoTalkEvent =
-  // A 1:1 message, stored as a receipt; payloadSha256 covers what identifies it.
-  | { readonly kind: "message"; readonly message: InboundMessage; readonly payloadSha256: string }
+  // A message, stored as a receipt; payloadSha256 covers what identifies it. A
+  // 1:1 message from the Mac relay carries its sender's user ID, which the
+  // webhook hashes, and a group message the facts about its room.
+  | {
+      readonly kind: "message";
+      readonly message: InboundMessage;
+      readonly payloadSha256: string;
+      readonly senderUserId?: string;
+      readonly room?: KakaoTalkRoomFacts;
+    }
   // A group or open-chat message, which the relay should never send: nothing is stored.
   | { readonly kind: "group" }
+  // A group's member list changed, from the Mac relay: only its count is kept.
+  | { readonly kind: "room_members"; readonly room: KakaoTalkRoomFacts }
   // A link code seen in a group or open chat, as its HMAC under the inbound secret.
   | { readonly kind: "void_code"; readonly codeHash: string };
 
@@ -191,6 +213,12 @@ const EVENT_ID = /^(\d{1,40}):(\d{1,15}):(\d{1,4})$/;
 const MAC_EVENT_ID = /^(\d{1,40}):log:(\d{1,20})$/;
 const MAC_MEMBERS_EVENT_ID = /^(\d{1,40}):members:(\d{1,20})$/;
 const USER_ID = /^\d{1,20}$/;
+// The member counts a room can report; anything else is no count.
+const MAX_MEMBER_COUNT = 10_000;
+
+function memberCount(value: unknown) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_MEMBER_COUNT ? value : null;
+}
 
 function postedAt(value: unknown) {
   if (typeof value === "number" && Number.isFinite(value) && value > 0) return new Date(value);
@@ -211,11 +239,15 @@ function displayName(value: unknown) {
 // The relay event a webhook body carries, or null when it is not one:
 //   { eventId, roomId, isGroup, senderName, text, postedAt, nonText? } for a
 //   message, where eventId starts with the room ID; from the Mac relay also
-//   senderUserId (validated, not stored) and the log-form event ID;
+//   senderUserId (validated; the webhook keeps only its keyed hash, sealed
+//   with the receipt, for the host's linked identity) and the log-form event ID;
 //   { kind: "void_code", eventId, codeHash } for a code seen in a group;
 //   { relay: "mac", kind: "room_members", eventId, roomId, memberUserIds,
-//   activeMembersCount } for a group's member list, which stores nothing until
-//   the group change consumes it (host-kakaotalk-mac-relay design 4).
+//   activeMembersCount } for a group's member list, of which only the count is
+//   kept (host-kakaotalk-mac-relay design 4, group-chat-scheduling design 2);
+//   a group_message from the Mac relay may carry activeMembersCount and
+//   isOpenChat too. A missing or unusable count or flag is unknown, never a
+//   reason to refuse the event, so an older relay build keeps working.
 export function parseKakaoTalkEvent(payload: unknown): KakaoTalkEvent | null {
   if (!payload || typeof payload !== "object") return null;
   const event = payload as Record<string, unknown>;
@@ -235,7 +267,7 @@ export function parseKakaoTalkEvent(payload: unknown): KakaoTalkEvent | null {
       members.length <= 1000 &&
       members.every((member) => typeof member === "string" && USER_ID.test(member)) &&
       Number.isInteger(event.activeMembersCount);
-    return valid ? { kind: "group" } : null;
+    return valid ? { kind: "room_members", room: { memberCount: memberCount(event.activeMembersCount), openChat: null, roomId: event.roomId as string } } : null;
   }
   // A member's message in a group chat, from the Mac relay
   // (kakaotalk-group-conversations design 1): the sender is the member's user ID,
@@ -265,6 +297,12 @@ export function parseKakaoTalkEvent(payload: unknown): KakaoTalkEvent | null {
       payloadSha256: createHash("sha256")
         .update(JSON.stringify(["group", event.eventId, groupRoom, sender, name, roomName, text, sentAt?.toISOString() ?? null]), "utf8")
         .digest("hex"),
+      // Not in the payload hash: a retried event reads the room again and may count differently.
+      room: {
+        memberCount: memberCount(event.activeMembersCount),
+        openChat: typeof event.isOpenChat === "boolean" ? event.isOpenChat : null,
+        roomId: groupRoom,
+      },
     };
   }
   if (event.kind !== undefined && event.kind !== "message") return null;
@@ -299,12 +337,18 @@ export function parseKakaoTalkEvent(payload: unknown): KakaoTalkEvent | null {
     payloadSha256: createHash("sha256")
       .update(JSON.stringify([event.eventId, roomId, name, text, sentAt?.toISOString() ?? null, nonText]), "utf8")
       .digest("hex"),
+    ...(typeof event.senderUserId === "string" ? { senderUserId: event.senderUserId } : {}),
   };
 }
 
 // The text a KakaoTalk receipt seals: the message text with the sender's name.
 export function sealedKakaoTalkText(text: string | null, details: KakaoTalkDetails) {
-  return JSON.stringify({ displayName: details.displayName, text, ...(details.roomName !== undefined ? { roomName: details.roomName } : {}) });
+  return JSON.stringify({
+    displayName: details.displayName,
+    text,
+    ...(details.roomName !== undefined ? { roomName: details.roomName } : {}),
+    ...(details.userHash ? { userHash: details.userHash } : {}),
+  });
 }
 
 export function openKakaoTalkText(sealed: string): { readonly text: string | null; readonly details: KakaoTalkDetails } | null {
@@ -320,6 +364,7 @@ export function openKakaoTalkText(sealed: string): { readonly text: string | nul
     details: {
       displayName: typeof envelope.displayName === "string" ? envelope.displayName : null,
       ...("roomName" in envelope ? { roomName: typeof envelope.roomName === "string" ? envelope.roomName : null } : {}),
+      ...(typeof envelope.userHash === "string" && SIGNATURE.test(envelope.userHash) ? { userHash: envelope.userHash } : {}),
     },
     text: typeof envelope.text === "string" ? envelope.text : null,
   };

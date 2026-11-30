@@ -1,0 +1,295 @@
+import { createHash } from "node:crypto";
+import type { Browser, Locator, Page } from "@playwright/test";
+import type { Database } from "../../lib/server/database";
+import { calendarOf, consentAs, day, googleAccount, roomMeeting, seoulAt } from "./support/room-meeting";
+import { expect as baseExpect, test } from "./support/session";
+
+// A room meeting's link (group-chat-scheduling task 2.5, design 4, D4, D15),
+// in the browser against the local stack: two taps to done with Google, a
+// member who comes back and changes their answer, a painted answer on a phone
+// by touch, the same device's second answer replacing its first, a change
+// from another device refused, painted answers reaching the number without
+// closing the meeting, and pages that never show who is done. The fake Google
+// is the consent screen, which answers at once with one configured account, so
+// the tests in this file run one at a time. The room binding is inserted
+// directly (tests/integration/support/room-meetings.ts).
+
+test.use({ locale: "ko-KR", timezoneId: "Asia/Seoul" });
+test.describe.configure({ mode: "serial" });
+
+const expect = baseExpect.configure({ timeout: 30_000 });
+
+const slot = (page: Page, offset: number, clock: string) => page.locator(`[data-slot="${seoulAt(offset, clock)}"]`);
+const sha256 = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
+
+async function participants(db: Database, groupId: string) {
+  return db<{ contact_email: string | null; done: boolean; edit_token_hash: string | null; id: string; requester_name: string }[]>`
+    select r.id, r.requester_name, r.contact_email, r.edit_token_hash, p.done_at is not null as done
+    from app.requests r join app.group_participants p on p.request_id = r.id
+    where r.group_meeting_id = ${groupId} and r.state <> 'draft'
+    order by r.created_at
+  `;
+}
+
+async function stated(db: Database, requestId: string, source = "stated") {
+  const rows = await db<{ ends_at: Date; starts_at: Date }[]>`
+    select starts_at, ends_at from app.group_unavailable_times where request_id = ${requestId} and source = ${source} order by starts_at
+  `;
+  return rows.map((row) => [row.starts_at.toISOString(), row.ends_at.toISOString()]);
+}
+
+// Tap one and tap two: Google, then 이대로 보내기 on the filled-in grid.
+async function twoTaps(page: Page, token: string) {
+  await page.goto(`/g/${token}`);
+  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
+  // The send waits until the calendar has been read.
+  await expect(page.getByRole("button", { name: "이대로 보내기" })).toBeEnabled();
+  await page.getByRole("button", { name: "이대로 보내기" }).click();
+  await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+  return page.url();
+}
+
+// A long press on one slot, then a drag to another, as a finger paints.
+async function touchPaint(page: Page, from: Locator, to: Locator) {
+  await to.scrollIntoViewIfNeeded();
+  await from.scrollIntoViewIfNeeded();
+  const start = (await from.boundingBox())!;
+  const end = (await to.boundingBox())!;
+  const client = await page.context().newCDPSession(page);
+  const point = (box: { x: number; y: number; width: number; height: number }) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  await client.send("Input.dispatchTouchEvent", { touchPoints: [point(start)], type: "touchStart" });
+  await page.waitForTimeout(600);
+  for (let step = 1; step <= 8; step += 1) {
+    const x = point(start).x + ((point(end).x - point(start).x) * step) / 8;
+    const y = point(start).y + ((point(end).y - point(start).y) * step) / 8;
+    await client.send("Input.dispatchTouchEvent", { touchPoints: [{ x, y }], type: "touchMove" });
+  }
+  await client.send("Input.dispatchTouchEvent", { touchPoints: [], type: "touchEnd" });
+  await client.detach();
+}
+
+async function newPhone(browser: Browser) {
+  return browser.newContext({ hasTouch: true, isMobile: true, locale: "ko-KR", timezoneId: "Asia/Seoul", viewport: { height: 844, width: 390 } });
+}
+
+test("a member is done in two taps with Google, their busy times already on the grid", async ({ db, page }) => {
+  test.setTimeout(120_000);
+  const { groupId, token } = await roomMeeting(db, 3);
+  const member = await googleAccount("김민지", [{ end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" }]);
+  await consentAs(member);
+
+  await page.goto(`/g/${token}`);
+  await expect(page.getByText("3명 중 0명 완료")).toBeVisible();
+  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
+  await expect(page.getByText("캘린더의 바쁜 시간을 채웠어요.")).toBeVisible();
+  // The busy time is filled in, locked and named, with no title.
+  await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-label", /19:00–19:30, 캘린더 일정이 있어요$/);
+  await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-disabled", "true");
+  await expect(slot(page, 0, "19:30")).toHaveClass(/rg-locked/);
+  await expect(slot(page, 0, "20:00")).toHaveClass(/rg-free/);
+  await expect(page.getByText("카페 알바")).toHaveCount(0);
+  await page.getByRole("button", { name: "이대로 보내기" }).click();
+
+  await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+  await expect(page.getByText("3명 중 1명 완료")).toBeVisible();
+  const [done] = await participants(db, groupId);
+  expect(done).toMatchObject({ contact_email: member.email, done: true, edit_token_hash: null, requester_name: "김민지" });
+  expect(await stated(db, done!.id, "calendar")).toEqual([[seoulAt(0, "19:00"), seoulAt(0, "20:00")]]);
+});
+
+test("a member who comes back sees their own answer and the count, and changes it without their calendar being read", async ({ db, page }) => {
+  test.setTimeout(150_000);
+  const { groupId, token } = await roomMeeting(db, 3);
+  const member = await googleAccount("김민지", [{ end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" }]);
+  await consentAs(member);
+  const ownLink = await twoTaps(page, token);
+
+  // Their calendar gains an event after they sent.
+  await calendarOf(member.refreshToken, member.email, [
+    { end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" },
+    { end: seoulAt(3, "21:00"), start: seoulAt(3, "18:00"), title: "새 일정" },
+  ]);
+  await consentAs(member);
+  await page.goto(`/g/${token}`);
+  // This browser answered with Google: no painting is offered beside it.
+  await expect(page.getByText("이 기기에서는 구글로 답했어요.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "구글 없이 직접 칠하기" })).toHaveCount(0);
+  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await expect(page).toHaveURL(ownLink);
+  await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+  await expect(page.getByText("3명 중 1명 완료")).toBeVisible();
+  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-locked/);
+  // The new event was never read.
+  await expect(slot(page, 3, "18:00")).toHaveClass(/rg-free/);
+
+  // With the keyboard: one tab stop, the arrows, Space, then Shift with an arrow.
+  await page.locator('[role="gridcell"][tabindex="0"]').focus();
+  for (let step = 0; step < 4; step += 1) await page.keyboard.press("ArrowDown");
+  for (let step = 0; step < 3; step += 1) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect(slot(page, 3, "10:00")).toHaveAttribute("aria-selected", "true");
+  await expect(slot(page, 3, "10:30")).toHaveAttribute("aria-label", /10:30–11:00, 안 되는 시간으로 칠했어요$/);
+  await page.getByRole("button", { name: "바꾼 내용 보내기" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "보냈어요." })).toBeVisible();
+
+  const [mine] = await participants(db, groupId);
+  expect(await stated(db, mine!.id)).toEqual([[seoulAt(3, "10:00"), seoulAt(3, "11:00")]]);
+  expect(await stated(db, mine!.id, "calendar")).toEqual([[seoulAt(0, "19:00"), seoulAt(0, "20:00")]]);
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { height: 844, width: 390 } });
+
+  test("a member without Google paints Friday evening by touch and sends, as an answer with no email", async ({ context, db, page }) => {
+    test.setTimeout(120_000);
+    const { groupId, token } = await roomMeeting(db, 3);
+    await page.goto(`/g/${token}`);
+    await page.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
+    await page.getByLabel("이름").fill("박서연");
+    // A long press, then a drag down the evening: six slots from 18:00.
+    await touchPaint(page, slot(page, 4, "18:00"), slot(page, 4, "20:30"));
+    await expect(page.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(6);
+    await expect(slot(page, 4, "20:30")).toHaveAttribute("aria-label", /20:30–21:00, 되는 시간으로 칠했어요$/);
+    await page.getByRole("button", { name: "보내기", exact: true }).tap();
+    await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+    await expect(page.getByText("3명 중 1명 완료")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/g/${token}$`));
+
+    // The edit token is in an HttpOnly cookie scoped to the link, and only its hash is stored.
+    const cookie = (await context.cookies()).find((entry) => entry.name === "fmat_paint")!;
+    expect(cookie).toMatchObject({ httpOnly: true, path: `/g/${token}`, sameSite: "Lax" });
+    const [painted] = await participants(db, groupId);
+    expect(painted).toMatchObject({ contact_email: null, done: true, edit_token_hash: sha256(cookie.value), requester_name: "박서연" });
+    expect(await stated(db, painted!.id)).toEqual([
+      [seoulAt(0, "00:00"), seoulAt(4, "18:00")],
+      [seoulAt(4, "21:00"), new Date(`${day(5)}T00:00:00+09:00`).toISOString()],
+    ]);
+  });
+
+  test("the same device's second painted answer replaces its first", async ({ db, page }) => {
+    test.setTimeout(120_000);
+    const { groupId, token } = await roomMeeting(db, 3);
+    await page.goto(`/g/${token}`);
+    await page.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
+    await page.getByLabel("이름").fill("박서연");
+    await slot(page, 4, "18:00").scrollIntoViewIfNeeded();
+    await slot(page, 4, "18:00").tap();
+    await page.getByRole("button", { name: "보내기", exact: true }).tap();
+    await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+
+    // Opening the link again on this device brings the answer back.
+    await page.goto(`/g/${token}`);
+    await expect(page.getByLabel("이름")).toHaveValue("박서연");
+    await expect(slot(page, 4, "18:00")).toHaveAttribute("aria-selected", "true");
+    await slot(page, 2, "19:00").scrollIntoViewIfNeeded();
+    await slot(page, 2, "19:00").tap();
+    await page.getByRole("button", { name: "바꾼 내용 보내기" }).tap();
+    await expect(page.getByRole("status").filter({ hasText: "보냈어요." })).toBeVisible();
+
+    const rows = await participants(db, groupId);
+    expect(rows).toHaveLength(1);
+    expect(await stated(db, rows[0]!.id)).toEqual([
+      [seoulAt(0, "00:00"), seoulAt(2, "19:00")],
+      [seoulAt(2, "19:30"), seoulAt(4, "18:00")],
+      [seoulAt(4, "18:30"), new Date(`${day(5)}T00:00:00+09:00`).toISOString()],
+    ]);
+    await expect(page.getByText("3명 중 1명 완료")).toBeVisible();
+  });
+});
+
+test("a painted answer cannot be changed from another device", async ({ browser, db, page }) => {
+  test.setTimeout(120_000);
+  const { groupId, token } = await roomMeeting(db, 3);
+  await page.goto(`/g/${token}`);
+  await page.getByRole("button", { name: "구글 없이 직접 칠하기" }).click();
+  await page.getByLabel("이름").fill("박서연");
+  await slot(page, 4, "18:00").click();
+  await page.getByRole("button", { name: "보내기", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+  const [painted] = await participants(db, groupId);
+  const before = await stated(db, painted!.id);
+
+  const other = await newPhone(browser);
+  const phone = await other.newPage();
+  await phone.goto(`/g/${token}`);
+  await expect(phone.getByRole("button", { name: "구글로 계속하기" })).toBeVisible();
+  await expect(phone.getByText("박서연")).toHaveCount(0);
+  // The other device sends a change naming that answer, as a stale or copied page would.
+  const refused = await phone.evaluate(
+    async ({ answer, start, end, link }) => {
+      const response = await fetch(`/g/${link}/answer`, {
+        body: JSON.stringify({ answer, available: [{ end, start }], name: "바꿔치기" }),
+        headers: { "content-type": "application/json" },
+        method: "POST",
+      });
+      return { body: await response.json(), status: response.status };
+    },
+    { answer: painted!.id, end: seoulAt(0, "12:00"), link: token, start: seoulAt(0, "10:00") },
+  );
+  expect(refused).toMatchObject({ body: { code: "not_your_answer" }, status: 403 });
+  expect(await stated(db, painted!.id)).toEqual(before);
+  expect((await participants(db, groupId)).map((row) => row.requester_name)).toEqual(["박서연"]);
+  await other.close();
+});
+
+test("painted answers reaching the number leave the meeting open", async ({ browser, db, page }) => {
+  test.setTimeout(150_000);
+  const { groupId, token } = await roomMeeting(db, 2);
+  for (const name of ["박서연", "최우진"]) {
+    const context = await newPhone(browser);
+    const phone = await context.newPage();
+    await phone.goto(`/g/${token}`);
+    await phone.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
+    await phone.getByLabel("이름").fill(name);
+    await slot(phone, 4, "18:00").scrollIntoViewIfNeeded();
+    await slot(phone, 4, "18:00").tap();
+    await phone.getByRole("button", { name: "보내기", exact: true }).tap();
+    await expect(phone.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+    await context.close();
+  }
+  const [group] = await db<{ state: string }[]>`select state from app.group_meetings where id = ${groupId}`;
+  expect(group!.state).toBe("collecting");
+  // The next person still finds the link open, with the count.
+  await page.goto(`/g/${token}`);
+  await expect(page.getByText("2명 중 2명 완료")).toBeVisible();
+  await expect(page.getByRole("button", { name: "구글로 계속하기" })).toBeEnabled();
+  await expect(page.getByRole("heading", { name: "마감된 모임이에요" })).toHaveCount(0);
+});
+
+test("no page shows who is done, only how many", async ({ browser, db, page }) => {
+  test.setTimeout(150_000);
+  const { token } = await roomMeeting(db, 3);
+  const member = await googleAccount("김민지", []);
+  await consentAs(member);
+  await twoTaps(page, token);
+
+  const painter = await newPhone(browser);
+  const paintPage = await painter.newPage();
+  await paintPage.goto(`/g/${token}`);
+  await paintPage.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
+  await paintPage.getByLabel("이름").fill("박서연");
+  await slot(paintPage, 4, "18:00").scrollIntoViewIfNeeded();
+  await slot(paintPage, 4, "18:00").tap();
+  await paintPage.getByRole("button", { name: "보내기", exact: true }).tap();
+  await expect(paintPage.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+  expect(await paintPage.content()).not.toContain("김민지");
+
+  const visitor = await newPhone(browser);
+  const visit = await visitor.newPage();
+  await visit.goto(`/g/${token}`);
+  await expect(visit.getByText("3명 중 2명 완료")).toBeVisible();
+  for (const secret of ["김민지", "박서연", member.email]) expect(await visit.content()).not.toContain(secret);
+  await visit.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
+  await expect(visit.getByRole("grid")).toBeVisible();
+  const html = await visit.content();
+  for (const secret of ["김민지", "박서연", member.email]) expect(html).not.toContain(secret);
+  // The Google member's own page names nobody else either.
+  await page.reload();
+  await expect(page.getByText("3명 중 2명 완료")).toBeVisible();
+  expect(await page.content()).not.toContain("박서연");
+  await painter.close();
+  await visitor.close();
+});

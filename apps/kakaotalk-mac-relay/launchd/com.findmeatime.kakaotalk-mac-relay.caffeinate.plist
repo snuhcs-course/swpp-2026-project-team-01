@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  Keeps the display awake while the relay runs: the session reports itself
+  locked once the display sleeps, and the relay claims nothing while locked
+  (README, "Screen"). Copy it to ~/Library/LaunchAgents/ and load it in the GUI
+  session:  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.findmeatime.kakaotalk-mac-relay.caffeinate.plist
+  It changes no system setting; unloading it restores the display's own sleep timer.
+-->
+<dict>
+  <key>Label</key>
+  <string>com.findmeatime.kakaotalk-mac-relay.caffeinate</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/caffeinate</string>
+    <string>-d</string>
+  </array>
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+</dict>
+</plist>

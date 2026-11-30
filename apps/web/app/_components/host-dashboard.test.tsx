@@ -1,0 +1,36 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HostDashboard } from "./host-dashboard";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock("./host-settings-dialog", () => ({ HostSettingsDialog: () => null }));
+vi.mock("./workspace-menu", () => ({ WorkspaceMenu: () => null }));
+
+// The first render happens twice, on the server (UTC in deployment) and in the
+// visitor's browser, and React refuses to hydrate when the two differ (#526).
+// The instant is Monday 02:05 in Seoul and Sunday 17:05 in UTC, so a render
+// that reads the process's own zone or date draws another week and label.
+const zoneBefore = process.env.TZ;
+
+function firstRender(processZone: string) {
+  process.env.TZ = processZone;
+  return renderToStaticMarkup(<HostDashboard timeZone="Asia/Seoul" today="2026-11-30" />);
+}
+
+describe("HostDashboard", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    if (zoneBefore === undefined) delete process.env.TZ;
+    else process.env.TZ = zoneBefore;
+  });
+
+  it("draws the same first week in the host's saved time zone whatever zone the process runs in", () => {
+    vi.useFakeTimers({ now: new Date("2026-11-29T17:05:00.000Z") });
+    const server = firstRender("UTC");
+    expect(server).toContain("November 30 – December 6, 2026");
+    expect(server).toContain("<small>Asia/Seoul</small>");
+    expect(server).toContain("Monday, November 30");
+    expect(firstRender("Asia/Seoul")).toBe(server);
+    expect(firstRender("America/Los_Angeles")).toBe(server);
+  });
+});

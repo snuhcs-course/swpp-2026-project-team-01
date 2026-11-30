@@ -3,6 +3,7 @@ import type { RequestState } from "@lib/contracts/request";
 import { findRequestByBookingId } from "@lib/server/booking-links";
 import { database } from "@lib/server/database";
 import { openGuestSession } from "@lib/server/guest-conversations";
+import { roomOfRequest } from "@lib/server/group-room-answers";
 import { signedInGuestAccount } from "@lib/server/guest-account-session";
 import { readRequesterView, requesterRouteDependenciesFromEnvironment } from "@lib/server/requester-routes";
 import type { Metadata } from "next";
@@ -13,6 +14,7 @@ import { Receipt } from "@/app/_components/booking-receipt";
 import { BookedWorkspace } from "@/app/_components/guest/booked-workspace";
 import { CLOSED_TEXT } from "@/app/_components/guest/composer-state";
 import { GuestWorkspace } from "@/app/_components/guest/guest-workspace";
+import { RoomAnswer } from "@/app/_components/guest/room-meeting";
 import { ClosedImessageUpdates } from "@/app/_components/requester/cards";
 import { ResendLinkForm } from "@/app/_components/requester/resend-link-form";
 
@@ -74,8 +76,13 @@ async function Booking({ params }: { readonly params: Params }) {
     );
   }
   if (!view.open) {
-    return <Closed bookingId={bookingId.toLowerCase()} booking={view.booking} hostName={view.host.displayName} state={view.request.state} timezone={view.timezone} />;
+    return <Closed bookingId={bookingId.toLowerCase()} booking={view.booking} groupFull={view.groupFull === true} hostName={view.host.displayName} state={view.request.state} timezone={view.timezone} />;
   }
+
+  // A room meeting's member answers on its grid, with no conversation
+  // (group-chat-scheduling design 4).
+  const room = await roomOfRequest(db, link.requestId);
+  if (room) return <RoomAnswer bookingId={bookingId.toLowerCase()} done={room.done} progress={room.progress} terms={room.terms} />;
 
   // Opens the request session if a request from before D13 has none yet (and
   // delivers its intake summary); the page still renders when the agent is
@@ -106,12 +113,15 @@ function Unavailable() {
 function Closed({
   bookingId,
   booking,
+  groupFull,
   hostName,
   state,
   timezone,
 }: {
   readonly bookingId: string;
   readonly booking: BookingStatusView | null;
+  // A group meeting's participant whose group closed before they were done.
+  readonly groupFull: boolean;
   readonly hostName: string;
   readonly state: RequestState;
   readonly timezone: string;
@@ -124,7 +134,11 @@ function Closed({
         <p className="font-medium text-muted-foreground text-sm">Meeting request with {hostName}</p>
         <h1 className="font-display text-[clamp(36px,5vw,52px)] leading-[1.05]">{receipt ? "Your meeting is booked" : "This request is closed"}</h1>
         <p role="status">
-          {receipt ? "It is in the calendar. Google Calendar sends the invitation." : (CLOSED_TEXT[state] ?? "This request is no longer active.")}
+          {receipt
+            ? "It is in the calendar. Google Calendar sends the invitation."
+            : groupFull
+              ? "This group meeting filled up, or the host closed it, before your answers were in."
+              : (CLOSED_TEXT[state] ?? "This request is no longer active.")}
         </p>
       </div>
       {receipt ? (

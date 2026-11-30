@@ -8,18 +8,24 @@ import { createEmailDeliveryHandler, EMAIL_DELIVERY_JOB } from "./email-delivery
 import { createEmailReceiptHandler } from "./email-receipts";
 import { createEmailReplyHandler, EMAIL_REPLY_JOB } from "./email-replies";
 import { createEvaluationHandler, EVALUATION_JOB } from "./evaluation";
+import { createGroupCloseHandler, createGroupLapseHandler } from "./group-close";
+import { GROUP_CLOSE_JOB } from "./group-meetings";
 import { createImessageSendHandler, IMESSAGE_SEND_JOB } from "./imessage-outbox";
 import { createImessageNoticeHandler } from "./imessage-notice-job";
 import { IMESSAGE_NOTICE_JOB, TELEGRAM_BUTTONS_JOB } from "./imessage-notices";
 import { createImessageReceiptHandler } from "./imessage-receipts";
 import type { JobHandler } from "./jobs";
+import { createRoomChoiceHandler, ROOM_CHOICE_JOB } from "./kakaotalk-room-commands";
+import { createRoomLapseHandler, createRoomReadyHandler, ROOM_LAPSE_JOB } from "./kakaotalk-room-meetings";
+import { createRoomProgressHandler, ROOM_PROGRESS_JOB } from "./kakaotalk-room-progress";
+import { ROOM_READY_JOB } from "./kakaotalk-room-ready";
 import { createLinkResendHandler, LINK_RESEND_JOB } from "./link-resend";
 import { createNoteWritebackHandler, NOTE_WRITEBACK_JOB } from "./note-decisions";
 import { createWeeklyNoteCheckHandler, createWeeklyNoteListHandler, createWeeklyNoteReviewHandler } from "./note-weekly-check";
 import { WEEKLY_NOTE_CHECK_JOB, WEEKLY_NOTE_LIST_JOB, WEEKLY_NOTE_REVIEW_JOB } from "./note-weekly-store";
 import { ONBOARDING_SLOT_IMAGE_JOB } from "./onboarding-note-step";
 import { IMESSAGE_RECEIPT_JOB } from "./photon-receiver";
-import { createRequestExpiryHandler, REQUEST_EXPIRY_JOB } from "./request-lifecycle";
+import { createRequestExpiryHandler, GROUP_LAPSE_JOB, REQUEST_EXPIRY_JOB } from "./request-lifecycle";
 import { createOnboardingSlotImageHandler } from "./setup-channel-tools";
 import { createTelegramButtonsHandler, createTelegramTypingHandler, TELEGRAM_TYPING_JOB } from "./telegram-jobs";
 
@@ -35,6 +41,8 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
   [EMAIL_RECEIPT_JOB]: createEmailReceiptHandler(),
   [EMAIL_REPLY_JOB]: createEmailReplyHandler(),
   [EVALUATION_JOB]: createEvaluationHandler(),
+  [GROUP_CLOSE_JOB]: createGroupCloseHandler(),
+  [GROUP_LAPSE_JOB]: createGroupLapseHandler(),
   [HOST_DELETION_JOB]: createHostDeletionHandler(),
   [IMESSAGE_NOTICE_JOB]: createImessageNoticeHandler(),
   [IMESSAGE_RECEIPT_JOB]: createImessageReceiptHandler(),
@@ -43,6 +51,10 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
   [NOTE_WRITEBACK_JOB]: createNoteWritebackHandler(),
   [ONBOARDING_SLOT_IMAGE_JOB]: createOnboardingSlotImageHandler(),
   [REQUEST_EXPIRY_JOB]: createRequestExpiryHandler(),
+  [ROOM_LAPSE_JOB]: createRoomLapseHandler(),
+  [ROOM_READY_JOB]: createRoomReadyHandler(),
+  [ROOM_CHOICE_JOB]: createRoomChoiceHandler(),
+  [ROOM_PROGRESS_JOB]: createRoomProgressHandler(),
   [TELEGRAM_BUTTONS_JOB]: createTelegramButtonsHandler(),
   [TELEGRAM_TYPING_JOB]: createTelegramTypingHandler(),
   [WEEKLY_NOTE_CHECK_JOB]: createWeeklyNoteCheckHandler(),
@@ -63,13 +75,16 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
 // with a 10-second timeout, so five do. An onboarding slot image reads the
 // conflict calendars for next week, each read with its own timeout, so two do.
 // A weekly note list re-sent on WhatsApp may read the listed calendars, so two
-// do; the weekly check and its review only read the database.
+// do; the weekly check and its review only read the database. A group close
+// reads the host's calendars and runs the engine once per participant and
+// place tier with their Routes estimates, so one runs at a time.
 export const JOB_BATCH_LIMITS: Readonly<Record<string, number>> = {
   [WEEKLY_NOTE_LIST_JOB]: 2,
   [BOOKING_JOB]: 3,
   [CALENDAR_ANALYSIS_JOB]: 1,
   [EMAIL_RECEIPT_JOB]: 4,
   [EVALUATION_JOB]: 4,
+  [GROUP_CLOSE_JOB]: 1,
   [IMESSAGE_RECEIPT_JOB]: 4,
   [IMESSAGE_SEND_JOB]: 2,
   [NOTE_WRITEBACK_JOB]: 5,

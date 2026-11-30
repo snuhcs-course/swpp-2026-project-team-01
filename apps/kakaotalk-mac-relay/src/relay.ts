@@ -1,7 +1,7 @@
 import { type DeliveryDeps, leaveRoom, type Messenger, type Outcome, sendToRoom, type Ui } from "./delivery.ts";
 import { eventsFor } from "./events.ts";
 import { type DbMessage, type KakaoReader, logIdAfter, type Room } from "./kakao-db.ts";
-import { memberRooms, sendableGroupRooms, sendableRooms, sortedIds } from "./rooms.ts";
+import { checkableGroupRooms, memberRooms, sendableGroupRooms, sendableRooms, sortedIds } from "./rooms.ts";
 import { signedHeaders } from "./signer.ts";
 
 // The Mac relay's three loops (host-kakaotalk-mac-relay designs 3 to 8), on
@@ -12,8 +12,9 @@ import { signedHeaders } from "./signer.ts";
 //              refused for good (400, 409, 413, 422). Marks are saved after
 //              each move, so a restart resends at most the unanswered tail.
 //   claim      long-poll /kakaotalk/outbox/claim with the sendable 1:1 rooms
-//              and the group rooms, carry out the claim and report it; never
-//              while the screen is locked.
+//              and the group rooms (and, while the helper can do the room
+//              check, the groups only it can reach), carry out the claim and
+//              report it; never while the screen is locked.
 //   heartbeat  every 60 s.
 // No message text is kept: the state holds only room marks and the start time.
 
@@ -83,13 +84,24 @@ export function fetchPost(origin: string, fetcher: typeof fetch = fetch, now: ()
   };
 }
 
-type Claim = { readonly id: string; readonly leaseToken: string; readonly mode?: string; readonly roomId?: string; readonly text?: string };
+type Claim = {
+  readonly id: string;
+  readonly leaseToken: string;
+  readonly mode?: string;
+  readonly roomId?: string;
+  readonly text?: string;
+  // The log ID of the room's message a group post or leave answers, for the
+  // room check (group-chat-scheduling design 10); a service without it sends none.
+  readonly answersLogId?: unknown;
+};
 
 function isClaim(body: unknown): body is Claim {
   if (!body || typeof body !== "object") return false;
   const claim = body as Record<string, unknown>;
   return typeof claim.id === "string" && typeof claim.leaseToken === "string";
 }
+
+const answered = (claim: Claim) => (typeof claim.answersLogId === "string" && /^\d{1,20}$/.test(claim.answersLogId) ? claim.answersLogId : null);
 
 export class MacRelay {
   readonly #deps: RelayDeps;
@@ -179,10 +191,11 @@ export class MacRelay {
     return taken;
   }
 
-  async #rooms() {
+  async #rooms(withChecked = false) {
     const rooms = await this.#deps.db.rooms();
     this.#lastReadAt = this.#deps.now();
-    return { group: sortedIds(sendableGroupRooms(rooms)), member: sortedIds(memberRooms(rooms)), replyable: sortedIds(sendableRooms(rooms)) };
+    const checked = withChecked ? sortedIds(checkableGroupRooms(rooms, await this.#deps.db.users())) : [];
+    return { checked, group: sortedIds(sendableGroupRooms(rooms)), member: sortedIds(memberRooms(rooms)), replyable: sortedIds(sendableRooms(rooms)) };
   }
 
   #delivery(): DeliveryDeps {
@@ -201,8 +214,18 @@ export class MacRelay {
   async claimOnce(): Promise<{ readonly status: "locked" | "idle" | "standby" | "error" } | { readonly status: "done"; readonly id: string; readonly outcome: Outcome }> {
     const probe = await this.#deps.ui.probe();
     if (probe.locked) return { status: "locked" };
-    const rooms = await this.#rooms();
-    const body = JSON.stringify({ groupRooms: rooms.group, locked: false, memberRooms: rooms.member, postedRooms: [], relay: "mac", replyableRooms: rooms.replyable });
+    const rooms = await this.#rooms(probe.roomCheck);
+    // checkedRooms only while the helper can do the room check: until then a
+    // room line for such a room waits in the outbox, as it did before.
+    const body = JSON.stringify({
+      ...(probe.roomCheck ? { checkedRooms: rooms.checked } : {}),
+      groupRooms: rooms.group,
+      locked: false,
+      memberRooms: rooms.member,
+      postedRooms: [],
+      relay: "mac",
+      replyableRooms: rooms.replyable,
+    });
     const answer = await this.#deps.post("/kakaotalk/outbox/claim", body, this.#deps.config.outboxSecret);
     if (answer.status === 204 || (answer.status === 200 && (answer.body === null || (typeof answer.body === "object" && Object.keys(answer.body).length === 0)))) {
       return { status: "idle" };
@@ -214,9 +237,9 @@ export class MacRelay {
     let outcome: Outcome;
     try {
       if (claim.mode === "reply" && typeof claim.roomId === "string" && typeof claim.text === "string" && claim.text !== "") {
-        outcome = await sendToRoom(this.#delivery(), claim.roomId, claim.text);
+        outcome = await sendToRoom(this.#delivery(), claim.roomId, claim.text, answered(claim));
       } else if (claim.mode === "leave" && typeof claim.roomId === "string") {
-        outcome = await leaveRoom(this.#delivery(), claim.roomId);
+        outcome = await leaveRoom(this.#delivery(), claim.roomId, answered(claim));
       } else {
         // A nudge, an unknown mode or a missing field: the Mac relay sends nothing (design 6).
         outcome = { detail: `unsupported claim ${String(claim.mode)}`, outcome: "failed" };

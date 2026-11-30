@@ -5,13 +5,23 @@
 -- the kakaotalk space namespace; the room ID itself is sealed
 -- (room_ciphertext, context kakaotalk_group:{id}) for replies. left_at is set
 -- when the account leaves, after which nothing more is recorded or answered.
+-- member_count is the room's latest activeMembersCount from the Mac relay
+-- (group-chat-scheduling design 2), counting the account, from a member's
+-- message or a membership change, and member_count_at when it arrived; null
+-- while no count is known, as from a relay build that sends none. open_chat
+-- says whether the room is an open chat (오픈채팅, linkId not 0), which no
+-- room meeting applies to; null while unknown.
 CREATE TABLE "app"."kakaotalk_groups" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "room_hash" text NOT NULL UNIQUE CHECK ("room_hash" ~ '^[0-9a-f]{64}$'),
   "room_ciphertext" text NOT NULL,
   "sealed_key_id" text NOT NULL,
   "created_at" timestamptz NOT NULL DEFAULT now(),
-  "left_at" timestamptz
+  "left_at" timestamptz,
+  "member_count" integer CHECK ("member_count" BETWEEN 1 AND 10000),
+  "member_count_at" timestamptz,
+  "open_chat" boolean,
+  CONSTRAINT "kakaotalk_groups_member_count" CHECK (("member_count" IS NULL) = ("member_count_at" IS NULL))
 );
 
 ALTER TABLE "app"."kakaotalk_groups" ENABLE ROW LEVEL SECURITY;

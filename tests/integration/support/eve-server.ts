@@ -53,6 +53,9 @@ export function eveEnvironment(options: {
 
   return {
     ...process.env,
+    // As every deployment sets it: the account memory provider reads the
+    // setup dependencies, which need the canonical origin, on every linked turn.
+    APP_ORIGIN: process.env.APP_ORIGIN ?? "http://localhost:3000",
     DATABASE_URL: process.env.TEST_DATABASE_URL ?? LOCAL_DATABASE_URL,
     EVE_INTERNAL_SIGNING_KEY: options.signingKey,
     EVE_TELEMETRY_DISABLED: "1",

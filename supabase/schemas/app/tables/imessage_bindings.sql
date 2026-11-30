@@ -2,8 +2,8 @@
 -- kept as a keyed hash for lookup and sealed with the conversation ID (context
 -- imessage_binding:{id}) for replies; the conversation is null for a fallback
 -- binding until the host writes from it. A host has at most one active binding
--- and a sender belongs to at most one host. selected_request_id is the request
--- whose private discussion receives free text; null means setup. Unlinking ends
+-- and a sender belongs to at most one host. All free text uses the account
+-- assistant discussion; request refs are data, not routing state. Unlinking ends
 -- the binding at once. channel is the platform the sender writes from
 -- (host-whatsapp-channel design 4 and 5): a host has one active binding across
 -- iMessage and WhatsApp, and WhatsApp senders are hashed in their own namespace,
@@ -22,7 +22,6 @@ CREATE TABLE "app"."imessage_bindings" (
   "sender_name_ciphertext" text,
   "space_ciphertext" text,
   "sealed_key_id" text,
-  "selected_request_id" uuid REFERENCES "app"."requests" ("id") ON DELETE SET NULL,
   "state" text NOT NULL DEFAULT 'active' CHECK ("state" IN ('active', 'unlinked')),
   "hours_question_sent_at" timestamptz,
   "linked_at" timestamptz NOT NULL DEFAULT now(),
@@ -33,7 +32,10 @@ CREATE TABLE "app"."imessage_bindings" (
     "ended_at" IS NULL OR ("sender_ciphertext" IS NULL AND "space_ciphertext" IS NULL)
   ),
   CONSTRAINT "imessage_bindings_sender_name" CHECK ("sender_name_ciphertext" IS NULL OR "sender_ciphertext" IS NOT NULL),
-  CONSTRAINT "imessage_bindings_sealed" CHECK ("state" <> 'active' OR ("sender_ciphertext" IS NOT NULL AND "sealed_key_id" IS NOT NULL))
+  CONSTRAINT "imessage_bindings_sealed" CHECK ("state" <> 'active' OR ("sender_ciphertext" IS NOT NULL AND "sealed_key_id" IS NOT NULL)),
+  -- What a linked KakaoTalk identity's foreign key names, so the identity's
+  -- account is its binding's host (kakaotalk_identities).
+  CONSTRAINT "imessage_bindings_id_host_key" UNIQUE ("id", "host_account_id")
 );
 
 CREATE UNIQUE INDEX "imessage_bindings_active_host_key" ON "app"."imessage_bindings" ("host_account_id") WHERE "state" = 'active';
