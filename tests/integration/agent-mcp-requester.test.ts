@@ -5,7 +5,7 @@ import { createMcpHandler, type McpDependencies } from "../../lib/server/agent-m
 import { assignHandle } from "../../lib/server/handles";
 import { agentDependencies, beginAuthorization, callTool, CLIENT_REDIRECT, decide, exchange, grantIdOf, mcpRequest, ORIGIN, registerTestClient, type Tokens, tokenRequest } from "./support/agents";
 import { fakeGoogleConfig } from "./support/calendar-host";
-import { testDatabase } from "./support/database";
+import { clearCreationWindow, testDatabase } from "./support/database";
 import { type FakeGoogle, startFakeGoogle } from "./support/fake-google";
 import { makeHostReady, newHostAccount, uniqueHandle } from "./support/ready-host";
 import { calendarKey, evaluationDeps, revisionOf, runEvaluation, seedSchedulingRequest, seoul } from "./support/scheduling";
@@ -23,6 +23,7 @@ const db = testDatabase();
 let google: FakeGoogle;
 
 beforeAll(async () => {
+  await clearCreationWindow(db);
   google = await startFakeGoogle();
   await db`delete from app.agent_protocol_attempts`;
 });

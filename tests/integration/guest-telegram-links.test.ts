@@ -15,7 +15,7 @@ import {
   unlinkRequesterImessageCommand,
 } from "../../lib/server/requester-imessage-links";
 import { telegramConfig } from "../../lib/server/telegram";
-import { testDatabase } from "./support/database";
+import { clearCreationWindow, testDatabase } from "./support/database";
 import { type FakePhoton, startFakePhoton } from "./support/fake-photon";
 import { type FakeTelegram, startFakeTelegram } from "./support/fake-telegram";
 import { imessageHarness, TEST_TELEGRAM_BOT } from "./support/imessage";
@@ -55,6 +55,7 @@ const commands: Readonly<Record<string, CommandDefinition<unknown, unknown>>> = 
 );
 
 beforeAll(async () => {
+  await clearCreationWindow(db);
   photon = await startFakePhoton();
   telegram = await startFakeTelegram();
 });
