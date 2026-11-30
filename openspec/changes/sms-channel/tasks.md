@@ -11,7 +11,7 @@
   - webhooks registered through `POST /3rdparty/v1/webhooks` to a temporary HTTPS receiver.
 - [ ] 1.3 On that phone, record these in provider setup (verify: each has a dated line, and the D10 mapping names the observed failure reasons):
   - a send to a Korean number and to a US number, with the `sms:sent`, `sms:delivered` and `sms:failed` events;
-  - an inbound text and its `sms:received` payload, with the sender format;
+  - an inbound text and its `sms:received` payload, with the sender format, from a number other than the gateway's own;
   - a long Korean text and how its parts arrive;
   - what SMS Gate does with a repeated message `id`;
   - how long the cloud keeps a message while the phone is off;
@@ -25,14 +25,14 @@
 
 ## 3. Transport and webhook
 
-- [ ] 3.1 Write `lib/server/sms-gate.ts`: the send with the outbox row ID as message ID and delivery reports, end-to-end encryption, the D10 mapping, `X-Signature`/`X-Timestamp` verification, the event parser and E.164 normalization (verify: unit tests for each outcome category, a bad and a stale signature, a national-format sender, a foreign `recipient`, a media-only message and an unknown event).
-- [ ] 3.2 Add `agent/channels/sms.ts` (`POST /sms/webhook`) storing `sms:received` receipts through `storeReceipt` before `200`, applying delivery events to outbox rows and heartbeats to gateway health. Verify with integration tests:
+- [ ] 3.1 Write `lib/server/sms-gate.ts`: the send with the outbox row ID as message ID and delivery reports, end-to-end encryption, the D10 mapping, `X-Signature`/`X-Timestamp` verification, the event parser and E.164 normalization (verify: unit tests for each outcome category, a bad and a stale signature, a national-format sender, a foreign `recipient`, an `mms:downloaded` long text with the `제목없음` subject, a media-only message and an unknown event).
+- [ ] 3.2 Add `agent/channels/sms.ts` (`POST /sms/webhook`) storing `sms:received` and `mms:downloaded` receipts through `storeReceipt` before `200`, applying delivery events to outbox rows and heartbeats to gateway health. Verify with integration tests:
   - a signed event posted twice gives one receipt;
   - the same ID with another body gets `409`;
   - an unconfigured key gets `404`;
   - `sms:failed` annotates the row without a resend.
-- [ ] 3.3 Add an SMS Gate stand-in to `tests/integration/support/` and `tests/e2e/support/`: the send endpoint with error answers, plus a signed event sender for received, sent, delivered, failed and ping events (verify: the tests in 3.2 and groups 4–5 run against it).
-- [ ] 3.0 Add `npm run sms:webhooks`, which registers the six events through `POST /3rdparty/v1/webhooks` and lists the registrations (verify: running it against the stand-in registers six and a second run changes nothing).
+- [ ] 3.3 Add an SMS Gate stand-in to `tests/integration/support/` and `tests/e2e/support/`: the send endpoint with error answers, plus a signed event sender for `sms:received`, `mms:downloaded`, sent, delivered, failed and ping events (verify: the tests in 3.2 and groups 4–5 run against it).
+- [ ] 3.0 Add `npm run sms:webhooks`, which registers the seven events through `POST /3rdparty/v1/webhooks`, lists the registrations and reminds the operator to restart the phone's service (verify: running it against the stand-in registers seven and a second run changes nothing).
 - [ ] 3.4 Route SMS rows through the SMS transport in the outbox, parking rows that are unavailable for the phone cap or a stale gateway without spending send attempts. Add the per-recipient 24-hour cap with its single notice, the per-phone hourly cap, and the stale-gateway gate, and send no buttons, pictures or extras on SMS. Verify with integration tests:
   - the notice at the recipient cap, and a message suppressed after it;
   - sending resuming as the window slides, with no second notice;

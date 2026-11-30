@@ -233,6 +233,33 @@ Destinations are signed with Standard Webhooks.
 
 **Still open, retest once a campaign is approved and assigned:** inbound arrival and its event, STOP/HELP/START forwarding, delivery to `+82`, the problem code for an opted-out recipient, and per-message price.
 
+## SMS Gate
+
+The [`sms-channel` change](../../openspec/changes/sms-channel/proposal.md) carries SMS through [SMS Gate](https://docs.sms-gate.app/) (capcom6/android-sms-gateway) in cloud mode on one Android phone. The user accepted the carrier-terms risk for this course project ([proposal](../../openspec/changes/sms-channel/proposal.md)).
+
+### Gateway phone, 2026-11-30
+
+- **Device and SIM.** A Samsung phone (SMS Gate reports it as `samsung/r0qksx`) with a dedicated LG U+ SIM. The number is `SMS_NUMBER`; it is kept out of this document.
+- **App.** Installed from the [GitHub releases](https://github.com/capcom6/android-sms-gateway/releases/latest) APK; it is not on Google Play. Samsung's **Auto Blocker** refuses the install until it is turned off; turn it back on afterwards.
+- **Settings.** Cloud server on, **Start on boot** on, battery use unrestricted. The webhook signing key and the end-to-end passphrase are set. **Content Provider Monitoring** (the inbox watcher) is on. The heartbeat arrived every 5 minutes.
+- **Credentials.** The cloud username, password and device ID appear on the app's home screen. `GET /3rdparty/v1/devices` with them lists the one device; its `id` is `SMSGATE_DEVICE_ID`.
+- **Not yet recorded:** the plan's daily send limit and international SMS coverage, SMS Gate's local history setting, and the message app's old-thread deletion (task 1.2).
+
+### Spike, 2026-11-30
+
+Task 1.3 of `sms-channel`, run with the cloud credentials against `https://api.sms-gate.app/3rdparty/v1`. Events went to a temporary local receiver behind a Cloudflare quick tunnel, which checked every signature. All test texts went from the gateway to its own number, so a sender on another number is still to be checked.
+
+- **Webhook registration.** `POST /3rdparty/v1/webhooks` with `{ url, event }` answers `201`, one event per call, and `GET` lists them without a device ID. The phone picks up a registration made while its service runs only after **STOP SERVICE** and start: `mms:*` events registered later stayed silent until the restart.
+- **Signature.** Every event carried `X-Signature` and `X-Timestamp`; the hex HMAC-SHA256 of the raw body followed by the timestamp matched each one.
+- **Send.** `POST /3rdparty/v1/message` with `{ id, textMessage: { text }, phoneNumbers, withDeliveryReport: true }` answers `202` with state `Pending` and keeps our `id`. The message reached `Sent` within two seconds. A 202-character Korean text went out as 4 SMS parts, a 90-character one as 2 (`sms:sent.partsCount`).
+- **No delivery reports.** None of the five sends produced `sms:delivered`, though each asked for one. On this carrier `Sent` is the last state to expect.
+- **Short inbound text.** Arrives as `sms:received` with `payload.message`. `sender` is national (`010…`), and `recipient` is E.164.
+- **Long inbound text.** A phone sends a text over 70 Korean characters as LMS, which travels as MMS. It arrives as `mms:received` (size, subject and transaction ID, no text) followed within a second by `mms:downloaded`, whose `body` holds the whole text. Samsung's default subject is `제목없음`, and `attachments` was empty. Neither SMS event fires for it. `payload.messageId` differs between the two MMS events, so receipts key on the event `id`.
+- **Heartbeat.** `system:ping` carries health checks (failed messages in the last hour, connection status and transport); `app:started` lists the SIM cards with carrier name and number.
+- **Logs.** `GET /3rdparty/v1/logs` answers `501` in cloud mode.
+
+**Still open:** a text from another number, a send to a US number, `sms:failed` reasons, a repeated message `id`, and how long the cloud keeps a message while the phone is off.
+
 ## WhatsApp Business
 
 WhatsApp Business is the host WhatsApp channel's transport. It was proposed on 2026-11-02 in the [`host-whatsapp-channel` change](../../openspec/changes/archive/2026-11-24-host-whatsapp-channel/proposal.md#decisions) and implemented on 2026-11-03 against the loopback stand-in (`PHOTON_API_URL` answers WhatsApp at `/whatsapp/messages`); no real WhatsApp message has been sent or received. It runs through Photon Spectrum's `whatsapp_business` platform on the same Photon project as iMessage (`findmeatime`), where the user enabled it on 2026-11-02. Photon delivers WhatsApp events to the same webhook, `https://findmeatime.com/photon/webhook`, with the same signature. The receiver checks the signature once and routes by platform (D2). Before this change the iMessage receiver acknowledged and ignored them (issue #62, PR #63); it still does, and WhatsApp events now reach the WhatsApp parser after it. Outbound messages use `@spectrum-ts/whatsapp-business` 12.14.0 in cloud mode with the existing `PHOTON_PROJECT_ID` and `PHOTON_PROJECT_SECRET`, so Photon holds the Meta credentials (D1). The sender is the WhatsApp contact ID, the international number as digits without `+` (D3).
