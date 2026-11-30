@@ -1,0 +1,133 @@
+import { SMS_GATEWAY_STALE_MINUTES, smsGatewayHealthy } from "../contracts/messaging-channel";
+import type { Database, Queryable, Transaction } from "./database";
+import { type SmsGateConfig, smsConfigured, smsGateConfig } from "./sms-gate";
+
+// The SMS channel's records beside SMS Gate (sms-channel design 4, 9 and 11):
+// the gateway phone's health, the number the screens may offer, the limits,
+// and the consent record a binding's end closes.
+
+type Environment = Readonly<Record<string, string | undefined>>;
+
+function positiveInteger(value: string | undefined, fallback: number) {
+  const parsed = Number(value?.trim());
+  return value?.trim() && Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+// SMS_GATEWAY_STALE_MINUTES (D16), SMS_DAILY_LIMIT per recipient in any 24
+// hours, the limit notice included, and SMS_PHONE_HOURLY_LIMIT for the phone (D12).
+export function smsLimits(env: Environment = process.env) {
+  return {
+    dailyPerRecipient: positiveInteger(env.SMS_DAILY_LIMIT, 40),
+    hourlyPerPhone: positiveInteger(env.SMS_PHONE_HOURLY_LIMIT, 100),
+    staleMinutes: positiveInteger(env.SMS_GATEWAY_STALE_MINUTES, SMS_GATEWAY_STALE_MINUTES),
+  };
+}
+
+export type SmsGatewayHealth = { readonly lastSeenAt: Date | null; readonly healthy: boolean };
+
+export async function readSmsGatewayHealth(q: Queryable, env: Environment = process.env, now: Date = new Date()): Promise<SmsGatewayHealth> {
+  const [row] = await q<{ last_seen_at: Date }[]>`select last_seen_at from app.sms_gateway_health where gateway = 'gateway'`;
+  const lastSeenAt = row?.last_seen_at ?? null;
+  return { healthy: smsGatewayHealthy(lastSeenAt, now, smsLimits(env).staleMinutes), lastSeenAt };
+}
+
+// The SMS number the screens may offer (ConfiguredChannels.sms): set only
+// while the channel is configured and the gateway is healthy, so a stale phone
+// is offered nowhere (D16). Existing bindings are unaffected.
+export async function offeredSmsNumber(q: Queryable, config: SmsGateConfig = smsGateConfig(), env: Environment = process.env) {
+  if (!smsConfigured(config)) return null;
+  return (await readSmsGatewayHealth(q, env)).healthy ? config.number : null;
+}
+
+// The phone's heartbeat (system:ping or app:started). Parked sends become due
+// at once, so a gateway that comes back drains its queue under the caps.
+export async function recordSmsHeartbeat(db: Database, deviceId: string) {
+  await db.begin(async (tx) => {
+    await tx`
+      insert into app.sms_gateway_health (gateway, last_seen_at, device_id) values ('gateway', now(), ${deviceId})
+      on conflict (gateway) do update set last_seen_at = now(), device_id = excluded.device_id
+    `;
+    await releaseParkedSms(tx);
+  });
+}
+
+// A send parked for a stale gateway or the phone cap spends no attempt (design
+// 9); its job waits with a run time this marks, and a heartbeat makes it due.
+export const SMS_PARKED = "sms_parked";
+
+export async function releaseParkedSms(tx: Transaction | Database) {
+  await tx`
+    update app.jobs j set run_after = now(), updated_at = now()
+    from app.imessage_outbox o
+    where o.channel = 'sms' and o.state = 'queued' and o.failure_category = ${SMS_PARKED}
+      and j.kind = 'imessage_send' and j.state = 'pending' and j.payload ->> 'outboxId' = o.id::text and j.run_after > now()
+  `;
+}
+
+export type SmsConsentEnd = "unlinked" | "opted_out" | "replaced" | "failed" | "ended";
+
+// Closes the open consent records of a sender's SMS bindings with the reason
+// the caller knows (opted_out, failed), before the binding itself ends; the
+// triggers on the binding tables close any still open with unlinked, replaced
+// or ended (design 4).
+export async function closeSmsConsents(tx: Transaction, senderHash: string, reason: SmsConsentEnd) {
+  await tx`
+    update app.sms_consents set ended_at = now(), ended_reason = ${reason}
+    where sender_hash = ${senderHash} and ended_at is null
+  `;
+}
+
+// Ends every active SMS binding of a sender, host and guest alike, and
+// suppresses what is still queued for them (an opt-out, D9, or a failure that
+// says the number cannot receive SMS, design 8). Returns how many ended.
+export async function endSmsBindings(tx: Transaction, senderHash: string, reason: "opted_out" | "failed") {
+  await closeSmsConsents(tx, senderHash, reason);
+  const hosts = await tx<{ id: string }[]>`
+    update app.imessage_bindings set state = 'unlinked', ended_at = now(), sender_ciphertext = null, space_ciphertext = null
+    where channel = 'sms' and sender_hash = ${senderHash} and state = 'active'
+    returning id
+  `;
+  const guests = await tx<{ id: string }[]>`
+    update app.requester_imessage_bindings set state = 'unlinked', ended_at = now(), sender_ciphertext = null, space_ciphertext = null
+    where channel = 'sms' and sender_hash = ${senderHash} and state = 'active'
+    returning id
+  `;
+  const hostIds = hosts.map((row) => row.id);
+  const guestIds = guests.map((row) => row.id);
+  if (hostIds.length || guestIds.length) {
+    await tx`
+      update app.imessage_outbox
+      set state = 'suppressed', failure_category = 'unlinked', recipient_ciphertext = null, text_ciphertext = null, completed_at = now(), updated_at = now()
+      where state in ('waiting', 'queued')
+        and (binding_id = any(${hostIds}::uuid[]) or requester_binding_id = any(${guestIds}::uuid[]))
+    `;
+  }
+  return hostIds.length + guestIds.length;
+}
+
+// A delivery report on one of our sends (design 8): it annotates an accepted
+// or uncertain SMS row and never resends; a report for a row still dispatching
+// is dropped. A failure whose reason says the number cannot receive SMS ends
+// that sender's SMS bindings.
+export async function applySmsDeliveryReport(
+  db: Database,
+  report: { readonly kind: "sent" | "delivered" | "failed"; readonly outboxId: string; readonly at: Date | null; readonly reason?: string },
+  endsBinding: (reason: string) => boolean,
+) {
+  if (report.kind === "sent") return;
+  await db.begin(async (tx) => {
+    if (report.kind === "delivered") {
+      await tx`
+        update app.imessage_outbox set delivered_at = coalesce(delivered_at, ${report.at ?? new Date()}), updated_at = now()
+        where id = ${report.outboxId} and channel = 'sms' and state in ('accepted', 'uncertain')
+      `;
+      return;
+    }
+    const [row] = await tx<{ recipient_hash: string }[]>`
+      update app.imessage_outbox set delivery_failure = coalesce(delivery_failure, ${report.reason ?? "unknown"}), updated_at = now()
+      where id = ${report.outboxId} and channel = 'sms' and state in ('accepted', 'uncertain')
+      returning recipient_hash
+    `;
+    if (row && report.reason && endsBinding(report.reason)) await endSmsBindings(tx, row.recipient_hash, "failed");
+  });
+}

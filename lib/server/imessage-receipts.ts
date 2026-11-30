@@ -1043,7 +1043,8 @@ export async function processReceipt(
   // A message that only says thanks is marked read and gets a tapback, and
   // starts no turn (D21, design 18; on WhatsApp a ❤️ reaction, D16).
   // KakaoTalk can send no reaction, so a thanks there starts no turn and gets nothing.
-  if (receipt.channel === "kakaotalk" && isOnlyThanks(receipt.text)) return "ignored";
+  // Nor can SMS, which has no read marks, typing or tapbacks either (sms-channel D13).
+  if ((receipt.channel === "kakaotalk" || receipt.channel === "sms") && isOnlyThanks(receipt.text)) return "ignored";
   if (!button && receipt.channel !== "telegram" && isOnlyThanks(receipt.text)) {
     await recordSignal(tx, deps, receipt, binding, recipient, { messageId: receipt.messageId, reaction: THANKS_TAPBACK, typing: false });
     return "replied";
@@ -1070,7 +1071,7 @@ export async function processReceipt(
       await startTypingRepeats(tx, receipt.id, turn.id);
     }
   }
-  if (receipt.channel === "telegram" || receipt.channel === "kakaotalk") return outcome;
+  if (receipt.channel === "telegram" || receipt.channel === "kakaotalk" || receipt.channel === "sms") return outcome;
 
   // Every other message is marked read, and shows typing when it started a
   // turn, whose reply comes later; a command's reply is immediate, and rows of
