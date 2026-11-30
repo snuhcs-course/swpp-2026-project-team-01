@@ -141,10 +141,12 @@ function BookingLanding({
 
   return (
     <InkStage locale="en">
-      <div className="inner" data-screen="booking-landing">
-        <header className="top site-header">
+      <header className="top site-header booking-site-header">
+        <div className="booking-header-content">
           <Brand />
-        </header>
+        </div>
+      </header>
+      <div className="inner" data-screen="booking-landing">
         <main className="handoff booking-landing">
           <h1>
             {visitor?.ownLink ? "Your booking page" : <>Book a meeting with <em>{host.displayName}</em></>}

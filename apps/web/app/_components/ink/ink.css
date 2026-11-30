@@ -99,6 +99,15 @@
 .ink .handoff .lede { font-size: 19px; }
 .ink .handoff .lede.small { font-size: 15px; line-height: 1.5; max-width: 42ch; color: var(--muted-ink); }
 .ink .inner[data-screen="booking-landing"] { gap: clamp(24px, 3cqi, 36px); }
+.ink .booking-header-content {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+  padding-inline: clamp(20px, 5cqi, 56px);
+}
 .ink .handoff.booking-landing { padding-top: clamp(12px, 3cqi, 36px); gap: 18px; }
 .ink .booking-landing .agent-start { padding-top: 0; gap: 10px; }
 .ink .booking-landing .alt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding-top: 0; }
