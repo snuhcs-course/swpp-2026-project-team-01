@@ -16,13 +16,14 @@ import {
 } from "../../lib/server/group-room-answers";
 import { anonymousAnalyticsId, setAnalyticsSinkForTests } from "../../lib/server/product-analytics";
 import { createGoogleCallbackHandler, createGoogleStartHandler } from "../../lib/server/requester-google";
+import { createRequestExpiryHandler } from "../../lib/server/request-lifecycle";
 import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
 import { sourceHash } from "../../lib/server/signup-limits";
 import type { FakeConsent, FakeEvent, FakeGoogle } from "./support/fake-google";
 import { ALL_SCOPES, at, day, groupMeetingHarness, type Joined, PEOPLE, type Person } from "./support/group-meetings";
 import { call, ORIGIN } from "./support/guests";
 import { textOf } from "./support/imessage";
-import { jobFor, runJob, testTokenKey } from "./support/requests";
+import { jobFor, runJob, testNotices, testTokenKey } from "./support/requests";
 import { bindRoom } from "./support/room-meetings";
 
 // A room meeting's link (group-chat-scheduling task 2.5; design 4, D4, D15):
@@ -660,15 +661,23 @@ describe("a room meeting with no host (design 12)", () => {
       select host_account_id from app.requester_oauth_transactions where request_id = ${joined.requestId} order by created_at desc limit 1
     `;
     expect(consent!.host_account_id).toBeNull();
-    // The page names no host.
     const { body } = await roomView(joined.bookingId);
     expect(body.done).toBe(true);
+    // A requester command that needs a host refuses a participation with none (lockOpenRequest).
+    expect((await command(joined.bookingId, "request.withdraw", {})).status).not.toBe(200);
+    expect(await db`select state from app.requests where id = ${joined.requestId}`).toEqual([{ state: "gathering" }]);
 
     expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" })).status).toBe(200);
     expect((await readGroup(db, groupId))!.state).toBe("collecting");
-    await googleMember(token, PEOPLE[4]!);
+    const second = await googleMember(token, PEOPLE[4]!);
     expect((await readGroup(db, groupId))!.state).toBe("closed");
     expect(await doneCount(db, groupId)).toBe(3);
+
+    // Nobody confirms: a done member's request expires as after any close, and they get no email of it.
+    await db`update app.requests set expires_at = now() - interval '1 minute' where id = ${second.requestId}`;
+    await db.begin((tx) => createRequestExpiryHandler(() => testNotices)(tx, { attempts: 1, fence: 1, id: randomUUID(), kind: "request_expiry", maxAttempts: 1, payload: {} }));
+    expect(await db`select state from app.requests where id = ${second.requestId}`).toEqual([{ state: "expired" }]);
+    expect(await db`select 1 from app.email_deliveries where request_id = ${second.requestId}`).toHaveLength(0);
   });
 
   it("counts painted answers of a meeting with no host per organizer, the bound a host would key", async () => {
