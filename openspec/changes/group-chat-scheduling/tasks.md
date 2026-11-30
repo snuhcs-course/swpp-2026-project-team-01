@@ -46,4 +46,4 @@ The owner tried the live flow in a real room and decided that a call starts a me
 - [x] 6.4 The meeting with no host: admission, the two-tap and painted flows with no host standing, no creation email, the page's words, the bounds re-keyed per organizer, the close from the answers alone within the grid's hours, the confirmation with no event, and no host notice anywhere. Integration and unit tests.
 - [x] 6.5 The group conversation's instructions and tool descriptions, the status tool for a meeting with no host, and the `evals/group-chat/` cases (written, not run).
 - [x] 6.6 The owning documents: PRD FR-45, the group meeting flow, the page list, the user stories, provider setup, the implementation plan, the decision log and the privacy notice.
-- [ ] 6.7 Checks: lint, typecheck, unit tests, build, pgTAP, and the `group*` and `kakaotalk*` integration suites.
+- [x] 6.7 Checks: lint, typecheck, unit tests, build, pgTAP, and the `group*` and `kakaotalk*` integration suites.
