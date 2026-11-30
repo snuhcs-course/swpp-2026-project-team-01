@@ -13,6 +13,7 @@ import {
 } from "./conversations";
 import { database, type Database, type Transaction } from "./database";
 import { findLinkCode, hashLinkCode } from "./email-links";
+import { linkCodeShape } from "./link-code";
 import { readDefaultRoleCalendars } from "./calendar-roles";
 import { acceptGuestMessage, DraftMessageLimitError } from "./guest-conversations";
 import { HostIneligibleError } from "./host-eligibility";
@@ -973,7 +974,9 @@ export async function processReceipt(
       kind: "unlinked_sender",
       recipient,
       recipientHash: receipt.senderHash,
-      text: channelReplies(senderLanguage(receipt)).unlinked[receipt.channel],
+      // A message that tried to link but whose code did not read is told so,
+      // rather than that the sender is not linked (#587).
+      text: channelReplies(senderLanguage(receipt))[triedToLink(receipt.text) ? "codeMistyped" : "unlinked"][receipt.channel],
       tokenKey: deps.tokenKey,
     });
     return "unlinked_reply";
@@ -1236,4 +1239,12 @@ export function createImessageReceiptHandler(load: () => ImessageReceiptDependen
   };
 
   return handler;
+}
+
+// Whether a text tried to link: it carries the linking sentence or an FMAT that
+// did not read as a code (#587).
+function triedToLink(text: string | null) {
+  if (!text) return false;
+  const shape = linkCodeShape(text);
+  return shape === "unparsed" || shape === "prefix_only";
 }

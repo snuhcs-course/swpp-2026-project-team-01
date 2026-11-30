@@ -48,6 +48,10 @@ Remaining risk: a code that leaks before its owner sends it (a shoulder-surfed s
 
 A start's attempt has no host, so an arriving code records the sender as `received` and Thyme replies with the sign-in link (D19): "Got it. To finish linking, sign in with Google and connect your calendar: …". `claimStartedLink` (the same browser's sign-in) and `claimContinuedLink` (the sign-in from that link) give the attempt to the host and call `bindReceivedAttempt` with the live calendar list the callback read, which binds the recorded sender as an arriving code would; a sender another host linked meanwhile voids the attempt. A start whose code had not arrived yet becomes the host's pending attempt and binds on arrival. When a claim linked the conversation, the sign-in callback does not also send "You're back from Google", since the welcome says what comes next.
 
+### 6. Reading a code as it was sent (#587)
+
+A host on a Mac sent the prepared message and the card stayed on Waiting: the receipt was `unlinked_reply`, so no code was found in the text the server received. `findLinkCode` (`lib/server/link-code.ts`) now reads the text after NFKC normalization, with format and zero-width characters, a soft hyphen and the object placeholder removed and look-alike dashes read as `-`, and it accepts a space or no dash after `FMAT` and the Crockford misreadings O for 0 and I or L for 1. A body outside the code alphabet still finds nothing. An unlinked sender whose text carries the linking sentence or an `FMAT` that does not read as a code gets a fixed reply that says the code did not come through and to send the prepared message again, in place of the not-linked reply, under the same one-reply-a-day limit. `channel_message_received` records the text's `link_code` shape (`code`, `unparsed`, `prefix_only` or `none`), never the text, so the next such message can be diagnosed.
+
 ## Risks / Trade-offs
 
 - [A leaked code links the wrong sender] → Short-lived single-use codes, the sender on the linked screen and **Not my number — unlink** (design 3).

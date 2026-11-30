@@ -10,7 +10,6 @@ import { type ReceivedMessage, senderHash, startsThread } from "./agentmail";
 import { type CommandDefinition, CommandError } from "./commands";
 import type { Database, Queryable, Transaction } from "./database";
 import { recordReply } from "./email-replies";
-import { LINK_CODE } from "./redaction";
 import { lockOpenRequest } from "./request-guard";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
 
@@ -49,10 +48,7 @@ export function linkCodeContext(linkId: string) {
   return `email_link:${linkId}`;
 }
 
-// The first link code in a text, upper-cased, or null.
-export function findLinkCode(text: string) {
-  return new RegExp(LINK_CODE.source, "i").exec(text)?.[0]?.toUpperCase() ?? null;
-}
+export { findLinkCode } from "./link-code";
 
 function contactConfirmed(request: { contact_email: string | null; contact_confirmed_email: string | null }) {
   return Boolean(
