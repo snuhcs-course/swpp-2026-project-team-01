@@ -8,12 +8,13 @@
 -- deleted 30 days after they end. A meeting with no host (design 12) keeps an
 -- organizer, has no event even when booked, has participant requests with no
 -- host, options with no place, and is deleted with its requests 30 days after
--- its range ends. Everything runs in a rolled-back transaction.
+-- its range ends; a participation has a host exactly when its meeting has one.
+-- Everything runs in a rolled-back transaction.
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(62);
+select plan(65);
 
 select is_empty(
   $$
@@ -425,6 +426,23 @@ select throws_ok(
   $$ insert into app.requests (host_account_id, requester_name, contact_email, expires_at)
      values (null, '지우', 'jiwoo@example.test', now() + interval '1 day') $$,
   '23514', null, 'any other request has a host'
+);
+
+select throws_ok(
+  $$ insert into app.requests (host_account_id, requester_name, expires_at, group_meeting_id, edit_token_hash)
+     values ('00000000-0000-4000-8000-0000000000c1', '지우', '9999-12-31T00:00:00Z', '00000000-0000-4000-8000-0000000000a4', repeat('d', 64)) $$,
+  '23514', 'A group participant has a host exactly when its group meeting has one.', 'a participation of a meeting with no host has no host'
+);
+
+select throws_ok(
+  $$ insert into app.requests (host_account_id, requester_name, expires_at, group_meeting_id, edit_token_hash)
+     values (null, '지우', '9999-12-31T00:00:00Z', '00000000-0000-4000-8000-0000000000a1', repeat('e', 64)) $$,
+  '23514', 'A group participant has a host exactly when its group meeting has one.', 'a participation of a hosted meeting has a host'
+);
+
+select throws_ok(
+  $$ update app.requests set group_meeting_id = '00000000-0000-4000-8000-0000000000a1' where id = '00000000-0000-4000-8000-0000000000d1' $$,
+  '23514', 'A group participant has a host exactly when its group meeting has one.', 'a participation cannot move to a meeting whose host differs in kind'
 );
 
 select throws_ok(
