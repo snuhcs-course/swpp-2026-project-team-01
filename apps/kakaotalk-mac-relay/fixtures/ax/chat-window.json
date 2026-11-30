@@ -1,0 +1,2768 @@
+{
+ "actions": [
+  "AXRaise"
+ ],
+ "AXFocused": false,
+ "AXIdentifier": "_NS:463",
+ "AXMain": true,
+ "AXRole": "AXWindow",
+ "AXSubrole": "AXStandardWindow",
+ "AXTitle": "테스트 그룹",
+ "frame": [
+  1090,
+  244,
+  380,
+  640
+ ],
+ "children": [
+  {
+   "actions": [
+    "AXScrollLeftByPage",
+    "AXScrollRightByPage",
+    "AXScrollUpByPage",
+    "AXScrollDownByPage"
+   ],
+   "AXFocused": false,
+   "AXIdentifier": "_NS:32",
+   "AXRole": "AXScrollArea",
+   "frame": [
+    1090,
+    332,
+    380,
+    432
+   ],
+   "children": [
+    {
+     "AXEnabled": true,
+     "AXFocused": false,
+     "AXIdentifier": "_NS:36",
+     "AXRole": "AXTable",
+     "frame": [
+      1089,
+      -1084,
+      382,
+      1849
+     ],
+     "rows": 27,
+     "visibleRows": 8,
+     "children": [
+      {
+       "AXRole": "AXRow",
+       "AXSelected": true,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -1083,
+        380,
+        36
+       ],
+       "index": 0,
+       "children": [
+        {
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": true,
+         "frame": [
+          1090,
+          -1083,
+          380,
+          36
+         ],
+         "children": [
+          {
+           "AXDescription": "Thursday, November 26, 2026",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1172,
+            -1074,
+            216,
+            28
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -1047,
+        380,
+        36
+       ],
+       "index": 1,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -1047,
+          380,
+          36
+         ],
+         "children": [
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXIdentifier": "_NS:30",
+           "AXRole": "AXTextArea",
+           "AXValue": "김민지 invited TimeRabbit and 박서준.",
+           "frame": [
+            1163,
+            -1032,
+            235,
+            15
+           ],
+           "children": [
+            {
+             "actions": [
+              "AXPress"
+             ],
+             "AXRole": "AXLink",
+             "AXSubrole": "AXTextLink",
+             "AXTitle": "김민지",
+             "frame": [
+              1168,
+              -1032,
+              111,
+              15
+             ]
+            },
+            {
+             "actions": [
+              "AXPress"
+             ],
+             "AXRole": "AXLink",
+             "AXSubrole": "AXTextLink",
+             "AXTitle": "TimeRabbit",
+             "frame": [
+              1324,
+              -1032,
+              64,
+              15
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -1011,
+        380,
+        65
+       ],
+       "index": 2,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -1011,
+          380,
+          65
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            -1001,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "김민지",
+           "frame": [
+            1145,
+            -1002,
+            123,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 1",
+           "frame": [
+            1150,
+            -967,
+            33,
+            14
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "3:12 AM",
+           "frame": [
+            1192,
+            -961,
+            43,
+            16
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -946,
+        380,
+        41
+       ],
+       "index": 3,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -946,
+          380,
+          41
+         ],
+         "children": [
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 2",
+           "frame": [
+            1305,
+            -928,
+            147,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "3:38 AM",
+           "frame": [
+            1250,
+            -920,
+            46,
+            16
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -905,
+        380,
+        65
+       ],
+       "index": 4,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -905,
+          380,
+          65
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            -895,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "김민지",
+           "frame": [
+            1145,
+            -896,
+            123,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 3",
+           "frame": [
+            1150,
+            -861,
+            55,
+            14
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "4:19 PM, Unread 1",
+           "frame": [
+            1214,
+            -869,
+            44,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -840,
+        380,
+        65
+       ],
+       "index": 5,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -840,
+          380,
+          65
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            -830,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "김민지",
+           "frame": [
+            1145,
+            -831,
+            123,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 4",
+           "frame": [
+            1150,
+            -798,
+            117,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "6:47 PM, Unread 1",
+           "frame": [
+            1276,
+            -804,
+            45,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -775,
+        380,
+        41
+       ],
+       "index": 6,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -775,
+          380,
+          41
+         ],
+         "children": [
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 5",
+           "frame": [
+            1187,
+            -757,
+            265,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "6:47 PM, Unread 1",
+           "frame": [
+            1133,
+            -763,
+            45,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -734,
+        380,
+        65
+       ],
+       "index": 7,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -734,
+          380,
+          65
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            -724,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "김민지",
+           "frame": [
+            1145,
+            -725,
+            123,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 6",
+           "frame": [
+            1150,
+            -690,
+            33,
+            14
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "Unread 1",
+           "frame": [
+            1192,
+            -684,
+            8,
+            16
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -669,
+        380,
+        36
+       ],
+       "index": 8,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -669,
+          380,
+          36
+         ],
+         "children": [
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 7",
+           "frame": [
+            1150,
+            -656,
+            188,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "6:47 PM, Unread 1",
+           "frame": [
+            1347,
+            -662,
+            45,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -633,
+        380,
+        187
+       ],
+       "index": 9,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -633,
+          380,
+          187
+         ],
+         "children": [
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 8 findmeatime.com 에서 볼 수 있어요.",
+           "frame": [
+            1172,
+            -615,
+            280,
+            64
+           ],
+           "children": [
+            {
+             "actions": [
+              "AXPress"
+             ],
+             "AXRole": "AXLink",
+             "AXSubrole": "AXTextLink",
+             "AXTitle": "findmeatime.com",
+             "frame": [
+              1293,
+              -583,
+              104,
+              16
+             ]
+            }
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "6:48 PM, Unread 1",
+           "frame": [
+            1178,
+            -475,
+            45,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -446,
+        380,
+        65
+       ],
+       "index": 10,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -446,
+          380,
+          65
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            -436,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "김민지",
+           "frame": [
+            1145,
+            -437,
+            123,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 9",
+           "frame": [
+            1150,
+            -404,
+            99,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "6:48 PM, Unread 1",
+           "frame": [
+            1258,
+            -410,
+            45,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -381,
+        380,
+        65
+       ],
+       "index": 11,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -381,
+          380,
+          65
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            -371,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "박서준",
+           "frame": [
+            1145,
+            -372,
+            40,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 10",
+           "frame": [
+            1150,
+            -339,
+            63,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "7:44 PM, Unread 1",
+           "frame": [
+            1222,
+            -345,
+            45,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -316,
+        380,
+        36
+       ],
+       "index": 12,
+       "children": [
+        {
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -316,
+          380,
+          36
+         ],
+         "children": [
+          {
+           "AXDescription": "Sunday, November 29, 2026",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1177,
+            -307,
+            206,
+            28
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -280,
+        380,
+        65
+       ],
+       "index": 13,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -280,
+          380,
+          65
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            -270,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "김민지",
+           "frame": [
+            1145,
+            -271,
+            123,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 11",
+           "frame": [
+            1150,
+            -238,
+            117,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "9:12 PM, Unread 1",
+           "frame": [
+            1276,
+            -244,
+            43,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -215,
+        380,
+        57
+       ],
+       "index": 14,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -215,
+          380,
+          57
+         ],
+         "children": [
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 12",
+           "frame": [
+            1180,
+            -197,
+            272,
+            32
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "9:12 PM, Unread 1",
+           "frame": [
+            1128,
+            -187,
+            43,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -158,
+        380,
+        65
+       ],
+       "index": 15,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -158,
+          380,
+          65
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            -148,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "박서준",
+           "frame": [
+            1145,
+            -149,
+            40,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 13",
+           "frame": [
+            1150,
+            -116,
+            191,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "9:29 PM, Unread 1",
+           "frame": [
+            1350,
+            -122,
+            45,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        -93,
+        380,
+        302
+       ],
+       "index": 16,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          -93,
+          380,
+          302
+         ],
+         "children": [
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 14 findmeatime.com 에서 볼 수 있어요.",
+           "frame": [
+            1170,
+            -75,
+            282,
+            64
+           ],
+           "children": [
+            {
+             "actions": [
+              "AXPress"
+             ],
+             "AXRole": "AXLink",
+             "AXSubrole": "AXTextLink",
+             "AXTitle": "findmeatime.com",
+             "frame": [
+              1249,
+              -43,
+              104,
+              16
+             ]
+            }
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "9:30 PM, Unread 1",
+           "frame": [
+            1178,
+            180,
+            45,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        209,
+        380,
+        36
+       ],
+       "index": 17,
+       "children": [
+        {
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          209,
+          380,
+          36
+         ],
+         "children": [
+          {
+           "AXDescription": "Monday, November 30, 2026",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1176,
+            218,
+            208,
+            28
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        245,
+        380,
+        65
+       ],
+       "index": 18,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          245,
+          380,
+          65
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            255,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "김민지",
+           "frame": [
+            1145,
+            254,
+            123,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 15",
+           "frame": [
+            1150,
+            287,
+            196,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "11:04 AM, Unread 2",
+           "frame": [
+            1355,
+            281,
+            49,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        310,
+        380,
+        73
+       ],
+       "index": 19,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          310,
+          380,
+          73
+         ],
+         "children": [
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 16",
+           "frame": [
+            1173,
+            328,
+            279,
+            48
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "11:04 AM, Unread 2",
+           "frame": [
+            1115,
+            354,
+            49,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        383,
+        380,
+        65
+       ],
+       "index": 20,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          383,
+          380,
+          65
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            393,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "김민지",
+           "frame": [
+            1145,
+            392,
+            123,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 17",
+           "frame": [
+            1150,
+            425,
+            192,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "11:05 AM, Unread 2",
+           "frame": [
+            1351,
+            419,
+            49,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        448,
+        380,
+        41
+       ],
+       "index": 21,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          448,
+          380,
+          41
+         ],
+         "children": [
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 18",
+           "frame": [
+            1170,
+            466,
+            282,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "11:05 AM, Unread 2",
+           "frame": [
+            1112,
+            460,
+            49,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        489,
+        380,
+        65
+       ],
+       "index": 22,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          489,
+          380,
+          65
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            499,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "김민지",
+           "frame": [
+            1145,
+            498,
+            123,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 19",
+           "frame": [
+            1150,
+            531,
+            125,
+            16
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "11:05 AM, Unread 2",
+           "frame": [
+            1284,
+            525,
+            49,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        554,
+        380,
+        57
+       ],
+       "index": 23,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          554,
+          380,
+          57
+         ],
+         "children": [
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 20",
+           "frame": [
+            1180,
+            572,
+            272,
+            32
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "11:06 AM, Unread 2",
+           "frame": [
+            1122,
+            582,
+            49,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        611,
+        380,
+        81
+       ],
+       "index": 24,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          611,
+          380,
+          81
+         ],
+         "children": [
+          {
+           "AXDescription": "Profile",
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXButton",
+           "frame": [
+            1100,
+            621,
+            36,
+            36
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "박서준",
+           "frame": [
+            1145,
+            620,
+            40,
+            18
+           ]
+          },
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 21",
+           "frame": [
+            1150,
+            653,
+            230,
+            32
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "11:09 AM, Unread 2",
+           "frame": [
+            1389,
+            663,
+            49,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        692,
+        380,
+        57
+       ],
+       "index": 25,
+       "children": [
+        {
+         "actions": [
+          "AXShowMenu"
+         ],
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          692,
+          380,
+          57
+         ],
+         "children": [
+          {
+           "actions": [
+            "AXShowMenu"
+           ],
+           "AXFocused": false,
+           "AXRole": "AXTextArea",
+           "AXValue": "메시지 22",
+           "frame": [
+            1177,
+            710,
+            275,
+            32
+           ]
+          },
+          {
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXRole": "AXStaticText",
+           "AXValue": "11:09 AM, Unread 3",
+           "frame": [
+            1119,
+            720,
+            49,
+            30
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "AXRole": "AXRow",
+       "AXSelected": false,
+       "AXSubrole": "AXTableRow",
+       "frame": [
+        1090,
+        749,
+        380,
+        15
+       ],
+       "index": 26,
+       "children": [
+        {
+         "AXEnabled": true,
+         "AXFocused": true,
+         "AXRole": "AXCell",
+         "AXSelected": false,
+         "frame": [
+          1090,
+          749,
+          380,
+          15
+         ]
+        }
+       ]
+      },
+      {
+       "AXIdentifier": "AutomaticTableColumnIdentifier.0",
+       "AXRole": "AXColumn",
+       "AXSelected": false,
+       "frame": [
+        1090,
+        -1083,
+        380,
+        1847
+       ],
+       "index": 0,
+       "rows": 27,
+       "visibleRows": 8
+      }
+     ]
+    },
+    {
+     "AXEnabled": true,
+     "AXFocused": false,
+     "AXIdentifier": "_NS:80",
+     "AXRole": "AXScrollBar",
+     "AXValue": 1,
+     "frame": [
+      1452,
+      331,
+      19,
+      434
+     ],
+     "children": [
+      {
+       "AXRole": "AXValueIndicator",
+       "AXValue": 1,
+       "frame": [
+        1461,
+        662,
+        6,
+        99
+       ]
+      },
+      {
+       "actions": [
+        "AXPress"
+       ],
+       "AXRole": "AXButton",
+       "AXSubrole": "AXIncrementArrow",
+       "frame": [
+        1453,
+        332,
+        0,
+        0
+       ]
+      },
+      {
+       "actions": [
+        "AXPress"
+       ],
+       "AXRole": "AXButton",
+       "AXSubrole": "AXDecrementArrow",
+       "frame": [
+        1453,
+        332,
+        0,
+        0
+       ]
+      },
+      {
+       "actions": [
+        "AXPress"
+       ],
+       "AXRole": "AXButton",
+       "AXSubrole": "AXIncrementPage",
+       "frame": [
+        1461,
+        761,
+        6,
+        0
+       ]
+      },
+      {
+       "actions": [
+        "AXPress"
+       ],
+       "AXRole": "AXButton",
+       "AXSubrole": "AXDecrementPage",
+       "frame": [
+        1461,
+        335,
+        6,
+        326
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "AXDescription": "Profile",
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXIdentifier": "_NS:171",
+   "AXRole": "AXButton",
+   "frame": [
+    1104,
+    282,
+    40,
+    40
+   ]
+  },
+  {
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXHelp": "테스트 그룹",
+   "AXIdentifier": "_NS:151",
+   "AXRole": "AXStaticText",
+   "AXValue": "테스트 그룹",
+   "frame": [
+    1155,
+    283,
+    80,
+    21
+   ]
+  },
+  {
+   "AXDescription": "Search",
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXHelp": "Search ⌘F",
+   "AXIdentifier": "_NS:10",
+   "AXRole": "AXButton",
+   "frame": [
+    1343,
+    287,
+    32,
+    32
+   ]
+  },
+  {
+   "AXDescription": "Voice Call",
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXIdentifier": "_NS:31",
+   "AXRole": "AXButton",
+   "frame": [
+    1373,
+    287,
+    32,
+    32
+   ]
+  },
+  {
+   "AXDescription": "Video Call",
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXIdentifier": "_NS:44",
+   "AXRole": "AXButton",
+   "frame": [
+    1403,
+    287,
+    32,
+    32
+   ]
+  },
+  {
+   "AXDescription": "Menu",
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXIdentifier": "_NS:83",
+   "AXRole": "AXButton",
+   "frame": [
+    1433,
+    287,
+    32,
+    32
+   ],
+   "children": [
+    {
+     "actions": [
+      "AXCancel"
+     ],
+     "AXEnabled": true,
+     "AXFocused": false,
+     "AXIdentifier": "_NS:258",
+     "AXMain": false,
+     "AXRole": "AXMenu",
+     "AXSelected": false,
+     "frame": [
+      0,
+      1080,
+      0,
+      0
+     ],
+     "index": 0,
+     "children": [
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:260",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Invite friends",
+       "frame": [
+        772,
+        379,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:265",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Create Chatroom Again",
+       "frame": [
+        772,
+        403,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": false,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:267",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "frame": [
+        772,
+        427,
+        248,
+        11
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:268",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Chatroom Archives",
+       "frame": [
+        772,
+        438,
+        248,
+        24
+       ],
+       "index": 0,
+       "children": [
+        {
+         "actions": [
+          "AXCancel"
+         ],
+         "AXEnabled": true,
+         "AXFocused": false,
+         "AXIdentifier": "_NS:295",
+         "AXMain": false,
+         "AXRole": "AXMenu",
+         "AXSelected": false,
+         "frame": [
+          0,
+          1080,
+          0,
+          0
+         ],
+         "index": 0,
+         "children": [
+          {
+           "actions": [
+            "AXCancel",
+            "AXPress",
+            "AXPick"
+           ],
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXIdentifier": "_NS:297",
+           "AXMain": false,
+           "AXRole": "AXMenuItem",
+           "AXSelected": false,
+           "AXTitle": "Photos/Videos",
+           "frame": [
+            0,
+            1080,
+            0,
+            0
+           ],
+           "index": 0
+          },
+          {
+           "actions": [
+            "AXCancel",
+            "AXPress",
+            "AXPick"
+           ],
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXIdentifier": "_NS:298",
+           "AXMain": false,
+           "AXRole": "AXMenuItem",
+           "AXSelected": false,
+           "AXTitle": "Files",
+           "frame": [
+            0,
+            1080,
+            0,
+            0
+           ],
+           "index": 0
+          },
+          {
+           "actions": [
+            "AXCancel",
+            "AXPress",
+            "AXPick"
+           ],
+           "AXEnabled": true,
+           "AXFocused": false,
+           "AXIdentifier": "_NS:299",
+           "AXMain": false,
+           "AXRole": "AXMenuItem",
+           "AXSelected": false,
+           "AXTitle": "Links",
+           "frame": [
+            0,
+            1080,
+            0,
+            0
+           ],
+           "index": 0
+          },
+          {
+           "actions": [
+            "AXCancel",
+            "AXPress",
+            "AXPick"
+           ],
+           "AXEnabled": false,
+           "AXFocused": false,
+           "AXIdentifier": "_NS:300",
+           "AXMain": false,
+           "AXRole": "AXMenuItem",
+           "AXSelected": false,
+           "frame": [
+            0,
+            1080,
+            0,
+            0
+           ],
+           "index": 0
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:269",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Notice",
+       "frame": [
+        772,
+        462,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:270",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Poll",
+       "frame": [
+        772,
+        486,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:272",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Talk Board",
+       "frame": [
+        772,
+        510,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:273",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Briefing Board",
+       "frame": [
+        772,
+        534,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": false,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:275",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "frame": [
+        772,
+        558,
+        248,
+        11
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": false,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:282",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "frame": [
+        772,
+        558,
+        248,
+        11
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:283",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Chatbot",
+       "frame": [
+        772,
+        569,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": false,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:284",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "frame": [
+        772,
+        593,
+        248,
+        11
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:285",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Notifications",
+       "frame": [
+        772,
+        604,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:286",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Favorites",
+       "frame": [
+        772,
+        628,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:287",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Float on top",
+       "frame": [
+        772,
+        652,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": false,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:288",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "frame": [
+        772,
+        676,
+        248,
+        11
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:289",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Chatroom Settings",
+       "frame": [
+        772,
+        687,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXFocused": false,
+       "AXIdentifier": "_NS:290",
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "AXTitle": "Leave chatroom",
+       "frame": [
+        772,
+        711,
+        248,
+        24
+       ],
+       "index": 0
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": false,
+       "AXFocused": false,
+       "AXMain": false,
+       "AXRole": "AXMenuItem",
+       "AXSelected": false,
+       "frame": [
+        772,
+        374,
+        0,
+        0
+       ],
+       "index": 0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "actions": [
+    "AXIncrement",
+    "AXDecrement"
+   ],
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXIdentifier": "_NS:189",
+   "AXRole": "AXSlider",
+   "AXValue": 1,
+   "frame": [
+    1399,
+    249,
+    62,
+    18
+   ],
+   "children": [
+    {
+     "AXFocused": false,
+     "AXRole": "AXValueIndicator",
+     "AXValue": 1,
+     "frame": [
+      1444,
+      250,
+      16,
+      16
+     ]
+    }
+   ]
+  },
+  {
+   "AXDescription": "5",
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXRole": "AXButton",
+   "AXTitle": "Friends 5",
+   "frame": [
+    1155,
+    304,
+    26,
+    17
+   ]
+  },
+  {
+   "actions": [
+    "AXScrollLeftByPage",
+    "AXScrollRightByPage",
+    "AXScrollUpByPage",
+    "AXScrollDownByPage"
+   ],
+   "AXFocused": false,
+   "AXIdentifier": "_NS:47",
+   "AXRole": "AXScrollArea",
+   "frame": [
+    1100,
+    775,
+    370,
+    65
+   ],
+   "children": [
+    {
+     "actions": [
+      "AXShowMenu"
+     ],
+     "AXDescription": "Enter a message",
+     "AXFocused": true,
+     "AXIdentifier": "_NS:51",
+     "AXRole": "AXTextArea",
+     "AXValue": "",
+     "frame": [
+      1100,
+      775,
+      370,
+      65
+     ]
+    }
+   ]
+  },
+  {
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXHelp": "More Features",
+   "AXRole": "AXButton",
+   "frame": [
+    1099,
+    849,
+    26,
+    26
+   ]
+  },
+  {
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXHelp": "Emoticons ⌘E",
+   "AXRole": "AXButton",
+   "frame": [
+    1131,
+    849,
+    26,
+    26
+   ]
+  },
+  {
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXHelp": "Send Files ⌘O",
+   "AXRole": "AXButton",
+   "frame": [
+    1163,
+    849,
+    26,
+    26
+   ]
+  },
+  {
+   "actions": [
+    "AXPress"
+   ],
+   "AXEnabled": false,
+   "AXFocused": false,
+   "AXRole": "AXButton",
+   "AXTitle": "Send",
+   "frame": [
+    1387,
+    845,
+    51,
+    32
+   ]
+  },
+  {
+   "actions": [
+    "AXPress"
+   ],
+   "AXDescription": "Send Menu",
+   "AXEnabled": false,
+   "AXFocused": false,
+   "AXRole": "AXButton",
+   "frame": [
+    1437,
+    845,
+    26,
+    32
+   ]
+  },
+  {
+   "AXDescription": "New update badge",
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXRole": "AXImage",
+   "frame": [
+    1151,
+    851,
+    6,
+    6
+   ]
+  },
+  {
+   "actions": [
+    "AXPress"
+   ],
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXRole": "AXButton",
+   "AXSubrole": "AXCloseButton",
+   "frame": [
+    1098,
+    252,
+    16,
+    16
+   ]
+  },
+  {
+   "actions": [
+    "AXPress",
+    "AXZoomWindow",
+    "AXShowMenu"
+   ],
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXHelp": "this button also has an action to zoom the window",
+   "AXRole": "AXButton",
+   "AXSubrole": "AXFullScreenButton",
+   "frame": [
+    1144,
+    252,
+    16,
+    16
+   ],
+   "children": [
+    {
+     "AXFocused": false,
+     "AXRole": "AXGroup",
+     "frame": [
+      1145,
+      253,
+      14,
+      14
+     ],
+     "children": [
+      {
+       "AXFocused": false,
+       "AXRole": "AXGroup",
+       "frame": [
+        1145,
+        253,
+        14,
+        14
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "actions": [
+    "AXPress"
+   ],
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXRole": "AXButton",
+   "AXSubrole": "AXMinimizeButton",
+   "frame": [
+    1121,
+    252,
+    16,
+    16
+   ]
+  }
+ ]
+}

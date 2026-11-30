@@ -423,7 +423,7 @@ describe("a group chat on the Mac relay", () => {
     expect(states.map((row) => [row.state, row.generation])).toEqual([["sent", 2], ["accepted", null]]);
   });
 
-  it("keeps an untitled group's call as context, since its reply could not be sent", async () => {
+  it("keeps an untitled group's call as context while room meetings are off, since its reply could not be sent", async () => {
     const untitled = newKakaoTalkRoom();
     current.kakao.addRoom({ chatId: untitled, kind: "group", memberUserIds: ["900000003"] });
     current.kakao.add(untitled, "900000003", "@TimeRabbit 안녕");

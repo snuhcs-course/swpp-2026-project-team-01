@@ -454,10 +454,10 @@ export async function claimKakaoTalkMessage(
       }
       const roomLine = row.dedupe_key.startsWith(GROUP_ROOM_LINE_PREFIX);
       const toGroup = groupReply || roomLine;
-      // A room meeting's line also goes to a group only the room check reaches
-      // (group-chat-scheduling design 10), while room meetings are on; a
-      // group's reply only to one the name rule addresses.
-      const groupRoom = rooms.group?.has(roomId) || (roomLine && roomMeetingsEnabled() && rooms.checked?.has(roomId));
+      // A room meeting's line and a group's reply also go to a group only the
+      // room check reaches (group-chat-scheduling design 10), while room
+      // meetings are on.
+      const groupRoom = rooms.group?.has(roomId) || (roomMeetingsEnabled() && rooms.checked?.has(roomId));
       if (toGroup ? groupRoom : rooms.posted.has(roomId) || rooms.replyable.has(roomId)) {
         // The host wrote again, so a nudge still waiting for this chat has no point.
         await tx`
@@ -468,7 +468,7 @@ export async function claimKakaoTalkMessage(
         `;
         const ids = [row.id];
         const text = await textOf(tx, deps, row, sealed);
-        return { displayName: name, id: row.id, leaseToken: await lease(tx, ids), mode: "reply" as const, roomId, text, ...(roomLine ? answering(answers) : {}) };
+        return { displayName: name, id: row.id, leaseToken: await lease(tx, ids), mode: "reply" as const, roomId, text, ...(toGroup ? answering(answers) : {}) };
       }
 
       // No notification of this chat is posted: at most the fixed nudge, which

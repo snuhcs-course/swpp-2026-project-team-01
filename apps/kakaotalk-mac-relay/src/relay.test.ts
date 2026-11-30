@@ -121,7 +121,7 @@ describe("leaving", () => {
 
 // The room check (group-chat-scheduling design 10) for groups the name rule
 // cannot address: two groups titled "스터디방" and an untitled group of Kim and
-// Park, whose chat-list label lists them.
+// Park, whose chat-list label lists them by name, not in the database's order.
 const KIM = "900000007";
 const PARK = "900000008";
 
@@ -131,12 +131,15 @@ function checkRooms() {
   kakao.users_.set(PARK, ["박서준"]);
   kakao.addRoom({ activeMembersCount: 4, chatId: "700", chatName: "스터디방", kind: "group", memberUserIds: [KIM, PARK] });
   kakao.addRoom({ activeMembersCount: 4, chatId: "701", chatName: "스터디방", kind: "group", memberUserIds: [KIM, PARK] });
-  kakao.addRoom({ activeMembersCount: 3, chatId: "702", kind: "group", memberNames: ["김민지", "박서준"], memberUserIds: [KIM, PARK] });
+  kakao.addRoom({ activeMembersCount: 3, chatId: "702", kind: "group", memberNames: ["김민지", "박서준"], memberUserIds: [PARK, KIM] });
   for (const room of ["700", "701", "702"]) {
     kakao.add(room, PARK, `${room} 첫 말`);
     kakao.add(room, KIM, `${room} 둘째 말`);
   }
-  return delivery(kakao);
+  const made = delivery(kakao);
+  // The chat list shows these rooms, not the recorded rows.
+  made.ui.labels = null;
+  return made;
 }
 
 describe("the room check", () => {
@@ -224,6 +227,20 @@ describe("the room check", () => {
     expect((await leaveRoom(deps, "703", kickout.logId)).outcome).toBe("failed");
     expect((await sendToRoom(deps, "703", "안녕", kickout.logId)).detail).toBe("room not sendable");
     expect(ui.scanned).toEqual([]);
+  });
+
+  it("does nothing in an untitled group whose members' names no chat-list label lists", async () => {
+    const { deps, kakao, ui } = checkRooms();
+    const kickout = kakao.add("702", PARK, "/kickout");
+    // The list shows a label with another name, and one with a name more.
+    ui.labels = ["스터디방", "스터디방", "김민지, 이서연", "김민지, 박서준, 이서연"];
+    expect(await sendToRoom(deps, "702", "안녕히", kickout.logId)).toMatchObject({ detail: "no chat-list label", outcome: "failed" });
+    expect(await leaveRoom(deps, "702", kickout.logId)).toMatchObject({ detail: "no chat-list label", outcome: "failed" });
+    ui.unavailable = true;
+    expect(await sendToRoom(deps, "702", "안녕히", kickout.logId)).toMatchObject({ detail: "chat list unavailable", outcome: "not_started" });
+    expect(ui.scanned).toEqual([]);
+    expect(ui.roomPosts).toEqual([]);
+    expect(ui.roomLeaves).toEqual([]);
   });
 
   it("fails closed while the helper cannot read a chat window", async () => {

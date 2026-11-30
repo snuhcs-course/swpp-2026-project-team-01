@@ -1,7 +1,9 @@
 import type { Queryable, Transaction } from "./database";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
 import { recordOutbound } from "./imessage-outbox";
-import { GROUP_ROOM_LINE_PREFIX, groupContext } from "./kakaotalk-groups";
+import { answeredLogId, GROUP_ROOM_LINE_PREFIX, groupContext } from "./kakaotalk-groups";
+
+export { answeredLogId };
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { openToken, type TokenKey } from "./token-encryption";
 
@@ -60,24 +62,6 @@ async function roomRecipient(tx: Transaction, keys: Pick<RoomPostKeys, "tokenKey
 export const ROOM_LIMITED_LINES = 3;
 export const ROOM_LIMITED_MINUTES = 10;
 const LIMITED_KEY = "limited:";
-
-// The Mac relay's log ID of the room message a line or a leave answers, for
-// the room check (group-chat-scheduling design 10): the receipt's message ID
-// is the relay's event ID, kakaotalk:<room ID>:log:<log ID>. From a receipt
-// (answers), or from the receipt a call's input was accepted for (inputId).
-// Null when neither names one of this room's messages; the line then answers
-// no message, and the relay checks the room's newest messages instead.
-export async function answeredLogId(q: Queryable, roomId: string, from: { readonly answers?: string | null; readonly inputId?: string | null }) {
-  const [row] = from.answers
-    ? await q<{ message_id: string }[]>`select message_id from app.imessage_receipts where id = ${from.answers}`
-    : from.inputId
-      ? await q<{ message_id: string }[]>`
-          select r.message_id from app.conversation_inputs i join app.imessage_receipts r on r.id = i.client_input_id where i.id = ${from.inputId}
-        `
-      : [];
-  const match = /^kakaotalk:(\d{1,40}):log:(\d{1,20})$/.exec(row?.message_id ?? "");
-  return match && match[1] === roomId ? match[2]! : null;
-}
 
 // Records one fixed line for the group's room, once per key; nothing for a
 // group the account left. With inputId, the line replaces the model's reply to

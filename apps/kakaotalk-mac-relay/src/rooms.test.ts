@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eventsFor } from "./events.ts";
 import { newRoomMessagesSql, parseMessages, parseRooms, recentMessagesSql, roomKind, roomMessagesSql, type Room } from "./kakao-db.ts";
-import { chatListLabel, chatListName, chatListPicks, checkableGroupRooms, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms, sortedIds } from "./rooms.ts";
+import { chatListLabel, chatListName, chatListPicks, checkableGroupRooms, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms, shownLabel, sortedIds } from "./rooms.ts";
 import { codeHash } from "./signer.ts";
 import { RECORDED } from "./testing.ts";
 
@@ -90,6 +90,27 @@ describe("room rules", () => {
     expect(checkableGroupRooms(untitled.map((candidate) => ({ ...candidate, openChat: true })), users)).toEqual([]);
     expect(recentMessagesSql(RECORDED.group, 30)).toContain(`m.chatId = ${RECORDED.group}`);
     expect(() => recentMessagesSql("1 OR 1=1", 30)).toThrow();
+  });
+
+  it("finds an untitled group's label as the chat list shows it, whatever the names' order", () => {
+    const users = new Map([[RECORDED.host, ["Test Host"]], ["900000003", ["Kim"]], ["900000004", ["Park"]], ["900000005", ["Lee", "Lee nickname"]]]);
+    const untitled = parseRooms(RECORDED.rooms().map((row) => (row[0] === RECORDED.group ? [...row.slice(0, 3), "", ...row.slice(4)] : row)), users);
+    const group = untitled.find((candidate) => candidate.chatId === RECORDED.group)!;
+    // The Mac mini's list showed the names sorted (2026-11-30), the database holds them otherwise.
+    const sorted = "Kim, Lee, Park, Test Host";
+    expect(shownLabel(group, users, ["Test Host", sorted, "카카오계정"])).toBe(sorted);
+    // Two rows with the same label are one label; the room check tells the rooms apart.
+    expect(shownLabel(group, users, [sorted, sorted])).toBe(sorted);
+    // A name more, a name fewer, another name, or two labels in different orders: none.
+    expect(shownLabel(group, users, ["Kim, Lee, Park, Test Host, Choi"])).toBe("");
+    expect(shownLabel(group, users, ["Kim, Lee, Park"])).toBe("");
+    expect(shownLabel(group, users, ["Kim, Lee nickname, Park, Test Host"])).toBe("");
+    expect(shownLabel(group, users, [sorted, "Test Host, Park, Lee, Kim"])).toBe("");
+    expect(shownLabel(group, users, [])).toBe("");
+    expect(shownLabel(group, new Map([["900000003", ["Kim"]]]), [sorted])).toBe("");
+    // A titled group is its title, in the list or not; a 1:1 room its name.
+    expect(shownLabel(room(RECORDED.group), users, [])).toBe("테스트 그룹");
+    expect(shownLabel(room(RECORDED.hostRoom), users, [])).toBe("Test Host");
   });
 
   it("caps and filters the listed room IDs", () => {

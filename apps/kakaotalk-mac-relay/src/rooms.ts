@@ -44,17 +44,39 @@ export function sendableGroupRooms(rooms: readonly Room[]) {
   return rooms.filter((room) => room.kind === "group" && room.chatName.trim() !== "" && nameIsUnique(room, rooms));
 }
 
-// The label the chat list shows for a room, for the room check
-// (group-chat-scheduling design 10): a titled group's title, an untitled
-// group's members' names in the database's order joined by ", ", or "" when a
-// member has no name. That an untitled group's label is formed this way is not
-// recorded yet (task 1.3); a label formed differently matches no row, and
-// nothing is posted or left.
+// The names an untitled group's chat-list label lists: its display members'
+// names, or null when one has no name.
+function labelNames(room: Room, users: ReadonlyMap<string, readonly string[]>) {
+  const names = room.memberUserIds.map((userId) => users.get(userId)?.[0]?.trim() ?? "");
+  return names.length > 0 && names.every((name) => name !== "") ? names : null;
+}
+
+// The label a room is listed under, for the room check (group-chat-scheduling
+// design 10): a titled group's title, or an untitled group's display members'
+// names in the database's order joined by ", ", or "" when a member has no
+// name. The chat list shows an untitled group's names in an order of its own
+// (sorted by name on 2026-11-30, not the database's), so this says only that
+// the room has a label; `shownLabel` finds the label as the list shows it.
 export function chatListLabel(room: Room, users: ReadonlyMap<string, readonly string[]>) {
   if (room.kind !== "group") return chatListName(room);
   if (room.chatName.trim()) return room.chatName.trim();
-  const names = room.memberUserIds.map((userId) => users.get(userId)?.[0]?.trim() ?? "");
-  return names.length > 0 && names.every((name) => name !== "") ? names.join(", ") : "";
+  return labelNames(room, users)?.join(", ") ?? "";
+}
+
+// The names of a label, whatever their order.
+const sortedNames = (names: readonly string[]) => [...names].map((name) => name.normalize("NFC")).sort().join("\n");
+
+// The label the chat list shows for a room, among the list's labels: a titled
+// group's title, and for an untitled group the one label that lists exactly
+// its display members' names, in any order. "" when the list shows no such
+// label or two that differ, and then nothing is posted or left.
+export function shownLabel(room: Room, users: ReadonlyMap<string, readonly string[]>, labels: readonly string[]) {
+  if (room.kind !== "group" || room.chatName.trim()) return chatListLabel(room, users);
+  const names = labelNames(room, users);
+  if (!names) return "";
+  const wanted = sortedNames(names);
+  const shown = [...new Set(labels.filter((label) => sortedNames(label.split(", ")) === wanted))];
+  return shown.length === 1 ? shown[0]! : "";
 }
 
 // The group rooms the relay can reach only through the room check: groups and

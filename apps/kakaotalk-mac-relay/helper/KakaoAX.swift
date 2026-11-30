@@ -21,11 +21,16 @@
 //   room-leave --label <label> --index <n> --digest <hex>
 //                               {stage: "pressed"}: the same, then leave by the menu
 // The chat list's shape is kakaocli's (AXWindow "Main Window" > AXScrollArea >
-// AXTable > AXRow > AXCell > AXStaticText _NS:18 or _NS:40). The chat window's
-// menu and its leave item are looked up by title and fail closed: nothing is
-// pressed unless exactly one candidate is found. A chat window's messages and
-// input field are in no recorded fixture, so the room commands answer
-// "unrecorded" before touching anything (roomCheckRecorded).
+// AXTable > AXRow > AXCell > AXStaticText _NS:18 or _NS:40). A chat window's
+// shape was recorded on the Mac mini on 2026-11-30 with KakaoTalk 26.10.0 in
+// English (fixtures/ax/chat-window.json and chat-list-row.json), and
+// src/chat-window.ts states the reading rules where that recording tests them:
+// the two must change together. Everything is looked up by role and by an
+// identifier or a recorded title, and fails closed: nothing is pressed unless
+// exactly one candidate is found. The helper posts no keyboard or mouse event:
+// it opens a room through its chat-list row's menu, sends with the window's
+// Send button and leaves through the window's menu, all by accessibility
+// actions, so nothing it does can land in another application.
 
 import AppKit
 import ApplicationServices
@@ -35,15 +40,26 @@ import Foundation
 
 let bundleId = "com.kakao.KakaoTalkMac"
 let nameLabelIds: Set<String> = ["_NS:18", "_NS:40"]
-let menuTitles = ["메뉴", "Menu", "더보기", "More"]
-let leaveTitles = ["나가기", "채팅방 나가기", "Leave", "Leave Chat", "Leave chatroom"]
+// The titles the recording shows, in English: the chat window's menu button,
+// the menu's leave item, the button that confirms leaving, and the Send
+// button. KakaoTalk in another language shows other titles, and then nothing
+// is pressed.
+let menuTitles = ["Menu"]
+let leaveTitles = ["Leave chatroom"]
+let confirmTitles = ["Leave"]
+let sendTitles = ["Send"]
+// The item of a chat-list row's menu that opens the room, by its identifier.
+let openItemId = "openChatRoom:"
+// A member's message text starts this far from its cell's left edge, and the
+// account's own ends this far from the right edge (src/chat-window.ts).
+let memberLeft = 60.0
+let ownRight = 18.0
+let edgeSlack = 2.0
 // Whether an opened chat window's messages and input field are recorded
-// (windowMessages and inputField below). The fixtures hold the chat list only
-// (fixtures/ax/rows.json), so this stays false, probe says so, the relay asks
-// for no room check, and every room command answers "unrecorded" before it
-// touches anything, until a window is recorded on the Mac mini (README,
-// "Before the room check runs").
-let roomCheckRecorded = false
+// (windowMessages and inputField below). While this is false, probe says so,
+// the relay asks for no room check, and every room command answers
+// "unrecorded" before it touches anything.
+let roomCheckRecorded = true
 
 func emit(_ object: [String: Any], code: Int32 = 0) -> Never {
   let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
@@ -63,6 +79,24 @@ func children(_ element: AXUIElement) -> [AXUIElement] { (attr(element, kAXChild
 func press(_ element: AXUIElement) -> Bool { AXUIElementPerformAction(element, kAXPressAction as CFString) == .success }
 func label(_ element: AXUIElement) -> String {
   [str(element, kAXTitleAttribute), str(element, kAXDescriptionAttribute), str(element, kAXValueAttribute)].first { !$0.isEmpty } ?? ""
+}
+
+func frame(_ element: AXUIElement) -> CGRect? {
+  guard let position = attr(element, kAXPositionAttribute), let size = attr(element, kAXSizeAttribute) else { return nil }
+  var point = CGPoint.zero
+  var extent = CGSize.zero
+  guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
+  return CGRect(origin: point, size: extent)
+}
+
+// The items of a menu shown under an element (a button or a chat-list cell)
+// that match; a submenu's items are not the menu's own.
+func menuItems(_ owner: AXUIElement, _ match: (AXUIElement) -> Bool) -> [AXUIElement] {
+  children(owner).filter { role($0) == "AXMenu" }.flatMap { children($0).filter { role($0) == "AXMenuItem" && match($0) } }
+}
+
+func cancelMenus(_ owner: AXUIElement) {
+  for menu in children(owner) where role(menu) == "AXMenu" { _ = AXUIElementPerformAction(menu, kAXCancelAction as CFString) }
 }
 
 func screenLocked() -> Bool {
@@ -143,10 +177,6 @@ func rows() -> Never {
   emit(["available": true, "names": list.rows.map(\.name)])
 }
 
-func pressReturn() {
-  for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: down)?.post(tap: .cghidEventTap) }
-}
-
 func waitFor<T>(seconds: Double, _ body: () -> T?) -> T? {
   let deadline = Date().addingTimeInterval(seconds)
   while Date() < deadline {
@@ -161,48 +191,82 @@ func closeWindow(_ window: AXUIElement) {
 }
 
 // Opens one chat-list row in a window of its own: every other chat window
-// closes first, so the one that opens is the row's; the row is selected and
-// the selection read back before Return opens it; exactly one chat window must
-// open. Any failure emits `failStage` and exits, with nothing pressed in a chat.
+// closes first, so the one that opens is the row's; the row's own menu is
+// shown and its one "open" item pressed (Return and a double-click both need
+// keyboard or mouse events, and Return opened nothing on 2026-11-30); exactly
+// one chat window must open. Any failure emits `failStage` and exits, with
+// nothing pressed in a chat.
 func openRow(_ list: (app: AXUIElement, table: AXUIElement, rows: [(row: AXUIElement, name: String)]), _ row: AXUIElement, failStage: String) -> AXUIElement {
   for window in windows(list.app) where ident(window) != "Main Window" { closeWindow(window) }
   guard waitFor(seconds: 3, { windows(list.app).allSatisfy { ident($0) == "Main Window" } ? true : nil }) != nil else {
     emit(["detail": "another window stayed open", "stage": failStage])
   }
-  guard AXUIElementSetAttributeValue(list.table, kAXSelectedRowsAttribute as CFString, [row] as CFTypeRef) == .success,
-        let selected = attr(list.table, kAXSelectedRowsAttribute) as? [AXUIElement], selected.count == 1, selected[0] == row else {
-    emit(["detail": "row not selected", "stage": failStage])
+  guard let cell = children(row).first(where: { role($0) == "AXCell" }) else { emit(["detail": "row has no cell", "stage": failStage]) }
+  // The menu takes a moment to take a press after it shows, so one more try.
+  for _ in 0..<2 {
+    _ = AXUIElementPerformAction(cell, kAXShowMenuAction as CFString)
+    Thread.sleep(forTimeInterval: 0.5)
+    let item: AXUIElement? = waitFor(seconds: 3) {
+      let items = menuItems(cell) { ident($0) == openItemId }
+      return items.count == 1 ? items[0] : nil
+    }
+    guard let item else {
+      cancelMenus(cell)
+      continue
+    }
+    _ = press(item)
+    let opened: [AXUIElement]? = waitFor(seconds: 4) {
+      let chats = windows(list.app).filter { ident($0) != "Main Window" }
+      return chats.isEmpty ? nil : chats
+    }
+    if let opened {
+      guard opened.count == 1 else { emit(["detail": "no single chat window opened", "stage": failStage]) }
+      return opened[0]
+    }
+    cancelMenus(cell)
   }
-  Thread.sleep(forTimeInterval: 0.2)
-  pressReturn()
-  let opened: [AXUIElement]? = waitFor(seconds: 5) {
-    let chats = windows(list.app).filter { ident($0) != "Main Window" }
-    return chats.isEmpty ? nil : chats
-  }
-  guard let opened, opened.count == 1 else { emit(["detail": "no single chat window opened", "stage": failStage]) }
-  return opened[0]
+  emit(["detail": "no single chat window opened", "stage": failStage])
 }
 
-// Leaves the room of an opened chat window through its menu, then confirms in the alert.
-func leaveThroughMenu(_ app: AXUIElement, _ chat: AXUIElement) -> Never {
-  let menus = findAll(chat) { ["AXButton", "AXMenuButton", "AXPopUpButton"].contains(role($0)) && menuTitles.contains(label($0)) }
+// Leaves the room of an opened chat window through its menu, then confirms
+// in the sheet. The menu button is the window's own child, the leave item the
+// shown menu's own item, and the confirming button the window's sheet's own.
+func leaveThroughMenu(_ chat: AXUIElement) -> Never {
+  let menus = children(chat).filter { role($0) == "AXButton" && menuTitles.contains(label($0)) }
   guard menus.count == 1 else { emit(["detail": "\(menus.count) menu buttons", "stage": "no_menu"]) }
-  _ = press(menus[0])
-  let leaveItem: AXUIElement? = waitFor(seconds: 3) {
-    let items = findAll(app, maxDepth: 18) { ["AXMenuItem", "AXButton"].contains(role($0)) && leaveTitles.contains(label($0)) }
-    return items.count == 1 ? items[0] : nil
+  // A window just opened answers a press and shows no menu (2026-11-30), so
+  // the press is made again until the menu's leave item is there. A press
+  // that shows the menu answers only when the menu closes, so it runs out its
+  // time first.
+  var leaveItem: AXUIElement?
+  for _ in 0..<4 where leaveItem == nil {
+    Thread.sleep(forTimeInterval: 0.5)
+    _ = press(menus[0])
+    leaveItem = waitFor(seconds: 1.5) {
+      let items = menuItems(menus[0]) { leaveTitles.contains(str($0, kAXTitleAttribute)) && (attr($0, kAXEnabledAttribute) as? Bool) == true }
+      return items.count == 1 ? items[0] : nil
+    }
   }
-  guard let leaveItem else { emit(["detail": "no single leave item", "stage": "no_item"]) }
+  guard let leaveItem else {
+    cancelMenus(menus[0])
+    emit(["detail": "no single leave item", "stage": "no_item"])
+  }
   _ = press(leaveItem)
 
-  // The confirmation alert: a sheet or dialog with a leave button.
   let confirm: AXUIElement? = waitFor(seconds: 5) {
-    let buttons = findAll(app, maxDepth: 18) { role($0) == "AXButton" && leaveTitles.contains(label($0)) && $0 != leaveItem }
+    let buttons = confirmButtons(chat)
     return buttons.count == 1 ? buttons[0] : nil
   }
   guard let confirm else { emit(["detail": "no confirmation", "stage": "no_confirm"]) }
   _ = press(confirm)
   emit(["detail": "pressed", "stage": "pressed"])
+}
+
+// The buttons that confirm leaving: the "Leave" button of the sheet the chat
+// window shows ("Do you want to leave the chatroom?", with "Leave Quietly"
+// left as it is, and "Cancel").
+func confirmButtons(_ chat: AXUIElement) -> [AXUIElement] {
+  children(chat).filter { role($0) == "AXSheet" }.flatMap { children($0).filter { role($0) == "AXButton" && confirmTitles.contains(str($0, kAXTitleAttribute)) } }
 }
 
 func leave(name: String) -> Never {
@@ -215,7 +279,7 @@ func leave(name: String) -> Never {
     closeWindow(chat)
     emit(["detail": "opened window does not show the name", "stage": "not_found"])
   }
-  leaveThroughMenu(list.app, chat)
+  leaveThroughMenu(chat)
 }
 
 // ---------------------------------------------------------------------------
@@ -224,20 +288,75 @@ func leave(name: String) -> Never {
 // rows, reports what each window shows, and acts in one window only when it
 // still shows exactly what the scan reported (its digest).
 
-// An opened chat window's messages, oldest first: the sender label shown for
-// each (nil for the account's own) and its text, text messages only. Not
-// recorded: no fixture shows which elements of a chat window hold a message,
-// its sender and its text, whether a run of one sender's messages repeats the
-// name, or whether the list holds only the visible rows. So this reads
-// nothing, and roomCheckRecorded stays false until a window is recorded.
-func windowMessages(_ chat: AXUIElement) -> [(sender: String?, text: String)]? {
-  nil
+// The window's message table: the one top-level scroll area's table.
+func messageArea(_ chat: AXUIElement) -> (area: AXUIElement, table: AXUIElement)? {
+  let found = children(chat).filter { role($0) == "AXScrollArea" }.flatMap { area in
+    children(area).filter { role($0) == "AXTable" }.map { (area: area, table: $0) }
+  }
+  return found.count == 1 ? found[0] : nil
 }
 
-// An opened chat window's message input field. Not recorded either: kakaocli
-// finds one, but no fixture here shows which element it is.
+// An opened chat window's text messages, oldest first: the sender shown for
+// each (nil for the account's own) and its text. The rules are those of
+// src/chat-window.ts, which the recorded window tests. The table holds every
+// loaded row, on screen or not. A row's cell holds a date (one button), a feed
+// line (a text area with an identifier), a member's message that starts a run
+// (profile button, name, text area, time), a member's next message in the run
+// (the text area alone, 60 points from the cell's left edge) or the account's
+// own (the text area alone, 18 points from the right edge). A member's message
+// with no name above it, and a text at neither edge, get the sender "", which
+// matches no one.
+func windowMessages(_ chat: AXUIElement) -> [(sender: String?, text: String)]? {
+  guard let (_, table) = messageArea(chat) else { return nil }
+  var messages: [(sender: String?, text: String)] = []
+  var run: String? = nil
+  for row in children(table) where role(row) == "AXRow" {
+    let cell = children(row).first { role($0) == "AXCell" }
+    let parts = cell.map(children) ?? []
+    let named = parts.count >= 2 && role(parts[0]) == "AXButton" && role(parts[1]) == "AXStaticText"
+    if named { run = str(parts[1], kAXValueAttribute) }
+    let texts = parts.filter { role($0) == "AXTextArea" }
+    guard let cell, texts.count == 1, ident(texts[0]).isEmpty else {
+      if !named { run = nil }
+      continue
+    }
+    // A cell or a text with no place on screen cannot be told apart: unreadable.
+    guard let cellFrame = frame(cell), let textFrame = frame(texts[0]) else { return nil }
+    let member = abs(Double(textFrame.minX - cellFrame.minX) - memberLeft) <= edgeSlack
+    let own = abs(Double(cellFrame.maxX - textFrame.maxX) - ownRight) <= edgeSlack
+    let text = str(texts[0], kAXValueAttribute)
+    if own && !member {
+      messages.append((nil, text))
+      run = nil
+    } else if member && !own {
+      messages.append((run ?? "", text))
+    } else {
+      messages.append(("", text))
+      run = nil
+    }
+  }
+  return messages
+}
+
+// Scrolls the message table to its end when it stands elsewhere, so the
+// window ends with its newest message when KakaoTalk opened it at an older one.
+func scrollToEnd(_ chat: AXUIElement) {
+  guard let (area, _) = messageArea(chat) else { return }
+  for bar in children(area) where role(bar) == "AXScrollBar" && str(bar, kAXOrientationAttribute) == (kAXVerticalOrientationValue as String) {
+    if let value = attr(bar, kAXValueAttribute) as? NSNumber, value.doubleValue < 1 {
+      _ = AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: 1.0))
+      Thread.sleep(forTimeInterval: 0.5)
+    }
+  }
+}
+
+// An opened chat window's message input field: the one text area in a
+// top-level scroll area that holds no table (as kakaocli finds it).
 func inputField(_ chat: AXUIElement) -> AXUIElement? {
-  nil
+  let fields = children(chat)
+    .filter { area in role(area) == "AXScrollArea" && !children(area).contains { role($0) == "AXTable" } }
+    .flatMap { children($0).filter { role($0) == "AXTextArea" } }
+  return fields.count == 1 ? fields[0] : nil
 }
 
 func messagesJson(_ messages: [(sender: String?, text: String)]) -> [[String: Any]] {
@@ -265,6 +384,7 @@ func openLabeled(_ label: String, _ index: Int, failStage: String) -> (app: AXUI
     closeWindow(chat)
     emit(["detail": "opened window does not show the label", "stage": failStage])
   }
+  scrollToEnd(chat)
   return (list.app, chat)
 }
 
@@ -295,7 +415,9 @@ func roomPost(label: String, index: Int, digest: String, text: String) -> Never 
     closeWindow(chat)
     emit(["detail": "window changed", "stage": "changed"])
   }
-  guard let input = inputField(chat),
+  // The Send button is found before anything is typed.
+  let sends = children(chat).filter { role($0) == "AXButton" && sendTitles.contains(str($0, kAXTitleAttribute)) }
+  guard let input = inputField(chat), sends.count == 1,
         AXUIElementSetAttributeValue(input, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success,
         AXUIElementSetAttributeValue(input, kAXValueAttribute as CFString, text as CFTypeRef) == .success,
         str(input, kAXValueAttribute) == text else {
@@ -304,21 +426,32 @@ func roomPost(label: String, index: Int, digest: String, text: String) -> Never 
   }
   // From here the text may go out: a field that does not empty is reported as
   // such, and the relay's landing check decides.
-  pressReturn()
-  guard waitFor(seconds: 3, { str(input, kAXValueAttribute).isEmpty ? true : nil }) != nil else {
-    emit(["detail": "input field did not empty", "stage": "unsure"], code: 1)
+  // KakaoTalk takes a moment to see a value set this way: a press made at
+  // once sent nothing on 2026-11-30, and one made later sent the text. Send
+  // does nothing on an empty field, so pressing again cannot send twice.
+  for _ in 0..<3 {
+    Thread.sleep(forTimeInterval: 0.5)
+    _ = press(sends[0])
+    if waitFor(seconds: 2, { str(input, kAXValueAttribute).isEmpty ? true : nil }) != nil {
+      // A window left open would mark the room's later messages read.
+      closeWindow(chat)
+      emit(["detail": "typed", "stage": "typed"])
+    }
   }
-  emit(["detail": "typed", "stage": "typed"])
+  // The text is taken back so that it cannot go out later, and the window closed.
+  _ = AXUIElementSetAttributeValue(input, kAXValueAttribute as CFString, "" as CFTypeRef)
+  closeWindow(chat)
+  emit(["detail": "input field did not empty", "stage": "unsure"], code: 1)
 }
 
 func roomLeave(label: String, index: Int, digest: String) -> Never {
   guard roomCheckRecorded else { emit(["detail": "chat window not recorded", "stage": "unrecorded"]) }
-  let (app, chat) = openLabeled(label, index, failStage: "no_menu")
+  let (_, chat) = openLabeled(label, index, failStage: "no_menu")
   guard let messages = windowMessages(chat), digestOf(messages) == digest else {
     closeWindow(chat)
     emit(["detail": "window changed", "stage": "changed"])
   }
-  leaveThroughMenu(app, chat)
+  leaveThroughMenu(chat)
 }
 
 // Runs the daemon as a child and restarts it, waiting 1 s, then doubling up to 60 s,
@@ -356,6 +489,10 @@ func supervise(_ command: [String]) -> Never {
   }
   dispatchMain()
 }
+
+// An accessibility call that gets no answer gives up after three seconds: a
+// press that opens a menu answers only when the menu closes.
+AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 3)
 
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {

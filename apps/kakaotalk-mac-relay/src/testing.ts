@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import type { AxNode } from "./chat-window.ts";
 import type { LeaveAttempt, Messenger, Probe, SendAttempt, Ui, WindowScan } from "./delivery.ts";
 import { type DbMessage, type KakaoReader, logIdAfter, parseMessages, parseRooms, type Room } from "./kakao-db.ts";
 import { RECENT_MESSAGES, type WindowMessage } from "./room-check.ts";
@@ -22,6 +23,12 @@ export const RECORDED = {
   messages: () => fixture("db/messages.json") as unknown[][],
   rooms: () => fixture("db/rooms.json") as unknown[][],
   rows: () => fixture("ax/rows.json") as { names: string[] },
+  // A group's chat window and its chat-list row with the row's menu shown,
+  // recorded on 2026-11-30 (names and texts replaced).
+  chatListRow: () => fixture("ax/chat-list-row.json") as AxNode,
+  chatWindow: () => fixture("ax/chat-window.json") as AxNode,
+  // The sheet a chat window shows when "Leave chatroom" is chosen.
+  leaveSheet: () => fixture("ax/leave-sheet.json") as AxNode,
 };
 
 export class FakeKakao implements KakaoReader {
@@ -137,6 +144,13 @@ export class FakeKakao implements KakaoReader {
 // real window once one is recorded (README, "Before the room check runs").
 // `shown` replaces what a room's window shows, as a window scrolled away from
 // the newest messages, or a hostile room's copy of another's, would.
+// The label a room's chat-list row shows: an untitled group's names sorted, as
+// KakaoTalk listed them on 2026-11-30, and not in the database's order.
+export function rowLabel(room: Room, users: ReadonlyMap<string, readonly string[]>) {
+  const label = chatListLabel(room, users);
+  return room.kind === "group" && !room.chatName.trim() ? label.split(", ").sort().join(", ") : label;
+}
+
 export class FakeUi implements Ui {
   labels: string[] | null;
   probed: Probe = { kakaoRunning: true, kakaoVersion: "26.10.0", locked: false, roomCheck: true, trusted: true };
@@ -165,7 +179,9 @@ export class FakeUi implements Ui {
 
   async chatListNames() {
     if (this.unavailable) return null;
-    return this.labels ?? this.#kakao.rooms_.map(chatListName).filter((name) => name !== "");
+    if (this.labels) return this.labels;
+    const users = await this.#kakao.users();
+    return this.#kakao.rooms_.map((room) => rowLabel(room, users)).filter((name) => name !== "");
   }
 
   async leave(name: string): Promise<LeaveAttempt> {
@@ -180,7 +196,7 @@ export class FakeUi implements Ui {
   // The rooms whose chat-list row shows exactly this label, in the list's order.
   async #rows(label: string) {
     const users = await this.#kakao.users();
-    return this.#kakao.rooms_.filter((room) => chatListLabel(room, users) === label);
+    return this.#kakao.rooms_.filter((room) => rowLabel(room, users) === label);
   }
 
   #window(room: Room): WindowMessage[] {

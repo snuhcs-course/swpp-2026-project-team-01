@@ -373,7 +373,8 @@ export type GroupDependencies = {
   readonly tokenKeys: readonly TokenKey[];
   readonly settings?: GroupSettings;
   // Whether room meetings are on (KAKAOTALK_ROOM_MEETINGS): only then is a
-  // call's own facts kept for the room meeting tools.
+  // call's own facts kept for the room meeting tools, and a call in a group
+  // with no title answered.
   readonly roomMeetings?: boolean;
 };
 
@@ -382,6 +383,24 @@ export class GroupAdmissionDeferred extends Error {
     super("The group's input admission is limited for now.");
     this.name = "GroupAdmissionDeferred";
   }
+}
+
+// The Mac relay's log ID of the room message a line or a leave answers, for
+// the room check (group-chat-scheduling design 10): the receipt's message ID
+// is the relay's event ID, kakaotalk:<room ID>:log:<log ID>. From a receipt
+// (answers), or from the receipt a call's input was accepted for (inputId).
+// Null when neither names one of this room's messages; the line then answers
+// no message, and the relay checks the room's newest messages instead.
+export async function answeredLogId(q: Queryable, roomId: string, from: { readonly answers?: string | null; readonly inputId?: string | null }) {
+  const [row] = from.answers
+    ? await q<{ message_id: string }[]>`select message_id from app.imessage_receipts where id = ${from.answers}`
+    : from.inputId
+      ? await q<{ message_id: string }[]>`
+          select r.message_id from app.conversation_inputs i join app.imessage_receipts r on r.id = i.client_input_id where i.id = ${from.inputId}
+        `
+      : [];
+  const match = /^kakaotalk:(\d{1,40}):log:(\d{1,20})$/.exec(row?.message_id ?? "");
+  return match && match[1] === roomId ? match[2]! : null;
 }
 
 // One member message of a group: kept as context, or a call that is answered.
@@ -402,11 +421,13 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
   let inputId = earlier?.id ?? null;
 
   if (!inputId) {
-    // An untitled group cannot be answered (its chat-list label lists members),
-    // so its calls stay context rather than running a model for nothing.
+    // An untitled group's chat-list label lists its members, so a reply
+    // reaches it only through the Mac relay's room check, which the claim
+    // uses while room meetings are on (group-chat-scheduling design 10). With
+    // them off its calls stay context rather than running a model for nothing.
     const replies = await repliesToday(tx, group.roomHash);
     const answer =
-      Boolean(message.roomName?.trim()) &&
+      (Boolean(message.roomName?.trim()) || deps.roomMeetings === true) &&
       callsAssistant(message.text, settings.names) &&
       replies.group < settings.groupDailyReplies &&
       replies.all < settings.groupsDailyReplies;
@@ -450,6 +471,9 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
   }
 
   await recordOutbound(tx, {
+    // The call the reply answers, for the room check of a group the Mac
+    // relay's name rule cannot address.
+    answersLogId: await answeredLogId(tx, message.roomId, { answers: message.receiptId }),
     channel: "kakaotalk",
     dedupeKey: `${GROUP_REPLY_PREFIX}${inputId}`,
     inputId,

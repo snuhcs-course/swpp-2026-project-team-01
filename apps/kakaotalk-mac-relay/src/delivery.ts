@@ -1,6 +1,6 @@
 import { type KakaoReader, logIdAfter, type Room } from "./kakao-db.ts";
 import { expectedRun, matchingWindows, RECENT_MESSAGES, type WindowMessage } from "./room-check.ts";
-import { chatListLabel, chatListName, chatListPicks, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms } from "./rooms.ts";
+import { chatListName, chatListPicks, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms, shownLabel } from "./rooms.ts";
 
 // Sending and leaving with the wrong-room checks (host-kakaotalk-mac-relay
 // designs 5 and 7). kakaocli opens a chat by name, never by room ID, so:
@@ -129,7 +129,9 @@ async function checkedName(deps: DeliveryDeps, room: Room, rooms: readonly Room[
 // message arrived is never taken for the room's.
 async function checkedWindow(deps: DeliveryDeps, room: Room, answersLogId: string | null): Promise<{ label: string; index: number; digest: string } | Outcome> {
   const users = await deps.db.users();
-  const label = chatListLabel(room, users);
+  const labels = await deps.ui.chatListNames();
+  if (labels === null) return { detail: "chat list unavailable", outcome: "not_started" };
+  const label = shownLabel(room, users, labels);
   if (!label) return { detail: "no chat-list label", outcome: "failed" };
   const before = await deps.db.recentMessages(room.chatId, RECENT_MESSAGES);
   const expected = expectedRun(before, deps.myUserId, (userId) => users.get(userId) ?? [], answersLogId);
