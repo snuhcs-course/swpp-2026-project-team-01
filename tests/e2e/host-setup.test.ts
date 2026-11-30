@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { TUTORIAL_TEXT } from "../../lib/contracts/host-tutorial";
+import { TUTORIAL_FEEDBACK, TUTORIAL_TEXT } from "../../lib/contracts/host-tutorial";
 import { confirmedHost } from "./support/setup-host";
 import { expect, signedInHost, test } from "./support/session";
 
@@ -72,7 +72,7 @@ for (const [button, confirmation] of [
     await page.getByRole("button", { name: button, exact: true }).click();
     await expect(page.getByText("No requests yet.", { exact: false })).toBeVisible();
     await expect(page.getByRole("heading", { name: confirmation, exact: true })).toBeVisible();
-    await expect(page.getByText("This was practice. No calendar event was created and no guest was notified.")).toBeVisible();
+    await expect(page.getByText(TUTORIAL_FEEDBACK.en.practice)).toBeVisible();
     await expect(page.getByText("That request is not available.")).toHaveCount(0);
   });
 }
