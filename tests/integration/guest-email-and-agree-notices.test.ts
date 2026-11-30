@@ -8,7 +8,7 @@ import { addressHash, resendLinkCommand } from "../../lib/server/link-resend";
 import { changeAgreementCommand } from "../../lib/server/request-proposals";
 import { createRequesterImessageLinkCommand, readRequesterImessageStatus } from "../../lib/server/requester-imessage-links";
 import { agreedRequest } from "./support/booking";
-import { testDatabase } from "./support/database";
+import { clearConfirmationWindow, testDatabase } from "./support/database";
 import { emailHarness } from "./support/email";
 import { type FakeAgentMail, startFakeAgentMail } from "./support/fake-agentmail";
 import { type FakeGoogle, startFakeGoogle } from "./support/fake-google";
@@ -41,6 +41,7 @@ const linkOptions = { lineNumber: TEST_LINE, registrar: im.registrar, tokenKey: 
 const noticeHandler = createImessageNoticeHandler(() => ({ db, origin, tokenKey: testTokenKey, tokenKeys: [testTokenKey] }));
 
 beforeAll(async () => {
+  await clearConfirmationWindow(db);
   photon = await startFakePhoton();
   google = await startFakeGoogle();
   agentmail = await startFakeAgentMail();
