@@ -1015,13 +1015,6 @@ async function closedRoomMeeting(host?: Awaited<ReturnType<typeof linkedHost>>) 
   return { ...made, host: owner, options, organizer };
 }
 
-// The claim link a room line holds.
-function claimTokenOf(line: string | null) {
-  const match = /\/g\/claim\/([A-Za-z0-9_-]{43})/.exec(line ?? "");
-  if (!match) throw new Error(`No claim link in ${line}`);
-  return match[1]!;
-}
-
 async function choiceJobs(groupMeetingId: string) {
   return db<{ dedupe_key: string; payload: Record<string, unknown> }[]>`
     select dedupe_key, payload from app.jobs where kind = ${ROOM_CHOICE_JOB} and payload ->> 'groupMeetingId' = ${groupMeetingId} order by created_at
