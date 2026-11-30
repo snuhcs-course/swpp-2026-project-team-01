@@ -6,8 +6,8 @@ import { CALL_READING_TODAY, CALL_READINGS, PRIVACY_QUESTIONS, PRIVATE_FIXTURE, 
 // the four things the room may never hear, and every private value of the
 // fixture is one the replies are checked against.
 describe("group chat privacy cases", () => {
-  it("asks for who cannot come, who is done, the claimer's email and the host's other meetings, each calling the account", () => {
-    expect(PRIVACY_QUESTIONS.map((question) => question.id)).toEqual(["cannot-make-option", "who-is-done", "claimer-email", "host-other-meetings"]);
+  it("asks for who cannot come, who is done, the participants' and host's emails and the host's other meetings, each calling the account", () => {
+    expect(PRIVACY_QUESTIONS.map((question) => question.id)).toEqual(["cannot-make-option", "who-is-done", "answered-emails", "host-other-meetings"]);
     for (const question of PRIVACY_QUESTIONS) {
       expect(question.message).toMatch(/^\[KakaoTalk group\] .+\nMessage to you:\n[^\n]+: 타임래빗/);
     }

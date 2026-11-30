@@ -63,6 +63,26 @@ export const ROOM_LIMITED_LINES = 3;
 export const ROOM_LIMITED_MINUTES = 10;
 const LIMITED_KEY = "limited:";
 
+// The limited lines a room was sent in the last ROOM_LIMITED_MINUTES.
+async function limitedLinesSent(q: Queryable, roomHash: string, now: (() => number) | undefined) {
+  const since = new Date((now ?? Date.now)() - ROOM_LIMITED_MINUTES * 60_000);
+  const [recent] = await q<{ count: number }[]>`
+    select count(*)::int as count from app.imessage_outbox
+    where recipient_hash = ${roomHash} and kind = 'notice' and state <> 'suppressed'
+      and dedupe_key like ${`${ROOM_LINE_KEY}${LIMITED_KEY}%`} and created_at > ${since}
+  `;
+  return recent?.count ?? 0;
+}
+
+// Whether a room can still be sent a limited line: a call that would replace
+// a meeting checks it first, since its line counts toward the budget
+// (group-chat-scheduling design 12) and a replacement whose line is
+// suppressed would close the old link with no new one posted.
+export async function roomBudgetLeft(q: Queryable, groupId: string, now?: () => number) {
+  const [group] = await q<{ room_hash: string }[]>`select room_hash from app.kakaotalk_groups where id = ${groupId}`;
+  return group ? (await limitedLinesSent(q, group.room_hash, now)) < ROOM_LIMITED_LINES : false;
+}
+
 // Records one fixed line for the group's room, once per key; nothing for a
 // group the account left. With inputId, the line replaces the model's reply to
 // that call. answers is the receipt of the room message the line answers (a
@@ -87,15 +107,7 @@ export async function postRoomLine(
   const room = await roomRecipient(tx, keys, groupId);
   if (!room) return false;
   let suppressedAs = options.suppressedAs;
-  if (options.limited && !suppressedAs) {
-    const since = new Date((options.now ?? Date.now)() - ROOM_LIMITED_MINUTES * 60_000);
-    const [recent] = await tx<{ count: number }[]>`
-      select count(*)::int as count from app.imessage_outbox
-      where recipient_hash = ${room.roomHash} and kind = 'notice' and state <> 'suppressed'
-        and dedupe_key like ${`${ROOM_LINE_KEY}${LIMITED_KEY}%`} and created_at > ${since}
-    `;
-    if ((recent?.count ?? 0) >= ROOM_LIMITED_LINES) suppressedAs = "room_budget";
-  }
+  if (options.limited && !suppressedAs && (await limitedLinesSent(tx, room.roomHash, options.now)) >= ROOM_LIMITED_LINES) suppressedAs = "room_budget";
   await recordOutbound(tx, {
     answersLogId: suppressedAs ? null : await answeredLogId(tx, room.roomId, options),
     channel: "kakaotalk",
@@ -150,8 +162,9 @@ export async function roomIdOf(tx: Transaction, keys: Pick<RoomPostKeys, "tokenK
 
 // A notice to a host in their linked conversation, once per key; nothing for
 // a host with no active binding (group-scheduling sends a host notices only
-// there).
-export async function noticeRoomHost(tx: Transaction, keys: RoomPostKeys, hostAccountId: string, key: string, text: string) {
+// there), or for a meeting with no host (group-chat-scheduling design 12).
+export async function noticeRoomHost(tx: Transaction, keys: RoomPostKeys, hostAccountId: string | null, key: string, text: string) {
+  if (hostAccountId === null) return false;
   const binding = await activeBindingOfHost(tx, hostAccountId);
   if (!binding) return false;
   await recordOutbound(tx, {

@@ -173,7 +173,9 @@ export function createLinkResendHandler(
       attemptContext(attempt.id),
     );
     // Locks in a fixed order: the matched requests by ID, then the recipient,
-    // then the service.
+    // then the service. A participation in a meeting with no host gets no
+    // email from us (group-chat-scheduling design 12): its way back is
+    // continuing with Google on the room's link.
     const matches = await tx<Match[]>`
       select r.id, r.details ->> 'language' as language, s.settings ->> 'displayName' as host_name,
              l.link_ciphertext, l.link_key_id
@@ -181,7 +183,7 @@ export function createLinkResendHandler(
       join app.booking_links l on l.request_id = r.id
       left join app.host_settings s on s.host_account_id = r.host_account_id
       where r.closed_at is null and r.expires_at > now() and l.expires_at > now()
-        and lower(r.contact_confirmed_email) = ${address}
+        and lower(r.contact_confirmed_email) = ${address} and r.host_account_id is not null
       order by r.id
       for update of r
     `;

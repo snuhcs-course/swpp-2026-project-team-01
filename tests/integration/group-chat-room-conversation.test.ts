@@ -8,7 +8,7 @@ import { joinGroupForTool } from "../../lib/server/group-account-join";
 import { leaseTokenHash } from "../../lib/server/kakaotalk";
 import { reportKakaoTalkResult } from "../../lib/server/kakaotalk-outbox";
 import { chooseGroupOptionForTool, moreGroupOptionsForTool } from "../../lib/server/group-host-tools";
-import { closeGroupEarly, GROUP_CLOSE_JOB, openGroupToken, readGroup } from "../../lib/server/group-meetings";
+import { closeGroupEarly, GROUP_CLOSE_JOB, openGroupToken, readGroup, roomBound } from "../../lib/server/group-meetings";
 import { createRoomPaintHandler } from "../../lib/server/group-room-answers";
 import { imessageCommands, readImessageStatus } from "../../lib/server/imessage-links";
 import { outboxSealContext } from "../../lib/server/imessage-outbox";
@@ -17,20 +17,28 @@ import { GROUP_NAMES } from "../../lib/server/kakaotalk-groups";
 import { kakaotalkUserHash } from "../../lib/server/kakaotalk-identities";
 import { createRoomChoiceHandler, ROOM_CHOICE_JOB, type RoomCommandDependencies } from "../../lib/server/kakaotalk-room-commands";
 import {
+  claimIsLive,
   claimRoomStart,
-  createRoomLapseHandler,
-  createRoomReadyHandler,
+  createClaimableStart,
+  createRoomHostlessEndHandler,
+  DEFAULT_DURATION_MINUTES,
+  defaultRange,
   DETACH_NOTICE_MINUTES,
   ORGANIZER_LIMIT,
-  ROOM_LAPSE_JOB,
+  readClaimView,
+  ROOM_HORIZON_DAYS,
+  ROOM_HOSTLESS_END_JOB,
   type RoomMeetingDependencies,
 } from "../../lib/server/kakaotalk-room-meetings";
+import { addDays, localDate } from "../../lib/contracts/timezone";
+import { createRequestExpiryHandler } from "../../lib/server/request-lifecycle";
+import { testNotices } from "./support/requests";
 import { ROOM_LIMITED_LINES, ROOM_LIMITED_MINUTES } from "../../lib/server/kakaotalk-room-posts";
 import { createRoomProgressHandler, PROGRESS_INTERVAL_MINUTES, ROOM_PROGRESS_JOB } from "../../lib/server/kakaotalk-room-progress";
-import { ROOM_READY_JOB } from "../../lib/server/kakaotalk-room-ready";
 import type { ExtractedCall } from "../../lib/server/kakaotalk-room-terms";
 import { groupMeetingLinkForTool, groupMeetingStatusForTool, type RoomToolCall, type RoomToolDependencies, startGroupMeetingForTool } from "../../lib/server/kakaotalk-room-tools";
 import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
+import { roomRangeText, roomTimeText } from "../../lib/server/channel-texts";
 import { channelHash } from "../../lib/server/photon-receiver";
 import { openToken } from "../../lib/server/token-encryption";
 import { type FakeEvent } from "./support/fake-google";
@@ -295,6 +303,22 @@ async function roomMeeting(hostAccountId: string, organizer: Member, room = newR
   return { groupId: group.id, room, token: openGroupToken([testTokenKey], group) };
 }
 
+async function groupIdOf(room: Room) {
+  const [row] = await db<{ id: string }[]>`select id from app.kakaotalk_groups where room_hash = ${channelSpace(room.roomId)}`;
+  return row!.id;
+}
+
+// A start posted before meetings with no host (design 12): a claim link
+// addressed to its caller, as a call made one then. Calls make none now.
+async function oldStart(room: Room, caller: Member, purpose = "스터디방") {
+  await say(room, caller, "안녕");
+  const groupId = await groupIdOf(room);
+  const terms = { durationMinutes: 60, participants: 3, purpose, rangeEnd: day(4), rangeStart: day(0) };
+  const made = await db.begin((tx) => createClaimableStart(tx, roomDeps, { groupId, organizerHash: caller.hash, organizerName: caller.name, terms }));
+  if (!("claimUrl" in made)) throw new Error(made.problem);
+  return { groupId, startId: made.startId, token: made.claimUrl.split("/").at(-1)! };
+}
+
 // A member done on the shared link with Google: consent, then one send.
 async function googleMember(token: string, person: Person) {
   const joined = await joinWithGoogle(token, person);
@@ -381,23 +405,21 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect(await hostNotices(hostAccountId)).toEqual([]);
   });
 
-  it("keeps a start waiting, with no claim link, for a recognized host whose setup is unfinished, and makes the meeting once they are ready", async () => {
+  it("gives a recognized host whose setup is unfinished a meeting with no host, and nothing waits for their setup", async () => {
     const organizer = member("정준비");
     const hostAccountId = await kakaotalkHost(organizer, false);
     const room = newRoom();
     const called = await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
-    expect(called.tool).toMatchObject({ outcome: "waiting_host", started: false });
+    expect(called.tool).toMatchObject({ outcome: "created", started: true });
     expect(called.replyState).toBe("replaced");
     const row = (await roomRow(room))!;
-    expect(row).toMatchObject({ claim_hash: null, group_meeting_id: null, host_account_id: hostAccountId });
-    expect(await texts(room)).toEqual(["'스터디방' 모임은 주최자 준비가 끝나면 시작해요. 준비되면 모두가 답할 링크를 이 방에 올릴게요."]);
-    expect(await hostNotices(hostAccountId)).toEqual(['A KakaoTalk group asked for a group meeting "스터디방" with you as its host. It starts once your setup is done.']);
-
-    await makeHostReady(db, hostAccountId, { displayName: "정준비" });
-    const [ready] = await db<{ id: string }[]>`insert into app.jobs (kind, payload, producer_environment) values (${ROOM_READY_JOB}, ${db.json({ hostAccountId })}, 'local') returning id`;
-    expect(await runJob(db, ready!.id, createRoomReadyHandler(() => roomDeps))).toBe("completed");
-    expect((await roomRow(room))!.group_meeting_id).not.toBeNull();
-    expect((await texts(room)).at(-1)).toMatch(/^안녕하세요, 타임래빗\(Find Me a Time\)이에요\. 정준비님이 /);
+    expect(row).toMatchObject({ claim_hash: null, host_account_id: null });
+    // The organizer answers too: the room's count less the account.
+    expect((await readGroup(db, row.group_meeting_id!))!).toMatchObject({ host_account_id: null, organizer_hash: organizer.hash, participant_limit: 6, timezone: "Asia/Seoul" });
+    expect((await texts(room))[0]).toMatch(/^안녕하세요, 타임래빗\(Find Me a Time\)이에요\. .+ 중 1시간, 6명 기준으로 '모임' 시간을 정할게요\. /);
+    expect(await hostNotices(hostAccountId)).toEqual([]);
+    expect(await db`select 1 from app.group_meetings where host_account_id = ${hostAccountId}`).toHaveLength(0);
+    expect(await db`select 1 from app.kakaotalk_room_meetings where host_account_id = ${hostAccountId}`).toHaveLength(0);
   });
 
   it("starts nothing for a suspended host and tells the room only a neutral line", async () => {
@@ -411,30 +433,39 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect(await texts(room)).toEqual(["지금은 이 모임을 시작할 수 없어요."]);
   });
 
-  it("gives a caller with no account a claim link addressed to them, and nothing to answer yet", async () => {
+  it("gives a caller with no account a meeting with no host and its link in the one reply", async () => {
     const organizer = member("새사람");
     const room = newRoom();
     const called = await callAccount(room, organizer, `타임래빗, ${WEEK} 2시간 스터디 잡아줘`, start());
-    expect(called.tool).toMatchObject({ outcome: "claim_link", started: false });
+    expect(called.tool).toMatchObject({ outcome: "created", started: true });
     expect(called.replyState).toBe("replaced");
     const row = (await roomRow(room))!;
-    expect(row).toMatchObject({ group_meeting_id: null, host_account_id: null });
-    expect(row.claim_hash).not.toBeNull();
-    const [line] = await texts(room);
-    expect(line).toMatch(/^새사람님, 아래 링크에서 구글로 로그인하면 '스터디' 모임의 주최자가 돼요\. .+ 새사람님만 열어 주세요: http:\/\/localhost:3000\/g\/claim\/[A-Za-z0-9_-]{43}$/);
+    expect(row).toMatchObject({ claim_hash: null, host_account_id: null });
+    const group = (await readGroup(db, row.group_meeting_id!))!;
+    expect(group).toMatchObject({ duration_minutes: 120, host_account_id: null, participant_limit: 6, purpose: "스터디", range_end: day(4), range_start: day(0), state: "collecting" });
+    const lines = await texts(room);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`${roomRangeText(day(0), day(4))} 중 2시간, 6명 기준으로 '스터디' 시간을 정할게요. 아무도 답하기 전이면 새사람님이 다시 불러서 바꿀 수 있어요`);
+    expect(lines[0]).toContain(`: ${ORIGIN}/g/${openGroupToken([testTokenKey], group)} `);
+    expect(lines[0]).not.toMatch(/claim|주최/);
+    // Its link admits members at once.
+    expect((await harness.startGroup(openGroupToken([testTokenKey], group), randomUUID())).status).toBe(201);
   });
 
-  it("gives a member who copied a host's name a claim link and none of that host's settings", async () => {
+  it("gives a member who copied a host's name a meeting with no host and none of that host's settings", async () => {
     const host = member("박주최");
     const hostAccountId = await claimedReadyHost(host);
     // The name the host goes by in rooms, and their own KakaoTalk name, copied.
     const copycat = { ...member("x"), name: "박주최" };
     const room = newRoom();
     const called = await callAccount(room, copycat, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
-    expect(called.tool).toMatchObject({ outcome: "claim_link" });
-    expect((await roomRow(room))!).toMatchObject({ group_meeting_id: null, host_account_id: null });
+    expect(called.tool).toMatchObject({ outcome: "created" });
+    expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!).toMatchObject({ host_account_id: null, organizer_hash: copycat.hash });
     expect(await db`select 1 from app.group_meetings where host_account_id = ${hostAccountId}`).toHaveLength(0);
-    expect((await texts(room))[0]).toMatch(/^박주최님, 아래 링크에서 /);
+    // The copied name is only the caller's, in the change hint, never a host's.
+    const [line] = await texts(room);
+    expect(line).toContain("아무도 답하기 전이면 박주최님이 다시 불러서 바꿀 수 있어요");
+    expect(line).not.toContain("정하려고 해요");
   });
 
   it("starts nothing from a request planted in an earlier message: only the calling message is read", async () => {
@@ -463,7 +494,7 @@ describe("starting a meeting from a call (task 3.2)", () => {
   it("stops a caller at three live starts and meetings, and holds that across two rooms at once", async () => {
     const organizer = member("한도");
     for (let index = 0; index < ORGANIZER_LIMIT; index += 1) {
-      expect((await callAccount(newRoom(), organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "claim_link" });
+      expect((await callAccount(newRoom(), organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
     }
     const fourth = newRoom();
     const refused = await callAccount(fourth, organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
@@ -479,67 +510,64 @@ describe("starting a meeting from a call (task 3.2)", () => {
     const turnB = (await say(b, racer, `타임래빗, ${WEEK} 1시간 잡아줘`)).turn!;
     const held = await holdLock(db, (tx) => tx`select pg_advisory_xact_lock(hashtextextended(${`app.kakaotalk_room_organizer:${racer.hash}`}, 0))`);
     const [first, second] = await inOrder(db, held, () => startGroupMeetingForTool(toolDeps(), turnA.call, {}), () => startGroupMeetingForTool(toolDeps(), turnB.call, {}));
-    expect([first.outcome, second.outcome]).toEqual(["claim_link", "limit"]);
+    expect([first.outcome, second.outcome]).toEqual(["created", "limit"]);
   });
 
-  it("keeps a start missing its dates for its caller alone, and lets it lapse after an hour", async () => {
-    const organizer = member("날짜없음");
-    const other = member("끼어듦");
-    const room = newRoom();
-    const asked = await callAccount(room, organizer, "타임래빗, 2시간 저녁 잡아줘", start({ durationMinutes: 120 }));
-    expect(asked.tool).toMatchObject({ outcome: "missing_terms" });
-    expect(asked.replyState).toBe("replaced");
-    expect(await texts(room)).toEqual(["날짜없음님, '저녁' 모임의 날짜를 알려 주세요. 예: 타임래빗, 다음 주 금요일 저녁 2시간 5명"]);
-    const pending = (await roomRow(room))!;
-    expect(pending).toMatchObject({ claim_hash: null, group_meeting_id: null, host_account_id: null });
-    expect(pending.expires_at!.getTime() - Date.now()).toBeGreaterThan(55 * 60_000);
-    expect(pending.expires_at!.getTime() - Date.now()).toBeLessThanOrEqual(60 * 60_000);
+  it("starts at once with the defaults for every term the call leaves out, and says which it used", async () => {
+    const room = newRoom({ members: 8 });
+    const asked = await callAccount(room, member("기본값"), "타임래빗, 저녁 잡아줘", start());
+    expect(asked.tool).toMatchObject({ outcome: "created" });
+    const range = defaultRange();
+    const group = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    expect(group).toMatchObject({ duration_minutes: DEFAULT_DURATION_MINUTES, participant_limit: 7, purpose: "저녁", range_end: range.rangeEnd, range_start: range.rangeStart });
+    expect((await texts(room))[0]).toContain(`${roomRangeText(range.rangeStart, range.rangeEnd)} 중 1시간, 7명 기준으로 '저녁' 시간을 정할게요.`);
 
-    // Another member's start meanwhile is refused.
-    const refused = await callAccount(room, other, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
-    expect(refused.tool).toMatchObject({ outcome: "pending_other" });
-    expect((await texts(room)).at(-1)).toBe("이 방에서는 날짜없음님이 '저녁' 모임을 잡는 중이에요. 한 시간 안에 정해지지 않으면 새로 잡을 수 있어요.");
+    // A number the call gives counts the people besides the writer, who answers too.
+    const counted = newRoom();
+    await callAccount(counted, member("넷더"), "타임래빗, 4명 잡아줘", start({ participants: 4 }));
+    expect((await readGroup(db, (await roomRow(counted))!.group_meeting_id!))!).toMatchObject({ participant_limit: 5, purpose: "모임" });
 
-    // The caller fills it: every term is there, so the claim link comes.
-    const filled = await callAccount(room, organizer, `타임래빗, ${day(2)}`, start({ rangeEnd: day(2), rangeStart: day(2) }));
-    expect(filled.tool).toMatchObject({ outcome: "claim_link" });
-    expect((await roomRow(room))!).toMatchObject({ id: pending.id });
-    const filledRow = await db<{ duration_minutes: number; range_start: string; participant_limit: number }[]>`
-      select duration_minutes, to_char(range_start, 'YYYY-MM-DD') as range_start, participant_limit from app.kakaotalk_room_meetings where id = ${pending.id}
-    `;
-    expect(filledRow[0]).toEqual({ duration_minutes: 120, participant_limit: 5, range_start: day(2) });
-
-    // Another pending start lapses after its hour, with no line.
-    const lapsing = newRoom();
-    await callAccount(lapsing, member("늦음"), "타임래빗, 1시간 잡아줘", start());
-    const row = (await roomRow(lapsing))!;
-    await db`update app.kakaotalk_room_meetings set expires_at = now() - interval '1 second' where id = ${row.id}`;
-    expect(await runOne(ROOM_LAPSE_JOB, `start:${row.id}:pending`, createRoomLapseHandler(() => roomDeps))).toBe("completed");
-    expect(await roomRow(lapsing)).toBeNull();
-    expect(await texts(lapsing)).toHaveLength(1);
+    // A range that cannot be searched takes the default.
+    const past = newRoom();
+    await callAccount(past, member("지난날"), "타임래빗, 2020-01-01 1시간 잡아줘", start({ rangeEnd: "2020-01-01", rangeStart: "2020-01-01" }));
+    expect((await readGroup(db, (await roomRow(past))!.group_meeting_id!))!).toMatchObject({ range_end: range.rangeEnd, range_start: range.rangeStart });
   });
 
-  it("asks how many people when the room's count is unknown, or leaves no one", async () => {
-    for (const members of [null, 2]) {
+  it("takes the most a meeting holds when the room's count is unknown, and one in a room of the caller alone", async () => {
+    for (const [members, expected] of [[null, 20], [2, 1], [40, 20]] as const) {
       const room = newRoom({ members });
       const called = await callAccount(room, member("인원"), `타임래빗, ${WEEK} 1시간 잡아줘`, start());
-      expect(called.tool).toMatchObject({ outcome: "missing_terms" });
-      expect(await texts(room)).toEqual(["인원님, '스터디방' 모임의 인원을 알려 주세요. 예: 타임래빗, 다음 주 금요일 저녁 2시간 5명"]);
+      expect(called.tool).toMatchObject({ outcome: "created" });
+      expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!.participant_limit).toBe(expected);
+      expect((await texts(room))[0]).toContain(`, ${expected}명 기준으로 `);
     }
   });
 
-  it("reposts the claim link to its caller, and tells anyone else the room waits for them", async () => {
-    const organizer = member("김민수");
+  it("replaces a start from before meetings with no host: its claim link closes, and a host it waited for is told", async () => {
     const room = newRoom();
-    await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
-    const [claimLine] = await texts(room);
-    const again = await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
-    expect(again.tool).toMatchObject({ outcome: "reposted" });
-    expect((await texts(room)).at(-1)).toBe(claimLine);
-    const other = await callAccount(room, member("이영희"), `타임래빗, ${WEEK} 2시간 잡아줘`, start());
-    expect(other.tool).toMatchObject({ outcome: "waiting_claim" });
-    expect((await texts(room)).at(-1)).toBe("'스터디방' 모임은 김민수님이 링크에서 주최자가 되기를 기다리고 있어요.");
-    expect(await db`select 1 from app.kakaotalk_room_meetings r join app.kakaotalk_groups g on g.id = r.group_id where g.room_hash = ${channelSpace(room.roomId)}`).toHaveLength(1);
+    const { token } = await oldStart(room, member("예전"), "예전 모임");
+    const claimer = member("설정중");
+    const hostAccountId = await kakaotalkHost(claimer, false);
+    expect(await claimRoomStart(roomDeps, token, hostAccountId)).toMatchObject({ created: false, outcome: "claimed" });
+
+    // A message that only gives terms replaces nothing.
+    expect((await callAccount(room, member("시간만"), "타임래빗, 2시간", start({ durationMinutes: 120 }))).tool).toMatchObject({ outcome: "not_asked" });
+    expect((await roomRow(room))!.group_meeting_id).toBeNull();
+
+    const called = await callAccount(room, member("새로"), `타임래빗, ${WEEK} 1시간 잡아줘`, start());
+    expect(called.tool).toMatchObject({ outcome: "created" });
+    expect(await claimIsLive(db, token)).toBe(false);
+    expect(await readClaimView(db, roomDeps, token, null)).toEqual({ state: "closed" });
+    expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!.host_account_id).toBeNull();
+    expect((await hostNotices(hostAccountId)).at(-1)).toBe(
+      'A new call in the KakaoTalk group that asked you to host "예전 모임" started another meeting there, so that one will not start. Nothing else changed.',
+    );
+    // An unclaimed one closes the same way.
+    const unclaimed = newRoom();
+    const before = await oldStart(unclaimed, member("링크만"));
+    await callAccount(unclaimed, member("다음"), `타임래빗, ${WEEK} 1시간 잡아줘`, start());
+    expect(await claimIsLive(db, before.token)).toBe(false);
+    expect(await db`select 1 from app.kakaotalk_room_meetings where id = ${before.startId}`).toHaveLength(0);
   });
 
   it("starts nothing new in a room whose meeting is detached, and reposts the link of a bound one", async () => {
@@ -616,10 +644,10 @@ describe("the room's fixed commands (task 3.1)", () => {
     expect(await db`select 1 from app.jobs where kind = ${ROOM_CHOICE_JOB} and payload ->> 'groupMeetingId' = ${groupId}`).toHaveLength(0);
   });
 
-  it("ends a start at its organizer's 취소, and removes the claimed identity the cancel stands against", async () => {
+  it("ends a start from before at its organizer's 취소, and removes the claimed identity the cancel stands against", async () => {
     const organizer = member("취소자");
     const room = newRoom();
-    await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
+    await oldStart(room, organizer);
     expect((await say(room, member("남"), "타임래빗 취소")).outcome).not.toBe("command");
     expect(await roomRow(room)).not.toBeNull();
     expect((await say(room, organizer, "타임래빗 취소")).outcome).toBe("command");
@@ -644,8 +672,9 @@ describe("the room's fixed commands (task 3.1)", () => {
     expect((await texts(room)).at(-1)).toBe("'스터디' 모임을 취소했어요. 링크는 닫혔고 아무것도 예약하지 않았어요.");
     expect((await hostNotices(host.hostAccountId)).at(-1)).toMatch(/^The organizer cancelled "스터디" \([A-Z0-9]+\) in its KakaoTalk group\. Its link is closed and nothing was booked\.$/);
     expect(await identityOf(organizer)).toBeNull();
-    // The organizer's next call gets a new claim link.
-    expect((await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "claim_link" });
+    // The organizer's next call opens a meeting with no host.
+    expect((await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
+    expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!.host_account_id).toBeNull();
   });
 
   it("never removes a linked identity at a cancel", async () => {
@@ -750,9 +779,9 @@ describe("the room's fixed commands (task 3.1)", () => {
     expect(leave!.created_at.getTime()).toBeGreaterThan(goodbye!.created_at.getTime());
     expect((await hostNotices(host.hostAccountId)).at(-1)).toMatch(/^I was asked to leave the KakaoTalk group of "스터디" \([A-Z0-9]+\)\. The meeting goes on/);
 
-    // A start with no meeting lapses at /kickout.
+    // A start with no meeting, from before meetings with no host, lapses at /kickout.
     const startRoom = newRoom();
-    await callAccount(startRoom, member("시작"), `타임래빗, ${WEEK} 1시간 잡아줘`, start());
+    await oldStart(startRoom, member("시작"));
     expect((await say(startRoom, member("나가"), "/kickout")).outcome).toBe("command");
     expect(await roomRow(startRoom)).toBeNull();
   });
@@ -992,13 +1021,6 @@ async function closedRoomMeeting(host?: Awaited<ReturnType<typeof linkedHost>>) 
   return { ...made, host: owner, options, organizer };
 }
 
-// The claim link a room line holds.
-function claimTokenOf(line: string | null) {
-  const match = /\/g\/claim\/([A-Za-z0-9_-]{43})/.exec(line ?? "");
-  if (!match) throw new Error(`No claim link in ${line}`);
-  return match[1]!;
-}
-
 async function choiceJobs(groupMeetingId: string) {
   return db<{ dedupe_key: string; payload: Record<string, unknown> }[]>`
     select dedupe_key, payload from app.jobs where kind = ${ROOM_CHOICE_JOB} and payload ->> 'groupMeetingId' = ${groupMeetingId} order by created_at
@@ -1074,13 +1096,12 @@ describe("the room meetings switch (review 0)", () => {
 describe("a claim and the caller's confirmation (review H1)", () => {
   async function claimedStart(caller: Member, claimer: string) {
     const room = newRoom();
-    await callAccount(room, caller, `타임래빗, ${WEEK} 1시간 스터디 잡아줘`, start());
-    const token = claimTokenOf((await texts(room))[0]!);
+    const { token } = await oldStart(room, caller, "스터디");
     expect(await claimRoomStart(roomDeps, token, claimer)).toMatchObject({ outcome: "claimed" });
     return room;
   }
 
-  it("makes the claimer the host of that one start and records no identity, so the next call posts a claim link again", async () => {
+  it("makes the claimer the host of that one start and records no identity, so the next call opens a meeting with no host", async () => {
     const caller = member("확인전");
     const { hostAccountId } = await hostWithUser(db);
     await makeHostReady(db, hostAccountId, { displayName: "확인전" });
@@ -1089,7 +1110,9 @@ describe("a claim and the caller's confirmation (review H1)", () => {
     expect(await identityOf(caller)).toBeNull();
     // The claimed line names a Google account, and asks the caller to confirm or cancel.
     expect((await texts(room)).at(-1)).toMatch(/^주최자가 정해졌어요\((?:구글 계정 이름: [^)]+|이름이 없는 구글 계정)\)\. 확인전님, 이 구글 계정이 본인 것이면 '타임래빗 맞아'를, 아니면 '타임래빗 취소'를 보내 주세요\. 안녕하세요/);
-    expect((await callAccount(newRoom(), caller, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "claim_link" });
+    const next = newRoom();
+    expect((await callAccount(next, caller, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
+    expect((await readGroup(db, (await roomRow(next))!.group_meeting_id!))!.host_account_id).toBeNull();
   });
 
   it("records the claimed identity at the organizer's 맞아, and the next call opens a meeting at once", async () => {
@@ -1100,7 +1123,9 @@ describe("a claim and the caller's confirmation (review H1)", () => {
     expect((await say(room, caller, "타임래빗 맞아")).outcome).toBe("command");
     expect(await identityOf(caller)).toEqual({ host_account_id: hostAccountId, kind: "claimed" });
     expect((await texts(room)).at(-1)).toBe("확인했어요. 다음부터 이 방이나 다른 방에서 부르면 링크 없이 이 주최자 계정으로 모임을 열어요.");
-    expect((await callAccount(newRoom(), caller, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
+    const next = newRoom();
+    expect((await callAccount(next, caller, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
+    expect((await readGroup(db, (await roomRow(next))!.group_meeting_id!))!.host_account_id).toBe(hostAccountId);
   });
 
   it("does nothing at anyone else's 맞아, a copied name included", async () => {
@@ -1175,8 +1200,8 @@ describe("repeated /kickout and an invitation back (review M1)", () => {
     const host = await linkedHost();
     await db`update app.host_settings set settings = settings - 'bookingCalendar' where host_account_id = ${host.hostAccountId}`;
     const room = newRoom();
-    await callAccount(room, member("대기호출"), `타임래빗, ${WEEK} 1시간 스터디 잡아줘`, start());
-    expect(await claimRoomStart(roomDeps, claimTokenOf((await texts(room))[0]!), host.hostAccountId)).toMatchObject({ created: false, outcome: "claimed" });
+    const { token } = await oldStart(room, member("대기호출"), "스터디");
+    expect(await claimRoomStart(roomDeps, token, host.hostAccountId)).toMatchObject({ created: false, outcome: "claimed" });
     expect((await say(room, member("내보냄"), "/kickout")).outcome).toBe("command");
     expect(await roomRow(room)).toBeNull();
     expect((await hostNotices(host.hostAccountId)).at(-1)).toBe('I was asked to leave the KakaoTalk group that asked you to host "스터디", so that meeting will not start. Nothing else changed.');
@@ -1191,7 +1216,7 @@ describe("rooms that could stay blocked (review M2)", () => {
     expect((await say(room, member("내보냄"), "/kickout")).outcome).toBe("command");
     await db`update app.group_meetings set range_start = current_date - 5, range_end = current_date - 2 where id = ${groupId}`;
     const called = await callAccount(room, member("새호출"), `타임래빗, ${WEEK} 1시간 잡아줘`, start());
-    expect(called.tool).toMatchObject({ outcome: "claim_link" });
+    expect(called.tool).toMatchObject({ outcome: "created" });
     const [old] = await db<{ ended: boolean }[]>`select ended_at is not null as ended from app.kakaotalk_room_meetings where group_meeting_id = ${groupId}`;
     expect(old!.ended).toBe(true);
     expect((await readGroup(db, groupId))!.state).toBe("collecting");
@@ -1254,16 +1279,16 @@ describe("limits on the room's lines (review M3)", () => {
       const results = [];
       for (let index = 0; index <= ROOM_LIMITED_LINES; index += 1) results.push(await callAccount(room, pester, `타임래빗, ${WEEK} 2시간 잡아줘`, start()));
       expect(results.map((result) => result.replyState)).toEqual(Array(ROOM_LIMITED_LINES + 1).fill("replaced"));
-      const waiting = (await roomRows(room)).filter((row) => row.dedupe_key.includes(":waiting:"));
-      expect(waiting.map((row) => row.state)).toEqual([...Array(ROOM_LIMITED_LINES).fill("queued"), "suppressed"]);
+      const reposts = (await roomRows(room)).filter((row) => row.dedupe_key.includes(":bound:"));
+      expect(reposts.map((row) => row.state)).toEqual([...Array(ROOM_LIMITED_LINES).fill("queued"), "suppressed"]);
       vi.setSystemTime(base + (ROOM_LIMITED_MINUTES + 1) * 60_000);
       await callAccount(room, pester, `타임래빗, ${WEEK} 2시간 잡아줘`, start());
-      expect((await roomRows(room)).filter((row) => row.dedupe_key.includes(":waiting:")).at(-1)!.state).toBe("queued");
+      expect((await roomRows(room)).filter((row) => row.dedupe_key.includes(":bound:")).at(-1)!.state).toBe("queued");
     } finally {
       vi.useRealTimers();
     }
-    // The claim link itself carries a result and is never limited.
-    expect((await roomRows(room)).find((row) => row.dedupe_key.includes(":claim:"))!.state).toBe("queued");
+    // The introduction itself carries a result and is never limited.
+    expect((await roomRows(room)).find((row) => row.dedupe_key.endsWith(":introduction"))!.state).toBe("queued");
   });
 
   it("tells the host of a stop at most once an hour for one binding", async () => {
@@ -1312,16 +1337,17 @@ describe("the review's low findings", () => {
     expect(await texts(room)).toHaveLength(1);
   });
 
-  it("starts nothing from a message that only gives terms, unless it fills its caller's own pending start (L2)", async () => {
+  it("starts nothing from a message that only gives terms, unless it changes its organizer's own open meeting (L2)", async () => {
     const room = newRoom();
     const termsOnly = await callAccount(room, member("시간만"), `타임래빗, ${day(2)} 2시간`, start({ durationMinutes: 120, rangeEnd: day(2), rangeStart: day(2) }));
     expect(termsOnly.tool).toMatchObject({ outcome: "not_asked" });
     expect(await roomRow(room)).toBeNull();
-    // Another member's terms do not fill someone else's pending start either.
+    // Another member's terms do not change someone else's meeting either.
     const caller = member("잡는중");
     await callAccount(room, caller, "타임래빗, 2시간 저녁 잡아줘", start());
     expect((await callAccount(room, member("남이"), `타임래빗, ${day(2)}`, start())).tool).toMatchObject({ outcome: "not_asked" });
-    expect((await callAccount(room, caller, `타임래빗, ${day(2)}`, start())).tool).toMatchObject({ outcome: "claim_link" });
+    expect((await callAccount(room, caller, `타임래빗, ${day(2)}`, start())).tool).toMatchObject({ outcome: "replaced" });
+    expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!).toMatchObject({ duration_minutes: 120, range_end: day(2), range_start: day(2) });
   });
 
   it("refuses a purpose with a phone or account number, and keeps one cut and without quotes (L3)", async () => {
@@ -1336,7 +1362,9 @@ describe("the review's low findings", () => {
     const kept = newRoom();
     await callAccount(kept, member("따옴표"), `타임래빗, ${WEEK} 1시간 잡아줘`, start({}, toolDeps(withPurpose(`'${"가".repeat(50)}"`))));
     const [row] = await db<{ purpose: string }[]>`
-      select r.purpose from app.kakaotalk_room_meetings r join app.kakaotalk_groups g on g.id = r.group_id where g.room_hash = ${channelSpace(kept.roomId)}
+      select m.purpose from app.kakaotalk_room_meetings r join app.kakaotalk_groups g on g.id = r.group_id
+      join app.group_meetings m on m.id = r.group_meeting_id
+      where g.room_hash = ${channelSpace(kept.roomId)}
     `;
     expect(row!.purpose).toBe(`${"가".repeat(39)}…`);
   });
@@ -1423,5 +1451,319 @@ describe("the review's low findings", () => {
     expect(said.outcome).not.toBe("command");
     expect(await choiceJobs(groupId)).toEqual([]);
     expect((await readGroup(db, groupId))!.state).toBe("closed");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Design 12: a meeting with no host
+
+describe("a meeting with no host (design 12)", () => {
+  it("opens for a caller with no account, closes on the answers alone and books no event at the organizer's confirmation", async () => {
+    const organizer = member("주최없음");
+    const room = newRoom({ members: 4 });
+    expect((await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 스터디 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
+    const row = (await roomRow(room))!;
+    const group = (await readGroup(db, row.group_meeting_id!))!;
+    expect(group).toMatchObject({ host_account_id: null, organizer_hash: organizer.hash, participant_limit: 3 });
+    const token = openGroupToken([testTokenKey], group);
+    const joined = await googleMember(token, PEOPLE[3]!);
+    await paintMember(token, "칠한사람");
+    // A participant of a meeting with no host has no host, and gets no creation email.
+    const [request] = await db<{ host_account_id: string | null }[]>`select host_account_id from app.requests where id = ${joined.requestId}`;
+    expect(request!.host_account_id).toBeNull();
+    expect(await db`select 1 from app.email_deliveries where request_id = ${joined.requestId}`).toHaveLength(0);
+
+    expect((await say(room, organizer, "타임래빗 마감")).outcome).toBe("command");
+    const options = await runClose(group.id);
+    expect(options.length).toBeGreaterThan(0);
+    for (const option of options) {
+      expect(option).toMatchObject({ mode: "unplaced", place: null });
+      const local = new Date(option.start.getTime() + 9 * 3_600_000);
+      expect(local.getUTCHours()).toBeGreaterThanOrEqual(8);
+      expect(local.getUTCMinutes() % 30).toBe(0);
+    }
+    const posted = (await texts(room)).at(-1)!;
+    expect(posted).toMatch(/^'스터디' 후보예요\.\n1\) \d+월 \d+일\(.\) \d\d:\d\d–\d\d:\d\d/);
+    expect(posted).not.toContain(" · ");
+    expect(posted).not.toContain("칠한사람");
+    // Nobody else hears of it: no host message of the close.
+    expect(await db`select 1 from app.imessage_outbox where dedupe_key = ${`group-close:${group.id}`}`).toHaveLength(0);
+
+    const confirmed = await say(room, organizer, "1번으로 확정");
+    expect(confirmed.outcome).toBe("command");
+    expect(await runChoice(confirmed.receiptId)).toBe("completed");
+    expect((await readGroup(db, group.id))!).toMatchObject({ calendar_id: null, chosen_position: 1, event_id: null, state: "booked" });
+    const closed = await db<{ state: string }[]>`select state from app.requests where group_meeting_id = ${group.id} and closed_at is not null`;
+    expect(closed.map((entry) => entry.state)).toEqual(["booked", "booked"]);
+    const first = options[0]!;
+    expect((await texts(room)).at(-1)).toBe(
+      `'스터디' 모임이 정해졌어요: ${roomTimeText(first.start, first.end, "Asia/Seoul")}. 초대장은 따로 가지 않으니 각자 캘린더에 넣어 주세요: ${ORIGIN}/g/${token}/calendar`,
+    );
+    expect((await roomRow(room))!.ended).toBe(true);
+    // The calendar file has the time and no place or link.
+    const file = await createGroupCalendarHandler(() => ({ db }))(new Request(`${ORIGIN}/g/${token}/calendar`), { params: Promise.resolve({ token }) });
+    expect(file.status).toBe(200);
+    const ics = await file.text();
+    expect(ics).toContain("SUMMARY:스터디");
+    expect(ics).not.toContain("LOCATION");
+    // Once retention has deleted its ended binding, it is still a room meeting until it is deleted itself.
+    await db`delete from app.kakaotalk_room_meetings where group_meeting_id = ${group.id}`;
+    expect(await roomBound(db, group.id)).toBe(true);
+    const later = await createGroupCalendarHandler(() => ({ db }))(new Request(`${ORIGIN}/g/${token}/calendar`), { params: Promise.resolve({ token }) });
+    expect(later.status).toBe(200);
+    // A second confirmation books nothing more.
+    expect((await say(room, organizer, "1번으로 확정")).outcome).not.toBe("command");
+  });
+
+  it("lets its organizer change the terms before anyone answers, and only then", async () => {
+    const organizer = member("바꿈");
+    const room = newRoom();
+    await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 스터디 잡아줘`, start());
+    const oldGroup = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    const oldToken = openGroupToken([testTokenKey], oldGroup);
+
+    // Another member's terms change nothing: the link again.
+    expect((await callAccount(room, member("남"), "타임래빗, 3시간 잡아줘", start({ durationMinutes: 180 }))).tool).toMatchObject({ outcome: "bound" });
+    expect((await texts(room)).at(-1)).toBe(`이 방의 '스터디' 모임 링크예요. 아직이면 링크에서 답해 주세요: ${ORIGIN}/g/${oldToken}`);
+
+    // The organizer's terms alone replace the meeting, its other terms kept.
+    const changed = await callAccount(room, organizer, "타임래빗, 2시간", start({ durationMinutes: 120 }));
+    expect(changed.tool).toMatchObject({ outcome: "replaced", started: true });
+    expect(changed.replyState).toBe("replaced");
+    expect((await readGroup(db, oldGroup.id))!.state).toBe("cancelled");
+    expect((await harness.startGroup(oldToken, randomUUID())).status).not.toBe(201);
+    const newGroup = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    expect(newGroup).toMatchObject({ duration_minutes: 120, host_account_id: null, participant_limit: oldGroup.participant_limit, purpose: "스터디", range_end: day(4), range_start: day(0) });
+    const newToken = openGroupToken([testTokenKey], newGroup);
+    const line = (await texts(room)).at(-1)!;
+    expect(line.startsWith("조건을 바꿔서 새 링크를 만들었어요. 이전 링크는 닫혔어요. 안녕하세요, 타임래빗(Find Me a Time)이에요.")).toBe(true);
+    expect(line).toContain(`${ORIGIN}/g/${newToken}`);
+    // The same terms again change nothing.
+    expect((await callAccount(room, organizer, "타임래빗, 2시간 잡아줘", start({ durationMinutes: 120 }))).tool).toMatchObject({ outcome: "bound" });
+
+    // Once someone answered, the terms stay.
+    await paintMember(newToken, "답함");
+    const locked = await callAccount(room, organizer, "타임래빗, 3시간으로 다시 잡아줘", start({ durationMinutes: 180 }));
+    expect(locked.tool).toMatchObject({ outcome: "terms_locked" });
+    expect((await readGroup(db, newGroup.id))!).toMatchObject({ duration_minutes: 120, state: "collecting" });
+    // Recorded, if past the room's limited lines (the replacement counted among them) only suppressed.
+    const last = (await roomLines(room)).at(-1)!;
+    expect(last.key).toMatch(/:locked:/);
+    if (last.state !== "suppressed") expect(last.text).toBe("'스터디' 모임은 이미 답한 분이 있어서 조건을 바꿀 수 없어요. 바꾸려면 '타임래빗 취소'를 보낸 뒤 다시 불러 주세요.");
+  });
+
+  it("names no host in the status and tells no host of a stop, a cancel or a /kickout", async () => {
+    const organizer = member("상태없음");
+    const room = newRoom();
+    await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
+    let status: unknown;
+    await callAccount(room, member("궁금"), "타임래빗, 누가 주최해?", async (turn) => {
+      status = await groupMeetingStatusForTool({ db, enabled: true }, turn.call);
+    });
+    expect(status).toMatchObject({ attached: true, meeting: { host: null, participants: 6, purpose: "모임", state: "collecting answers" } });
+    const binding = (await roomRow(room))!;
+    // Any host notice about this binding, to any host: a meeting with no host has none to tell.
+    const notices = async () => db`select 1 from app.imessage_outbox where kind = 'notice' and dedupe_key like ${`room-host:${binding.id}:%`}`;
+    expect((await say(room, member("싫음"), "타임래빗 그만")).outcome).toBe("command");
+    expect((await say(room, organizer, "타임래빗 다시")).outcome).toBe("command");
+    expect((await say(room, member("내보냄"), "/kickout")).outcome).toBe("command");
+    expect((await roomRow(room))!).toMatchObject({ detached: true, ended: false, id: binding.id });
+    expect((await texts(room)).at(-1)).toBe("타임래빗이 이 방에서 나갈게요. 다시 부르려면 초대한 뒤 이름을 불러 주세요.");
+    expect(await db`select 1 from app.imessage_outbox where kind = 'leave_room' and recipient_hash = ${channelSpace(room.roomId)}`).toHaveLength(1);
+    expect((await say(room, organizer, "타임래빗 취소")).outcome).toBe("command");
+    expect((await texts(room)).at(-1)).toBe("'모임' 모임을 취소했어요. 링크는 닫혔고 아무것도 예약하지 않았어요.");
+    // A hosted meeting's stop, /kickout and cancel each record one (above, task 3.1); this one none.
+    expect(await notices()).toHaveLength(0);
+  });
+});
+
+describe("starting with no host, after review (design 12)", () => {
+  // A meeting with no host closed with a Google member and a painted one, and its options in the room.
+  async function closedHostless(members = 4) {
+    const organizer = member("닫힘");
+    const room = newRoom({ members });
+    await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 스터디 잡아줘`, start());
+    const group = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    const token = openGroupToken([testTokenKey], group);
+    const joined = await googleMember(token, PEOPLE[3]!);
+    await paintMember(token, "칠함");
+    expect((await say(room, organizer, "타임래빗 마감")).outcome).toBe("command");
+    const options = await runClose(group.id);
+    return { group, joined, options, organizer, room, token };
+  }
+
+  it("posts the next options of a closed meeting with no host at the organizer's 더, to the room alone", async () => {
+    const { group, options, organizer, room } = await closedHostless();
+    expect(options.length).toBeGreaterThan(3);
+    expect((await say(room, organizer, "타임래빗 더")).outcome).toBe("command");
+    const posted = (await texts(room)).at(-1)!;
+    expect(posted).toMatch(/^'스터디' 후보예요\.\n4\) /);
+    expect(posted).not.toContain(" · ");
+    expect(await db`select 1 from app.imessage_outbox where kind = 'notice' and dedupe_key like ${`room-host:${(await roomRow(room))!.id}:%`}`).toHaveLength(0);
+    expect((await readGroup(db, group.id))!.notice_shown).toBe(Math.min(6, options.length));
+  });
+
+  it("ends a closed meeting with no host once everyone who answered has left, and tells only the room", async () => {
+    const { group, room } = await closedHostless();
+    const requests = await db<{ id: string }[]>`select id from app.requests where group_meeting_id = ${group.id} and closed_at is null`;
+    expect(requests).toHaveLength(2);
+    await db`update app.requests set expires_at = now() - interval '1 minute' where group_meeting_id = ${group.id} and closed_at is null`;
+    await db.begin((tx) => createRequestExpiryHandler(() => testNotices)(tx, { attempts: 1, fence: 1, id: randomUUID(), kind: "request_expiry", maxAttempts: 1, payload: {} }));
+    expect(await runOne(GROUP_LAPSE_JOB, `${group.id}:${requests[0]!.id}`, createGroupLapseHandler(() => closeDeps({ origin: ORIGIN })))).toBe("completed");
+    expect((await readGroup(db, group.id))!.state).toBe("cancelled");
+    expect((await texts(room)).at(-1)).toBe("'스터디' 모임은 답한 분이 남지 않아 예약하지 않고 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.");
+    expect(await db`select 1 from app.imessage_outbox where dedupe_key = ${`group-lapse:${group.id}`}`).toHaveLength(0);
+  });
+
+  it("ends a meeting with no host whose dates passed unbooked: its requests close, its grants go, and the room is told", async () => {
+    const organizer = member("지난모임");
+    const room = newRoom();
+    await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 스터디 잡아줘`, start());
+    const group = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    const token = openGroupToken([testTokenKey], group);
+    // A member who signed in with Google and has not sent yet still holds a calendar grant.
+    const started = await joinWithGoogle(token, PEOPLE[4]!);
+    expect(await db`select 1 from app.requester_grants where request_id = ${started.requestId} and revoked_at is null`).not.toHaveLength(0);
+    // Not before the range ends.
+    expect(await runOne(ROOM_HOSTLESS_END_JOB, `meeting:${group.id}`, createRoomHostlessEndHandler(() => roomDeps))).toBe("completed");
+    expect((await readGroup(db, group.id))!.state).toBe("collecting");
+    await db`update app.group_meetings set range_start = current_date - 5, range_end = current_date - 2 where id = ${group.id}`;
+    await db`update app.jobs set state = 'pending', attempts = 0, run_after = now() where kind = ${ROOM_HOSTLESS_END_JOB} and dedupe_key = ${`meeting:${group.id}`}`;
+    expect(await runOne(ROOM_HOSTLESS_END_JOB, `meeting:${group.id}`, createRoomHostlessEndHandler(() => roomDeps))).toBe("completed");
+    expect((await readGroup(db, group.id))!.state).toBe("cancelled");
+    expect(await db`select state from app.requests where id = ${started.requestId}`).toEqual([{ state: "expired" }]);
+    expect(await db`select 1 from app.requester_grants where request_id = ${started.requestId} and (revoked_at is null or refresh_token_ciphertext is not null)`).toHaveLength(0);
+    expect((await roomRow(room))!.ended).toBe(true);
+    expect((await texts(room)).at(-1)).toBe("'스터디' 모임은 날짜가 지나 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.");
+  });
+
+  it("counts toward the three only meetings whose dates have not passed", async () => {
+    const organizer = member("오래된셋");
+    for (let index = 0; index < ORGANIZER_LIMIT; index += 1) await callAccount(newRoom(), organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
+    expect((await callAccount(newRoom(), organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "limit" });
+    await db`update app.group_meetings set range_start = current_date - 5, range_end = current_date - 1 where organizer_hash = ${organizer.hash}`;
+    expect((await callAccount(newRoom(), organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
+  });
+
+  it("refuses dates that start more than the horizon ahead, and starts nothing", async () => {
+    const room = newRoom();
+    const far = addDays(localDate(new Date(), "Asia/Seoul"), ROOM_HORIZON_DAYS + 1);
+    const called = await callAccount(room, member("먼훗날"), `타임래빗, ${far} 1시간 잡아줘`, start({ rangeEnd: far, rangeStart: far }));
+    expect(called.tool).toMatchObject({ outcome: "too_far" });
+    expect(called.replyState).toBe("replaced");
+    expect(await roomRow(room)).toBeNull();
+    expect(await texts(room)).toEqual([`모임은 오늘부터 ${ROOM_HORIZON_DAYS}일 안에 시작하는 날짜로만 잡을 수 있어요. 날짜를 바꿔서 다시 불러 주세요.`]);
+  });
+
+  it("deletes nothing for a call that is then refused", async () => {
+    // A start from before stays when the caller is at the limit, or a suspended host.
+    const atLimit = member("한도셋");
+    for (let index = 0; index < ORGANIZER_LIMIT; index += 1) await callAccount(newRoom(), atLimit, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
+    const room = newRoom();
+    const before = await oldStart(room, member("예전호출"));
+    expect((await callAccount(room, atLimit, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "limit" });
+    expect(await db`select 1 from app.kakaotalk_room_meetings where id = ${before.startId}`).toHaveLength(1);
+    expect(await claimIsLive(db, before.token)).toBe(true);
+    const suspended = member("정지된호스트");
+    const hostAccountId = await claimedReadyHost(suspended);
+    await db`update app.host_accounts set status = 'suspended' where id = ${hostAccountId}`;
+    expect((await callAccount(room, suspended, `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "cannot_start" });
+    expect(await db`select 1 from app.kakaotalk_room_meetings where id = ${before.startId}`).toHaveLength(1);
+    // The organizer's change refused for its terms cancels nothing either.
+    const organizer = member("바꾸려다");
+    const other = newRoom();
+    await callAccount(other, organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start());
+    const kept = (await roomRow(other))!.group_meeting_id!;
+    const far = addDays(localDate(new Date(), "Asia/Seoul"), ROOM_HORIZON_DAYS + 5);
+    expect((await callAccount(other, organizer, `타임래빗, ${far}`, start({ rangeEnd: far, rangeStart: far }))).tool).toMatchObject({ outcome: "too_far" });
+    expect((await readGroup(db, kept))!.state).toBe("collecting");
+  });
+
+  it("tells a host whose meeting its organizer replaced, and closes the old one's participations and grants", async () => {
+    const organizer = member("바꾸는호스트");
+    const hostAccountId = await kakaotalkHost(organizer);
+    const room = newRoom();
+    await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 스터디 잡아줘`, start());
+    const old = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    expect(old.host_account_id).toBe(hostAccountId);
+    // A member signed in and has not sent yet.
+    const started = await joinWithGoogle(openGroupToken([testTokenKey], old), PEOPLE[4]!);
+    const replaced = await callAccount(room, organizer, "타임래빗, 2시간", start({ durationMinutes: 120 }));
+    expect(replaced.tool).toMatchObject({ outcome: "replaced" });
+    const next = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    expect(next).toMatchObject({ duration_minutes: 120, host_account_id: hostAccountId, participant_limit: old.participant_limit });
+    const notices = await hostNotices(hostAccountId);
+    expect(notices.some((text) => text?.startsWith('The organizer changed the terms of "스터디"'))).toBe(true);
+    // Both are written in the call's one transaction, so their order is not kept.
+    expect(notices.filter((text) => /^A group meeting "스터디" \([A-Z0-9]+\) was started for you from a KakaoTalk group\. /.test(text ?? ""))).toHaveLength(2);
+    expect(await db`select state from app.requests where id = ${started.requestId}`).toEqual([{ state: "expired" }]);
+    expect(await db`select 1 from app.requester_grants where request_id = ${started.requestId} and revoked_at is null`).toHaveLength(0);
+  });
+
+  it("gives a recognized host whose own zone refuses the dates a meeting with no host, counting the organizer", async () => {
+    const organizer = member("먼시간대");
+    const hostAccountId = await claimedReadyHost(organizer);
+    await db`update app.host_settings set settings = jsonb_set(settings, '{timezone}', '"Pacific/Kiritimati"') where host_account_id = ${hostAccountId}`;
+    // At 20:00 in Seoul it is already the next day in Kiritimati, so a meeting for today in Seoul is past there.
+    const seoulDay = addDays(localDate(new Date(), "Asia/Seoul"), 1);
+    const said = await say(newRoom({ members: 7 }), organizer, `타임래빗, ${seoulDay} 1시간 잡아줘`);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(`${seoulDay}T20:00:00+09:00`));
+      const result = await startGroupMeetingForTool(toolDeps(), said.turn!.call, { rangeEnd: seoulDay, rangeStart: seoulDay });
+      expect(result).toMatchObject({ outcome: "created" });
+    } finally {
+      vi.useRealTimers();
+    }
+    const [meeting] = await db<{ host_account_id: string | null; participant_limit: number }[]>`
+      select m.host_account_id, m.participant_limit from app.kakaotalk_room_meetings r join app.group_meetings m on m.id = r.group_meeting_id
+      where r.group_id = ${said.turn!.groupId} and r.ended_at is null
+    `;
+    // Seven members less the account: the organizer answers too.
+    expect(meeting).toEqual({ host_account_id: null, participant_limit: 6 });
+  });
+
+  it("does not replace a meeting for the same purpose reworded, or a word for a meeting", async () => {
+    const organizer = member("같은목적");
+    const room = newRoom();
+    await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 스터디 잡아줘`, start());
+    const kept = (await roomRow(room))!.group_meeting_id!;
+    for (const purpose of ["스터디 모임", "'스터디'", "모임", "일정"]) {
+      const deps = toolDeps({ extractor: () => async (message) => ({ ...readCall(message), purpose }) });
+      expect((await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 잡아줘`, start({}, deps))).tool).toMatchObject({ outcome: "bound" });
+    }
+    expect((await roomRow(room))!.group_meeting_id).toBe(kept);
+  });
+
+  it("replaces nothing once the room's limited lines are spent", async () => {
+    const organizer = member("예산");
+    const room = newRoom();
+    await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 스터디 잡아줘`, start());
+    const kept = (await roomRow(room))!.group_meeting_id!;
+    for (let index = 0; index < ROOM_LIMITED_LINES; index += 1) await callAccount(room, member(`재촉${index}`), `타임래빗, ${WEEK} 1시간 잡아줘`, start());
+    const refused = await callAccount(room, organizer, "타임래빗, 2시간", start({ durationMinutes: 120 }));
+    expect(refused.tool).toMatchObject({ outcome: "bound" });
+    expect(refused.replyState).toBe("replaced");
+    expect((await roomRow(room))!.group_meeting_id).toBe(kept);
+    expect((await readGroup(db, kept))!).toMatchObject({ duration_minutes: 60, state: "collecting" });
+  });
+
+  it("lets any member replace a meeting with no host that nobody answered in a day, and no sooner", async () => {
+    const organizer = member("잠수");
+    const room = newRoom();
+    await callAccount(room, organizer, `타임래빗, ${WEEK} 1시간 스터디 잡아줘`, start());
+    const stale = (await roomRow(room))!.group_meeting_id!;
+    const newcomer = member("새주최");
+    expect((await callAccount(room, newcomer, `타임래빗, ${WEEK} 2시간 회식 잡아줘`, start())).tool).toMatchObject({ outcome: "bound" });
+    await db`update app.group_meetings set created_at = now() - interval '25 hours' where id = ${stale}`;
+    const took = await callAccount(room, newcomer, `타임래빗, ${WEEK} 2시간 회식 잡아줘`, start());
+    expect(took.tool).toMatchObject({ outcome: "replaced" });
+    expect((await readGroup(db, stale))!.state).toBe("cancelled");
+    const next = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    expect(next).toMatchObject({ duration_minutes: 120, host_account_id: null, organizer_hash: newcomer.hash, purpose: "회식" });
+    // Once someone has answered, nobody else takes it over.
+    await paintMember(openGroupToken([testTokenKey], next), "답함");
+    await db`update app.group_meetings set created_at = now() - interval '25 hours' where id = ${next.id}`;
+    expect((await callAccount(room, member("또다른"), `타임래빗, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "bound" });
   });
 });

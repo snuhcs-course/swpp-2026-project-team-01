@@ -167,11 +167,13 @@ BEGIN
 
   SELECT g.auth_user_id INTO auth_user FROM app.google_identities g WHERE g.host_account_id = account_id;
 
-  -- Read before the catalog loop deletes the account's request matches.
+  -- Read before the catalog loop deletes the account's request matches. A
+  -- participation in a group meeting with no host has no host at all
+  -- (group-chat-scheduling design 12), so the test is IS DISTINCT FROM.
   sent := array(
     SELECT r.id FROM app.requester_host_profiles p
     JOIN app.requests r ON r.id = p.request_id
-    WHERE p.host_account_id = account_id AND r.host_account_id <> account_id
+    WHERE p.host_account_id = account_id AND r.host_account_id IS DISTINCT FROM account_id
       AND (
         r.state IN ('gathering', 'negotiating', 'awaiting_host_approval', 'booking')
         OR EXISTS (SELECT 1 FROM app.bookings b WHERE b.request_id = r.id AND b.state = 'confirmed' AND b.start_at > now())

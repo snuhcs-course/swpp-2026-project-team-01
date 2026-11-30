@@ -23,8 +23,8 @@ import { roomMemberFinished } from "./kakaotalk-room-progress";
 import { fingerprintOf, groupRange, type GroupReviewDependencies, type ListedTime, listTimes, readParticipant } from "./group-participants";
 import { captureServerEvent } from "./product-analytics";
 import { admitCreation, insertDraftRequest, NETWORK_CREATION_LIMITS, openRequestBookingId } from "./request-start";
-import { assertIdentified, hostAcceptsRequests, lockOpenRequest } from "./request-guard";
-import type { RequesterGoogleIdentity } from "./requester-grants";
+import { assertIdentified, hostAcceptsRequests, lockOpenParticipation } from "./request-guard";
+import { type RequesterGoogleIdentity, revokeRequestGrants } from "./requester-grants";
 import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin } from "./same-origin";
 import { sourceHash } from "./signup-limits";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -79,7 +79,9 @@ export const ROOM_ANSWER_OPERATION = "request.group.room_answer";
 export const ROOM_PAINT_OPERATION = "group.room_paint";
 // New painted answers from one network for one host in a day: three meetings
 // of the largest size. Loose, since people on one campus or office network
-// share an address (NETWORK_CREATION_LIMITS, 2026-11-23).
+// share an address (NETWORK_CREATION_LIMITS, 2026-11-23). A meeting with no
+// host (group-chat-scheduling design 12) counts them for its organizer
+// instead, whose three live meetings are the same three meetings.
 export const PAINTED_PER_SOURCE_HOST_DAY = 3 * MAX_GROUP_PARTICIPANTS;
 export const EDIT_INTERVAL_SECONDS = 2;
 const LOCK_WAIT = "2s";
@@ -125,12 +127,15 @@ async function assertNotChangedRecently(q: Queryable, requestId: string) {
 }
 
 export async function roomTerms(q: Queryable, group: GroupRow): Promise<RoomMeetingTerms> {
-  const [host] = await q<{ display_name: string | null }[]>`
-    select settings ->> 'displayName' as display_name from app.host_settings where host_account_id = ${group.host_account_id}
-  `;
+  // A meeting with no host names none (group-chat-scheduling design 12).
+  const [host] = group.host_account_id
+    ? await q<{ display_name: string | null }[]>`
+        select settings ->> 'displayName' as display_name from app.host_settings where host_account_id = ${group.host_account_id}
+      `
+    : [];
   return {
     durationMinutes: group.duration_minutes,
-    hostName: host?.display_name ?? (group.language === "ko" ? "주최자" : "Your host"),
+    hostName: group.host_account_id === null ? null : (host?.display_name ?? (group.language === "ko" ? "주최자" : "Your host")),
     language: group.language,
     purpose: group.purpose,
     rangeEnd: group.range_end,
@@ -280,7 +285,7 @@ export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinit
       return boundedWait(tx, async () => {
         // The group, then the request, then its answers: closeGroup's order.
         const group = await groupOfRequest(tx, context.resourceId, { lock: true });
-        assertIdentified(await lockOpenRequest(tx, context.resourceId));
+        assertIdentified(await lockOpenParticipation(tx, context.resourceId));
         const participant = await readParticipant(tx, context.resourceId, { lock: true });
         if (!group || !participant || group.state !== "collecting") throw new CommandError("request_closed");
 
@@ -290,11 +295,22 @@ export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinit
           if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
           // Each time keeps its own source (a room meeting takes no stated
           // commitments, since its participants are never asked the question).
-          await insertTimes(tx, participant.request_id, times.map((time) => ({ allDay: time.allDay, end: time.endAt, place: time.place, source: time.source, start: time.startAt })));
+          // A meeting with no host keeps no place: it checks no travel and
+          // offers none (group-chat-scheduling design 12).
+          const hostless = group.host_account_id === null;
+          await insertTimes(
+            tx,
+            participant.request_id,
+            times.map((time) => ({ allDay: time.allDay, end: time.endAt, place: hostless ? null : time.place, source: time.source, start: time.startAt })),
+          );
           await tx`
             update app.group_participants set answered_at = coalesce(answered_at, now()), done_at = now(), updated_at = now()
             where request_id = ${participant.request_id}
           `;
+          // Its calendar is read only at this send: nothing reads it again
+          // (changes edit only the stored times, and the close reads none), so
+          // a meeting with no host gives up the calendar grant now.
+          if (hostless) await revokeRequestGrants(tx, participant.request_id, ["calendar"]);
         } else {
           await assertNotChangedRecently(tx, participant.request_id);
           await tx`update app.group_participants set updated_at = now() where request_id = ${participant.request_id}`;
@@ -428,7 +444,8 @@ type PaintOutcome = { readonly answerId: string; readonly token: string | null; 
 // then, within LOCK_WAIT, the device's own answer, found by its edit token, is
 // changed (at most once every EDIT_INTERVAL_SECONDS), or a device with none
 // adds one with a new token, while the meeting has fewer painted answers than
-// people and the network is under PAINTED_PER_SOURCE_HOST_DAY for this host.
+// people and the network is under PAINTED_PER_SOURCE_HOST_DAY for this host,
+// or for this organizer when the meeting has no host.
 // Naming an answer the device does not hold, or painting from a browser that
 // answered with Google, changes nothing.
 export async function savePaintedAnswer(
@@ -467,7 +484,7 @@ export async function savePaintedAnswer(
     const group = await readGroup(tx, options.group.id, { lock: true });
     if (!group || group.state !== "collecting") throw new CommandError("request_closed");
     if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
-    if (!(await hostAcceptsRequests(tx, group.host_account_id))) throw new CommandError("request_closed");
+    if (group.host_account_id !== null && !(await hostAcceptsRequests(tx, group.host_account_id))) throw new CommandError("request_closed");
 
     if (mine) {
       const [still] = await tx<{ id: string }[]>`select id from app.requests where id = ${mine.id} and closed_at is null for update`;
@@ -485,11 +502,17 @@ export async function savePaintedAnswer(
     `;
     if ((painted?.count ?? 0) >= group.participant_limit) throw new CommandError("request_closed", { reason: "painted_answers_full" });
     await admitCreation(tx, options.source, NETWORK_CREATION_LIMITS);
-    // Under the source's creation lock admitCreation holds.
-    const [fromSource] = await tx<{ count: number }[]>`
-      select count(*)::int as count from app.request_creations
-      where source_hash = ${options.source} and host_account_id = ${group.host_account_id} and created_at > now() - interval '24 hours'
-    `;
+    // Under the source's creation lock admitCreation holds. A meeting with no
+    // host is counted by its organizer, the key its creations carry.
+    const [fromSource] = group.host_account_id
+      ? await tx<{ count: number }[]>`
+          select count(*)::int as count from app.request_creations
+          where source_hash = ${options.source} and host_account_id = ${group.host_account_id} and created_at > now() - interval '24 hours'
+        `
+      : await tx<{ count: number }[]>`
+          select count(*)::int as count from app.request_creations
+          where source_hash = ${options.source} and organizer_hash = ${group.organizer_hash} and created_at > now() - interval '24 hours'
+        `;
     if ((fromSource?.count ?? 0) >= PAINTED_PER_SOURCE_HOST_DAY) throw new CommandError("rate_limited");
 
     const token = randomBytes(32).toString("base64url");
@@ -503,6 +526,7 @@ export async function savePaintedAnswer(
         timezone: group.timezone,
       },
       hostAccountId: group.host_account_id,
+      organizerHash: group.organizer_hash,
       language: group.language,
       sourceHash: options.source,
       timezone: group.timezone,

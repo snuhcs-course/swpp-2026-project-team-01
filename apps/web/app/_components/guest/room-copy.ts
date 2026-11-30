@@ -3,6 +3,12 @@ import type { RoomMeetingTerms, RoomProgress } from "@lib/contracts/group-meetin
 // The words of a room meeting's link (group-chat-scheduling design 4), in the
 // meeting's language. The button names are the design's: 구글로 계속하기,
 // 이대로 보내기 and 구글 없이 직접 칠하기. Nothing here names another member.
+// A meeting with no host (design 12) has a null host: its words name none,
+// say that nobody is shown anyone's calendar contents and that only the times
+// that work for everyone (or the most people) reach the room, and promise no
+// invitation.
+
+type Host = string | null;
 
 type Language = RoomMeetingTerms["language"];
 export type CellState = "locked" | "painted" | "free";
@@ -34,13 +40,16 @@ const ko = {
     busy: { free: "돼요", locked: "캘린더 일정이 있어요", painted: "안 되는 시간으로 칠했어요" },
     free: { free: "칠하지 않았어요, 안 되는 시간", locked: "칠할 수 없어요", painted: "되는 시간으로 칠했어요" },
   } satisfies Record<string, Record<CellState, string>>,
-  closed: (host: string) => `답을 더 받지 않아요. ${host}님이 시간을 고르고 있거나, 모임이 마감됐어요.`,
+  closed: (host: Host) => (host ? `답을 더 받지 않아요. ${host}님이 시간을 고르고 있거나, 모임이 마감됐어요.` : "답을 더 받지 않아요. 모임이 마감됐어요. 정해진 시간은 단톡방에 올라와요."),
   closedTitle: "마감된 모임이에요",
   count: (progress: RoomProgress) =>
     progress.done > progress.participants ? `${progress.done}명 완료` : `${progress.participants}명 중 ${progress.done}명 완료`,
   day: (day: string) => dateParts(day, "ko"),
   google: "구글로 계속하기",
-  googleNote: (host: string) => `캘린더에서 바쁜 시간만 읽고, 답은 ${host}님에게만 가요. 계정 만들기도, 다른 질문도 없어요.`,
+  googleNote: (host: Host) =>
+    host
+      ? `캘린더에서 바쁜 시간만 읽고, 답은 ${host}님에게만 가요. 계정 만들기도, 다른 질문도 없어요.`
+      : "캘린더에서 바쁜 시간만 읽어요. 일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요. 계정 만들기도, 다른 질문도 없어요.",
   grid: "시간표",
   gridHint: "칸을 누르면 칠해지고, 다시 누르면 지워져요. 길게 누른 채로(마우스는 누른 채로) 끌면 여러 칸을 한 번에 칠해요. 키보드는 화살표로 옮기고 스페이스로 칠해요.",
   kicker: "모임 시간 정하기",
@@ -55,7 +64,10 @@ const ko = {
   paintNote: "로그인 없이 이름을 적고 되는 시간을 칠해요.",
   privacy: "개인정보 안내",
   returning: "이미 답했다면 같은 구글 계정으로 계속하면 보낸 답을 보고 바꿀 수 있어요.",
-  terms: (terms: RoomMeetingTerms) => `${terms.hostName}님이 ${rangeText(terms)} 중 ${lengthText(terms.durationMinutes, "ko")} 모일 시간을 정하려고 해요.`,
+  terms: (terms: RoomMeetingTerms) =>
+    terms.hostName
+      ? `${terms.hostName}님이 ${rangeText(terms)} 중 ${lengthText(terms.durationMinutes, "ko")} 모일 시간을 정하려고 해요.`
+      : `${rangeText(terms)} 중 ${lengthText(terms.durationMinutes, "ko")} 모일 시간을 정하고 있어요.`,
   time: "시간",
   zone: (zone: string) => `시간은 모두 ${zone} 기준이에요.`,
   answer: {
@@ -63,8 +75,10 @@ const ko = {
     calendarMissing: "캘린더를 읽을 권한이 없어요. 바쁜 시간을 채우려면 구글에서 캘린더 권한을 켜 주세요.",
     busy: "지금 답이 몰려 있어요. 잠시 뒤에 다시 보내 주세요.",
     calendarUnavailable: "캘린더를 지금 읽을 수 없어요. 잠시 뒤에 다시 해 주세요.",
-    closed: (host: string) => `답이 마감됐어요. ${host}님이 시간을 고르면 구글 캘린더 초대가 메일로 와요.`,
-    doneLede: (host: string) => `${host}님에게 보냈어요. 마감 전까지 이 링크에서 칠한 시간을 바꿀 수 있어요. 캘린더는 다시 읽지 않아요.`,
+    closed: (host: Host) =>
+      host ? `답이 마감됐어요. ${host}님이 시간을 고르면 구글 캘린더 초대가 메일로 와요.` : "답이 마감됐어요. 시간이 정해지면 단톡방에 올라와요. 초대장은 따로 가지 않아요.",
+    doneLede: (host: Host) =>
+      `${host ? `${host}님에게 ` : ""}보냈어요. 마감 전까지 이 링크에서 칠한 시간을 바꿀 수 있어요. 캘린더는 다시 읽지 않아요.`,
     doneTitle: "보냈어요",
     failed: "보내지 못했어요. 다시 해 주세요.",
     legendFree: "되는 시간",
@@ -91,8 +105,10 @@ const ko = {
     full: "이 모임은 직접 칠한 답을 사람 수만큼 받았어요. 더 받지 않아요.",
     legendFree: "안 되는 시간",
     legendPainted: "되는 시간",
-    lede: (host: string) => `칠한 시간만 된다고 보고, 칠하지 않은 시간은 안 되는 시간으로 ${host}님에게 가요.`,
-    nameHelp: (host: string) => `${host}님에게 이 이름으로 보여요. 방의 다른 사람에게는 보이지 않아요.`,
+    lede: (host: Host) =>
+      host ? `칠한 시간만 된다고 보고, 칠하지 않은 시간은 안 되는 시간으로 ${host}님에게 가요.` : "칠한 시간만 된다고 보고, 칠하지 않은 시간은 안 되는 시간으로 봐요.",
+    nameHelp: (host: Host) =>
+      host ? `${host}님에게 이 이름으로 보여요. 방의 다른 사람에게는 보이지 않아요.` : "이름은 아무에게도 보이지 않아요. 이 기기에서 내 답을 알아보는 데만 써요.",
     nameLabel: "이름",
     nameMissing: "이름을 적어 주세요.",
     nothing: "되는 시간을 한 칸 이상 칠해 주세요.",
@@ -114,8 +130,9 @@ const en: RoomCopy = {
     calendarMissing: "Calendar access is off. Turn it on with Google to fill in your busy times.",
     busy: "Many answers are arriving at once. Send again in a moment.",
     calendarUnavailable: "Your calendar can't be read right now. Try again in a moment.",
-    closed: (host) => `Answers are closed. When ${host} picks a time, Google Calendar emails you the invitation.`,
-    doneLede: (host) => `Sent to ${host}. Until answers close you can change the times you painted on this link. Your calendar isn't read again.`,
+    closed: (host) =>
+      host ? `Answers are closed. When ${host} picks a time, Google Calendar emails you the invitation.` : "Answers are closed. The chosen time is posted in the group chat; no invitation is sent.",
+    doneLede: (host) => `Sent${host ? ` to ${host}` : ""}. Until answers close you can change the times you painted on this link. Your calendar isn't read again.`,
     doneTitle: "Sent",
     failed: "That didn't go through. Try again.",
     legendFree: "Free",
@@ -137,12 +154,15 @@ const en: RoomCopy = {
     busy: { free: "free", locked: "busy in your calendar", painted: "painted as a time you can't make" },
     free: { free: "not painted, a time you can't make", locked: "can't be painted", painted: "painted as a time you can make" },
   },
-  closed: (host) => `This meeting takes no more answers: ${host} is choosing a time, or it has closed.`,
+  closed: (host) => (host ? `This meeting takes no more answers: ${host} is choosing a time, or it has closed.` : "This meeting takes no more answers. The chosen time is posted in the group chat."),
   closedTitle: "This meeting is closed",
   count: (progress) => (progress.done > progress.participants ? `${progress.done} done` : `${progress.done} of ${progress.participants} done`),
   day: (day) => dateParts(day, "en"),
   google: "Continue with Google",
-  googleNote: (host) => `Only your calendar's busy times are read, and your answer goes to ${host} alone. No account and no questions.`,
+  googleNote: (host) =>
+    host
+      ? `Only your calendar's busy times are read, and your answer goes to ${host} alone. No account and no questions.`
+      : "Only your calendar's busy times are read. Nobody is shown what is in anyone's calendar; only the times that work for everyone (or for the most people, when none does) are posted in the group chat. No account and no questions.",
   grid: "Times",
   gridHint: "Tap a slot to paint it and tap again to clear it. Press and hold (or hold the mouse button), then drag to paint several. With a keyboard, move with the arrow keys and paint with Space.",
   kicker: "Finding a time",
@@ -165,8 +185,9 @@ const en: RoomCopy = {
     full: "This meeting has as many painted answers as it has people, and takes no more.",
     legendFree: "Can't make it",
     legendPainted: "Can make it",
-    lede: (host) => `Only the times you paint count as free; every other time goes to ${host} as one you can't make.`,
-    nameHelp: (host) => `${host} sees this name. Nobody else in the room does.`,
+    lede: (host) =>
+      host ? `Only the times you paint count as free; every other time goes to ${host} as one you can't make.` : "Only the times you paint count as free; every other time counts as one you can't make.",
+    nameHelp: (host) => (host ? `${host} sees this name. Nobody else in the room does.` : "Nobody is shown this name. It only lets this device find your answer."),
     nameLabel: "Your name",
     nameMissing: "Type your name.",
     nothing: "Paint at least one time you can make.",
@@ -180,7 +201,8 @@ const en: RoomCopy = {
   },
   privacy: "How we handle your data",
   returning: "Already answered? Continue with the same Google account to see and change your answer.",
-  terms: (terms) => `${terms.hostName} is finding ${lengthText(terms.durationMinutes, "en")} ${terms.rangeStart === terms.rangeEnd ? "on" : "between"} ${rangeText(terms)}.`,
+  terms: (terms) =>
+    `${terms.hostName ? `${terms.hostName} is finding` : "Finding"} ${lengthText(terms.durationMinutes, "en")} ${terms.rangeStart === terms.rangeEnd ? "on" : "between"} ${rangeText(terms)}.`,
   time: "Time",
   zone: (zone) => `Times are in ${zone}.`,
 };

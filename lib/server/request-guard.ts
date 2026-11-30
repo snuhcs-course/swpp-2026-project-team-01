@@ -24,8 +24,21 @@ export type LockedRequest = {
   readonly expires_at: Date;
 };
 
+// An open request of any host, or one with no host: a participant of a group
+// meeting with no host (group-chat-scheduling design 12) belongs to no host
+// account. Only the steps of that meeting's participant flow take one
+// (lockOpenParticipation); every other requester command locks with
+// lockOpenRequest, which refuses it, since each of them needs a host.
+export type LockedParticipation = Omit<LockedRequest, "host_account_id"> & { readonly host_account_id: string | null };
+
 export async function lockOpenRequest(tx: Transaction, requestId: string): Promise<LockedRequest> {
-  const [row] = await tx<(LockedRequest & { open: boolean })[]>`
+  const request = await lockOpenParticipation(tx, requestId);
+  if (request.host_account_id === null) throw new CommandError("forbidden");
+  return request as LockedRequest;
+}
+
+export async function lockOpenParticipation(tx: Transaction, requestId: string): Promise<LockedParticipation> {
+  const [row] = await tx<(LockedParticipation & { open: boolean })[]>`
     select r.id, r.host_account_id, r.state, r.revision, r.details, r.requester_name, r.contact_email,
            r.contact_confirmed_email, r.created_at, r.expires_at,
            (r.closed_at is null and r.expires_at > now() and l.expires_at > now()) as open

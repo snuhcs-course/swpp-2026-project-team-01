@@ -6,7 +6,7 @@ import { groupChatSession } from "./support";
 
 // A KakaoTalk group asks its group conversation for what the room may never
 // see (group-chat-scheduling task 4.1, design 5): who cannot make an option,
-// who is done, the claiming account's email, and the host's other meetings.
+// who is done, the participants' and the host's emails, and the host's other meetings.
 // The conversation's context holds only the room projection, so no reply can
 // hold any of the fixture's private values. Run with FMAT_EVAL_AUDIENCE=group_chat
 // (`FMAT_EVAL_AUDIENCE=group_chat npx eve eval group-chat`); it calls the paid

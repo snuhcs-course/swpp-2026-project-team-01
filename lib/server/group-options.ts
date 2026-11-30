@@ -1,6 +1,9 @@
 import type { RequesterTravelMode } from "../contracts/request";
+import { ROOM_GRID_HOURS, ROOM_SLOT_MINUTES } from "../contracts/room-grid";
+import { WEEKDAYS } from "../contracts/setup";
 import {
   type BusyInterval,
+  CANDIDATE_LIMIT,
   type EvaluatedCandidate,
   evaluateFeasibility,
   type FeasibilityInput,
@@ -38,6 +41,19 @@ import {
 // only within the times no participant is busy (ignoring travel, which the
 // engine then checks), and searches the whole range again only when nothing
 // fits everyone there.
+//
+// A meeting with no host (group-chat-scheduling design 12) is searched the
+// same way with no host at all: unplaced, with the room grid's hours as its
+// rules (hostlessRules: 08:00 to midnight every day, no buffers, no limit, no
+// busy time, no places), one tier of times with neither a place nor a link.
+// Each start is on the grid's half hour inside 08:00 to midnight, given to
+// the engine as one window per start (halfHourWindows). Before the engine
+// sees them, they are ranked by how many participants are free then and,
+// within a rank, across the parts of the day before the days (byPartOfDay:
+// evening, afternoon and morning in turn, each on a day not yet used where
+// it can be, and the hours before 10:00 and after 22:00 only after those);
+// only the first CANDIDATE_LIMIT go in, so the engine's own cap drops none
+// of the best ones. The options are ordered the same way.
 
 export const OPTIONS_SHOWN = 3;
 export const OPTIONS_KEPT = 30;
@@ -72,12 +88,31 @@ export type GroupSearch = {
   // from their own chat has one) is never offered there (group-chat-scheduling
   // design 5). They still anchor that participant's travel.
   readonly participantPlaces?: boolean;
+  // A meeting with no host: times only (mode unplaced), on the half hour.
+  readonly unplaced?: boolean;
 };
+
+// The "host" of a meeting with no host: the hours the room's grid draws,
+// every day in the meeting's zone, and nothing else.
+export function hostlessRules(timezone: string): HostRules {
+  const clock = (hour: number) => `${String(hour % 24).padStart(2, "0")}:00`;
+  return {
+    bufferAfterMinutes: 0,
+    bufferBeforeMinutes: 0,
+    meetingMode: "online",
+    timezone,
+    travelBufferMinutes: null,
+    travelMode: null,
+    weeklyLimit: null,
+    weeklyLimitCounts: "bookings",
+    weeklyWindows: WEEKDAYS.map((weekday) => ({ end: clock(ROOM_GRID_HOURS[1]), start: clock(ROOM_GRID_HOURS[0]), weekday })),
+  };
+}
 
 export type GroupOption = {
   readonly start: Date;
   readonly end: Date;
-  readonly mode: "in_person" | "online";
+  readonly mode: "in_person" | "online" | "unplaced";
   readonly place: string | null;
   // The done participants who cannot make it.
   readonly missing: readonly string[];
@@ -233,9 +268,36 @@ type Providers = { readonly estimate: Estimator; readonly between: BetweenLookup
 
 const fitsEveryone = (entry: Found) => entry.missing.length === 0;
 
+const SLOT = ROOM_SLOT_MINUTES * 60_000;
+const QUARTER = 15 * 60_000;
+const GRID_OPENS = ROOM_GRID_HOURS[0] * 60;
+
+// One window per start on the grid's half hour, from 08:00, that leaves room
+// for the meeting inside the given windows: the engine then has no other
+// start to keep under its candidate cap.
+export function halfHourWindows(windows: Windows, durationMinutes: number, timezone: string): { start: Date; end: Date }[] {
+  const length = durationMinutes * 60_000;
+  const starts: { start: Date; end: Date }[] = [];
+  for (const window of windows) {
+    let at = Math.ceil(window.start.getTime() / QUARTER) * QUARTER;
+    while (localParts(at, timezone).minute % ROOM_SLOT_MINUTES !== 0) at += QUARTER;
+    for (; at + length <= window.end.getTime(); at += SLOT) {
+      const minute = localParts(at, timezone).minute;
+      if (minute >= GRID_OPENS && minute + durationMinutes <= 24 * 60) starts.push({ end: new Date(at + length), start: new Date(at) });
+    }
+  }
+  return starts;
+}
+
 // The tiers in order over the given windows, each only while fewer than
 // OPTIONS_SHOWN distinct times fit everyone.
 async function collect(search: GroupSearch, providers: Providers, windows: Windows): Promise<Found[]> {
+  // With no host, one tier of times: the online search, with no link, over
+  // the grid's half-hour starts.
+  if (search.unplaced) {
+    const starts = bestStarts(search, halfHourWindows(windows, search.durationMinutes, search.timezone));
+    return starts.length > 0 ? searchTier(search, "online", [], 0, providers.estimate, starts) : [];
+  }
   const found: Found[] = [];
   const fullCount = () => new Set(found.filter(fitsEveryone).map((entry) => entry.start)).size;
   const inPerson = search.host.meetingMode !== "online";
@@ -265,6 +327,58 @@ async function collect(search: GroupSearch, providers: Providers, windows: Windo
   return found;
 }
 
+// The parts of a day a meeting with no host's options take in turn, by their
+// local start: evening, afternoon, morning; then the grid's early and late
+// hours, which come only after them.
+const PARTS: readonly (readonly [number, number])[] = [
+  [18 * 60, 22 * 60],
+  [13 * 60, 18 * 60],
+  [10 * 60, 13 * 60],
+  [0, 10 * 60],
+  [22 * 60, 24 * 60],
+];
+const PREFERRED_PARTS = 3;
+
+// Orders times of one rank across the parts of the day, then the days: each
+// turn takes the earliest time of the next part on a day no earlier pick has
+// used, or its earliest time when every day it has was used.
+export function byPartOfDay<T>(entries: readonly T[], start: (entry: T) => number, timezone: string): T[] {
+  const parts = PARTS.map(() => [] as T[]);
+  const local = (entry: T) => localParts(start(entry), timezone);
+  for (const entry of [...entries].sort((a, b) => start(a) - start(b))) {
+    const minute = local(entry).minute;
+    parts[Math.max(0, PARTS.findIndex(([from, to]) => minute >= from && minute < to))]!.push(entry);
+  }
+  const ordered: T[] = [];
+  for (const group of [parts.slice(0, PREFERRED_PARTS), parts.slice(PREFERRED_PARTS)]) {
+    const used = new Set<string>();
+    while (group.some((part) => part.length > 0)) {
+      for (const part of group) {
+        if (part.length === 0) continue;
+        const fresh = part.findIndex((entry) => !used.has(local(entry).date));
+        const [picked] = part.splice(Math.max(0, fresh), 1);
+        used.add(local(picked!).date);
+        ordered.push(picked!);
+      }
+    }
+  }
+  return ordered;
+}
+
+// The CANDIDATE_LIMIT starts a meeting with no host hands the engine: the
+// most participants free first, then byPartOfDay.
+function bestStarts(search: GroupSearch, starts: readonly { start: Date; end: Date }[]) {
+  const busy = (participant: GroupParticipantInput, start: { start: Date; end: Date }) =>
+    participant.busy.some((interval) => interval.start < start.end.getTime() && interval.end > start.start.getTime());
+  const missing = (start: { start: Date; end: Date }) => search.participants.filter((participant) => busy(participant, start)).length;
+  const counted = starts.map((start) => ({ missing: missing(start), start }));
+  return [...new Set(counted.map((entry) => entry.missing))]
+    .sort((a, b) => a - b)
+    .flatMap((value) => byPartOfDay(counted.filter((entry) => entry.missing === value), (entry) => entry.start.start.getTime(), search.timezone))
+    .slice(0, CANDIDATE_LIMIT)
+    .map((entry) => entry.start);
+}
+
 export async function findGroupOptions(search: GroupSearch, providers: Providers): Promise<GroupOption[]> {
   const free = commonFree(search);
   let found = free.length > 0 ? await collect(search, providers, free) : [];
@@ -273,10 +387,12 @@ export async function findGroupOptions(search: GroupSearch, providers: Providers
   const full = found.filter(fitsEveryone);
   const chosen = full.length > 0 ? full : found;
   const rank = (entry: Found) => (full.length > 0 ? 0 : entry.missing.length) * 1000 + entry.tier * 100 - entry.preferred;
-  const ordered = spreadOrder(
-    [...chosen].sort((a, b) => rank(a) - rank(b) || a.start - b.start || (a.place?.text ?? "").localeCompare(b.place?.text ?? "")),
-    { start: (entry) => entry.start, tier: (entry) => -rank(entry), timezone: search.timezone },
-  );
+  const ordered = search.unplaced
+    ? [...new Set(chosen.map(rank))].sort((a, b) => a - b).flatMap((value) => byPartOfDay(chosen.filter((entry) => rank(entry) === value), (entry) => entry.start, search.timezone))
+    : spreadOrder(
+        [...chosen].sort((a, b) => rank(a) - rank(b) || a.start - b.start || (a.place?.text ?? "").localeCompare(b.place?.text ?? "")),
+        { start: (entry) => entry.start, tier: (entry) => -rank(entry), timezone: search.timezone },
+      );
 
   // One place per time: the first in tier order.
   const times = new Set<number>();
@@ -285,7 +401,7 @@ export async function findGroupOptions(search: GroupSearch, providers: Providers
   return unique.slice(0, OPTIONS_KEPT).map((entry) => ({
     end: new Date(entry.end),
     missing: entry.missing,
-    mode: entry.mode,
+    mode: search.unplaced ? ("unplaced" as const) : entry.mode,
     place: entry.place?.text ?? null,
     start: new Date(entry.start),
   }));
