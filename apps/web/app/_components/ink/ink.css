@@ -34,10 +34,10 @@
 
 /* header */
 .ink .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.ink .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
-.ink .mark { display: block; flex: none; width: 22px; height: 22px; background: var(--primary);
-  -webkit-mask: url(/logo-mask.png) center / contain no-repeat; mask: url(/logo-mask.png) center / contain no-repeat; }
-.ink .wordmark { font-family: var(--font-wordmark); font-weight: 600; font-size: 28px; letter-spacing: -0.035em; line-height: 1; white-space: nowrap; }
+.ink .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--primary); text-decoration: none; }
+.ink .mark { display: block; flex: none; width: 36px; height: 36px;
+  background: url(/thyme/blue-128.png) center / contain no-repeat; }
+.ink .wordmark { font-family: var(--font-wordmark); font-weight: 700; font-size: 28px; letter-spacing: -0.045em; line-height: 1; white-space: nowrap; }
 /* Bold Geist Sans display type and an ink-blue accent line. */
 .ink h1, .ink .code-digits, .ink .modal h2, .ink .modal h1, .ink .font-display {
   font-family: var(--display-face); font-weight: 650; letter-spacing: -0.03em;
@@ -245,7 +245,7 @@
   .ink .inner { padding-top: 14px; gap: 24px; }
   .ink .lede, .ink .handoff .lede { font-size: 17px; }
   .ink .wordmark { font-size: 24px; }
-  .ink .mark { width: 18px; height: 18px; }
+  .ink .mark { width: 32px; height: 32px; }
   .ink .start, .ink .handoff:not(.verify) > .start { align-items: stretch; flex-direction: column; width: 100%; }
   .ink .gbtn { width: 100%; justify-content: center; }
   .ink .handoff h1 { font-size: 11cqi; }
