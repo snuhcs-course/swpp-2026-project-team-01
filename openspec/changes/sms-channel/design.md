@@ -63,11 +63,12 @@ A webhook ID or signing key that is not configured gives `404`, as on `/photon/w
 - **Channel checks.** `sms` joins the `channel` checks in `imessage_receipts`, `imessage_links`, `imessage_bindings`, `requester_imessage_bindings`, `imessage_outbox` and `channel_usage_days`, and the array in `channel_usage`.
 - **Consent on attempts.** `imessage_links` gains `sms_consent_version text` and `sms_consent_at timestamptz`, with a check that both are set when `channel = 'sms'`.
 - **`sms_consents`.** Link attempts are deleted 30 days after they end (`cleanup_imessage_records.sql:54-56`), so proof of opt-in lives in this new table:
-  - columns: sender hash, `role` (host or guest), binding ID, consent version and time, `ended_at`, and `ended_reason` (`unlinked`, `opted_out`, `replaced`, `failed`);
-  - a row is written in the binding's transaction and closed when the binding ends;
+  - columns: sender hash, `role` (host or guest), binding ID, consent version and time, `ended_at`, and `ended_reason` (`unlinked`, `opted_out`, `replaced`, `failed`, `ended`);
+  - a row is written in the binding's transaction and closed when the binding ends. Code that knows the reason (`opted_out`, `replaced`, `failed`) closes it first; triggers on both binding tables close any row still open when its binding ends or is deleted, with `unlinked`, `replaced` for a moved guest binding, or `ended`;
   - the cleanup job deletes it four years after `ended_at`;
   - it holds no number, only the hash.
-- **Delivery events.** If the existing outbox columns cannot hold them, `imessage_outbox` gains `delivered_at` and `delivery_failure`.
+- **Delivery events.** `imessage_outbox` gains `delivered_at` and `delivery_failure`, set only on an accepted or uncertain SMS row; a report that arrives while the row is still dispatching is dropped.
+- **Plain text.** A check keeps schedule pictures, contact cards, signals, templates, buttons and relay rows off SMS. A settings preview stays an `image` row, so its `review_hash` still gates `confirm_settings`, and the SMS transport sends only its text.
 - **Gateway health.** A one-row `sms_gateway_health` table holds `last_seen_at` and `device_id`.
 
 All of this goes through pg-delta in one migration.
