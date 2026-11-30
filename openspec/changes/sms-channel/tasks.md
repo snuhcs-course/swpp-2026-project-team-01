@@ -19,14 +19,14 @@
 
 ## 2. Records and contracts
 
-- [ ] 2.1 In `supabase/schemas/`, add `sms` to the `channel` checks and `channel_usage`, the consent columns and their check on `imessage_links`, the `sms_consents` table with RLS and grants matching the `imessage_*` tables and its four-year cleanup, the delivery columns on `imessage_outbox` if needed, and `sms_gateway_health`. Generate the migration with `supabase db schema declarative sync --name sms_channel --no-apply` and review it (verify: `supabase db reset --local` succeeds; pgTAP tests reject an SMS link without consent and show that cleanup keeps a consent row past 30 days and deletes it after four years).
+- [x] 2.1 In `supabase/schemas/`, add `sms` to the `channel` checks and `channel_usage`, the consent columns and their check on `imessage_links`, the `sms_consents` table with RLS and grants matching the `imessage_*` tables and its four-year cleanup, the delivery columns on `imessage_outbox` if needed, and `sms_gateway_health`. Generate the migration with `supabase db schema declarative sync --name sms_channel --no-apply` and review it (verify: `supabase db reset --local` succeeds; pgTAP tests reject an SMS link without consent and show that cleanup keeps a consent row past 30 days and deletes it after four years).
 - [ ] 2.2 In `lib/contracts/`, add `sms` to `MESSAGING_CHANNELS`, `GUEST_CHANNELS`, the device table (Apple: iMessage; everything else: SMS first), `configuredChannels` (including gateway health), the `[SMS] ` prefix and `cameFromMessagingChannel` (verify: `messaging-channel.test.ts` covers the Android, Apple and other device rows with SMS configured, unconfigured and stale).
 - [ ] 2.3 Fill every `Record<StoredChannel>` map in `lib/server/channel-texts.ts`, including the fixed SMS keyword texts, and the agent tools' channel enums (verify: `npm run typecheck` passes).
 
 ## 3. Transport and webhook
 
 - [ ] 3.1 Write `lib/server/sms-gate.ts`: the send with the outbox row ID as message ID and delivery reports, end-to-end encryption, the D10 mapping, `X-Signature`/`X-Timestamp` verification, the event parser and E.164 normalization (verify: unit tests for each outcome category, a bad and a stale signature, a national-format sender, a foreign `recipient`, an `mms:downloaded` long text with the `제목없음` subject, a media-only message and an unknown event).
-- [ ] 3.2 Add `agent/channels/sms.ts` (`POST /sms/webhook`) storing `sms:received` and `mms:downloaded` receipts through `storeReceipt` before `200`, applying delivery events to outbox rows and heartbeats to gateway health. Verify with integration tests:
+- [ ] 3.2 Add `agent/channels/sms.ts` (`POST /sms/webhook`) storing `sms:received` and `mms:downloaded` receipts through `storeReceipt` before `200`, applying delivery events to accepted or uncertain outbox rows (a report for a row still dispatching is dropped) and heartbeats to gateway health, and add `sms` to the channels whose receipts record no read-mark, typing or tapback signal rows in `imessage-receipts.ts`. Verify with integration tests:
   - a signed event posted twice gives one receipt;
   - the same ID with another body gets `409`;
   - an unconfigured key gets `404`;

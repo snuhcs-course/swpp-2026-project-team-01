@@ -23,7 +23,7 @@ select is(
 
 select throws_ok(
   $$ insert into app.imessage_receipts (channel, message_id, webhook_id, sender_hash, space_hash, space_type, content_type, payload_sha256)
-     values ('sms', 'msg_sms', 'wh', repeat('b', 64), repeat('b', 64), 'dm', 'text', repeat('c', 64)) $$,
+     values ('signal', 'msg_signal', 'wh', repeat('b', 64), repeat('b', 64), 'dm', 'text', repeat('c', 64)) $$,
   '23514', null, 'a channel other than iMessage or WhatsApp is refused'
 );
 
