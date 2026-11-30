@@ -4,7 +4,7 @@ import { Message, MessageContent } from "@/components/ui/message";
 import { cn } from "@/lib/utils";
 
 // The guest thread's conversation card (DESIGN.md: conversation card): placed in
-// the thread after the message that calls for it, one question as a serif
+// the thread after the message that calls for it, one question in bold Geist Sans
 // heading, a short reason, then actions, on a white 24px board. It is the
 // setup card's shell without the host setup controller.
 

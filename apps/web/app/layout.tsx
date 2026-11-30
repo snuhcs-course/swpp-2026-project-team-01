@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Hahmlet, Instrument_Serif, Open_Sans } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { analyticsConfig } from "@/lib/analytics";
@@ -32,25 +32,6 @@ const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
 });
 
-// The display face of every screen (DESIGN.md typography), and its Korean counterpart. Hahmlet's
-// Korean glyphs come as unicode-range slices, which next/font cannot preload.
-const instrumentSerif = Instrument_Serif({
-  style: ["normal", "italic"],
-  subsets: ["latin"],
-  variable: "--font-instrument-serif",
-  weight: "400",
-});
-
-const hahmlet = Hahmlet({
-  preload: false,
-  variable: "--font-hahmlet",
-});
-
-const openSans = Open_Sans({
-  subsets: ["latin"],
-  variable: "--font-open-sans",
-});
-
 export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
   title,
@@ -75,7 +56,7 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
   const analytics = analyticsConfig();
 
   return (
-    <html className={`${geistSans.variable} ${geistMono.variable} ${instrumentSerif.variable} ${hahmlet.variable} ${openSans.variable}`} lang="en" suppressHydrationWarning>
+    <html className={`${geistSans.variable} ${geistMono.variable}`} lang="en" suppressHydrationWarning>
       <body className="antialiased">
         <TooltipProvider>{children}</TooltipProvider>
         {analytics ? <Analytics config={analytics} /> : null}
