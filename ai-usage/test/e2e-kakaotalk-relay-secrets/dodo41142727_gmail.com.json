@@ -1,0 +1,23 @@
+{
+  "branch": "test/e2e-kakaotalk-relay-secrets",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:c3d3d978-9f87-480f-ad5f-8cb51eef471a": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 34,
+          "cache_read": 4727652,
+          "cache_write_5m": 0,
+          "cache_write_1h": 16966,
+          "output": 5519,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T07:49:07.944Z",
+      "last": "2026-11-30T07:56:56.731Z"
+    }
+  }
+}
