@@ -5,36 +5,36 @@
     "codex:01a22530-5695-73a2-9394-ed5f5ef10270": {
       "agent": "codex",
       "client": "Codex Desktop",
-      "agent_ms": 0,
+      "agent_ms": 1710643,
       "models": {
         "gpt-6-sol": {
-          "input": 120918,
-          "cache_read": 3063424,
+          "input": 194097,
+          "cache_read": 26722432,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 12690,
-          "reasoning": 4030
+          "output": 56239,
+          "reasoning": 20682
         }
       },
       "first": "2026-11-30T03:03:00.353Z",
-      "last": "2026-11-30T03:08:12.824Z"
+      "last": "2026-11-30T04:01:12.384Z"
     },
     "codex:01a22554-e6e8-7e40-a826-c3d88c890373": {
       "agent": "codex",
       "client": "Codex Desktop",
-      "agent_ms": 0,
+      "agent_ms": 545378,
       "models": {
         "gpt-6-sol": {
-          "input": 25683,
-          "cache_read": 6937600,
+          "input": 47013,
+          "cache_read": 12195200,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 12186,
-          "reasoning": 3055
+          "output": 20678,
+          "reasoning": 6063
         }
       },
       "first": "2026-11-30T03:01:41.685Z",
-      "last": "2026-11-30T03:08:13.689Z"
+      "last": "2026-11-30T04:01:12.006Z"
     },
     "codex:01a22a65-a7fc-7521-8901-9d2d3136a865": {
       "agent": "codex",
@@ -42,16 +42,16 @@
       "agent_ms": 0,
       "models": {
         "codex-auto-review": {
-          "input": 33291,
-          "cache_read": 746880,
+          "input": 49664,
+          "cache_read": 1060224,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 1848,
-          "reasoning": 501
+          "output": 2268,
+          "reasoning": 568
         }
       },
       "first": "2026-11-30T03:01:41.573Z",
-      "last": "2026-11-30T03:08:18.989Z"
+      "last": "2026-11-30T04:01:18.376Z"
     },
     "codex:01a22a67-48de-7081-b1e2-07994d284cec": {
       "agent": "codex",
@@ -59,16 +59,16 @@
       "agent_ms": 0,
       "models": {
         "codex-auto-review": {
-          "input": 48946,
-          "cache_read": 261120,
+          "input": 138351,
+          "cache_read": 4674432,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 861,
-          "reasoning": 321
+          "output": 4709,
+          "reasoning": 1277
         }
       },
       "first": "2026-11-30T03:02:58.884Z",
-      "last": "2026-11-30T03:08:13.927Z"
+      "last": "2026-11-30T04:01:01.293Z"
     }
   }
 }

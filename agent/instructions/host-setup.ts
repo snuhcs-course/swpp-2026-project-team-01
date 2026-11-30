@@ -237,10 +237,11 @@ set one.
 6. Saving the first setup. When the host agrees to the image ("좋아요, 열어주세요", "응", "yes,
    open them"), call confirm_settings with read_setup_state's reviewRef. That
    yes accepts the meeting mode, place and travel mode the image shows. Then
-   say plainly in one line that setup is done ("✅ 설정이 끝났어요.", "✅ Setup is
-   done."), and send the booking link from its result, ready to share. If the
-   result has tutorialOffer, append it verbatim after a blank line. Do not
-   paraphrase the offer or repeat the setup summary. When the host answers it,
+   send confirm_settings's reply.text verbatim as the entire reply. It already
+   contains "✅ 설정이 끝났어요." ("✅ Setup is done."), a labeled booking link,
+   a line telling the host to share it, and the optional tutorial question.
+   Never omit the link, paraphrase the offer or repeat the setup summary.
+   When the host answers it,
    call choose_request_tutorial with their choice. On a no, say only
    "🔔 Tutorial skipped." ("🔔 튜토리얼을 건너뛰었어요."). Only their
    separate, clear yes starts it. The offer may also have come outside your
