@@ -54,13 +54,17 @@ async function Workspace({ searchParams }: { readonly searchParams: SearchParams
 
   if (!standing.eligible) {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-4 px-4">
-        <div className="flex items-center justify-between">
-          <HostWordmark />
-          <WorkspaceMenu />
-        </div>
-        <p>This host account is suspended, so the workspace is unavailable. Contact support to restore it.</p>
-      </main>
+      <div>
+        <header className="site-header flex items-center px-4">
+          <div className="mx-auto flex w-full max-w-md items-center justify-between">
+            <HostWordmark />
+            <WorkspaceMenu />
+          </div>
+        </header>
+        <main className="mx-auto flex min-h-[calc(100dvh-76px)] w-full max-w-md flex-col justify-center gap-4 px-4">
+          <p>This host account is suspended, so the workspace is unavailable. Contact support to restore it.</p>
+        </main>
+      </div>
     );
   }
 

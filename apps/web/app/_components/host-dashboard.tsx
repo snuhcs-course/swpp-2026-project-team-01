@@ -9,7 +9,6 @@ import type { WeeklyWindow } from "@lib/contracts/setup";
 import { createDashboardCache, dateAt, fetchDashboardRange, monthStart, periodDays, periodRange, shift, shiftPeriod, type View, weekHours, weekStart } from "./host-dashboard-data";
 import { blockLabel, detailNote, detailSource, meetingFacts, meetingRequestPath, receivedFacts, sentState, sourceLabel } from "./host-dashboard-labels";
 import { HostHandle } from "./host-handle";
-import { HostSettingsDialog } from "./host-settings-dialog";
 import { WorkspaceMenu } from "./workspace-menu";
 import { HostWordmark } from "./host-wordmark";
 import "./host-dashboard.css";
@@ -142,9 +141,9 @@ export function HostDashboard({ timeZone, today: firstDay, handle = null, origin
   function selectEvent(event: DashboardEvent) { setSelectedDay(eventDay(event, zone)); setSelectedId(event.id); }
 
   return <div className="hd">
-    <header className="hd-header">
+    <header className="hd-header site-header">
       <HostWordmark className="min-w-0" />
-      <div className="hd-header-actions"><HostSettingsDialog /><WorkspaceMenu onSelectRequests={() => router.push("/app?view=requests")} /></div>
+      <div className="hd-header-actions"><WorkspaceMenu onSelectRequests={() => router.push("/app?view=requests")} /></div>
     </header>
     <div className="hd-layout">
       <main className="hd-main">

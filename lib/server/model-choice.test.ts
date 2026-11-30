@@ -8,6 +8,17 @@ describe("model choice", () => {
     expect(formatModelChoice(parseModelChoice("anthropic/claude-opus-5-5"))).toBe("anthropic/claude-opus-5-5");
   });
 
+  it("keeps OpenRouter's vendor/model ID whole", () => {
+    expect(parseModelChoice("openrouter/anthropic/claude-sonnet-5.5")).toEqual({
+      modelId: "anthropic/claude-sonnet-5.5",
+      provider: "openrouter",
+    });
+    expect(formatModelChoice(parseModelChoice("openrouter/openai/gpt-5.6-terra"))).toBe("openrouter/openai/gpt-5.6-terra");
+    for (const value of ["openrouter/claude-sonnet-5.5", "openrouter/anthropic/", "openrouter/a/b/c", "openrouter//gpt-5.6-terra"]) {
+      expect(() => parseModelChoice(value), value).toThrow(/provider\/model/);
+    }
+  });
+
   it("rejects bare IDs, empty parts and providers it cannot call directly", () => {
     for (const value of ["gpt-5.6-terra", "/gpt-5.6-terra", "openai/", "openai/gpt 5", "openai/a/b"]) {
       expect(() => parseModelChoice(value), value).toThrow(/provider\/model/);

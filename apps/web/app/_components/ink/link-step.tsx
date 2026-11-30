@@ -214,7 +214,7 @@ export function LinkStep({
     return (
       <InkStage locale={locale}>
         <div className="inner" data-screen="imessage-link">
-          <header className="top"><Brand href="/app" /></header>
+          <header className="top site-header"><Brand href="/app" /></header>
           <main className="handoff">
             <h1>{base.link.unavailableTitle}</h1>
             <p className="lede small">{base.link.unavailableLede}</p>
@@ -292,7 +292,7 @@ export function LinkStep({
       return (
         <InkStage locale={locale}>
           <div className="inner" data-screen="imessage-link">
-            <header className="top">
+            <header className="top site-header">
               <Brand href="/app" />
             </header>
             <main className="panel-page">
@@ -551,7 +551,7 @@ export function LinkStep({
   return (
     <InkStage locale={locale}>
       <div className="inner" data-screen="imessage-link">
-        <header className="top">
+        <header className="top site-header">
           <Brand href="/app" />
         </header>
         {body}

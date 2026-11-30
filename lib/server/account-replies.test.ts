@@ -32,7 +32,13 @@ describe("complete account replies", () => {
     expect(reply.parts.map(part => part.kind)).toEqual(["status", "booking_link", "tutorial_offer"]);
     expect(reply.text).toContain("설정이 끝났어요.");
     expect(reply.text).toContain("https://findmeatime.test/host");
+    expect(reply.text).toContain("예약 링크: https://findmeatime.test/host\n이 링크를 미팅할 사람에게 공유하면 예약을 받을 수 있어요.");
     expect(reply.text).toContain("샘플 연습을 해볼까요?");
+  });
+  it("keeps the labeled booking link when no tutorial is offered", () => {
+    const reply = setupConfirmationReply("en", "https://findmeatime.test/host", null, true);
+    expect(reply.parts.map(part => part.kind)).toEqual(["status", "booking_link"]);
+    expect(reply.text).toBe("✅ Setup is done.\n\nBooking link: https://findmeatime.test/host\nShare this link with people you want to meet.");
   });
   it("makes an empty next week and this week's confirmed meeting part of one reply", () => {
     const now = new Date("2026-11-26T01:00:00Z");

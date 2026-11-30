@@ -565,7 +565,7 @@ export const CHANNEL_REPLIES = {
     calendarUnreadable: (origin: string) => `Google Calendar couldn't be read. Reconnect it at ${origin}/app, then try again.`,
     saved: (link: string) => `Saved. Your booking link is ${link}`,
     // The first save ends setup (issue #368): said plainly, with the link.
-    setupDone: (link: string) => `✅ Setup is done.\nBooking link: ${link}`,
+    setupDone: (link: string) => `✅ Setup is done.\n\nBooking link: ${link}\nShare this link with people you want to meet.`,
     destinationGone: (origin: string) => `Bookings can't be added to that calendar any more. Choose another at ${origin}/app.`,
     settingsMoved: "Your settings changed meanwhile. Ask me to show the current ones.",
     couldNotSave: (origin: string) => `I couldn't save that here. Open ${origin}/app.`,
@@ -753,7 +753,7 @@ export const CHANNEL_REPLIES = {
     reviewNotCurrent: (current: string) => `그 검토는 더 이상 현재 검토가 아니에요. 현재 검토는 ${current}이에요. 보여 달라고 말씀해 주세요.`,
     calendarUnreadable: (origin: string) => `Google Calendar를 읽지 못했어요. ${origin}/app 에서 다시 연결한 뒤 다시 시도해 주세요.`,
     saved: (link: string) => `저장했어요. 예약 링크는 ${link} 이에요.`,
-    setupDone: (link: string) => `✅ 설정이 끝났어요.\n예약 링크: ${link}`,
+    setupDone: (link: string) => `✅ 설정이 끝났어요.\n\n예약 링크: ${link}\n이 링크를 미팅할 사람에게 공유하면 예약을 받을 수 있어요.`,
     destinationGone: (origin: string) => `그 캘린더에는 더 이상 예약을 추가할 수 없어요. ${origin}/app 에서 다른 캘린더를 골라 주세요.`,
     settingsMoved: "그사이 설정이 바뀌었어요. 현재 설정을 보여 달라고 말씀해 주세요.",
     couldNotSave: (origin: string) => `여기서는 저장하지 못했어요. ${origin}/app 을 열어 주세요.`,

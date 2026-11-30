@@ -69,7 +69,7 @@ Scope. Prerequisite for every lane: the skeleton below, done by one person in th
 **Lane B — data and identity** (independent; its schema baseline and the CI job that pushes it merge first and alone, and other lanes add tables only after that)
 
 - [ ] Supabase schema baseline: private and exposed namespaces, role matrix, explicit grants and revokes, RLS on exposed tables, and the first pg-delta migration chain verified on a disposable local database and on each sandbox. Open: the deploy workflow (task 2.3) has never run, because its repository secrets are not set.
-- [ ] Google-only Supabase Auth sign-in with identity and Calendar scopes on one consent screen, PKCE, offline access, recorded granted scopes and encrypted refresh token, `/auth/callback` returning only to `/app`, email login disabled. Open: the OAuth app's publishing status and sandbox callbacks are not recorded (task 2.8).
+- [ ] Google-only Supabase Auth sign-in with identity and Calendar scopes on one consent screen, PKCE, offline access, recorded granted scopes and encrypted refresh token, `/auth/callback` returning only to `/app`, email login disabled. The OAuth app is in production and verified by Google, Calendar scopes included (reported 2026-11-29). Open: sandbox callbacks are not recorded (task 2.8).
 - [x] Open host sign-up: one active host account per Google identity; the shared eligibility-and-readiness guard.
 
 **Lane C — platform mechanics** (independent; pure server modules with their own tests)

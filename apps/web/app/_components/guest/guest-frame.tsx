@@ -65,7 +65,7 @@ export function GuestFrame({
   return (
     <InkStage locale="en">
       <div className="chat-frame">
-        <header className="top">
+        <header className="top site-header">
           <Brand />
           <div className="flex items-center gap-3">
             {workspaceLink ? (

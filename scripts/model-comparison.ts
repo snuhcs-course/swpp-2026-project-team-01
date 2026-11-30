@@ -8,7 +8,8 @@
 //     checkout, so one set at a time), records the artifact directories in
 //     .eve/model-comparison/<time>.json after every set, then prints the table.
 //     Needs the local stack (`supabase start`), OPENAI_API_KEY for the graders
-//     and the key of every provider named (ANTHROPIC_API_KEY for anthropic/...).
+//     and the key of every provider named (ANTHROPIC_API_KEY for anthropic/...,
+//     OPENROUTER_API_KEY for openrouter/<vendor>/<model>).
 //     Each set runs every case three times; it spends money.
 //
 //   npx tsx scripts/model-comparison.ts report <manifest.json>
@@ -46,7 +47,7 @@ const SETS: readonly EvalSet[] = [
   { audience: "host_review", cases: APPROVAL_CASES, name: "host-approval", selector: "host-review/approval", trials: APPROVAL_TRIALS },
 ];
 
-const API_KEYS = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY" } as const;
+const API_KEYS = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", openrouter: "OPENROUTER_API_KEY" } as const;
 
 type Manifest = {
   readonly startedAt: string;

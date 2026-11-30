@@ -37,9 +37,9 @@ async function DocumentPage({ en, ko, searchParams }: { readonly en: LegalDocume
   const content = lang === "ko" ? ko : en;
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-col gap-12 px-5 pt-6 pb-24 sm:px-8" lang={content.lang}>
-      <header className="flex flex-col gap-5">
-        <p className="flex flex-wrap items-center justify-between gap-3 text-sm">
+    <div lang={content.lang}>
+      <header className="site-header flex items-center px-5 sm:px-8">
+        <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 text-sm">
           <a className="wordmark-lockup" href="/">
             Find Me a Time
           </a>
@@ -50,39 +50,43 @@ async function DocumentPage({ en, ko, searchParams }: { readonly en: LegalDocume
           >
             {content.other.label}
           </a>
-        </p>
-        <h1 className="mt-10 font-display text-[clamp(38px,6vw,56px)] leading-[1.02]">{content.title}</h1>
-        <p className="text-muted-foreground text-sm">{content.updated}</p>
-        <p className="text-lg text-body">{content.intro}</p>
+        </div>
       </header>
-      {content.sections.map((section) => (
-        <section aria-labelledby={`${section.id}-heading`} className="flex scroll-mt-8 flex-col gap-3 text-body" id={section.id} key={section.id}>
-          <h2 className="font-display text-[clamp(28px,3.4vw,36px)] leading-[1.1] text-foreground" id={`${section.id}-heading`}>
-            {section.title}
-          </h2>
-          {section.paragraphs.map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
-          ))}
-          {section.items ? (
-            <ul className="flex list-disc flex-col gap-2 pl-5">
-              {section.items.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          ) : null}
-          {section.links ? (
-            <ul className="flex flex-col gap-1">
-              {section.links.map((link) => (
-                <li key={link.href}>
-                  <a className="text-primary underline underline-offset-4" href={link.href}>
-                    {link.label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </section>
-      ))}
-    </main>
+      <main className="mx-auto flex w-full max-w-2xl flex-col gap-12 px-5 pt-10 pb-24 sm:px-8">
+        <div className="flex flex-col gap-5">
+          <h1 className="mt-10 font-display text-[clamp(38px,6vw,56px)] leading-[1.02]">{content.title}</h1>
+          <p className="text-muted-foreground text-sm">{content.updated}</p>
+          <p className="text-lg text-body">{content.intro}</p>
+        </div>
+        {content.sections.map((section) => (
+          <section aria-labelledby={`${section.id}-heading`} className="flex scroll-mt-24 flex-col gap-3 text-body" id={section.id} key={section.id}>
+            <h2 className="font-display text-[clamp(28px,3.4vw,36px)] leading-[1.1] text-foreground" id={`${section.id}-heading`}>
+              {section.title}
+            </h2>
+            {section.paragraphs.map((paragraph) => (
+              <p key={paragraph}>{paragraph}</p>
+            ))}
+            {section.items ? (
+              <ul className="flex list-disc flex-col gap-2 pl-5">
+                {section.items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            ) : null}
+            {section.links ? (
+              <ul className="flex flex-col gap-1">
+                {section.links.map((link) => (
+                  <li key={link.href}>
+                    <a className="text-primary underline underline-offset-4" href={link.href}>
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        ))}
+      </main>
+    </div>
   );
 }

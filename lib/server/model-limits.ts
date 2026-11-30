@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { type LanguageModel, type LanguageModelMiddleware, wrapLanguageModel } from "ai";
 import { database, type Database } from "./database";
+import { findModelPrice } from "./model-price-lookup";
 import type { NoteClassifierModel, NoteClassifierUsage } from "./note-classifier";
 
 // The model limit middleware (design decision 6). Wrapping the agent's model with
@@ -60,6 +61,13 @@ export const MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
   "claude-opus-5-5": { cachedInputUsd: "0.20", cacheWriteUsd: "5.00", inputUsd: "4.00", outputUsd: "20.00" },
   "claude-sonnet-5-5": { cachedInputUsd: "0.10", cacheWriteUsd: "2.50", inputUsd: "2.00", outputUsd: "10.00" },
 };
+
+// The price of a model as its provider names it, OpenRouter's `vendor/model`
+// IDs included (model-price-lookup.ts). OpenRouter's prices for the models above
+// equal the vendor's (openrouter.ai/api/v1/models, read on 2026-11-29).
+export function modelPrice(modelId: string): ModelPrice | undefined {
+  return findModelPrice(modelId, MODEL_PRICES);
+}
 
 export const MODEL_LIMITS = {
   attemptReservationUsd: "0.60",
@@ -422,7 +430,7 @@ async function settleTokens(
   modelId: string,
   tokens: { input: number; cached: number; cacheWrite?: number; output: number },
 ) {
-  const price = MODEL_PRICES[modelId];
+  const price = modelPrice(modelId);
   const { input, output } = tokens;
 
   if (!price || !Number.isFinite(input) || !Number.isFinite(output) || input < 0 || output < 0) return;

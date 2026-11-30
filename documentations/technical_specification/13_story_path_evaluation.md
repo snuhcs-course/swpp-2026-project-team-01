@@ -245,6 +245,14 @@ npx tsx scripts/model-comparison.ts run --models openai/gpt-5.6-terra,anthropic/
 npx tsx scripts/model-comparison.ts report .eve/model-comparison/<time>.json
 ```
 
+The same models can run through OpenRouter, paid from the team's OpenRouter credits, with only `OPENROUTER_API_KEY` beside the graders' key ([#511](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/511)):
+
+```sh
+npx tsx scripts/model-comparison.ts run --models openrouter/openai/gpt-5.6-terra,openrouter/anthropic/claude-sonnet-5.5,openrouter/anthropic/claude-opus-5.5
+```
+
+OpenRouter's prices for these models equal the vendors' (read on 2026-11-29), so the cost column and the budget below hold. Two routes differ from the direct ones: OpenRouter's chat route is not the OpenAI Responses route eve's `openai()` helper uses, and a Claude model through OpenRouter caches with Anthropic's automatic caching instead of the breakpoints eve sets for its own Anthropic models, so its cache reads, and with them its cost and latency, may differ. Compare an `openrouter/...` row with its direct row before reading a difference between vendors as the model's.
+
 `--sets story` (the default) runs the guest and host review story sets; `--sets all` adds the guest defense and host approval sets, and `--sets guest-story,host-approval` picks sets by name. Each row of the table is one model on one set ([`evals/comparison/metrics.ts`](../../evals/comparison/metrics.ts)):
 
 | Column | How |
@@ -261,6 +269,8 @@ npx tsx scripts/model-comparison.ts report .eve/model-comparison/<time>.json
 **Budget.** One run of both story sets, now 145 cases and 435 evals, comes to about USD 9 with `gpt-5.6-terra` at the USD 0.02 per eval measured on 2026-11-18, graders included. Claude Sonnet 5.5 is priced like it (USD 2 / 10 per million input and output tokens) and Claude Opus 5.5 at twice that, so the three models above are estimated at about USD 40, held to USD 50; the paid run waits for the owner's approval of that budget.
 
 **Status (2026-11-23).** The runner, the model choice and the prices are in place. The run has not happened: neither `ANTHROPIC_API_KEY` nor a key that reaches Claude is in the project's env files. Results and the team's model per assistant will be recorded here.
+
+**Status (2026-11-29).** The runner accepts OpenRouter models ([#511](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/511)), and an OpenRouter key is in the owner's local env files: USD 99.98 of its USD 200 limit remained on 2026-11-29, and it expires on 2026-12-20. The paid run still waits for the owner's approval of the budget above.
 
 ## Appended cases
 
