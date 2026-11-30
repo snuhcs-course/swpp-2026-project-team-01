@@ -490,6 +490,15 @@ Goal: a host can link KakaoTalk through the product's relay phone and use it as 
 - [ ] Change, schema, relay routes and outbox, channel behavior, `/app` card and the Android relay app ([tasks](../../openspec/changes/host-kakaotalk-channel/tasks.md) groups 1–5).
 - [ ] Release after approval: the relay phone, the product's KakaoTalk account and the production secrets (group 6).
 
+### SMS channel — `sms-channel`
+
+Goal: hosts and guests on any phone can link SMS behind explicit consent and use it as they use the other chats, in plain text, through one Android gateway phone running SMS Gate ([proposal](../../openspec/changes/sms-channel/proposal.md), #489, [SMS decision](../02_product_requirements.md#target-users)). Prerequisite: Phase 10, `link-on-code` and `channel-actions-in-words`; the consent pages of #488. Delivered as one pull request per task group; merged with `SMS_NUMBER` unset, SMS is offered nowhere.
+
+- [x] Contracts, texts and tool enums (#572); the SMS Gate transport, webhook and outbox caps (#577); linking behind consent, keywords and decisions by reference (#579) (task groups 2 to 4).
+- [x] The SMS states of the web cards, the device rule in the UI and the browser stand-in (task group 5 and task 3.3, #585).
+- [x] The documents and their Korean mirrors (task 6.1).
+- [ ] The gateway phone's plan limits and the remaining spike checks (tasks 1.2 and 1.3), a teammate's review of D1 to D16 (task 1.1), and the real-phone checks after the Production variables are set (task 7.2), then archive.
+
 ### KakaoTalk group meetings — `group-chat-scheduling`
 
 Goal: a member of a KakaoTalk group starts a group meeting by calling the product's account in the room, and the room gets its link in that one reply; the host the service knows by the caller's KakaoTalk user ID hosts it when they can take requests, and otherwise it has no host (since 2026-11-30, [design 12](../../openspec/changes/group-chat-scheduling/design.md#12-starting-with-no-host-2026-11-30)); the caller, as organizer, closes, cancels and confirms it there ([proposal](../../openspec/changes/group-chat-scheduling/proposal.md), #502, FR-45; [group meeting flow](../user_experience/07_group_meeting_flow.md#meetings-started-from-a-kakaotalk-room)). Prerequisite: `group-scheduling` (archived on 2026-11-29) and the KakaoTalk changes of #501 with the Mac relay active (`host-kakaotalk-channel`, `host-kakaotalk-mac-relay` and `kakaotalk-group-conversations`, still open). Delivered as one pull request per task group, all behind the server switch `KAKAOTALK_ROOM_MEETINGS`, which the owner turned on in Production on 2026-11-30, with the room check on since then too.
@@ -517,6 +526,7 @@ Goal: a member of a KakaoTalk group starts a group meeting by calling the produc
 | 8 Operations and release | all | diagnostics can start after 4 |
 | 9 Host WhatsApp channel | 6, and the iMessage-only receiver fix (PR #63) | Phase 8 release steps; its lanes overlap after Lane A's column lands |
 | 10 Host Telegram channel | 6, 9 | Phase 9's Android checks; its lanes overlap after Lane A's channel value lands |
+| SMS channel | 10, `link-on-code`, `channel-actions-in-words` | The web states (task group 5) overlap the documents and the phone's checks |
 
 The first demonstrable milestone is the end of Phase 4: web-only booking through a real Google Calendar. Phases 5, 6 and 7 can then run as three parallel branches, each with its own named-client, device or inbox acceptance.
 

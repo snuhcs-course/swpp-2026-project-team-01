@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { CommandError } from "../../lib/server/commands";
-import { claimJobs, type ClaimedJob, processJob, publishJob } from "../../lib/server/jobs";
+import { claimJobs, type ClaimedJob, JobDeferredError, processJob, publishJob } from "../../lib/server/jobs";
 import { testDatabase } from "./support/database";
 
 const db = testDatabase();
@@ -153,6 +153,30 @@ describe("durable jobs", () => {
     expect(await claim(jobKind)).toEqual([]);
     expect(await jobRows(jobKind)).toEqual([
       { attempts: 2, failure_category: "unavailable_configuration", fence: 2, state: "exhausted" },
+    ]);
+  });
+
+  it("reports a job that is not ready yet as deferred, retries it the same way and still exhausts it (#583)", async () => {
+    const jobKind = kind();
+    await publish(jobKind, { maxAttempts: 2 });
+    const waiting = async () => {
+      throw new JobDeferredError("turn_not_ended", "not yet");
+    };
+
+    const [first] = await claim(jobKind);
+    expect(await processJob(db, first!, waiting)).toBe("deferred");
+    const [row] = await db<{ state: string; delay: number }[]>`
+      select state, extract(epoch from run_after - now())::int as delay from app.jobs where id = ${first!.id}
+    `;
+    expect(row!.state).toBe("pending");
+    expect(row!.delay).toBeGreaterThan(15);
+    expect(row!.delay).toBeLessThanOrEqual(20);
+
+    await db`update app.jobs set run_after = now() where id = ${first!.id}`;
+    const [second] = await claim(jobKind);
+    expect(await processJob(db, second!, waiting)).toBe("exhausted");
+    expect(await jobRows(jobKind)).toEqual([
+      { attempts: 2, failure_category: "turn_not_ended", fence: 2, state: "exhausted" },
     ]);
   });
 

@@ -63,6 +63,29 @@ describe("the receipt job before the channel", () => {
     expect(await db`select 1 from app.conversation_inputs where strpos(message, ${marker}) > 0`).toHaveLength(0);
   });
 
+  it("tells a sender whose link code did not read to send the prepared message again (#587)", async () => {
+    for (const text of ["Link my Find Me a Time account: FMAT-12", "Link my Find Me a Time account:"]) {
+      const sender = newSender();
+      expect((await im.deliver({ sender, text })).outcome).toBe("unlinked_reply");
+      const rows = await sentTo(sender);
+      expect(rows).toHaveLength(1);
+      expect(textOf((await im.send(rows[0]!.id)).sent)).toEqual([
+        "That link code didn't come through right. A code is FMAT- and 10 letters and digits. Open findmeatime.com/app and send the whole prepared message again without changing it.",
+      ]);
+    }
+  });
+
+  it("links a code that arrives with invisible characters and a look-alike dash (#587)", async () => {
+    const { hostAccountId } = await hostWithUser(db);
+    const sender = newSender();
+    await im.command(hostAccountId, "imessage.link.create", { number: sender });
+    const pending = await im.status(hostAccountId);
+    if (pending.state !== "pending") throw new Error(`Expected a pending code, got ${pending.state}.`);
+    const mangled = pending.code.replace("-", "\u2011").replace(/^(.{8})/, "$1\u200B");
+    expect((await im.deliver({ sender, text: `Link my Find Me a Time account: \u2068${mangled}\u2069` })).outcome).toBe("link_received");
+    expect((await im.status(hostAccountId)).state).toBe("linked");
+  });
+
   it("treats a suspended host's sender as unlinked", async () => {
     const { hostAccountId, sender } = await linkedHost();
     await db`update app.host_accounts set status = 'suspended' where id = ${hostAccountId}`;

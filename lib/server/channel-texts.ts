@@ -421,6 +421,13 @@ export function meetingHeatmap(times: AnalysisEvidence["preferredTimes"] | null 
 
 const hasOpenTime = (preview: SlotPreview) => preview.days.some((day) => day.open.length > 0);
 
+// The reply to a message that tried to link but whose code did not read (#587):
+// what a code looks like, and how to send it again without typing it.
+const mistypedEn = (tail: string) =>
+  `That link code didn't come through right. A code is FMAT- and 10 letters and digits. Open findmeatime.com/app and send the whole prepared message again without changing it.${tail}`;
+const mistypedKo = (tail: string) =>
+  `연동 코드를 제대로 읽지 못했어요. 코드는 FMAT- 뒤에 영문과 숫자 10자예요. findmeatime.com/app 에서 준비된 메시지를 고치지 말고 그대로 다시 보내 주세요.${tail}`;
+
 export const CHANNEL_REPLIES = {
   en: {
     help: (origin: string) =>
@@ -593,6 +600,14 @@ export const CHANNEL_REPLIES = {
       sms: "Find Me a Time: This number isn't linked to a host. Sign in at findmeatime.com/app and choose Connect SMS. Reply STOP to opt out.",
       telegram: "This Telegram account isn't linked to a Find Me a Time host. Sign in at findmeatime.com/app and choose Connect Telegram.",
       whatsapp: "This number isn't linked to a Find Me a Time host. Sign in at findmeatime.com/app and choose Connect WhatsApp.",
+    } satisfies Record<StoredChannel, string>,
+    // A message that tried to link but whose code did not read (#587).
+    codeMistyped: {
+      imessage: mistypedEn(""),
+      kakaotalk: mistypedEn(""),
+      sms: `Find Me a Time: ${mistypedEn(" Reply STOP to opt out.")}`,
+      telegram: mistypedEn(""),
+      whatsapp: mistypedEn(""),
     } satisfies Record<StoredChannel, string>,
     textOnly: "I can read text messages only.",
     textOnlyTelegram: "I can read text messages only. Photos, stickers and voice messages don't reach Thyme.",
@@ -786,6 +801,13 @@ export const CHANNEL_REPLIES = {
       sms: "Find Me a Time: 이 번호는 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect SMS를 선택해 주세요. 수신을 원하지 않으면 STOP을 보내 주세요.",
       telegram: "이 Telegram 계정은 Find Me a Time 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect Telegram을 선택해 주세요.",
       whatsapp: "이 번호는 Find Me a Time 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect WhatsApp을 선택해 주세요.",
+    } satisfies Record<StoredChannel, string>,
+    codeMistyped: {
+      imessage: mistypedKo(""),
+      kakaotalk: mistypedKo(""),
+      sms: `Find Me a Time: ${mistypedKo(" 수신을 원하지 않으면 STOP을 보내 주세요.")}`,
+      telegram: mistypedKo(""),
+      whatsapp: mistypedKo(""),
     } satisfies Record<StoredChannel, string>,
     textOnly: "텍스트 메시지만 읽을 수 있어요.",
     textOnlyTelegram: "텍스트 메시지만 읽을 수 있어요. 사진, 스티커, 음성 메시지는 Thyme에게 전달되지 않아요.",
