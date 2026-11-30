@@ -418,9 +418,12 @@ export async function previewNextWeekForTool(deps: SetupDependencies, call: Setu
     };
   }
 
+  // A chat that received the note review link keeps its next-week preview
+  // (host-setup: a previously sent link continues its behavior), so a later
+  // call describes the week the job's image showed, whatever the day.
   let composed;
   try {
-    composed = await composeNextWeekPreview(deps, deps.db, actor.id, proposal, new Date(), input.week ?? (step?.waiting ? "next_week" : proposal.records.confirmed === null ? "auto" : "next_week"));
+    composed = await composeNextWeekPreview(deps, deps.db, actor.id, proposal, new Date(), input.week ?? (step ? "next_week" : proposal.records.confirmed === null ? "auto" : "next_week"));
   } catch (error) {
     if (error instanceof CalendarAccessError) return { queued: false, problem: "Google Calendar could not be read; no free times were inferred." };
     throw error;

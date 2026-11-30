@@ -342,13 +342,15 @@ describe("setup in words", () => {
     expect(await readHostIntake(db, host.hostAccountId)).toMatchObject({ accepting: false });
   });
 
-  it("does not accept this week's informational image as first setup confirmation", async () => {
-    const { call, host, reviewRef } = await setupHostWrote("Show this week too");
+  // A new host's preview of this week is their settings review, not an
+  // informational image (host-onboarding-in-chat D9): the host may confirm it.
+  it("accepts a new host's image of this week as first setup confirmation", async () => {
+    const { call, host, reviewRef } = await setupHostWrote("Show this week");
     expect(await previewNextWeekForTool(setupDeps, { ...call, callId: randomUUID() }, { week: "this_week" })).toMatchObject({ queued: true });
     const [image] = await im.outbox({ hostAccountId: host.hostAccountId, kind: "image" });
     await im.send(image!.id);
-    expect(await confirmSettingsForTool(setupDeps, { ...call, callId: randomUUID() }, { reviewRef })).toMatchObject({ saved: false });
-    expect(await saved(host.hostAccountId)).toBe(0);
+    expect(await confirmSettingsForTool(setupDeps, { ...call, callId: randomUUID() }, { reviewRef })).toMatchObject({ saved: true });
+    expect(await saved(host.hostAccountId)).toBe(1);
   });
 
   async function saved(hostAccountId: string) {
