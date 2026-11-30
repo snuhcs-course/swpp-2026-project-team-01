@@ -102,7 +102,9 @@ export function expandTimes(times: readonly TimeRule[], timeZone: string, now: D
       }))
     : [{ end: now.getTime() + DEFAULT_SEARCH_DAYS * 86_400_000, start: now.getTime() }];
   const first = spans.length ? spans.map((span) => span.first).sort()[0]! : today;
-  const last = spans.length ? spans.map((span) => span.last).sort().at(-1)! : localParts(searched[0]!.end, timeZone).date;
+  // With `only` statements that all lie in the past nothing is searched, so the
+  // preferences are read over today alone.
+  const last = spans.length ? spans.map((span) => span.last).sort().at(-1)! : searched.length ? localParts(searched[0]!.end, timeZone).date : today;
   const over = (effect: TimeRule["effect"]) =>
     merged(times.filter((rule) => rule.effect === effect).flatMap((rule) => dates(addDays(first, -1), last).flatMap((date) => onDate(rule, date, timeZone) ?? [])));
   const asDates = (intervals: readonly { start: number; end: number }[]) => intervals.map((interval) => ({ end: new Date(interval.end), start: new Date(interval.start) }));

@@ -14,6 +14,16 @@ describe("expandTimes", () => {
     expect(expanded.windows.map(iso)).toEqual([[NOW.toISOString(), new Date(NOW.getTime() + DEFAULT_SEARCH_DAYS * 86_400_000).toISOString()]]);
   });
 
+  it("searches nothing, without failing, when every only statement is past", () => {
+    const times: TimeRule[] = [
+      { effect: "only", from: "2026-11-20", to: "2026-11-21" },
+      { effect: "prefer", start: "12:00", end: "18:00" },
+    ];
+    const expanded = expandTimes(times, SEOUL, NOW);
+    expect(expanded.bounded).toBe(true);
+    expect(expanded.windows).toEqual([]);
+  });
+
   it("narrows a stated week to after 15:00 on every one of its days", () => {
     // "다다음주 중에" then "15시 이후로 다시 찾아줘": one statement with both.
     const times: TimeRule[] = [{ effect: "only", from: "2026-12-07", to: "2026-12-13", start: "15:00" }];
