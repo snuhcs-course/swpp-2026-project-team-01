@@ -203,7 +203,7 @@ describe("decision buttons", () => {
     const calls = await tg.flush(userId);
     expect(answers(calls)).toEqual([{ callback_query_id: "cb-stale", text: CALLBACK_TEXTS.stale }]);
     const [current] = calls.filter((call) => call.method === "sendMessage");
-    expect(current!.params.text).toContain("Proposal 1\nWhen:");
+    expect(current!.params.text).toContain("Proposed meeting\nWhen:");
     expect(current!.params.reply_markup).toMatchObject({ inline_keyboard: [[{ callback_data: `a:${reviewRef(request.requestId, 1)}` }, expect.anything()], expect.anything()] });
   });
 

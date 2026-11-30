@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Readable fixed request notices
-Host notices sent to iMessage or Telegram SHALL start with a visible marker distinguishing a needed reply or decision from an information-only update. Approval summaries SHALL separate the request, proposal, and next action onto readable lines while retaining the current proposal details and decision buttons. Other fixed booking notices SHALL separate the outcome from its details.
+Host notices sent to iMessage or Telegram SHALL start with a visible marker distinguishing a needed reply or decision from an information-only update. Approval summaries SHALL separate the request, proposal, and next action onto readable lines while retaining the current proposal details and decision buttons. The internal proposal version SHALL NOT appear as an unexplained number in the message body. Other fixed booking notices SHALL separate the outcome from its details.
 
 #### Scenario: Host approval is needed
 - **WHEN** a current proposal is sent for host approval

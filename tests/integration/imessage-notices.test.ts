@@ -88,7 +88,7 @@ describe("host summaries", () => {
     const { request } = await linkedAgreed();
     await db.begin((tx) => enqueueHostNotice(tx, request.requestId, { kind: "awaiting_approval", version: 9 }));
     const texts = await noticesSent(request.hostAccountId, request.requestId);
-    expect(texts.filter((text) => text.includes("Proposal 9"))).toEqual([]);
+    expect(texts).toEqual([]);
   });
 
   it("reports a confirmed booking", async () => {

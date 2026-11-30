@@ -96,7 +96,8 @@ describe("proposalTimes", () => {
 describe("the host's messenger summary of several times", () => {
   it("numbers each time and asks which one to book", () => {
     const summary = requestSummary(hostView(THREE));
-    expect(summary).toContain("Proposal 2\n3 times work for the guest · 30 minutes each. Choose one.");
+    expect(summary).toContain("Times to choose from\n3 times work for the guest · 30 minutes each. Choose one.");
+    expect(summary).not.toContain("Proposal 2");
     expect(summary).toMatch(/^1\. .+\n   online\.$/m);
     expect(summary).toMatch(/^2\. .+\n   in person at Cafe Mori\.$/m);
     expect(summary).toMatch(/^3\. /m);
@@ -105,7 +106,8 @@ describe("the host's messenger summary of several times", () => {
 
   it("keeps a proposal of one time as it was", () => {
     const summary = requestSummary(hostView());
-    expect(summary).toMatch(/^Proposal 2\nWhen: .+\nLength: 30 minutes\nWhere: online\.$/m);
+    expect(summary).toMatch(/^Proposed meeting\nWhen: .+\nLength: 30 minutes\nWhere: online\.$/m);
+    expect(summary).not.toContain("Proposal 2");
     expect(summary).toContain('"book it"');
   });
 
