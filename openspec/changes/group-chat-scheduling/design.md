@@ -1,6 +1,6 @@
 # Design
 
-The user accepted this change in scope on 2026-11-26 and asked the same day for the simplest flow. It is built on `group-scheduling`, merged in #504 and archived on 2026-11-29. The repository owner settled its open questions on 2026-11-30, which replaced the product-held scheduling calendar with a claim link (§3a). No teammate has reviewed it yet. The [proposal](proposal.md#answers-from-the-user-2026-11-30) lists the answers; choices the answers left open are marked **proposed** there and here.
+The user accepted this change in scope on 2026-11-26 and asked the same day for the simplest flow. It is built on `group-scheduling`, merged in #504 and archived on 2026-11-29. The repository owner settled its open questions on 2026-11-30, which replaced the product-held scheduling calendar with a claim link (§3a), and later the same day, after trying it in a real room, replaced the claim link with starting a meeting with no host (§12). No teammate has reviewed it yet. The [proposal](proposal.md#answers-from-the-user-2026-11-30) lists the answers; choices the answers left open are marked **proposed** there and here.
 
 ## Context
 
@@ -26,7 +26,7 @@ A new host signs in with Google, which creates an active account through open si
 **Goals**
 
 - Anyone in a KakaoTalk group, with or without an account, starts a group meeting with one message and confirms an option with another. The organizer's whole job is to invite the account, call it, claim the meeting on a link if the service does not know them yet, and confirm.
-- Every room meeting is an ordinary `group-scheduling` meeting of one host account, booked in that host's calendar with that host's settings.
+- Every room meeting is an ordinary `group-scheduling` meeting of one host account, booked in that host's calendar with that host's settings. *Superseded on 2026-11-30 (§12): a caller who is not a recognized host who can take requests gets a meeting with no host.*
 - Members get the link where they already talk, and see the options and the result there.
 - The room learns nothing private about the host or any participant.
 - Only the organizer can close, cancel or confirm from the room.
@@ -78,6 +78,8 @@ As built (task 2.3): the setting is the relay's `config.json` key `groupEvents`,
 
 ### 3. Starting from the room
 
+> **Superseded in part on 2026-11-30 by §12.** A call no longer asks for missing terms (defaults fill them), no start waits for a recognized host's setup, and no call posts a claim link; a caller who is not a recognized host who can take requests gets a meeting with no host. The rest of this section (the calling-message rule, the refusals, the locks, a room that already has a meeting) stands. It is kept as the record of what was built.
+
 A member calls the account and asks for a meeting:
 
 > 타임래빗, 다음 주 금요일 저녁 2시간 잡아줘
@@ -116,6 +118,8 @@ As built (task 3.2, `lib/server/kakaotalk-room-tools.ts` and `startFromCall` in 
 - **Locks**: the caller's advisory lock, then the room's row, so the three-start limit holds across rooms and the one-per-room rule across callers.
 
 ### 3a. Claiming the meeting
+
+> **Superseded for new starts on 2026-11-30 by §12.** No call issues a claim link any more. Links posted before then keep working as described here until they lapse, or close when a new call replaces their start; §12 lists what is left to remove after the last one lapses. This section is kept as the record.
 
 The owner's answer of 2026-11-30: no product-held scheduling calendar and no default hours; instead "give a link with a random UUID, and whoever opens it and signs in becomes the host, since connecting Google Calendar needs a sign-in anyway". So a caller with no account does not stay account-less. The meeting they start is claimed on a link, and from then on it is an ordinary host-owned group meeting, booked in that host's own calendar with that host's settings.
 
@@ -381,8 +385,67 @@ The review of the merge that built tasks 3.1 to 4.2 asked for these changes, bui
 
 **Not done in this round.** The relay on the Mac mini is not redeployed, so no room has a known open-chat flag yet; the switch stays off in every environment until it is (§10). The real-model evaluation of the calling message's reading (`evals/group-chat/`) is written and not run, since it costs money.
 
+### 12. Starting with no host (2026-11-30)
+
+The repository owner tried the live flow in a real room on 2026-11-30 and found it too slow for a caller the service does not know: a question back for any missing term, then a claim link, a Google sign-in and host setup, and only then the shared link everyone answers on. The owner's decision: **start with no host.** A member's call that asks for a meeting gets the room's shared link `/g/<token>` in that one reply, with no claim link, no sign-in and no host setup first, and everyone answers on it by connecting Google Calendar or painting their times, as §4 already allows. This section supersedes, for every start from this change on, the missing-terms start of §3, the waiting start of §3 for a recognized host who cannot take requests, the claim link of §3a and D14, and the room's waiting lines; §3 and §3a are kept as the record of what was built and of what links posted before this change still do.
+
+**What a call does now** (`startFromCall`, `kakaotalk-room-meetings.ts`). Everything before the start is as it was: the switch, the Mac relay, an open chat or an unknown flag, a room the account left, a call with no kept facts, the separate extraction of the calling message, which must ask for a meeting, a tool call that contradicts it, a purpose that reads as a link or holds a long run of digits, the caller's three live starts and meetings, and a suspended recognized host's neutral line all refuse as before. Then:
+
+1. **No question back.** A term the calling message does not give takes a default, and the line says which terms it used:
+   - length: 60 minutes;
+   - dates: the 14 days that start tomorrow, read in Asia/Seoul (`ROOM_TIMEZONE`), as a start's dates are read before it has a host;
+   - number of people, for a meeting with no host: the room's last known member count less the account, since the organizer answers on the link too; for a meeting with a host: that count less the account and the organizer, as before, since the host's own calendars count and the host does not answer on the link. Either is held to the meeting's bounds (1 to 20), and with no known count it is 20, the most a meeting takes. A number the message gives counts the people besides the writer (`kakaotalk-room-terms.ts`), so a meeting with no host takes one more, held to 20;
+   - purpose: "모임". The room's title is no longer the default: the owner asked for a neutral one.
+2. **Who hosts.** A caller whose user ID hash maps to an identity, linked or claimed as §2 describes, of an active host who can take requests (the check the shared link makes) gets today's hosted meeting: their calendars and rules, the creation notice in their linked conversation, and booking into their calendar with invitations. Anyone else gets a meeting with **no host**, a recognized host who cannot take requests yet included: no start waits for setup any more. A recognized host whose account is suspended still starts nothing, with the neutral line.
+3. **A start from before this change** (a claim link, a claimed or recognized start waiting for setup, or a start missing terms) no longer holds the room against a call that asks: the call deletes it and starts afresh, its claim link then shows that it is no longer open, and a host it waited for is told in their linked conversation that it will not start (`ROOM_HOST_NOTICES.startReplaced`). Nothing anyone answered is lost, since no start has a link to answer.
+4. **A room with a meeting** keeps §3's rules (the link, the options or "being booked" again; a detached meeting re-attached by its organizer or named to anyone else), with one addition: **the organizer can change the terms before anyone answers.** A call from the meeting's organizer, in a room whose bound meeting is still collecting and has no done participant, that gives at least one term different from the meeting's, ends that meeting and opens a new one with the terms given over the old meeting's (not over the defaults). The old meeting is cancelled as the organizer's `취소` cancels one, with no cancel line and no claimed identity removed: its link closes and its unfinished participations close. The room gets one post, the replacement line with the new introduction and its new link. A message from the organizer that only gives terms counts here, as one that only gave terms used to fill its caller's own pending start; from anyone else it starts nothing. Once a participant is done the meeting's terms stay, and the organizer's call that gives new terms gets one limited line saying so and how to cancel; the simplest safe rule, since changing terms under someone's answer would change what they answered. A replacement counts against no limit, since the old meeting ends in the same transaction.
+5. **One post.** The call's fixed line is the introduction (or the replacement line), which states the terms used in one short sentence and says that the caller can call again to change them before anyone answers. It replaces the model's reply as every fixed line does.
+
+**The data model: a nullable host.** A meeting with no host is a `group_meetings` row whose `host_account_id` is null; its `organizer_hash` is then required (`group_meetings_hostless_organizer`). Its participants are `requests` rows with a null `host_account_id` (allowed only for a group participant, `requests_host_or_group`), so the whole participant pipeline of §4 is reused as it is: the shared link's start, the booking link, the request-bound Google grants, the consent round trip (`requester_oauth_transactions.host_account_id` is null for such a request), the grid, the painted answers and the stored unavailable times. Every hostless branch tests a null host, so a meeting with a host, and every meeting a host creates in their own chat, takes exactly the code it took before. Rejected: **a service account as host** (the owner ruled out faking a host account, and Q3 already ruled out a product-held calendar); **a separate participant table for hostless meetings** (it would rebuild the consent, grants, booking link and grid beside the ones §4 uses).
+
+**A meeting with no host, end to end.**
+
+- **Its link admits** while it collects and its places are not all taken; there is no host standing to check. Its time zone is Asia/Seoul and its language Korean.
+- **The page** names no host: it says what the meeting is, that only busy times are read, and that nobody is shown who answered or what (`room-copy.ts`, a null `hostName`). **A participant who identifies with Google gets no creation email**: it would invite them to "meet with your host"; they come back by continuing with Google on the shared link, as §4 describes.
+- **The close** (full, or the organizer's `마감`) finds the options from the done participants' stored times alone. The engine runs with the grid's hours as the "host's" rules (08:00 to midnight every day in the meeting's zone, no buffers, no weekly limit, no busy time, no places, no Meet) and keeps starts on the half hour, which is the grid's step. The options have a time and no place or link: a third option mode, `unplaced`, in `group_meeting_options`. They are ranked as `group-scheduling` ranks any (everyone first, then the most participants, spread across the range), posted to the room as for any room meeting, and sent nowhere else. A participant's travel is not checked: no option has a place.
+- **The organizer's confirmation** (`<n>번으로 확정`) books with no Google call: the choice job records the meeting as booked with the option (no event, no calendar, no attendee), closes the counted participants' requests as booked, ends the binding and posts the one confirmation, which gives the time and the calendar file and says that no invitation goes out, so each person adds it themself. `group_meetings_booked` allows a booked meeting with no event only when it has no host; `group_meetings_hostless_event` keeps every event column null for one.
+- **Cancel, stop, `/kickout`, the lapse of a closed meeting** behave as before and tell no host.
+- **Who sees what.** Nobody sees a participant's name or answer: there is no host notice, no progress in anyone's chat and no "can't make it" list. The room sees what §5 allows, with no host name. A host who joins a hostless meeting from their own chat (`group-scheduling`'s join) counts like any Google participant.
+- **Retention.** A meeting with no host has no account to be deleted with, so `app.cleanup_retained_records` deletes it, its participant requests with everything under them (`delete_request_records`) and its binding 30 days after its date range ends, whatever its state (rule `hostless_group_meetings`). The closed-requests rule still removes its closed requests 90 days after they close, if that comes first.
+
+**Bounds re-keyed.** A meeting with no host has no host to charge a per-host bound to:
+
+| Bound | With a host | With no host |
+|---|---|---|
+| New painted answers from one network a day | 60 per host (`PAINTED_PER_SOURCE_HOST_DAY`) | 60 per organizer user ID hash (`request_creations.organizer_hash`, set for every participation of a meeting with no host) |
+| Painted answers per meeting | the meeting's number of people | the same |
+| Live starts and meetings per caller | three per organizer hash | the same (`organizerLoad` already counts by organizer hash) |
+| Live starts or meetings per room | one | the same |
+| Request creations per network and service-wide | `NETWORK_CREATION_LIMITS` | the same |
+| Lines a room gets with no new result | three in ten minutes | the same |
+| Meeting size | at most 20 | the same; the default is clamped to it |
+
+**Claim links retired.** No call issues a claim link any more. The links already posted keep working until they lapse (at most 24 hours unclaimed, then at most seven days while their claimer sets up), or close at once when a new call in their room replaces their start (point 3). So the claim page, the sign-in route's claim return, `claimRoomStart`, the ready job `kakaotalk_room_ready`, the claimed lines, `타임래빗 맞아` and the claimed identity in Connected apps stay, unchanged, for those links and for the claimed identities already recorded, which still recognize their caller as a host.
+
+Removed, being unreachable: the lines `claimLink`, `waitingForClaim`, `waitingForHost`, `missingTerms` and `pendingForCaller`, with `RoomMissingTerm`; the host notice `waiting`; `PENDING_START_MINUTES` and the branches of `startFromCall` that kept a start missing terms, made a start wait for a recognized host, posted a claim link, reposted one or answered a waiting start; and `defaultParticipants`' "no default" outcomes.
+
+Left to remove, once the last link posted before this change has lapsed (seven days and a day after it ships), each a larger diff than this change should carry: the claim page `/g/claim/[token]` and its confirm route, the sign-in route's `return=claim`, `claimRoomStart`, `readClaimView`, `claimIsLive` and `fromClaimPage`; `createClaimableStart`, which the claim suites use to make such a start; the ready job and its publisher in setup confirmation; the lines `claimed`, `claimedReady`, `lapsedUnclaimed` and `lapsedWaiting`; and the start columns of `kakaotalk_room_meetings` that only a claim fills (`claim_hash`, `claim_ciphertext`, `claimed_at`, `organizer_name_ciphertext`). Whether claimed identities, `타임래빗 맞아` and the Connected apps row go too is a product question: they still let a caller who confirmed a claim open hosted meetings, so they stay until the owner decides.
+
+**Departures from the owner's product shape, and why.**
+
+- The number of people for a meeting with a host stays "the count less the account and the organizer": the owner's "less the product's own account" is right for a meeting with no host, where the organizer answers on the link, but a host's own calendars already count.
+- With no known member count the number is 20, the most a meeting takes, rather than a question; the line states it, and the organizer can call again with a number.
+- A recognized host who cannot take requests yet gets a meeting with no host, as the owner's "not a recognized, ready host" reads, instead of a start that waits for their setup.
+- Claimed identities still recognize a host, as §2 has them, so a caller who confirmed a claim keeps opening meetings on that account.
+- Hostless participants get no creation email (above).
+- The organizer's change of terms is a cancel and a new link rather than an edit in place: an open participation holds the old terms, and a fresh link leaves no answer under terms it was not given for.
+- A message from the organizer that only gives terms changes their own open meeting, as one used to fill their own pending start; the calling-message rule otherwise stands.
+- A start from before this change is replaced by any member's call, not only its caller's: no start holds anything anyone answered, and it would otherwise hold the room for up to a week.
+
 ## Risks / Trade-offs
 
+- **Anyone can open a meeting with no host (§12).** Any member's call opens one, and nobody vets its terms or its answers. Mitigation: only the organizer's user ID closes, changes, cancels or confirms it, a caller holds at most three, a room one, it books no one's calendar and sends no invitation, and its answers are shown to nobody but as counts. The organizer can still be absent when the time is to be confirmed; then the meeting lapses with its range and is deleted 30 days later.
+- **Counts swayed by painted answers (§12).** With no host reading names, nobody sees that a painted name is a joke. Mitigation: painted answers never close a meeting, are capped at its number of people and at 60 a day per network for one organizer, and the room sees only "of the done" counts.
 - **A wrong claim.** The claim link sits in the room, and the first sign-in on it becomes the host (§3a, Trust). Mitigation: the line is addressed to the caller and the page says so, the link is single use and lives 24 hours, the room is told the claiming account's name and every member sees the host's name before answering, the caller's `취소` ends the meeting and the claim, and nothing opens the caller's later meetings on the claimer's account until the caller sends `맞아`. A persistent claimer in the room is not covered.
 - **The room waits for a new host's setup.** A caller with no account signs in, links a messenger and sets up before anyone can answer. Mitigation: setup takes about two minutes in the chat, the claim page says the meeting starts when it is done, and the start lapses after seven days rather than holding the room.
 - **The host's own hours decide the options.** A host whose confirmed hours are weekdays only gets no weekend options, whatever the room asked for; a new host with a sparse calendar starts from the onboarding's weekday starter hours unless they change them. This is `group-scheduling`'s behavior for every host.
