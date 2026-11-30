@@ -125,7 +125,7 @@ As a participant, I want to connect my calendar, answer one question and confirm
 As a member of a KakaoTalk group, I want to ask the product's account in the room for a meeting and confirm a time there, so that the group finds a time where it already talks, without anyone collecting free times.
 
 - Added on 2026-11-30 with [`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/proposal.md) (#502, FR-45). Built and switched off (`KAKAOTALK_ROOM_MEETINGS`), only on the KakaoTalk for Mac relay and never in an open chat; not in the testing baseline.
-- The member who calls is the organizer. If the service knows their KakaoTalk as a host's, the meeting starts at once; otherwise the room gets a claim link, whoever signs in on it first becomes the host, the room is told that Google account's name, and the organizer sends `타임래빗 맞아` or `타임래빗 취소`.
+- The member who calls is the organizer, and the room gets the meeting's link in the one reply, with defaults for anything the call leaves out (owner, 2026-11-30, after trying it in a real room). If the service knows their KakaoTalk as a host's who can take requests, the meeting is on that host's account; otherwise it has no host: the options come from the members' answers alone, the confirmation books no calendar event, and each member adds the time from the room's calendar file. Before anyone answers, the organizer can call again with other terms.
 - Only the organizer closes, asks for more options, cancels and confirms, by fixed commands; anyone can make the account stop posting about the meeting (`타임래빗 그만`) or leave (`/kickout`). The room sees counts, never names.
 - The [group meeting flow](07_group_meeting_flow.md#meetings-started-from-a-kakaotalk-room) walks through it.
 
