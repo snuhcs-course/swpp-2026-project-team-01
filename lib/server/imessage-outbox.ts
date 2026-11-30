@@ -7,7 +7,7 @@ import { turnReplyText } from "./email-replies";
 import { turnCat } from "./thyme-cat-turns";
 import { SAMPLE_NOTICE_PREFIX } from "./imessage-notices";
 import { internalSigningKey, signInternalBearer } from "./internal-bearer";
-import { type JobHandler, publishJob } from "./jobs";
+import { JobDeferredError, type JobHandler, publishJob } from "./jobs";
 import { assertMessagingAdmitted } from "./messaging";
 import { WEEKLY_LIST_PREFIX, WEEKLY_NOTE_TEMPLATE } from "./note-weekly-store";
 import {
@@ -420,10 +420,11 @@ function open(deps: ImessageSendDependencies, row: OutboxRow, ciphertext: string
   }
 }
 
-// The turn is not over yet: the attempt fails and the job tries again later.
-export class TurnNotEndedError extends Error {
+// The turn is not over yet: the job tries again later, and the attempt is
+// reported as deferred rather than failed (#583).
+export class TurnNotEndedError extends JobDeferredError {
   constructor() {
-    super("The turn that serves this message has not ended.");
+    super("turn_not_ended", "The turn that serves this message has not ended.");
     this.name = "TurnNotEndedError";
   }
 }
