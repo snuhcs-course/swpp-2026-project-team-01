@@ -108,10 +108,15 @@ describe("the recorded leave sheet", () => {
 describe("a window the rules do not cover", () => {
   const cell = (frame: number[], ...children: AxNode[]): AxNode => ({ AXRole: "AXRow", children: [{ AXRole: "AXCell", children, frame }] });
   const text = (value: string, x: number, width: number): AxNode => ({ AXRole: "AXTextArea", AXValue: value, frame: [x, 0, width, 16] });
+  const WIDE = [0, 0, 380, 40];
+  it("reads nothing from a window whose message has no place on screen", () => {
+    expect(windowMessages(windowOf(cell(WIDE, { AXRole: "AXTextArea", AXValue: "자리 없는 말" })))).toBeNull();
+  });
+
   const windowOf = (...rows: AxNode[]): AxNode => ({ AXRole: "AXWindow", children: [{ AXRole: "AXScrollArea", children: [{ AXRole: "AXTable", children: rows }] }] });
   const profile: AxNode = { AXRole: "AXButton", AXDescription: "Profile" };
   const name = (value: string): AxNode => ({ AXRole: "AXStaticText", AXValue: value });
-  const WIDE = [0, 0, 380, 40];
+
 
   it("gives no sender to a run with no name above it", () => {
     // The window's first loaded row is the middle of a member's run.

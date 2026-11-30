@@ -1,5 +1,5 @@
 import { type KakaoReader, logIdAfter, type Room } from "./kakao-db.ts";
-import { expectedRun, matchingWindows, RECENT_MESSAGES, type WindowMessage } from "./room-check.ts";
+import { expectedRun, matchingWindows, possibleWindows, RECENT_MESSAGES, type WindowMessage } from "./room-check.ts";
 import { chatListName, chatListPicks, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms, shownLabel } from "./rooms.ts";
 
 // Sending and leaving with the wrong-room checks (host-kakaotalk-mac-relay
@@ -147,6 +147,13 @@ async function checkedWindow(deps: DeliveryDeps, room: Room, answersLogId: strin
   if (matches.length !== 1) {
     return { detail: matches.length === 0 ? "no window shows the room's messages" : `${matches.length} windows show the room's messages`, outcome: "failed" };
   }
+  // Another window that might show the run, with a sender it does not give,
+  // could be the room's own: then the one that matched may be a copy.
+  const possible = possibleWindows(
+    scan.windows.map((window) => window.messages),
+    expected.run,
+  );
+  if (possible.length !== 1) return { detail: `${possible.length} windows might show the room's messages`, outcome: "failed" };
   const index = matches[0]!;
   return { digest: scan.windows[index]!.digest, index, label };
 }

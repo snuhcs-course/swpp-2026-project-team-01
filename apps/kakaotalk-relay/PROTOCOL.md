@@ -275,7 +275,7 @@ A message matches by its text and its sender: the account's own show no sender, 
 
 | Outcome | When |
 |---|---|
-| `failed` | No chat-list label lists the room's members; no window, or more than one, shows the room's messages; the answered message is not among the room's 30 newest; a leave without `answersLogId`; an open chat; a helper built before the recording, which cannot read a chat window (`unrecorded`). Nothing was posted or left |
+| `failed` | No chat-list label lists the room's members; no window, or more than one, shows the room's messages; a second window might show them (the same texts, with a sender the window does not give); the answered message is not among the room's 30 newest; a leave without `answersLogId`; an open chat; a helper built before the recording, which cannot read a chat window (`unrecorded`). Nothing was posted or left |
 | `not_started` | The chat list or a window could not be read now, a message arrived in the room during the check, or the window changed between the scan and the post or leave. Nothing was posted or left; the service tries again up to three times |
 | `uncertain`, `accepted` | As for a post or leave by name |
 

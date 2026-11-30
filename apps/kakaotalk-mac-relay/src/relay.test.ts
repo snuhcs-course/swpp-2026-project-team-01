@@ -229,6 +229,18 @@ describe("the room check", () => {
     expect(ui.scanned).toEqual([]);
   });
 
+  it("does nothing when the room's own window gives no sender for a message and another room copies the run", async () => {
+    const { deps, kakao, ui } = checkRooms();
+    // Park's run in 700 has a picture in it, so the window names no sender for the call after it.
+    const call = kakao.add("700", PARK, "타임래빗, 스터디 잡아줘");
+    const own = kakao.messages_.filter((message) => message.chatId === "700").slice(-3);
+    ui.shown.set("700", own.map((message, index) => ({ sender: index === 2 ? "" : (kakao.users_.get(message.authorId)?.[0] ?? ""), text: message.text })));
+    // Park copies the same run into the other room with the same title.
+    ui.shown.set("701", own.map((message) => ({ sender: kakao.users_.get(message.authorId)?.[0] ?? "", text: message.text })));
+    expect(await sendToRoom(deps, "700", "링크예요", call.logId)).toMatchObject({ detail: "2 windows might show the room's messages", outcome: "failed" });
+    expect(ui.roomPosts).toEqual([]);
+  });
+
   it("does nothing in an untitled group whose members' names no chat-list label lists", async () => {
     const { deps, kakao, ui } = checkRooms();
     const kickout = kakao.add("702", PARK, "/kickout");

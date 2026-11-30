@@ -85,7 +85,8 @@ func frame(_ element: AXUIElement) -> CGRect? {
   guard let position = attr(element, kAXPositionAttribute), let size = attr(element, kAXSizeAttribute) else { return nil }
   var point = CGPoint.zero
   var extent = CGSize.zero
-  guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
+  guard CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
+        AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
   return CGRect(origin: point, size: extent)
 }
 
@@ -310,7 +311,12 @@ func windowMessages(_ chat: AXUIElement) -> [(sender: String?, text: String)]? {
   guard let (_, table) = messageArea(chat) else { return nil }
   var messages: [(sender: String?, text: String)] = []
   var run: String? = nil
-  for row in children(table) where role(row) == "AXRow" {
+  for row in children(table) {
+    // A child whose role cannot be read (a call that timed out) is not skipped:
+    // the window is unreadable.
+    let rowRole = role(row)
+    if rowRole.isEmpty { return nil }
+    if rowRole != "AXRow" { continue }
     let cell = children(row).first { role($0) == "AXCell" }
     let parts = cell.map(children) ?? []
     let named = parts.count >= 2 && role(parts[0]) == "AXButton" && role(parts[1]) == "AXStaticText"
@@ -422,15 +428,18 @@ func roomPost(label: String, index: Int, digest: String, text: String) -> Never 
         AXUIElementSetAttributeValue(input, kAXValueAttribute as CFString, text as CFTypeRef) == .success,
         str(input, kAXValueAttribute) == text else {
     if let input = inputField(chat) { _ = AXUIElementSetAttributeValue(input, kAXValueAttribute as CFString, "" as CFTypeRef) }
+    closeWindow(chat)
     emit(["detail": "input field not set", "stage": "no_input"])
   }
   // From here the text may go out: a field that does not empty is reported as
   // such, and the relay's landing check decides.
   // KakaoTalk takes a moment to see a value set this way: a press made at
   // once sent nothing on 2026-11-30, and one made later sent the text. Send
-  // does nothing on an empty field, so pressing again cannot send twice.
+  // does nothing on an empty field, and no press is made again once the
+  // window's newest message is the account's own with this text.
   for _ in 0..<3 {
     Thread.sleep(forTimeInterval: 0.5)
+    if let now = windowMessages(chat), now.count > messages.count, let last = now.last, last.sender == nil, last.text == text { break }
     _ = press(sends[0])
     if waitFor(seconds: 2, { str(input, kAXValueAttribute).isEmpty ? true : nil }) != nil {
       // A window left open would mark the room's later messages read.

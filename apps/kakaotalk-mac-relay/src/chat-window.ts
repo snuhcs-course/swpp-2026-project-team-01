@@ -67,7 +67,7 @@ export function inputField(window: AxNode): AxNode | null {
 }
 
 // The window's text messages, oldest first, or null when it has no message
-// table. A message's sender is null for the account's own, the name its run
+// table or a message has no place on screen. A message's sender is null for the account's own, the name its run
 // shows for a member's, and "" when the window does not say (a run with no
 // name above it, or a text that stands at neither edge): "" matches no one,
 // so such a message can never pass the room check.
@@ -91,8 +91,9 @@ export function windowMessages(window: AxNode): WindowMessage[] | null {
       if (!named) run = null;
       continue;
     }
-    const [cellX = 0, , cellWidth = 0] = cell.frame ?? [];
-    const [textX = 0, , textWidth = 0] = text.frame ?? [];
+    if (cell.frame?.length !== 4 || text.frame?.length !== 4) return null;
+    const [cellX = 0, , cellWidth = 0] = cell.frame;
+    const [textX = 0, , textWidth = 0] = text.frame;
     const left = textX - cellX;
     const right = cellX + cellWidth - (textX + textWidth);
     const member = Math.abs(left - MEMBER_LEFT) <= EDGE_SLACK;
