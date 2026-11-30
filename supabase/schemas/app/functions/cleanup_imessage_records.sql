@@ -4,8 +4,10 @@
 -- made (guest-flow-completion design 2), and deletes receipts and outbound
 -- messages older than 30 days whatever their state, and link attempts, bindings
 -- and guest bindings that ended more than 30 days ago, and SMS consent records
--- that ended more than four years ago (sms-channel D15), at most row_limit rows
--- of each per run. Returns the number of rows deleted.
+-- that ended more than four years ago (sms-channel D15), and unlinked senders'
+-- kept texts once their expires_at passes, 7 days after they arrived
+-- (link-on-code design 7), at most row_limit rows of each per run.
+-- Returns the number of rows deleted.
 CREATE FUNCTION "app"."cleanup_imessage_records"("row_limit" integer)
 RETURNS integer
 LANGUAGE plpgsql
@@ -62,6 +64,13 @@ BEGIN
   DELETE FROM app.sms_consents
   WHERE id IN (
     SELECT id FROM app.sms_consents WHERE ended_at < now() - interval '4 years' LIMIT row_limit
+  );
+  GET DIAGNOSTICS step = ROW_COUNT;
+  removed := removed + step;
+
+  DELETE FROM app.unlinked_sender_texts
+  WHERE id IN (
+    SELECT id FROM app.unlinked_sender_texts WHERE expires_at <= now() LIMIT row_limit
   );
   GET DIAGNOSTICS step = ROW_COUNT;
   removed := removed + step;

@@ -6,6 +6,7 @@
 - [x] 1.2 Bind a start's recorded sender when the browser or Thyme's sign-in link claims it, and skip the "back from Google" reply when the claim linked.
 - [x] 1.3 Show a linked number by its last four digits on the host and guest cards.
 - [x] 1.4 Make the agent-led link page say "Linked" once the code arrived, with no confirm action.
+- [x] 1.5 Keep unlinked senders' direct texts sealed to the operator's public key for 7 days, with `diagnostics unlinked-texts` and `unlinked-texts keygen` in the admin CLI (#587, design 7).
 
 ## 2. Pages
 

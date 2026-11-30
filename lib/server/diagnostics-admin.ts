@@ -90,7 +90,7 @@ export function parseDiagnosticsArguments(argv: readonly string[]): DiagnosticsR
   const command = positionals[1] as DiagnosticsRequest["command"];
 
   if (positionals[0] !== "diagnostics" || positionals.length !== 2 || !SUBCOMMANDS.includes(command)) {
-    throw new AdminUsageError("Name one diagnostics command: snapshot, rejections or usage.");
+    throw new AdminUsageError("Name one diagnostics command: snapshot, rejections, usage or unlinked-texts.");
   }
 
   const target = parseTarget(values);
