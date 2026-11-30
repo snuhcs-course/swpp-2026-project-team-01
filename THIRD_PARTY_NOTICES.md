@@ -39,7 +39,7 @@ The remainder of that `NOTICE` covers the code-mode runtime bundled inside the `
 
 ## Geist
 
-`lib/server/fonts/Geist-Regular.ttf` and `Geist-SemiBold.ttf` are Geist 1.800 at weights 400 and 600, bundled so the slot image (`lib/server/slot-preview-image.ts`) renders without fetching fonts at runtime. They are the static TTF instances Google Fonts' CSS API (`fonts.googleapis.com/css2?family=Geist:wght@400` and `@600`) served on 2026-11-12, unmodified. The license is copied beside them as `lib/server/fonts/OFL.txt`.
+`lib/server/fonts/Geist-Regular.ttf` and `Geist-SemiBold.ttf` are Geist 1.800 at weights 400 and 600, bundled so the slot image (`lib/server/slot-preview-image.ts`) renders without fetching fonts at runtime. Identical copies in `apps/web/public/fonts/` let compatible email clients load the same face. They are the static TTF instances Google Fonts' CSS API (`fonts.googleapis.com/css2?family=Geist:wght@400` and `@600`) served on 2026-11-12, unmodified. The license is copied beside them as `lib/server/fonts/OFL.txt`.
 
 - Source: <https://github.com/vercel/geist-font>, through Google Fonts
 - Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
