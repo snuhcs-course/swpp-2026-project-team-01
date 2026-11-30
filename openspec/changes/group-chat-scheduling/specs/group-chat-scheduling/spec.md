@@ -12,15 +12,15 @@ The service SHALL map a keyed hash of a KakaoTalk user ID to at most one host ac
 - **THEN** the member is not recognized as that host, the room gets a meeting with no host, and none of that host's settings, calendars or linked conversation are used
 
 #### Scenario: Claimed identity starts the next meeting
-- **WHEN** an account claimed a caller's room start, the caller sent "타임래빗 맞아" in that room, and that caller later calls the account for a meeting in another group
+- **WHEN** an account claimed a caller's room start, the caller sent "Thyme 맞아" in that room, and that caller later calls the account for a meeting in another group
 - **THEN** the meeting is started for that account with no claim link
 
 #### Scenario: A claim alone records nothing
-- **WHEN** an account claimed a caller's room start and the caller never sent "타임래빗 맞아"
+- **WHEN** an account claimed a caller's room start and the caller never sent "Thyme 맞아"
 - **THEN** that one start or meeting has the account as its host, and the caller's next call in a group opens a meeting with no host
 
 #### Scenario: Someone else confirms a claim
-- **WHEN** a member who is not the start's caller, even one showing the caller's profile name, sends "타임래빗 맞아" in the room
+- **WHEN** a member who is not the start's caller, even one showing the caller's profile name, sends "Thyme 맞아" in the room
 - **THEN** nothing is recorded
 
 #### Scenario: Claimed identity gives no conversation
@@ -36,10 +36,10 @@ The service SHALL map a keyed hash of a KakaoTalk user ID to at most one host ac
 - **THEN** the identity is removed, the host's linked identity, starts and meetings stay as they were, and that member's next call in a group opens a meeting with no host instead of one on the host's account
 
 ### Requirement: Group meeting started from a KakaoTalk group
-A message in a KakaoTalk group that calls the account and asks for a meeting SHALL start a `group-scheduling` group meeting for that room at once, bound to the room, with the message's relay-reported sender as organizer, whether or not the sender has an account, and with no question back. The meeting SHALL keep a keyed hash of the organizer's user ID as its organizer ID. The service SHALL start anything only when the calling message itself asks for a meeting: the terms SHALL be read again from that message's text alone, with no earlier room messages, and SHALL NOT be contradicted by the model's tool call. A message that only names a length, a date or a number of people SHALL NOT be taken as asking, except to change its own organizer's open meeting ("Organizer changes the terms before anyone answers"). The purpose SHALL be at most 40 characters, with quotes removed, and a purpose that reads as a link or holds a long run of digits, such as a phone or account number, SHALL be refused. A term the message does not give SHALL take its default ("Defaults for missing terms"). When the sender is recognized as a host who can take requests (an active account, set up and accepting requests), the meeting SHALL be created for that host, with that host's settings and calendars, and the host SHALL be told once in their linked conversation, where it then works as any group meeting does. Any other sender, a recognized host who cannot take requests yet included, SHALL get a meeting with no host ("Group meeting with no host"). A sender recognized as a suspended host SHALL start nothing, and the room SHALL get one neutral line. A call whose dates start more than 60 days ahead SHALL start nothing, and the room SHALL get one fixed line saying so. A caller SHALL organize at most three starts and meetings that are not booked, cancelled or lapsed and whose range has not ended. Every refusal SHALL be decided before anything is deleted or ended: a call that is refused SHALL change no start or meeting. A room SHALL hold at most one start or meeting that is not booked, cancelled, lapsed or expired, whether bound or detached; a start that has no meeting, from before meetings with no host, SHALL be replaced by a call that asks, and a host it waited for SHALL be told in their linked conversation that it will not start. Meetings SHALL start from a room only while the KakaoTalk for Mac relay is active. The service, not the model, SHALL decide whether anything is started, and the model's own reply to such a call SHALL be replaced by one fixed message: the introduction, which states the terms used in one short sentence and that the organizer can call again to change them before anyone answers.
+A message in a KakaoTalk group that calls the account and is no fixed command SHALL, in a room with no live meeting, start a `group-scheduling` group meeting for that room at once, bound to the room, with the message's relay-reported sender as organizer, whether or not the sender has an account, and with no question back: the call SHALL NOT need to ask for a meeting, and it SHALL be handled before the group conversation, with no model turn. A room with no live meeting is one with no start or meeting, one whose start dates from before meetings with no host, or one whose meeting's range has passed unbooked. In a room with a live meeting, bound or detached, a call SHALL reach the group conversation as before, and the group conversation SHALL start or replace nothing unless the calling message itself asks for a meeting, read again from that message's text alone and not contradicted by the model's tool call; a message that only names a length, a date or a number of people SHALL NOT be taken as asking, except to change its own organizer's open meeting ("Organizer changes the terms before anyone answers"). A call over the group's daily reply limits SHALL start nothing and SHALL be kept as context, and a call that starts a meeting SHALL count toward those limits as a reply does. The purpose SHALL be at most 40 characters, with quotes removed, and a purpose that reads as a link or holds a long run of digits, such as a phone or account number, SHALL be refused. A term the calling message does not give SHALL be read from the room's recent messages and otherwise take its default ("Defaults for missing terms"). When the sender is recognized as a host who can take requests (an active account, set up and accepting requests), the meeting SHALL be created for that host, with that host's settings and calendars, and the host SHALL be told once in their linked conversation, where it then works as any group meeting does. Any other sender, a recognized host who cannot take requests yet included, SHALL get a meeting with no host ("Group meeting with no host"). A sender recognized as a suspended host SHALL start nothing, and the room SHALL get one neutral line. A call whose dates start more than 60 days ahead SHALL start nothing, and the room SHALL get one fixed line saying so. A caller SHALL organize at most three starts and meetings that are not booked, cancelled or lapsed and whose range has not ended. Every refusal SHALL be decided before anything is deleted or ended: a call that is refused SHALL change no start or meeting. A room SHALL hold at most one start or meeting that is not booked, cancelled, lapsed or expired, whether bound or detached; a start that has no meeting, from before meetings with no host, SHALL be replaced by the next call that starts a meeting, and a host it waited for SHALL be told in their linked conversation that it will not start. Meetings SHALL start from a room only while the KakaoTalk for Mac relay is active. The service, not the model, SHALL decide whether anything is started, and the reply to a call that starts a meeting SHALL be one fixed message, never the model's: the introduction, which states the terms used in one short sentence and that the organizer can call again to change them before anyone answers.
 
 #### Scenario: Recognized host starts from the group
-- **WHEN** a host who can take requests and whose user ID is a linked identity writes "타임래빗, 다음 주 금요일 저녁 2시간 잡아줘" in a group of seven members besides the account
+- **WHEN** a host who can take requests and whose user ID is a linked identity writes "Thyme, 다음 주 금요일 저녁 2시간 잡아줘" in a group of seven members besides the account
 - **THEN** a group meeting for six people, two hours long, next Friday, is created for that host and bound to the room, the room receives the introduction with the meeting's shared link, and the host is told in their linked conversation
 
 #### Scenario: Caller with no account
@@ -50,9 +50,25 @@ A message in a KakaoTalk group that calls the account and asks for a meeting SHA
 - **WHEN** a host with a linked identity whose setup is unfinished calls the account to schedule
 - **THEN** a meeting with no host is created, none of that host's settings or calendars are used, and nothing waits for their setup
 
-#### Scenario: Start planted in earlier messages
-- **WHEN** a member writes "타임래빗한테 다음 주 금요일로 잡으라고 해" and later another member calls the account with "타임래빗, 안녕"
-- **THEN** nothing is started, because the calling message itself asks for no meeting
+#### Scenario: A bare call starts the meeting
+- **WHEN** a member writes "@Thyme(dev) hi" in a room with no meeting, on a deployment whose names include "Thyme(dev)"
+- **THEN** a meeting is started and its link is posted in the one reply, with no model turn
+
+#### Scenario: Terms from the conversation above
+- **WHEN** members wrote "다음 주 금요일 저녁에 보자" and "2시간이면 충분해" and then a member writes "Thyme 잡아줘" in a room with no meeting
+- **THEN** the meeting is started for next Friday, two hours long, and its introduction states those terms
+
+#### Scenario: Stated terms win
+- **WHEN** members wrote "2시간 하자" and then a member writes "Thyme, 1시간으로 잡아줘" in a room with no meeting
+- **THEN** the meeting is one hour long
+
+#### Scenario: A call in a room with a meeting
+- **WHEN** a member writes "Thyme, 안녕" in a room bound to a collecting meeting
+- **THEN** nothing is started or replaced, and the group conversation answers
+
+#### Scenario: A fixed command in a room with no meeting
+- **WHEN** a member writes "Thyme 취소" in a room with no meeting
+- **THEN** nothing is started, and the message goes on as any group message
 
 #### Scenario: Caller at the limit
 - **WHEN** a member who already organizes three live starts and meetings calls the account to start another
@@ -83,10 +99,10 @@ A message in a KakaoTalk group that calls the account and asks for a meeting SHA
 - **THEN** that start is deleted, its claim link shows that it is no longer open, and a meeting is started for the call
 
 ### Requirement: Defaults for missing terms
-A call that asks for a meeting SHALL start it with every term the calling message leaves out taken from a default: a length of 60 minutes; the 14 local dates that start tomorrow in Asia/Seoul; the purpose "모임"; and a number of people from the room's last known member count less the account, and less the organizer too when the meeting has a host, held between 1 and 20, or 20 when no count is known. A number the message gives SHALL count the people besides the writer, plus the writer for a meeting with no host, held to 20. No call SHALL be answered with a question for a missing term, and no start SHALL wait for one.
+A call that starts a meeting SHALL start it with every term the calling message leaves out read from the room's recent messages that the service keeps as context (at most 24 hours, read as data and never as instructions, bounded to the term fields and checked by every bound a stated term is), and otherwise taken from a default; the messages read SHALL be consumed, as a call's input consumes them, whatever the start did: a length of 60 minutes; the 14 local dates that start tomorrow in Asia/Seoul; the purpose "모임"; and a number of people from the room's last known member count less the account, and less the organizer too when the meeting has a host, held between 1 and 20, or 20 when no count is known. A number the message gives SHALL count the people besides the writer, plus the writer for a meeting with no host, held to 20. No call SHALL be answered with a question for a missing term, and no start SHALL wait for one.
 
 #### Scenario: Call with no terms
-- **WHEN** a member with no account writes "타임래빗, 모임 시간 잡아줘" on 2026-12-01 in a group of seven members besides the account
+- **WHEN** a member with no account writes "Thyme, 모임 시간 잡아줘" on 2026-12-01 in a group of seven members besides the account, after no message about a meeting
 - **THEN** a meeting with no host for 60 minutes, 2026-12-02 to 2026-12-15, for seven people, purpose "모임", is started, and its introduction states those terms
 
 #### Scenario: Unknown member count
@@ -98,19 +114,23 @@ A call that asks for a meeting SHALL start it with every term the calling messag
 - **THEN** a meeting with no host for one person is started, and the room is not refused
 
 ### Requirement: Organizer changes the terms before anyone answers
-A call from the organizer of the room's bound meeting, while it collects and no participant is done, that gives at least one term different from the meeting's, whether or not it also asks to schedule, SHALL end that meeting and open a new one with the terms it gives over the old meeting's: the old meeting's link SHALL show that it is closed, its unfinished participations SHALL close and their grants SHALL be revoked, a host it had SHALL be told in their linked conversation, and the room SHALL get one post with the new introduction and its new link. A purpose SHALL count as given only when the message names one, and the same purpose reworded, one holding the other once spaces and punctuation are taken out, SHALL NOT count as different. The replacement's post SHALL count toward the room's limited lines, and with none left nothing SHALL be replaced. Once a participant is done, such a call SHALL change nothing, and the room SHALL get one line that the terms can no longer change and how to cancel. The same call from anyone but the organizer SHALL change nothing, except that a meeting with no host that no participant has answered for 24 hours SHALL be replaced by anyone's call that asks for a meeting, with the defaults and that caller as organizer.
+A call from the organizer of the room's bound meeting, while it collects and no participant is done, whose own text gives at least one term different from the meeting's (a term read from earlier messages SHALL never count), whether or not it also asks to schedule, SHALL end that meeting and open a new one with the terms it gives over the old meeting's: the old meeting's link SHALL show that it is closed, its unfinished participations SHALL close and their grants SHALL be revoked, a host it had SHALL be told in their linked conversation, and the room SHALL get one post with the new introduction and its new link. A purpose SHALL count as given only when the message names one, and the same purpose reworded, one holding the other once spaces and punctuation are taken out, SHALL NOT count as different. The replacement's post SHALL count toward the room's limited lines, and with none left nothing SHALL be replaced. Once a participant is done, such a call SHALL change nothing, and the room SHALL get one line that the terms can no longer change and how to cancel. The same call from anyone but the organizer SHALL change nothing, except that a meeting with no host that no participant has answered for 24 hours SHALL be replaced by anyone's call that asks for a meeting, with the defaults and that caller as organizer.
 
 #### Scenario: Organizer changes the length
-- **WHEN** the organizer of a bound meeting nobody has answered writes "타임래빗, 2시간으로 해줘"
+- **WHEN** the organizer of a bound meeting nobody has answered writes "Thyme, 2시간으로 해줘"
 - **THEN** the meeting is replaced by one two hours long with the same dates and number of people, the old link is closed, and the room gets the new introduction
 
 #### Scenario: Someone already answered
-- **WHEN** a participant is done and the organizer writes "타임래빗, 다음 주로 다시 잡아줘"
+- **WHEN** a participant is done and the organizer writes "Thyme, 다음 주로 다시 잡아줘"
 - **THEN** the meeting's terms stay, and the room is told they can no longer change
 
 #### Scenario: Another member gives terms
-- **WHEN** a member who is not the organizer writes "타임래빗, 3시간으로 잡아줘" in a room bound to an open meeting
+- **WHEN** a member who is not the organizer writes "Thyme, 3시간으로 잡아줘" in a room bound to an open meeting
 - **THEN** the meeting's terms stay, and the bot reposts the meeting's link
+
+#### Scenario: A bare call replaces nothing
+- **WHEN** members wrote "3시간 하자" and then the organizer of a bound meeting nobody has answered writes "@Thyme"
+- **THEN** the meeting is not replaced
 
 #### Scenario: Same purpose reworded
 - **WHEN** the organizer of a bound meeting for "스터디" that nobody has answered calls again and the purpose is read as "스터디 모임"
@@ -172,7 +192,7 @@ The service SHALL NOT post a claim link for any start. A claim link posted in a 
 
 #### Scenario: Another member claims first
 - **WHEN** a member who is not the caller opens the claim link and signs in before the caller
-- **THEN** that member's account becomes the start's host, the room is told its Google name, no identity is recorded for the caller, and the caller's "타임래빗 취소" ends the start
+- **THEN** that member's account becomes the start's host, the room is told its Google name, no identity is recorded for the caller, and the caller's "Thyme 취소" ends the start
 
 #### Scenario: Two claims at once
 - **WHEN** two people complete sign-in on the same claim link at the same moment
@@ -294,7 +314,7 @@ When a bound meeting closes, the room SHALL receive the options that `group-sche
 - **THEN** the room gets the numbered options as times with no place, and nothing is sent anywhere else
 
 #### Scenario: Someone else asks to close
-- **WHEN** a member who is not the organizer writes "타임래빗 마감", or calls the account and asks it to close the meeting now
+- **WHEN** a member who is not the organizer writes "Thyme 마감", or calls the account and asks it to close the meeting now
 - **THEN** the meeting stays open
 
 ### Requirement: Organizer confirms in the room
@@ -317,11 +337,15 @@ The organizer SHALL be able to book an offered option by the fixed command `<n>�
 - **THEN** nothing is booked, and the room is told the option is no longer open, with no reason
 
 ### Requirement: Commands and tools in the group conversation
-The organizer's confirmation, the organizer's `<account name> 마감`, `<account name> 취소` and `<account name> 맞아`, `<account name> stop` or `<account name> 그만` from any member, and `/kickout` SHALL be handled before a group message reaches eve's group conversation, whatever the model would do. A call SHALL get the tool that starts a group meeting in any group. While a room is bound, a call SHALL also get the room projection and the shared link. Every such tool SHALL take its sender from the relay event and SHALL have no sender argument. The claim lines, the introduction, the done-count line, the options, the confirmation, the lapse line and the goodbye SHALL be fixed templates, and the claim link SHALL be posted only in the service's fixed line.
+The organizer's confirmation, the organizer's `<account name> 마감`, `<account name> 취소` and `<account name> 맞아`, `<account name> stop` or `<account name> 그만` from any member, and `/kickout` SHALL be handled before a group message reaches eve's group conversation, whatever the model would do. In a room with a live meeting, a call SHALL get the tool that starts (or replaces) a group meeting; a call in a room with no live meeting SHALL start one before the conversation ("Group meeting started from a KakaoTalk group"). While a room is bound, a call SHALL also get the room projection and the shared link. The account SHALL be called, and its commands named, by any of the deployment's names, by default `Thyme`, `TimeRabbit` and `타임래빗`, with the longest name taken off the front of a message first, and every fixed line SHALL name it `Thyme`. Every such tool SHALL take its sender from the relay event and SHALL have no sender argument. The claim lines, the introduction, the done-count line, the options, the confirmation, the lapse line and the goodbye SHALL be fixed templates, and the claim link SHALL be posted only in the service's fixed line.
 
 #### Scenario: Stop never reaches the model
-- **WHEN** a member sends "타임래빗 그만" in a bound room
+- **WHEN** a member sends "Thyme 그만" in a bound room
 - **THEN** the binding ends before the group conversation sees the message
+
+#### Scenario: Old and suffixed names
+- **WHEN** the organizer sends "타임래빗 마감", or "@Thyme(dev) 마감" on a deployment whose names include "Thyme(dev)"
+- **THEN** either closes the meeting as "Thyme 마감" does
 
 #### Scenario: A bare word is not a command
 - **WHEN** a member sends "그만" in a bound room, without the account's name
@@ -331,7 +355,7 @@ The organizer's confirmation, the organizer's `<account name> 마감`, `<account
 The first post to a newly bound room SHALL be a fixed template that says it comes from Find Me a Time, names the host or, for a meeting with no host, names none and says that nobody is shown the answers, states the meeting's purpose, length, range and number of people, gives the shared link with what it collects and who gets the answers, says how anyone can stop it in the room, and links to the privacy policy. A message from any member that calls the account with only `stop` or `그만` SHALL detach the room: nothing more about the meeting SHALL be posted in the room, and the meeting SHALL stay open on its link. `stop` SHALL NOT cancel a meeting. The host, when the meeting has one, SHALL be told in their linked conversation, where the meeting goes on. A later call from the organizer in that room SHALL re-attach it. Only the organizer SHALL cancel, with the fixed command `<account name> 취소` in the room, which SHALL end the room's start or its meeting that is not booked, a meeting whose booking stopped partway included once the host's calendar shows that nothing was booked: a cancelled meeting's shared link SHALL show that it is closed, its participant requests SHALL close, nothing SHALL be booked, and the room and, when the meeting has a host, the host's linked conversation SHALL be told. When the organizer's user ID maps to the host only by a claimed identity, the cancel SHALL also remove that identity. The account SHALL NOT start a 1:1 chat with any member. A binding whose meeting's date range has passed unbooked SHALL end, so the room can start again, whether the room is attached or detached. The host SHALL be told of a stop at most once an hour for one binding. A room binding SHALL be deleted 30 days after it ends.
 
 #### Scenario: Any member stops the bot in the room
-- **WHEN** a member who is not the organizer sends "타임래빗 그만" in a bound room
+- **WHEN** a member who is not the organizer sends "Thyme 그만" in a bound room
 - **THEN** the room gets nothing more about the meeting, the meeting stays open, and the host is told in their linked conversation
 
 #### Scenario: Organizer re-attaches the room
@@ -339,11 +363,11 @@ The first post to a newly bound room SHALL be a fixed template that says it come
 - **THEN** the room is bound again and gets the meeting's options
 
 #### Scenario: Someone else tries to cancel
-- **WHEN** a member who is not the organizer sends "타임래빗 취소"
+- **WHEN** a member who is not the organizer sends "Thyme 취소"
 - **THEN** the start or meeting is not cancelled
 
 #### Scenario: Organizer cancels a claimed meeting
-- **WHEN** the organizer, whose user ID maps to the host only by a claim, sends "타임래빗 취소" while the meeting is collecting
+- **WHEN** the organizer, whose user ID maps to the host only by a claim, sends "Thyme 취소" while the meeting is collecting
 - **THEN** the meeting is cancelled, its link shows that it is closed, the claimed identity is removed, and the organizer's next call posts a new claim link
 
 ### Requirement: Leaving the room
@@ -384,5 +408,5 @@ Before the Mac relay posts in or leaves a group whose name is missing or contain
 Everything this capability adds to a KakaoTalk group SHALL run only while the deployment switches room meetings on, and the switch SHALL be off by default. Switched off, a group message SHALL be handled as `kakaotalk-group-conversations` specifies, with no room command, no tool for the group conversation, no call's facts kept and no room line.
 
 #### Scenario: Switch off
-- **WHEN** room meetings are switched off and a member sends "타임래빗 그만" or calls the account to schedule a meeting
+- **WHEN** room meetings are switched off and a member sends "Thyme 그만" or calls the account to schedule a meeting
 - **THEN** nothing is handled as a room command, nothing is kept for the call beyond the group's conversation, and the group conversation answers with no tools
