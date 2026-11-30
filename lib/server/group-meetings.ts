@@ -274,10 +274,17 @@ export async function doneCount(q: Queryable, groupId: string) {
   return row?.count ?? 0;
 }
 
-/** Whether a group meeting was started from a KakaoTalk room: it has a room binding, live, detached or ended. */
+/**
+ * Whether a group meeting was started from a KakaoTalk room: it has a room
+ * binding, live, detached or ended, or it has no host, which only a room
+ * starts (group-chat-scheduling design 12). Retention deletes a binding 30
+ * days after it ends, but a meeting with no host stays a room meeting, its
+ * link and calendar file included, until it is deleted itself.
+ */
 export async function roomBound(q: Queryable, groupId: string) {
   const [row] = await q<{ bound: boolean }[]>`
-    select exists (select 1 from app.kakaotalk_room_meetings where group_meeting_id = ${groupId}) as bound
+    select exists (select 1 from app.kakaotalk_room_meetings where group_meeting_id = ${groupId})
+        or exists (select 1 from app.group_meetings where id = ${groupId} and host_account_id is null) as bound
   `;
   return row?.bound ?? false;
 }

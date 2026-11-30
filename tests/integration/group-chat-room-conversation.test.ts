@@ -8,7 +8,7 @@ import { joinGroupForTool } from "../../lib/server/group-account-join";
 import { leaseTokenHash } from "../../lib/server/kakaotalk";
 import { reportKakaoTalkResult } from "../../lib/server/kakaotalk-outbox";
 import { chooseGroupOptionForTool, moreGroupOptionsForTool } from "../../lib/server/group-host-tools";
-import { closeGroupEarly, GROUP_CLOSE_JOB, openGroupToken, readGroup } from "../../lib/server/group-meetings";
+import { closeGroupEarly, GROUP_CLOSE_JOB, openGroupToken, readGroup, roomBound } from "../../lib/server/group-meetings";
 import { createRoomPaintHandler } from "../../lib/server/group-room-answers";
 import { imessageCommands, readImessageStatus } from "../../lib/server/imessage-links";
 import { outboxSealContext } from "../../lib/server/imessage-outbox";
@@ -1500,6 +1500,11 @@ describe("a meeting with no host (design 12)", () => {
     const ics = await file.text();
     expect(ics).toContain("SUMMARY:스터디");
     expect(ics).not.toContain("LOCATION");
+    // Once retention has deleted its ended binding, it is still a room meeting until it is deleted itself.
+    await db`delete from app.kakaotalk_room_meetings where group_meeting_id = ${group.id}`;
+    expect(await roomBound(db, group.id)).toBe(true);
+    const later = await createGroupCalendarHandler(() => ({ db }))(new Request(`${ORIGIN}/g/${token}/calendar`), { params: Promise.resolve({ token }) });
+    expect(later.status).toBe(200);
     // A second confirmation books nothing more.
     expect((await say(room, organizer, "1번으로 확정")).outcome).not.toBe("command");
   });
