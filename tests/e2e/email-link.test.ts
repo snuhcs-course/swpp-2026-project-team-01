@@ -22,7 +22,7 @@ async function identifiedRequest(db: Database, confirmed: boolean) {
   const host = await readyRequestHost(db);
   const bookingId = randomUUID();
   const email = `grace-${randomUUID().slice(0, 8)}@example.test`;
-  const details = { language: "en", timezone: "Asia/Seoul", windows: [] };
+  const details = { language: "en", timezone: "Asia/Seoul", times: [] };
   const [request] = await db<{ id: string }[]>`
     insert into app.requests
       (host_account_id, details, requester_name, contact_email, contact_confirmed_email, state, identified_at, expires_at)

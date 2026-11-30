@@ -38,7 +38,7 @@ export async function createTestRequest(
   const hostAccountId = options.hostAccountId ?? (await newHostAccount(db));
   const contactEmail = options.contactEmail ?? uniqueEmail();
   const bookingId = randomUUID();
-  const details = { language: options.language ?? "en", timezone: "Asia/Seoul", windows: [] };
+  const details = { language: options.language ?? "en", timezone: "Asia/Seoul", times: [] };
   const [request] = await db<{ id: string }[]>`
     insert into app.requests (host_account_id, details, requester_name, contact_email, contact_confirmed_email, expires_at)
     values (${hostAccountId}, ${db.json(details)}, 'Grace Hopper', ${contactEmail},

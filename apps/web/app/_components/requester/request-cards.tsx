@@ -1,7 +1,7 @@
 "use client";
 
 import { EVALUATION_FAILURE_MESSAGES, nearestTimesMessage, noMatchMessage, timesPage } from "@lib/contracts/feasibility";
-import { type LinkPlan, MAX_PROPOSAL_TIMES, type RequesterCandidate, type RequestLanguage, type RequestWindow, type ReviewPatch } from "@lib/contracts/request";
+import { type LinkPlan, MAX_PROPOSAL_TIMES, type RequesterCandidate, type RequestLanguage, type RequestWindow, type ReviewPatch, timeRuleText } from "@lib/contracts/request";
 import { displayTime, zoneLabel } from "@lib/contracts/timezone";
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
 import { GUEST_CARD_SURFACE, GuestCard, GuestCardActions } from "@/app/_components/guest/guest-card";
@@ -10,6 +10,7 @@ import { WeeklyWindowsEditor } from "@/app/_components/setup/weekly-windows-edit
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CandidateCalendar } from "./candidate-calendar";
+import { dayTimes, otherTimes, sameTimes, weeklyPreferences, withDayTimes, withWeeklyPreferences } from "./times";
 import type { CommandOutcome, RequesterCardContext } from "./cards";
 
 // The guest's scheduling cards (design decision 12; DESIGN.md: conversation
@@ -35,36 +36,6 @@ function clockOf(instant: Date, timeZone: string) {
 // "Mon 3 Nov, 10:00 GMT+9 to 10:30 GMT+9"
 function timeRange(window: RequestWindow, timeZone: string) {
   return `${displayTime(new Date(window.start), timeZone)} to ${clockOf(new Date(window.end), timeZone)}`;
-}
-
-function windowSummary(windows: readonly RequestWindow[], timeZone: string) {
-  const groups: RequestWindow[][] = [];
-  for (const window of windows) {
-    const group = groups.at(-1);
-    const previous = group?.at(-1);
-    const start = localParts(window.start, timeZone);
-    const end = localParts(window.end, timeZone);
-    const previousStart = previous && localParts(previous.start, timeZone);
-    const previousEnd = previous && localParts(previous.end, timeZone);
-    const nextDay = previousStart && Date.parse(`${start.date}T00:00:00Z`) - Date.parse(`${previousStart.date}T00:00:00Z`) === 86_400_000;
-    if (group && previous && previousStart && previousEnd && nextDay && start.date === end.date && previousStart.date === previousEnd.date && clockOf(new Date(window.start), timeZone) === clockOf(new Date(previous.start), timeZone) && clockOf(new Date(window.end), timeZone) === clockOf(new Date(previous.end), timeZone)) {
-      group.push(window);
-    } else {
-      groups.push([window]);
-    }
-  }
-  return groups.map((group) => {
-    const first = group[0]!;
-    if (group.length === 1) return timeRange(first, timeZone);
-    const last = group.at(-1)!;
-    const from = displayTime(new Date(first.start), timeZone).split(", ")[0];
-    const to = displayTime(new Date(last.start), timeZone).split(", ")[0];
-    const start = localParts(first.start, timeZone).time;
-    const end = localParts(first.end, timeZone).time;
-    const offset = clockOf(new Date(first.start), timeZone).split(" ")[1];
-    const hours = start === "00:00" && end === "23:59" ? "All day" : `${start}–${end}`;
-    return `${from} – ${to} · ${hours} ${offset}`;
-  });
 }
 
 function linkPlanText(plan: LinkPlan | null | undefined) {
@@ -130,25 +101,19 @@ function patchRows(patch: ReviewPatch, timeZone: string, preferenceTimezone = ti
   if (patch.linkPlan) rows.push(["Meeting link", linkPlanText(patch.linkPlan)]);
   if (patch.travelMode) rows.push(["Your travel", TRAVEL_LABELS[patch.travelMode]]);
   if (patch.timezone) rows.push(["Your time zone", patch.timezone]);
-  if (patch.windows) {
+  if (patch.times !== undefined) {
     rows.push([
-      "Free times",
-      <ul className="flex flex-col" key="windows">
-        {windowSummary(patch.windows, timeZone).map((summary) => (
-          <li key={summary}>{summary}</li>
-        ))}
-      </ul>,
+      `Times (${preferenceTimezone})`,
+      patch.times.length ? (
+        <ul className="flex flex-col" key="times">
+          {patch.times.map((rule) => (
+            <li key={JSON.stringify(rule)}>{timeRuleText(rule)}</li>
+          ))}
+        </ul>
+      ) : (
+        "Any time in the next two weeks"
+      ),
     ]);
-  }
-  if (patch.preferredWindows) {
-    rows.push(["Preferred times", patch.preferredWindows.length ? windowSummary(patch.preferredWindows, timeZone).join("; ") : "No preference"]);
-  }
-  if (patch.lessPreferredWindows) {
-    rows.push(["Less preferred", patch.lessPreferredWindows.length ? windowSummary(patch.lessPreferredWindows, timeZone).join("; ") : "No less-preferred times"]);
-  }
-  if (patch.preferredWeeklyWindows !== undefined) {
-    const groups = groupWindows(patch.preferredWeeklyWindows).filter((group) => group.ranges);
-    rows.push(["Weekly preferences", groups.length ? `${groups.map((group) => `${group.days}: ${group.ranges}`).join("; ")} (${preferenceTimezone})` : "No preference"]);
   }
   if (patch.contactName !== undefined) rows.push(["Your name", patch.contactName || "(empty)"]);
   if (patch.contactEmail !== undefined) rows.push(["Your email", patch.contactEmail || "(empty)"]);
@@ -296,30 +261,6 @@ export function ReviewCard({ context }: { readonly context: RequesterCardContext
 
 type WindowRow = { readonly key: string; date: string; start: string; end: string };
 
-function localParts(instant: string, timeZone: string) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", {
-      day: "2-digit",
-      hour: "2-digit",
-      hourCycle: "h23",
-      minute: "2-digit",
-      month: "2-digit",
-      timeZone,
-      year: "numeric",
-    })
-      .formatToParts(new Date(instant))
-      .map((part) => [part.type, part.value]),
-  );
-  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
-}
-
-function windowRows(windows: readonly RequestWindow[] | undefined, timeZone: string): WindowRow[] {
-  return (windows ?? []).map((window) => {
-    const start = localParts(window.start, timeZone);
-    return { date: start.date, end: localParts(window.end, timeZone).time, key: crypto.randomUUID(), start: start.time };
-  });
-}
-
 export function DetailsCard({ context }: { readonly context: RequesterCardContext }) {
   const id = useId();
   const { details } = context.view.request;
@@ -328,20 +269,23 @@ export function DetailsCard({ context }: { readonly context: RequesterCardContex
   const [mode, setMode] = useState<string>(details.mode ?? "");
   const [location, setLocation] = useState(details.location ?? "");
   const [link, setLink] = useState(details.linkPlan?.kind === "requester_link" ? details.linkPlan.url : "");
-  const [windows, setWindows] = useState<WindowRow[]>(() => windowRows(details.windows, context.timezone));
+  // The request's times are statements in its own timezone.
+  const zone = details.timezone ?? context.timezone;
+  const times = details.times ?? [];
+  const [windows, setWindows] = useState<WindowRow[]>(() => dayTimes(times).map((day) => ({ ...day, key: crypto.randomUUID() })));
   const [editingPreferences, setEditingPreferences] = useState(false);
   const { act, busy, error, setError } = useAction(context);
 
   if (editingPreferences) {
     return (
       <GuestCard id="meeting-details" label="Your preferences" title="Preferred weekly times">
-        <p className="text-muted-foreground">Weekly preferences use {zoneLabel(details.timezone ?? context.timezone)}.</p>
+        <p className="text-muted-foreground">Weekly preferences use {zoneLabel(zone)}.</p>
         <WeeklyWindowsEditor
-          initial={details.preferredWeeklyWindows ?? []}
+          initial={weeklyPreferences(times)}
           preferences
           onCancel={() => setEditingPreferences(false)}
-          onSave={(preferredWeeklyWindows) => void (async () => {
-            const outcome = await act("request.update_details", { details: { preferredWeeklyWindows }, timezone: context.timezone });
+          onSave={(preferred) => void (async () => {
+            const outcome = await act("request.update_details", { details: { times: withWeeklyPreferences(times, preferred) } });
             if (outcome.ok) setEditingPreferences(false);
           })()}
           saving={busy}
@@ -368,18 +312,15 @@ export function DetailsCard({ context }: { readonly context: RequesterCardContex
     }
 
     const filled = windows.filter((row) => row.date && row.start && row.end);
-    const before = windowRows(details.windows, context.timezone);
-    const sameWindows =
-      filled.length === before.length &&
-      filled.every((row, index) => row.date === before[index]!.date && row.start === before[index]!.start && row.end === before[index]!.end);
-    if (filled.length > 0 && !sameWindows) changes.windows = filled.map(({ date, end, start }) => ({ date, end, start }));
+    const next = withDayTimes(times, filled.map(({ date, end, start }) => ({ date, end, start })));
+    if (!sameTimes(next, times)) changes.times = next;
 
     if (Object.keys(changes).length === 0) {
       context.closeDetails();
       return;
     }
 
-    const outcome = await act("request.update_details", { details: changes, timezone: context.timezone });
+    const outcome = await act("request.update_details", { details: changes });
     if (outcome.ok) context.closeDetails();
   }
 
@@ -388,7 +329,7 @@ export function DetailsCard({ context }: { readonly context: RequesterCardContex
 
   return (
     <GuestCard
-      description={`Times are in ${zoneLabel(context.timezone)}. Saving here changes the request directly.`}
+      description={`Times are in ${zoneLabel(zone)}. Saving here changes the request directly.`}
       id="meeting-details"
       label="Meeting details"
       title="Edit the meeting details"
@@ -450,9 +391,19 @@ export function DetailsCard({ context }: { readonly context: RequesterCardContex
         ) : null}
         <div className="flex flex-col gap-1">
           <span className="font-medium">Preferred weekly times</span>
-          <p className="text-muted-foreground">{details.preferredWeeklyWindows?.length ? groupWindows(details.preferredWeeklyWindows).filter((group) => group.ranges).map((group) => `${group.days}: ${group.ranges}`).join("; ") : "No weekly preference set."}</p>
+          <p className="text-muted-foreground">{weeklyPreferences(times).length ? groupWindows(weeklyPreferences(times)).filter((group) => group.ranges).map((group) => `${group.days}: ${group.ranges}`).join("; ") : "No weekly preference set."}</p>
           <div><Button className="min-h-11" onClick={() => setEditingPreferences(true)} type="button" variant="outline">Edit weekly preferences</Button></div>
         </div>
+        {otherTimes(times).length ? (
+          <div className="flex flex-col gap-1">
+            <span className="font-medium">Other times you mentioned</span>
+            <ul className="text-muted-foreground">
+              {otherTimes(times).map((rule) => (
+                <li key={JSON.stringify(rule)}>{timeRuleText(rule)}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <fieldset className="flex flex-col gap-2">
           <legend className="font-medium">When you are free</legend>
           {windows.map((row, index) => (
@@ -640,15 +591,7 @@ export function searchedFor(context: RequesterCardContext, found: boolean) {
   const { details } = context.view.request;
   const zone = context.timezone;
   const ko = language(context) === "ko";
-  const days = (details.windows ?? []).map((window) => {
-    const start = new Date(window.start);
-    const end = new Date(window.end);
-    const date = new Intl.DateTimeFormat(ko ? "ko-KR" : "en-GB", { timeZone: zone, weekday: "short", month: "short", day: "numeric" }).format(start);
-    const wholeDay = end.getTime() - start.getTime() >= 23 * 60 * 60_000;
-    if (wholeDay) return date;
-    const clock = (instant: Date) => new Intl.DateTimeFormat(ko ? "ko-KR" : "en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(instant);
-    return `${date} ${clock(start)}–${clock(end)}`;
-  });
+  const days = (details.times ?? []).filter((rule) => rule.effect === "only").map((rule) => timeRuleText(rule, { effect: false, language: ko ? "ko" : "en" }));
   if (ko) {
     const when = days.length ? `${days.join(", ")}을 기준으로` : `앞으로 2주 동안 ${context.view.host.displayName}님의 일정에 맞춰`;
     const length = details.durationMinutes ? `${details.durationMinutes}분 ` : "";

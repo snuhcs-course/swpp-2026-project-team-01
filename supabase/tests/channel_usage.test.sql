@@ -7,7 +7,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(15);
+select plan(16);
 
 select is(
   (select schedule || ' ' || command from cron.job where jobname = 'app-channel-usage'),
@@ -19,7 +19,8 @@ insert into app.host_accounts (id) values
   ('00000000-0000-4000-8000-0000000000a1'),
   ('00000000-0000-4000-8000-0000000000a2'),
   ('00000000-0000-4000-8000-0000000000a3'),
-  ('00000000-0000-4000-8000-0000000000a4');
+  ('00000000-0000-4000-8000-0000000000a4'),
+  ('00000000-0000-4000-8000-0000000000a5');
 
 -- a1: iMessage, active since before the day. a2: Telegram, unlinked during the
 -- day. a3: Telegram, unlinked the hour before. a4: WhatsApp, linked the day after.
@@ -28,14 +29,17 @@ values
   ('00000000-0000-4000-8000-0000000000a1', 'imessage', repeat('1', 64), 'sealed', 'k', 'active', '2000-01-01T00:00:00Z', null),
   ('00000000-0000-4000-8000-0000000000a2', 'telegram', repeat('2', 64), null, 'k', 'unlinked', '2000-01-05T00:00:00Z', '2000-01-10T12:00:00Z'),
   ('00000000-0000-4000-8000-0000000000a3', 'telegram', repeat('3', 64), null, 'k', 'unlinked', '2000-01-05T00:00:00Z', '2000-01-09T23:00:00Z'),
-  ('00000000-0000-4000-8000-0000000000a4', 'whatsapp', repeat('4', 64), 'sealed', 'k', 'active', '2000-01-11T00:00:00Z', null);
+  ('00000000-0000-4000-8000-0000000000a4', 'whatsapp', repeat('4', 64), 'sealed', 'k', 'active', '2000-01-11T00:00:00Z', null),
+  -- a5: SMS (sms-channel), active since before the day.
+  ('00000000-0000-4000-8000-0000000000a5', 'sms', repeat('e', 64), 'sealed', 'k', 'active', '2000-01-02T00:00:00Z', null);
 
 insert into app.imessage_receipts (channel, message_id, webhook_id, sender_hash, space_hash, space_type, content_type, payload_sha256, received_at)
 values
   ('imessage', 'usage-1', 'w', repeat('5', 64), repeat('6', 64), 'dm', 'text', repeat('7', 64), '2000-01-10T00:00:00Z'),
   ('imessage', 'usage-2', 'w', repeat('5', 64), repeat('6', 64), 'dm', 'text', repeat('8', 64), '2000-01-10T23:59:59Z'),
   ('imessage', 'usage-3', 'w', repeat('5', 64), repeat('6', 64), 'dm', 'text', repeat('9', 64), '2000-01-11T00:00:00Z'),
-  ('whatsapp', 'usage-4', 'w', repeat('5', 64), repeat('6', 64), 'dm', 'text', repeat('a', 64), '2000-01-10T08:00:00Z');
+  ('whatsapp', 'usage-4', 'w', repeat('5', 64), repeat('6', 64), 'dm', 'text', repeat('a', 64), '2000-01-10T08:00:00Z'),
+  ('sms', 'usage-5', 'sms-gate', repeat('e', 64), repeat('f', 64), 'dm', 'text', repeat('b', 64), '2000-01-10T09:00:00Z');
 
 -- r1 is a guest's request linked on Telegram, booked and then changed; its
 -- binding moved to the revised request r2. r3 is the host's sample request.
@@ -85,7 +89,7 @@ select app.record_channel_usage_day('2000-01-10');
 
 select is(
   (select count(*)::int from app.channel_usage_days where day = '2000-01-10'),
-  4,
+  5,
   'counting a day twice keeps one row per channel'
 );
 
@@ -110,6 +114,13 @@ select is(
   'Telegram: a host unlinked during the day, one guest link (not the moved binding) and the original booking'
 );
 
+select is(
+  (select array[active_hosts, inbound_messages, guest_links, guest_bookings] from app.channel_usage_days
+   where day = '2000-01-10' and channel = 'sms'),
+  array[1, 1, 0, 0],
+  'SMS: the active host and its receipt of the UTC day'
+);
+
 -- The sources are deleted after 30 days; the counts stay.
 delete from app.imessage_receipts where message_id like 'usage-%';
 delete from app.imessage_bindings where host_account_id in (
@@ -118,7 +129,7 @@ delete from app.imessage_bindings where host_account_id in (
 
 select is(
   (select sum(inbound_messages)::int + sum(active_hosts)::int from app.channel_usage_days where day = '2000-01-10'),
-  5,
+  7,
   'the day''s counts outlive the receipts and bindings they were counted from'
 );
 
@@ -141,8 +152,8 @@ select is(
 
 select is(
   (select array_agg(c ->> 'name') from jsonb_array_elements(app.operator_channel_usage_report('week', 1, '2000-01-14') -> 'channels') c),
-  array['imessage', 'whatsapp', 'telegram', 'kakaotalk'],
-  'the report lists the four channels in a fixed order'
+  array['imessage', 'whatsapp', 'telegram', 'kakaotalk', 'sms'],
+  'the report lists the five channels in a fixed order'
 );
 
 select is(

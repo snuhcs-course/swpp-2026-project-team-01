@@ -82,17 +82,64 @@ type Placed =
   | { readonly kind: "message"; readonly index: number; readonly message: EveMessage }
   | { readonly kind: "entry"; readonly entry: ThreadEntry };
 
-// Messages in order, with each entry before the first message that started
-// after it: an entry follows the message during which it was called for.
+type OpenEntryAnchor = { readonly at: string; readonly afterMessageId: string | null };
+
+function messageBeforeEntry(messages: readonly EveMessage[], times: ReadonlyMap<string, number>, entry: ThreadEntry) {
+  const entryAt = Date.parse(entry.at);
+  let previousId: string | null = null;
+
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index]!;
+    const started = times.get(message.id);
+    if (started !== undefined && started > entryAt) {
+      const previous = messages[index - 1];
+      // A clock offset must not split a guest message from the assistant turn
+      // that answered it. Keep an entry with that response when its timestamp
+      // lands between the two.
+      if (previous?.role === "user" && message.role === "assistant") return message.id;
+      return previousId;
+    }
+    previousId = message.id;
+  }
+
+  return previousId;
+}
+
+// History entries follow timestamps; open entries follow the message identity
+// captured when they first appeared, so newer messages do not move them.
 export function placeEntries(
   messages: readonly EveMessage[],
   times: ReadonlyMap<string, number>,
   entries: readonly ThreadEntry[],
+  anchors: ReadonlyMap<string, OpenEntryAnchor> = new Map(),
 ): Placed[] {
-  const sorted = [...entries].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  // Keep history receipts time-ordered. Pin an open card to the message that
+  // preceded it when it first appeared, so later messages do not drag it to
+  // the end of the thread. The initial position is inferred from timestamps;
+  // the live view then preserves it by message identity.
+  const sorted = [...entries]
+    .filter((entry) => !entry.id.startsWith("open:"))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const openEntries = [...entries]
+    .filter((entry) => entry.id.startsWith("open:"))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const messageIds = new Set(messages.map((message) => message.id));
+  const openAfter = new Map<string | null, ThreadEntry[]>();
+
+  for (const entry of openEntries) {
+    const saved = anchors.get(entry.id);
+    let afterMessageId = saved?.at === entry.at ? saved.afterMessageId : messageBeforeEntry(messages, times, entry);
+    if (afterMessageId !== null && !messageIds.has(afterMessageId)) afterMessageId = messages.at(-1)?.id ?? null;
+    const attached = openAfter.get(afterMessageId) ?? [];
+    attached.push(entry);
+    openAfter.set(afterMessageId, attached);
+  }
+
   const placed: Placed[] = [];
   let next = 0;
   let previous = Number.NEGATIVE_INFINITY;
+
+  for (const entry of openAfter.get(null) ?? []) placed.push({ entry, kind: "entry" });
 
   messages.forEach((message, index) => {
     const started = times.get(message.id) ?? previous;
@@ -102,6 +149,7 @@ export function placeEntries(
       next += 1;
     }
     placed.push({ index, kind: "message", message });
+    for (const entry of openAfter.get(message.id) ?? []) placed.push({ entry, kind: "entry" });
   });
 
   for (; next < sorted.length; next += 1) placed.push({ entry: sorted[next]!, kind: "entry" });
@@ -166,6 +214,7 @@ export function GuestConversation({
 }) {
   const [events, setEvents] = useState<DiscussionEvent[]>([]);
   const eventsRef = useRef<DiscussionEvent[]>([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [status, setStatus] = useState<DiscussionStatus | null>(null);
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
@@ -173,6 +222,10 @@ export function GuestConversation({
   const [pendingText, setPendingText] = useState<string | null>(null);
   const retryRef = useRef<{ id: string; text: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const openEntryAnchors = useRef(new Map<string, OpenEntryAnchor>());
+  const previousOpenEntryIds = useRef<Set<string> | null>(null);
+  const initialOpenAnchorsReady = useRef(false);
+  const [openAnchorRevision, setOpenAnchorRevision] = useState(0);
   // Read when a turn settles, so a new callback never restarts the history read.
   const settledRef = useRef(onSettled);
   settledRef.current = onSettled;
@@ -231,6 +284,7 @@ export function GuestConversation({
         for await (const event of client.readEvents(0, { follow: false, signal: controller.signal })) history.push(event);
         eventsRef.current = history;
         setEvents(history);
+        setHistoryLoaded(true);
         setPhase("ready");
         if (hasOpenTurn(history) || current.pendingInputs > 0) await follow();
       } catch (cause) {
@@ -286,7 +340,35 @@ export function GuestConversation({
   }, [send, sendRef]);
 
   const { messages, times } = useMemo(() => project(events), [events]);
-  const placed = useMemo(() => placeEntries(messages, times, entries), [entries, messages, times]);
+  useEffect(() => {
+    if (!historyLoaded) return;
+
+    const openEntries = entries.filter((entry) => entry.id.startsWith("open:"));
+    const previous = previousOpenEntryIds.current;
+    const current = new Set(openEntries.map((entry) => entry.id));
+    let changed = false;
+
+    for (const entry of openEntries) {
+      const saved = openEntryAnchors.current.get(entry.id);
+      const appearedAgain = initialOpenAnchorsReady.current && !previous?.has(entry.id);
+      if (saved?.at === entry.at && !appearedAgain) continue;
+
+      const afterMessageId = initialOpenAnchorsReady.current
+        ? messages.at(-1)?.id ?? null
+        : messageBeforeEntry(messages, times, entry);
+      openEntryAnchors.current.set(entry.id, { at: entry.at, afterMessageId });
+      changed = true;
+    }
+
+    previousOpenEntryIds.current = current;
+    initialOpenAnchorsReady.current = true;
+    if (changed) setOpenAnchorRevision((revision) => revision + 1);
+  }, [entries, historyLoaded, messages, times]);
+
+  const placed = useMemo(
+    () => placeEntries(messages, times, entries, openEntryAnchors.current),
+    [entries, messages, openAnchorRevision, times],
+  );
   // Thyme's happy or sorry cat on each reply, from the thread's own records (thyme-mood-cats).
   const cats = useMemo(() => catsOfThread(messages), [messages]);
   const busy = phase !== "ready";

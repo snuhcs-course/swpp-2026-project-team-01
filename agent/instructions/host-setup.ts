@@ -107,9 +107,9 @@ setup cards are shown.
 - A group meeting (meeting several people at once) starts only in the host's
   linked messenger: create nothing here, and say they can ask for it there.
 
-### From iMessage, WhatsApp or Telegram
+### From iMessage, WhatsApp, Telegram or SMS
 
-For a message that starts with "[iMessage]", "[WhatsApp]" or "[Telegram]",
+For a message that starts with "[iMessage]", "[WhatsApp]", "[Telegram]" or "[SMS]",
 setup is a short chat: ask the minimum and let the host answer in their own
 words. Besides the service's one question about other calendars, only two
 things are asked, hours and place; every other setting keeps its inferred

@@ -1,5 +1,5 @@
 import type { HostRequestItem } from "../contracts/host-request";
-import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, type MessagingChannel, TELEGRAM_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
+import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, type MessagingChannel, SMS_PREFIX, TELEGRAM_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
 import type { Queryable } from "./database";
 import { requestRef } from "./request-ref";
 
@@ -10,6 +10,7 @@ export function channelOf(message: string): MessagingChannel | null {
   if (message.startsWith(WHATSAPP_PREFIX)) return "whatsapp";
   if (message.startsWith(TELEGRAM_PREFIX)) return "telegram";
   if (message.startsWith(KAKAOTALK_PREFIX)) return "kakaotalk";
+  if (message.startsWith(SMS_PREFIX)) return "sms";
   return null;
 }
 
@@ -67,4 +68,21 @@ export function matchHostRequests(requests: readonly HostRequestItem[], referenc
       );
   const open = byName.filter((item) => OPEN_STATES.has(item.state));
   return open.length ? open : byName;
+}
+
+// Decisions by SMS name the reference (sms-channel design 10, D14): caller ID
+// can be forged, so a state-changing action from a linked SMS chat takes
+// effect only when the host's text contains the exact current reference, alone
+// or in their words. Null when the action may go ahead (another channel, the
+// web, or the reference is there); otherwise the problem to answer, naming the
+// exact text to send.
+export function namesReference(message: string, reference: string) {
+  const escaped = reference.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^0-9a-z])${escaped}(?![0-9a-z]|-\\d)`, "i").test(message);
+}
+
+export async function smsReferenceProblem(db: Queryable, sessionId: string, hostAccountId: string, reference: string, exactText: string) {
+  const turn = await linkedMessagingTurn(db, sessionId, hostAccountId);
+  if (turn?.channel !== "sms" || namesReference(turn.message, reference)) return null;
+  return `By SMS this needs the reference, so nothing changed. Tell the host to send exactly: ${exactText}`;
 }

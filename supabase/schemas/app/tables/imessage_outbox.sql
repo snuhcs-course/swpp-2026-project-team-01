@@ -38,9 +38,16 @@
 -- A leave_room row (host-kakaotalk-mac-relay design 7) asks the Mac relay to
 -- leave the group room it names; its sealed text is a fixed marker, never sent. It is KakaoTalk only
 -- and has no binding.
+-- SMS (sms-channel design 4, 8 and 9): plain text only, so no schedule picture,
+-- contact card, signal, template, button or relay row goes out on it. A settings
+-- preview stays an image row, so its review_hash still gates confirmation, and
+-- the SMS transport sends only its text. The gateway's later reports annotate
+-- an accepted or uncertain row without resending: delivered_at is the first
+-- delivery report and delivery_failure the reason of a failure report. A report
+-- that arrives while the row is still dispatching is dropped by the receiver.
 CREATE TABLE "app"."imessage_outbox" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  "channel" text NOT NULL DEFAULT 'imessage' CHECK ("channel" IN ('imessage', 'whatsapp', 'telegram', 'kakaotalk')),
+  "channel" text NOT NULL DEFAULT 'imessage' CHECK ("channel" IN ('imessage', 'whatsapp', 'telegram', 'kakaotalk', 'sms')),
   "kind" text NOT NULL CHECK (
     "kind" IN (
       'link_received', 'link_refused', 'linked', 'fallback_code', 'unlinked_sender', 'text_only',
@@ -74,6 +81,8 @@ CREATE TABLE "app"."imessage_outbox" (
   "lease_token_hash" text CHECK ("lease_token_hash" ~ '^[0-9a-f]{64}$'),
   "lease_expires_at" timestamptz,
   "claim_attempts" integer NOT NULL DEFAULT 0 CHECK ("claim_attempts" >= 0),
+  "delivered_at" timestamptz,
+  "delivery_failure" text CHECK (char_length("delivery_failure") BETWEEN 1 AND 200),
   CONSTRAINT "imessage_outbox_image_review" CHECK (("kind" = 'image') = ("review_hash" IS NOT NULL)),
   CONSTRAINT "imessage_outbox_kind_dedupe_key_key" UNIQUE ("kind", "dedupe_key"),
   CONSTRAINT "imessage_outbox_final" CHECK (
@@ -93,6 +102,14 @@ CREATE TABLE "app"."imessage_outbox" (
     AND ("lease_token_hash" IS NULL OR ("channel" = 'kakaotalk' AND "state" = 'dispatching'))
   ),
   CONSTRAINT "imessage_outbox_kakaotalk_kinds" CHECK ("kind" NOT IN ('nudge', 'leave_room') OR "channel" = 'kakaotalk'),
+  CONSTRAINT "imessage_outbox_sms_kinds" CHECK (
+    "channel" <> 'sms' OR "kind" NOT IN (
+      'fallback_code', 'schedule_image', 'contact_card', 'signal', 'template', 'edit_markup', 'callback_answer', 'nudge', 'leave_room'
+    )
+  ),
+  CONSTRAINT "imessage_outbox_delivery" CHECK (
+    ("delivered_at" IS NULL AND "delivery_failure" IS NULL) OR ("channel" = 'sms' AND "state" IN ('accepted', 'uncertain'))
+  ),
   CONSTRAINT "imessage_outbox_turn_input" CHECK ("kind" <> 'turn' OR "input_id" IS NOT NULL OR "completed_at" IS NOT NULL)
 );
 

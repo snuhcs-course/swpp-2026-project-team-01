@@ -118,7 +118,7 @@ describe("labels", () => {
     expect(handleMessage("available")).toBeNull();
     expect(handleMessage("format")).toContain("lowercase");
     expect(handleMessage("reserved")).toContain("reserved");
-    expect(handleMessage("taken")).toContain("someone else");
+    expect(handleMessage("taken")).toContain("already in use");
     expect(handleMessage("change_limit")).toContain("30 days");
   });
 

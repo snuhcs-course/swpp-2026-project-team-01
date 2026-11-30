@@ -33,6 +33,10 @@ import {
   telegramTransport,
 } from "./telegram";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { channelReplies, SMS_TEXTS } from "./channel-texts";
+import { hostConversationLanguage } from "./channel-language";
+import { readSmsGatewayHealth, SMS_PARKED, smsLimits } from "./sms";
+import { type SmsGateConfig, smsConfigured, smsGateConfig, smsGateTransport } from "./sms-gate";
 
 // Every message the iMessage line sends (host-imessage-channel design 3 and 9,
 // D9). recordOutbound stores one row in the caller's transaction, with the
@@ -86,6 +90,18 @@ import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./
 // job freezes the text and runs the same checks, then leaves the row queued for
 // the relay phone, which claims it (kakaotalk-outbox.ts). A row the relay has
 // leased is the relay's, so the job never makes it uncertain.
+// SMS rows (sms-channel design 8 and 9, D10, D12, D16) go through SMS Gate as
+// plain text: a settings preview sends its summary and a link to the web, and
+// nothing else carries buttons or pictures. Before dispatch an SMS row:
+//   - waits, parked, while the gateway is stale or the phone has sent its
+//     hourly cap: it goes back to the queue under a new job, keeping its
+//     attempts, so an outage of any length loses nothing. A heartbeat makes a
+//     parked job due again;
+//   - counts toward the recipient's 24-hour cap: the row that would be the last
+//     one allowed is replaced by the limit notice, unless a notice went out in
+//     the last 24 hours, and rows past the cap are suppressed. Keyword replies
+//     (dedupe keys starting sms-keyword:) bypass this cap but count toward the
+//     phone's.
 
 export const IMESSAGE_SEND_JOB = "imessage_send";
 // A refusal before sending retries with backoff; five attempts span about five minutes.
@@ -333,6 +349,9 @@ export type ImessageSendDependencies = {
   // The Telegram bot (TELEGRAM_BOT_TOKEN, TELEGRAM_API_URL) and, in tests, its transport.
   readonly telegram?: TelegramConfig;
   readonly telegramTransport?: PhotonTransport;
+  // SMS Gate (SMSGATE_*) and, in tests, its transport.
+  readonly sms?: SmsGateConfig;
+  readonly smsTransport?: PhotonTransport;
   // Template notices per WhatsApp line per rolling 24 hours (PHOTON_WHATSAPP_TEMPLATE_DAILY_LIMIT).
   readonly templateDailyLimit?: number;
 };
@@ -380,7 +399,10 @@ async function finish(
 ) {
   const rows = await q`
     update app.imessage_outbox
-    set state = ${to}, failure_category = ${details.category ?? null}, provider_message_id = ${details.providerMessageId ?? null},
+    set state = ${to},
+        -- An SMS limit notice keeps its marker once it may have gone out (design 9).
+        failure_category = case when failure_category = ${SMS_LIMIT_NOTICE} and ${to} in ('accepted', 'uncertain') then failure_category else ${details.category ?? null} end,
+        provider_message_id = ${details.providerMessageId ?? null},
         recipient_ciphertext = null, text_ciphertext = null, completed_at = now(), updated_at = now(),
         -- A final row holds no relay lease (imessage_outbox_lease).
         lease_token_hash = null, lease_expires_at = null
@@ -494,6 +516,8 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
     const deps = load();
     const transport = deps.transport ?? photonTransport(deps.config, deps.env);
     const telegram = () => deps.telegramTransport ?? telegramTransport(telegramClient(deps.telegram ?? telegramConfig(deps.env ?? process.env), deps.env));
+    const smsConfig = () => deps.sms ?? smsGateConfig(deps.env ?? process.env);
+    const sms = () => deps.smsTransport ?? smsGateTransport(smsConfig(), deps.env);
     // A denied environment touches no outbound state.
     assertMessagingAdmitted(transport.endpoint, deps.env);
     const select = (q: Transaction | Database) => q<OutboxRow[]>`
@@ -636,7 +660,7 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
 
       // Denied environments fail the attempt before dispatching; nothing is
       // marked and nothing falls back.
-      const rowTransport = row.channel === "telegram" ? telegram() : transport;
+      const rowTransport = row.channel === "telegram" ? telegram() : row.channel === "sms" ? sms() : transport;
       assertMessagingAdmitted(rowTransport.endpoint, deps.env);
 
       const recipientJson = open(deps, row, row.recipient_ciphertext);
@@ -667,7 +691,37 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
       }
 
       const context = outboxSealContext(row.id);
-      const frozen = text === null ? null : sealToken({ id: row.sealed_key_id!, key: keyOf(deps, row.sealed_key_id!) }, text, context);
+      const seal = (value: string | null) => (value === null ? null : sealToken({ id: row.sealed_key_id!, key: keyOf(deps, row.sealed_key_id!) }, value, context));
+      // What an SMS row sends; the stored text stays as recorded, so a row that
+      // goes back to the queue is rewritten again from the original.
+      let smsText: string | null = null;
+      let smsNotice = false;
+      if (row.channel === "sms") {
+        const gate = await smsGate(claimTx, deps, row, smsConfig());
+        if (gate.kind === "park" || gate.kind === "unconfigured") {
+          await claimTx`
+            update app.imessage_outbox
+            set state = 'queued', failure_category = ${gate.kind === "park" ? SMS_PARKED : "unavailable"},
+                text_ciphertext = coalesce(${seal(text)?.ciphertext ?? null}, text_ciphertext), updated_at = now()
+            where id = ${row.id}
+          `;
+          if (gate.kind === "park") return { runAfter: gate.runAfter, state: "parked" as const };
+          return { state: "unavailable" as const };
+        }
+        if (gate.kind === "suppress") {
+          await finish(claimTx, row.id, row.state, "suppressed", { category: SMS_DAILY_LIMIT });
+          return { state: "suppressed" as const };
+        }
+        if (gate.kind === "notice") {
+          smsNotice = true;
+          smsText = SMS_TEXTS.limitReached[row.host_account_id ? await hostConversationLanguage(claimTx, row.host_account_id) : "en"];
+        } else if (row.kind === "image" && text !== null) {
+          smsText = smsSlotText(text, deps.origin);
+        } else if (text !== null) {
+          smsText = openedWithButtons(row.kind, text).text;
+        }
+      }
+      const frozen = seal(text);
       // The relay claims a KakaoTalk row once its text is frozen here.
       if (row.channel === "kakaotalk") {
         await claimTx`
@@ -681,12 +735,27 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
       await claimTx`
         update app.imessage_outbox
         set state = 'dispatching', text_ciphertext = coalesce(${frozen?.ciphertext ?? null}, text_ciphertext),
+            -- The cap's notice is marked as it leaves, so it counts even if its answer is lost.
+            failure_category = case when ${smsNotice} then ${SMS_LIMIT_NOTICE} else failure_category end,
             dispatched_at = now() + make_interval(secs => ${waitMs / 1000}), updated_at = now()
         where id = ${row.id}
       `;
-      return { recipient: JSON.parse(recipientJson) as PhotonRecipient, row, state: "dispatching" as const, sticker, text, transport: rowTransport, waitMs };
+      return { recipient: JSON.parse(recipientJson) as PhotonRecipient, row, smsNotice, state: "dispatching" as const, sticker, text: row.channel === "sms" ? smsText : text, transport: rowTransport, waitMs };
     });
 
+    if (claim.state === "parked") {
+      // Nothing was sent and no attempt is spent: a new job sends the row later.
+      const parks = typeof job.payload.parks === "number" ? job.payload.parks : 0;
+      await publishJob(tx, {
+        dedupeKey: `outbox:${outboxId}:park:${parks + 1}`,
+        kind: IMESSAGE_SEND_JOB,
+        maxAttempts: job.maxAttempts,
+        payload: { ...job.payload, outboxId, parks: parks + 1 },
+        runAfter: claim.runAfter,
+      });
+      return { outboxId, state: "queued" };
+    }
+    if (claim.state === "unavailable") throw new Error("SMS is not configured.");
     if (claim.state !== "dispatching") return { outboxId, state: claim.state };
     if (claim.waitMs > 0) await new Promise((resolve) => setTimeout(resolve, claim.waitMs));
 
@@ -695,7 +764,7 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
     try {
       result = await claim.transport.send({
         channel: claim.row.channel,
-        content: withSticker(contentOf(claim.row, claim.text, whatsAppButtonsEnabled(deps.env)), claim.sticker),
+        content: claim.row.channel === "sms" ? { kind: "text", text: claim.text ?? "" } : withSticker(contentOf(claim.row, claim.text, whatsAppButtonsEnabled(deps.env)), claim.sticker),
         idempotencyKey: claim.row.id,
         recipient: claim.recipient,
       });
@@ -725,6 +794,24 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
       }
       if (result.category === WINDOW_CLOSED && claim.row.kind !== "template") await queueTemplate(tx, deps, claim.row);
       return { outboxId, state: "failed" };
+    }
+
+    // An SMS send refused before anything went out (a 429, or a gateway that
+    // could not be reached) waits parked as well, spending no attempt (D10).
+    if (result.status === "unavailable" && claim.row.channel === "sms") {
+      await tx`
+        update app.imessage_outbox set state = 'queued', failure_category = ${SMS_PARKED}, updated_at = now()
+        where id = ${outboxId} and state = 'dispatching'
+      `;
+      const parks = typeof job.payload.parks === "number" ? job.payload.parks : 0;
+      await publishJob(tx, {
+        dedupeKey: `outbox:${outboxId}:park:${parks + 1}`,
+        kind: IMESSAGE_SEND_JOB,
+        maxAttempts: job.maxAttempts,
+        payload: { ...job.payload, outboxId, parks: parks + 1 },
+        runAfter: new Date(Date.now() + SMS_RETRY_SECONDS * 1000),
+      });
+      return { outboxId, state: "queued" };
     }
 
     const rateLimits = typeof job.payload.rateLimits === "number" ? job.payload.rateLimits : 0;
@@ -784,6 +871,62 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
 }
 
 export const WINDOW_CLOSED = "window_closed";
+
+// An SMS row past the recipient's 24-hour cap, and the accepted row that went
+// out as the cap's one notice (design 9).
+export const SMS_DAILY_LIMIT = "sms_daily_limit";
+export const SMS_LIMIT_NOTICE = "sms_limit_notice";
+// Keyword replies bypass the recipient cap (D9).
+export const SMS_KEYWORD_PREFIX = "sms-keyword:";
+// How long a send parked for a stale gateway waits before it looks again; a
+// heartbeat releases it sooner.
+export const SMS_PARK_SECONDS = 5 * 60;
+// How long an SMS send the gateway refused for now (429, unreachable) waits.
+export const SMS_RETRY_SECONDS = 60;
+
+type SmsGate =
+  | { readonly kind: "send" | "notice" | "suppress" | "unconfigured" }
+  | { readonly kind: "park"; readonly runAfter: Date };
+
+// The SMS checks before a row is dispatched (design 9 and 11). The phone-wide
+// lock orders every claim, so two jobs cannot both take the hour's last slot.
+async function smsGate(tx: Transaction, deps: ImessageSendDependencies, row: OutboxRow, config: SmsGateConfig): Promise<SmsGate> {
+  if (!smsConfigured(config)) return { kind: "unconfigured" };
+  const env = deps.env ?? process.env;
+  const limits = smsLimits(env);
+  if (!(await readSmsGatewayHealth(tx, env)).healthy) return { kind: "park", runAfter: new Date(Date.now() + SMS_PARK_SECONDS * 1000) };
+
+  await tx`select pg_advisory_xact_lock(hashtextextended('app.sms_phone', 0))`;
+  const [phone] = await tx<{ sent: number; frees_at: Date | null }[]>`
+    select count(*)::int as sent, min(dispatched_at) + interval '1 hour' as frees_at
+    from app.imessage_outbox
+    where channel = 'sms' and dispatched_at > now() - interval '1 hour' and state in ('dispatching', 'accepted', 'uncertain')
+  `;
+  if (phone!.sent >= limits.hourlyPerPhone) {
+    const at = phone!.frees_at && phone!.frees_at.getTime() > Date.now() ? phone!.frees_at : new Date(Date.now() + 60_000);
+    return { kind: "park", runAfter: new Date(at.getTime() + 1000) };
+  }
+
+  if (row.dedupe_key.startsWith(SMS_KEYWORD_PREFIX)) return { kind: "send" };
+  const [recipient] = await tx<{ sent: number; notices: number }[]>`
+    select count(*) filter (where dedupe_key not like ${`${SMS_KEYWORD_PREFIX}%`})::int as sent,
+           count(*) filter (where failure_category = ${SMS_LIMIT_NOTICE})::int as notices
+    from app.imessage_outbox
+    where channel = 'sms' and recipient_hash = ${row.recipient_hash} and dispatched_at > now() - interval '24 hours'
+      and state in ('dispatching', 'accepted', 'uncertain')
+  `;
+  if (recipient!.sent >= limits.dailyPerRecipient) return { kind: "suppress" };
+  if (recipient!.sent === limits.dailyPerRecipient - 1) return { kind: recipient!.notices > 0 ? "suppress" : "notice" };
+  return { kind: "send" };
+}
+
+// A settings preview by SMS (design 4): its summary in words and the web page
+// that shows the picture.
+function smsSlotText(sealed: string, origin: string) {
+  const image = JSON.parse(sealed) as SlotImage;
+  const texts = channelReplies(image.language);
+  return `${image.summary ?? texts.onboarding.slotSummary(image.preview)}\n\n${texts.smsSlotReview(`${origin.replace(/\/+$/, "")}/app`)}`;
+}
 
 // Rate limits a Telegram row waits out before an ordinary failed attempt.
 export const RATE_LIMIT_RETRIES = 10;

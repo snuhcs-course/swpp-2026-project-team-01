@@ -1,7 +1,7 @@
 "use client";
 
 import type { LocationAnswer, WeeklyWindow } from "@lib/contracts/setup";
-import { CalendarClockIcon, CheckIcon, CopyIcon, PlugIcon, SettingsIcon, SlidersHorizontalIcon } from "lucide-react";
+import { CalendarClockIcon, PlugIcon, SettingsIcon, SlidersHorizontalIcon, UserRoundIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cleanHostNotes, HOST_NOTES_MAX_LENGTH } from "@lib/contracts/host-notes";
 import { DeleteAccountCard } from "@/app/_components/delete-account-card";
@@ -39,8 +39,7 @@ function savedChangeNotice(savedChange: SavedChange | undefined) {
 
 export function HostSettingsDialog() {
   const [open, setOpen] = useState(false);
-  const [section, setSection] = useState<"availability" | "preferences" | "apps">("availability");
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const [section, setSection] = useState<"availability" | "preferences" | "apps" | "account">("availability");
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [intake, setIntake] = useState<Intake | null>(null);
   const [editing, setEditing] = useState(false);
@@ -61,7 +60,7 @@ export function HostSettingsDialog() {
     window.history.replaceState(window.history.state, "", url);
     setFocusDeletion(target === "account");
     setFocusWeeklyLimit(target === "weekly-limit");
-    setSection("preferences");
+    setSection(target === "account" ? "account" : "preferences");
     setOpen(true);
   }, []);
 
@@ -204,18 +203,6 @@ export function HostSettingsDialog() {
   const locationAnswer = setup?.fields.location.proposed?.value;
   const notesDirty = Boolean(setup && cleanHostNotes(notesRaw) !== (setup.assistantNotes?.text ?? ""));
   const preferenceDirty = Boolean(setup && (limitRaw.trim() !== (setup.fields.weeklyLimit.proposed?.value?.toString() ?? "") || locationRaw.trim() !== initialLocation));
-  const bookingLink = setup?.links?.booking;
-
-  async function copyBookingLink() {
-    if (!bookingLink) return;
-    try {
-      await navigator.clipboard.writeText(bookingLink);
-      setCopyStatus("copied");
-    } catch {
-      setCopyStatus("failed");
-    }
-  }
-
   return (
     <Dialog onOpenChange={(next) => { if (!next && editing && !window.confirm("Discard your unsaved window edits?")) return; if (!next) { setEditing(false); setFocusDeletion(false); } setOpen(next); }} open={open}>
       <DialogTrigger asChild>
@@ -225,21 +212,12 @@ export function HostSettingsDialog() {
         <DialogHeader className="shrink-0">
           <DialogTitle className="border-b border-border px-5 py-4">Settings</DialogTitle>
         </DialogHeader>
-        <div className="shrink-0 border-b border-border px-5 py-3">
-          <p className="text-xs font-semibold text-muted-foreground">YOUR BOOKING LINK</p>
-          {bookingLink ? <div className="mt-2 flex items-center gap-3">
-            <button aria-label="Copy booking link" className="flex min-h-10 min-w-0 flex-1 items-center justify-between gap-3 rounded-lg bg-secondary px-3 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" onClick={() => void copyBookingLink()} title="Copy booking link" type="button">
-              <span className="min-w-0 truncate font-mono text-sm">{bookingLink}</span>
-              {copyStatus === "copied" ? <CheckIcon aria-hidden className="size-4 shrink-0" /> : <CopyIcon aria-hidden className="size-4 shrink-0" />}
-            </button>
-            <span aria-live="polite" className="shrink-0 text-xs text-muted-foreground">{copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Copy failed" : "Click to copy"}</span>
-          </div> : <p className="mt-2 text-sm text-muted-foreground">Finish setup to get your booking link.</p>}
-        </div>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <nav aria-label="Settings sections" className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-secondary p-2 sm:w-48 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0 sm:p-3">
             <button aria-current={section === "availability" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "availability" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("availability")} type="button"><CalendarClockIcon aria-hidden className="size-4" />Availability</button>
             <button aria-current={section === "preferences" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "preferences" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("preferences")} type="button"><SlidersHorizontalIcon aria-hidden className="size-4" />Preferences</button>
             <button aria-current={section === "apps" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "apps" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("apps")} type="button"><PlugIcon aria-hidden className="size-4" />Connected apps</button>
+            <button aria-current={section === "account" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "account" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("account")} type="button"><UserRoundIcon aria-hidden className="size-4" />Account</button>
           </nav>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-secondary p-4 sm:p-5">
         {section === "apps" ? <ConnectedAgentsContent appsMode open={open && section === "apps"} source={HOST_GRANT_SOURCE} /> : <div className="flex flex-col gap-4">
@@ -253,7 +231,7 @@ export function HostSettingsDialog() {
                   </div>
                   {!editing ? <Button disabled={busy} onClick={() => setEditing(true)} size="sm" type="button" variant="outline">Edit times</Button> : null}
                 </div>
-                {editing ? <WeeklyWindowsEditor initial={windows} onCancel={() => setEditing(false)} onSave={(value) => void saveWindows(value)} saving={busy} /> : (
+                {editing ? <WeeklyWindowsEditor compact initial={windows} onCancel={() => setEditing(false)} onSave={(value) => void saveWindows(value)} saving={busy} /> : (
                   <>
                     {displayWindows ? (
                       <div aria-label="Weekly available times" className="mt-3 grid grid-cols-1 gap-x-5 sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-4">
@@ -295,6 +273,7 @@ export function HostSettingsDialog() {
                   </Button>
                 ) : null}
               </section> : null}
+              {section === "account" ? <DeleteAccountCard focus={focusDeletion} handle={intake.handle ?? null} /> : null}
               {section === "availability" ? <section className="space-y-2 rounded-2xl bg-card p-5" aria-label="New requests">
                 <label className="intake-toggle flex min-h-11 items-center justify-between gap-4 font-medium">
                   Accept new meeting requests
@@ -311,7 +290,6 @@ export function HostSettingsDialog() {
                     : <Button disabled={busy || editing || setup.missingFields.length > 0} onClick={() => void confirmSettings()} type="button">Review and confirm changes</Button>}
                 </div>
               ) : null}
-              {section === "preferences" ? <DeleteAccountCard focus={focusDeletion} handle={intake.handle ?? null} /> : null}
             </div>
           ) : <p role="status">Loading settings…</p>}
           {notice ? <p role="status" className="text-sm">{notice}</p> : null}

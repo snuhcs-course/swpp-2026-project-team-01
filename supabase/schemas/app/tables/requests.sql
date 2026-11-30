@@ -1,6 +1,6 @@
 -- A meeting request and its lifecycle (design decision 4). Every change advances
 -- the revision, which commands check as the expected revision. details holds the
--- purpose, duration, mode, location or link plan, windows, requester timezone,
+-- purpose, duration, mode, location or link plan, times, requester timezone,
 -- language and the requester's travel mode. contact_email is the address the
 -- requester gave; contact_confirmed_email is set only when that same address was
 -- confirmed (by the creation email's link or a verified Google address), and is

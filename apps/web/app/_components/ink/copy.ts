@@ -5,6 +5,7 @@
 // A WhatsApp start asks for the number as iMessage does (guest-whatsapp-link D3), under `wa.number`'s heading.
 // KakaoTalk (host-kakaotalk-channel design 6) lays `kt` over them: the host adds Thyme's KakaoTalk ID as a
 // friend and sends the bare code in a 1:1 chat. It is only offered as "Use KakaoTalk instead".
+import { SMS_CONSENT_TEXT } from "@lib/contracts/sms-consent";
 
 import type { MessagingChannel } from "@lib/contracts/messaging-channel";
 
@@ -196,8 +197,8 @@ const en = {
     submit: "Next",
     fine: "Thyme uses this number to recognize your messages. It never sends it a text unless you tick the box above.",
     // The optional SMS consent for the Photon 10DLC campaign (#488); keep it word for word with the campaign.
-    smsConsent:
-      "By checking this box, you agree to receive meeting notifications and assistant replies by text from Find Me a Time. Message frequency may vary. Message and data rates may apply. Reply STOP to opt out. Reply HELP for help. We will not share mobile information with third parties for promotional or marketing purposes.",
+    // The SMS channel's consent too (sms-channel design 5), versioned in the contract.
+    smsConsent: SMS_CONSENT_TEXT,
     privacyLink: "Privacy Policy",
     termsLink: "Terms",
     and: "and",

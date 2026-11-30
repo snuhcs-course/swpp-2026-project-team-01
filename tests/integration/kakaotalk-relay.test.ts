@@ -402,7 +402,7 @@ describe("the relay outbox", () => {
     await relay.replied((await relay.claim())!);
     const [request] = await db<{ id: string }[]>`
       insert into app.requests (host_account_id, state, revision, details, requester_name, contact_email, expires_at)
-      values (${host.hostAccountId}, 'awaiting_host_approval', 3, ${db.json({ purpose: "Coffee chat", durationMinutes: 30, mode: "online", location: null, linkPlan: { kind: "google_meet" }, timezone: "Asia/Seoul", language: "en", travelMode: "transit", windows: [] })}, 'Alex', 'alex@example.com', now() + interval '6 days')
+      values (${host.hostAccountId}, 'awaiting_host_approval', 3, ${db.json({ purpose: "Coffee chat", durationMinutes: 30, mode: "online", location: null, linkPlan: { kind: "google_meet" }, timezone: "Asia/Seoul", language: "en", travelMode: "transit", times: [] })}, 'Alex', 'alex@example.com', now() + interval '6 days')
       returning id
     `;
     const [evaluation] = await db<{ id: string }[]>`

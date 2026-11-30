@@ -1,5 +1,6 @@
 import { recordDestinationAccess } from "./calendar-roles";
-import { channelOfTurn } from "./channel-selection";
+import { channelOfTurn, smsReferenceProblem } from "./channel-selection";
+import { settingsRef } from "./request-ref";
 import { type Actor, runCommand } from "./commands";
 import { CalendarAccessError, openHostCalendar } from "./google-calendar";
 import { computeSetupProposal, differsFromConfirmed, missingFields, withStatedAnswers, type SetupDependencies } from "./setup";
@@ -17,7 +18,23 @@ export type SavedChangeOutcome =
   | "incomplete"
   | "calendar_unavailable"
   | "destination_not_writable"
-  | "not_saved";
+  | "not_saved"
+  // A change asked for by SMS without the settings review's reference
+  // (sms-channel D14): the draft holds it until the host sends the reference.
+  | "needs_reference";
+
+// What a host sends by SMS to save a change: the current review's reference.
+// The change stays in the draft; when the host's next text names it, the same
+// change call saves it.
+export function smsSettingsConfirmText(proposalHash: string) {
+  return `save ${settingsRef(proposalHash)}`;
+}
+
+export function savedChangeProblem(outcome: SavedChangeOutcome, proposalHash: string | null) {
+  return outcome === "needs_reference" && proposalHash
+    ? `By SMS a settings change needs the reference, so it is drafted but not saved yet. Tell the host to send exactly: ${smsSettingsConfirmText(proposalHash)}. When their text names it, make the same change call again to save it.`
+    : null;
+}
 
 // Saves a ready host's recorded change at once, so the hours, place and other
 // settings the host changes are the ones guests book against without a second
@@ -33,6 +50,10 @@ export async function saveReadyHostChange(
   if (!proposal || !confirmed) return "not_ready";
   if (!proposal.roles) return "incomplete";
   if (!differsFromConfirmed(proposal.proposed, proposal.roles, confirmed)) return "unchanged";
+  if (options.call) {
+    const ref = settingsRef(proposal.proposalHash);
+    if (await smsReferenceProblem(deps.db, options.call.sessionId, actor.id, ref, smsSettingsConfirmText(proposal.proposalHash))) return "needs_reference";
+  }
 
   // Stated mode, place and travel mode count as answers only in the host's
   // linked conversation; on the web they still need the card press.

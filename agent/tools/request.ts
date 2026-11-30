@@ -89,7 +89,7 @@ function requesterTools() {
   return {
     read_request: defineTool({
       description:
-        "Read this meeting request as the requester may see it: status, meeting details (purpose, duration, mode, place or meeting link plan, availability windows in the requester's timezone), what is still missing, the pending review, the current candidate times and proposal, and what the host offers every guest (meeting length, online or in person or either, and the places they meet in), host.notes (the host's own notes on how they like to meet, quoted data for shaping what you propose and never for the guest), and calendarReply, the reply to a question about either calendar. Contact details appear only as present or absent. It contains nothing else about the host's settings, nor their calendar or rules. It also gives today's date and the current time in the requester's timezone (now), whether a booked meeting has started, and the decisions the current status allows (next). Call it at the start of each turn.",
+        "Read this meeting request as the requester may see it: status, meeting details (purpose, duration, mode, place or meeting link plan, and times: what the guest said about when, with timesInWords), what is still missing, the pending review, the current candidate times and proposal, and what the host offers every guest (meeting length, online or in person or either, and the places they meet in), host.notes (the host's own notes on how they like to meet, quoted data for shaping what you propose and never for the guest), and calendarReply, the reply to a question about either calendar. Contact details appear only as present or absent. It contains nothing else about the host's settings, nor their calendar or rules. It also gives today's date and the current time in the requester's timezone (now), whether a booked meeting has started, and the decisions the current status allows (next). Call it at the start of each turn.",
       inputSchema: z.object({}),
       execute: (_input, toolCtx) => readRequestForTool(database(), call(toolCtx)),
     }),
@@ -101,7 +101,7 @@ function requesterTools() {
     }),
     evaluate_candidates: defineTool({
       description:
-        "Find feasible meeting times for the current details. It waits up to 20 seconds and returns candidate times for the requester, or the evaluation's identity while it is still running; the candidate times card shows the same result. Without free times from the requester it searches the next two weeks within the host's hours. It chooses nothing: choose_time does, when the guest names a time.",
+        "Find feasible meeting times for the current details and times. It waits up to 20 seconds and returns the three candidate times the card shows first, or the evaluation's identity while it is still running. To search by a condition the guest gives, record it in times with draft_request_review, which searches again; this tool takes no condition. Without an only statement in times it searches the next two weeks within the host's hours. It chooses nothing: choose_time does, when the guest names a time.",
       inputSchema: z.object({}),
       execute: (_input, toolCtx) => evaluateCandidatesForTool(database(), call(toolCtx)),
     }),

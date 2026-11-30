@@ -68,6 +68,15 @@ describe("the host's notes never reach a browser", () => {
 
   it("leaves the notes out of the host agent's get_setup", () => {
     const state = { assistantNotes: { text: "A first meeting is online.", updatedAt: "2026-11-23T00:00:00.000Z" }, nextAction: "ready" } as unknown as SetupStateView;
-    expect(mcpSetupView(state)).toEqual({ nextAction: "ready" });
+    expect(mcpSetupView(state, "https://findmeatime.com")).toEqual({ nextAction: "ready" });
+  });
+
+  it("gives the host agent the namespaced booking link", () => {
+    const state = {
+      assistantNotes: null,
+      links: { booking: "https://findmeatime.com/ada", skill: "https://findmeatime.com/ada/SKILL.md" },
+      readiness: { handle: "ada", ready: true },
+    } as unknown as SetupStateView;
+    expect(mcpSetupView(state, "https://findmeatime.com").links?.booking).toBe("https://findmeatime.com/agent/ada");
   });
 });

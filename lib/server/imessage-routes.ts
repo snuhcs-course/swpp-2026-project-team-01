@@ -18,6 +18,7 @@ import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAp
 import { sourceHash } from "./signup-limits";
 import { type SupabaseAuthConfig, supabaseAuthConfigFromEnvironment, verifiedUserId } from "./supabase-auth";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { smsLinkNumber } from "./sms";
 
 // Web routes for the Connect iMessage card (host-imessage-channel design 4 to 6
 // and 11):
@@ -43,6 +44,8 @@ export type ImessageRouteDependencies = AppOrigins & {
   readonly telegramUsername?: string;
   // The product's KakaoTalk ID (host-kakaotalk-channel D6), or "".
   readonly kakaotalkAccountId?: string;
+  // The SMS gateway's number once SMS Gate is configured (sms-channel D1), or "".
+  readonly smsNumber?: string;
   readonly lineDayLimit: number;
 };
 
@@ -58,6 +61,7 @@ export function imessageRouteDependenciesFromEnvironment(): ImessageRouteDepende
     whatsappNumber: offeredWhatsappNumber(photon),
     telegramUsername: telegramConfig().username,
     kakaotalkAccountId: kakaotalkAccountIdIfConfigured(),
+    smsNumber: smsLinkNumber(),
     tokenKey,
     tokenKeys: [tokenKey],
   };
@@ -154,6 +158,7 @@ export function createImessageCommandHandler(load: () => ImessageRouteDependenci
       whatsappNumber: deps.whatsappNumber,
       telegramUsername: deps.telegramUsername,
       kakaotalkAccountId: deps.kakaotalkAccountId,
+      smsNumber: deps.smsNumber,
       tokenKey: deps.tokenKey,
       tokenKeys: deps.tokenKeys,
     });
@@ -191,12 +196,14 @@ export function createImessageStartHandler(load: () => ImessageRouteDependencies
 
     // iMessage unless the page asks for WhatsApp or Telegram (/?flow=whatsapp,
     // /?flow=telegram; host-whatsapp-channel D7, host-telegram-channel D7).
-    const body = (await request.json().catch(() => null)) as { channel?: unknown; number?: unknown } | null;
-    const channel = body?.channel === "whatsapp" || body?.channel === "telegram" ? body.channel : "imessage";
+    // SMS (/?flow=sms) carries the consent the box gave (sms-channel design 5).
+    const body = (await request.json().catch(() => null)) as { channel?: unknown; number?: unknown; consentVersion?: unknown } | null;
+    const channel = body?.channel === "whatsapp" || body?.channel === "telegram" || body?.channel === "sms" ? body.channel : "imessage";
+    const consentVersion = typeof body?.consentVersion === "string" ? body.consentVersion.slice(0, 40) : undefined;
     const number = typeof body?.number === "string" ? body.number.slice(0, 40) : "";
     const cookie = startCookieFor(origin, startSecretOf(request));
     try {
-      await startImessageLink(deps.db, deps, cookie.secret, sourceHash(deps.tokenKey, request), channel, number);
+      await startImessageLink(deps.db, deps, cookie.secret, sourceHash(deps.tokenKey, request), channel, number, consentVersion);
     } catch (error) {
       if (!(error instanceof CommandError)) throw error;
       return json({ error: { category: error.category, message: COMMAND_ERROR_MESSAGES[error.category] } }, COMMAND_STATUS[error.category]);

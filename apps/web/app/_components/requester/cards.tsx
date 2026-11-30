@@ -18,6 +18,7 @@ import { NumberForm } from "@/app/_components/ink/number-form";
 import { Button } from "@/components/ui/button";
 import { AgentMessage } from "@/components/chat/message";
 import { CheckIcon } from "lucide-react";
+import { withDayTimes } from "./times";
 
 // The guest thread's request cards (design decision 12; DESIGN.md: conversation
 // card): the Calendar connection and selection, the status lines with the
@@ -177,7 +178,8 @@ export function ConnectCalendarCard({ context }: { readonly context: RequesterCa
     try {
       const form = new FormData();
       form.set("image", file);
-      form.set("timezone", context.timezone);
+      // Read in the request's timezone, the one its times are stated in.
+      form.set("timezone", context.view.request.details.timezone ?? context.timezone);
       const response = await fetch(`/api/requests/${context.bookingId}/calendar-screenshot`, { method: "POST", body: form });
       const body = await response.json() as { marks?: ScreenshotMark[]; error?: string };
       if (!response.ok) throw new Error(body.error ?? "The screenshot could not be read.");
@@ -264,14 +266,14 @@ function ScreenshotReview({ context, marks, onError }: { readonly context: Reque
     const windows = rows.filter((row) => row.free).map(({ date, start, end }) => ({ date, start, end }));
     if (windows.length === 0) { onError("Choose at least one time you are free, or enter times manually."); return; }
     setBusy(true);
-    const saved = await context.run("request.update_details", { details: { windows }, timezone: context.timezone }, context.view.request.revision);
+    const saved = await context.run("request.update_details", { details: { times: withDayTimes(context.view.request.details.times ?? [], windows) } }, context.view.request.revision);
     if (!saved.ok) { onError(saved.error.message); setBusy(false); return; }
     const settled = await context.run("request.set_manual_availability", { manual: true });
     if (!settled.ok) onError(settled.error.message);
     setBusy(false);
   }
   return <fieldset className="flex flex-col gap-2 rounded-xl bg-secondary p-3">
-    <legend className="font-medium">Review the screenshot in {context.timezone}</legend>
+    <legend className="font-medium">Review the screenshot in {context.view.request.details.timezone ?? context.timezone}</legend>
     <p>Suggested free times are preselected. Check every date and time, remove any that are not free, then confirm. Nothing is applied automatically.</p>
     {rows.map((row, index) => <div className="grid min-w-0 grid-cols-2 gap-2 rounded-xl bg-card p-2" key={index}>
       <label className="col-span-2 flex flex-col gap-1">Interpretation

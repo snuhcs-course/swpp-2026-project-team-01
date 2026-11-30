@@ -226,7 +226,7 @@ export function GuestWorkspace({
   // **Request details** (U12): whose request it is, the timezone, a summary of
   // every answered step, the creation email's line and how private the page is.
   const meetingDetails = view.request.details;
-  const hasMeetingDetails = Boolean(meetingDetails.purpose || meetingDetails.mode || meetingDetails.location || meetingDetails.windows?.length || meetingDetails.preferredWindows?.length || meetingDetails.lessPreferredWindows?.length || meetingDetails.preferredWeeklyWindows?.length);
+  const hasMeetingDetails = Boolean(meetingDetails.purpose || meetingDetails.mode || meetingDetails.location || meetingDetails.times?.length);
   const meetingPatch = {
     ...(meetingDetails.purpose ? { purpose: meetingDetails.purpose } : {}),
     ...(meetingDetails.durationMinutes ? { durationMinutes: meetingDetails.durationMinutes } : {}),
@@ -234,10 +234,7 @@ export function GuestWorkspace({
     ...(meetingDetails.location ? { location: meetingDetails.location } : {}),
     ...(meetingDetails.linkPlan ? { linkPlan: meetingDetails.linkPlan } : {}),
     ...(meetingDetails.travelMode ? { travelMode: meetingDetails.travelMode } : {}),
-    ...(meetingDetails.windows?.length ? { windows: meetingDetails.windows } : {}),
-    ...(meetingDetails.preferredWindows?.length ? { preferredWindows: meetingDetails.preferredWindows } : {}),
-    ...(meetingDetails.lessPreferredWindows?.length ? { lessPreferredWindows: meetingDetails.lessPreferredWindows } : {}),
-    ...(meetingDetails.preferredWeeklyWindows?.length ? { preferredWeeklyWindows: meetingDetails.preferredWeeklyWindows } : {}),
+    ...(meetingDetails.times?.length ? { times: meetingDetails.times } : {}),
   };
   const aside = (
     <RequestPanel host={host}>

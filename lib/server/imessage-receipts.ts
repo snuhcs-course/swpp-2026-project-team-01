@@ -1,6 +1,6 @@
 import { listSentRequests } from "./host-sent-requests";
 import { getChatMessageLengthError } from "../contracts/chat-message";
-import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, type StoredChannel, TELEGRAM_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
+import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, SMS_PREFIX, type StoredChannel, TELEGRAM_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
 import { type NoticeDependencies, noticeDependenciesFromEnvironment } from "./booking-notices";
 import { AdmissionLimitError } from "./conversation-admission";
 import {
@@ -49,6 +49,7 @@ import { recordLinkedIdentity } from "./kakaotalk-identities";
 import { openTelegramText, parseCallbackData, type TelegramDetails, THANKS_REACTION } from "./telegram";
 import { startTypingRepeats } from "./telegram-jobs";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { handleSmsKeyword, smsKeyword } from "./sms-keywords";
 
 // The imessage_receipt job (host-imessage-channel design 7): what one stored
 // Photon receipt may do. It checks messaging admission first, then opens the
@@ -126,11 +127,12 @@ function receiptDependenciesFromEnvironment(): ImessageReceiptDependencies {
 
 // Forwarded text is marked, so the shared transcript and the assistant know
 // where it came from (D11). The prefixes live in the browser-safe contract.
-export { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, TELEGRAM_PREFIX, WHATSAPP_PREFIX };
+export { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, SMS_PREFIX, TELEGRAM_PREFIX, WHATSAPP_PREFIX };
 
 const PREFIXES: Readonly<Record<StoredChannel, string>> = {
   imessage: IMESSAGE_PREFIX,
   kakaotalk: KAKAOTALK_PREFIX,
+  sms: SMS_PREFIX,
   telegram: TELEGRAM_PREFIX,
   whatsapp: WHATSAPP_PREFIX,
 };
@@ -822,6 +824,10 @@ export async function processReceipt(
     if (linking) return linking;
   }
 
+  // SMS keywords come before everything, for every sender (sms-channel D9).
+  const keyword = receipt.channel === "sms" ? smsKeyword(receipt.text) : null;
+  if (keyword) return handleSmsKeyword(tx, deps.tokenKey, receipt, keyword);
+
   // A code is linking wherever it appears: from a group conversation it voids
   // the attempt it names, with no reply into the group.
   const code = receipt.text ? findLinkCode(receipt.text) : null;
@@ -1044,7 +1050,8 @@ export async function processReceipt(
   // A message that only says thanks is marked read and gets a tapback, and
   // starts no turn (D21, design 18; on WhatsApp a ❤️ reaction, D16).
   // KakaoTalk can send no reaction, so a thanks there starts no turn and gets nothing.
-  if (receipt.channel === "kakaotalk" && isOnlyThanks(receipt.text)) return "ignored";
+  // Nor can SMS, which has no read marks, typing or tapbacks either (sms-channel D13).
+  if ((receipt.channel === "kakaotalk" || receipt.channel === "sms") && isOnlyThanks(receipt.text)) return "ignored";
   if (!button && receipt.channel !== "telegram" && isOnlyThanks(receipt.text)) {
     await recordSignal(tx, deps, receipt, binding, recipient, { messageId: receipt.messageId, reaction: THANKS_TAPBACK, typing: false });
     return "replied";
@@ -1071,7 +1078,7 @@ export async function processReceipt(
       await startTypingRepeats(tx, receipt.id, turn.id);
     }
   }
-  if (receipt.channel === "telegram" || receipt.channel === "kakaotalk") return outcome;
+  if (receipt.channel === "telegram" || receipt.channel === "kakaotalk" || receipt.channel === "sms") return outcome;
 
   // Every other message is marked read, and shows typing when it started a
   // turn, whose reply comes later; a command's reply is immediate, and rows of

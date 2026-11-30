@@ -46,8 +46,10 @@ export function at(day: Weekday, clock: string) {
   return new Date(`${nextWeek()[day].iso}T${clock}:00+09:00`).toISOString();
 }
 
+// A free time on a day of next week, as the request's times state it.
 export function window(day: Weekday, start: string, end: string) {
-  return { end: at(day, end), start: at(day, start) };
+  const date = nextWeek()[day].iso;
+  return { effect: "only" as const, end, from: date, start, to: date };
 }
 
 const requesterActor = (requestId: string): Actor => ({ id: requestId, kind: "requester_request" });
@@ -100,7 +102,7 @@ export async function seedRequest(
   const { db, owned, tokenKey } = storyRuntime();
   const email = `eval-${randomUUID().slice(0, 12)}@example.test`;
   const bookingId = randomUUID();
-  const details = { language: options.language ?? "ko", linkPlan: null, location: null, timezone: ZONE, travelMode: null, windows: [], ...options.details };
+  const details = { language: options.language ?? "ko", linkPlan: null, location: null, timezone: ZONE, travelMode: null, times: [], ...options.details };
   // A confirmed contact: graded on the model's replies, not cut off by the
   // anonymous allowance of an unconfirmed guest (run settings).
   const [request] = await db<{ id: string }[]>`

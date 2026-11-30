@@ -13,7 +13,7 @@ import { CalendarAccessError, openHostCalendar } from "./google-calendar";
 import { hostRequestCommands, listHostRequests, readHostRequest } from "./host-requests";
 import { readHostSchedule, readScheduleToolInput } from "./host-schedule";
 import { readReadiness } from "./readiness";
-import { readSetupState, type SetupStateView, setupLinks } from "./setup";
+import { agentShareLinks, readSetupState, type SetupStateView } from "./setup";
 import { confirmSettingsCommand, updateDraftCommand } from "./setup-commands";
 import {
   type AgentTool,
@@ -52,9 +52,9 @@ function ok(result: unknown): ToolResult {
 
 // What get_setup returns to the host's agent: the setup state without the notes
 // for Thyme, which only Thyme's own assistants read (host-preference-notes).
-export function mcpSetupView(state: SetupStateView) {
+export function mcpSetupView(state: SetupStateView, origin: string) {
   const { assistantNotes: _notes, ...rest } = state;
-  return rest;
+  return state.links && state.readiness.handle ? { ...rest, links: agentShareLinks(origin, state.readiness.handle) } : rest;
 }
 
 function hostOf(context: AgentToolContext) {
@@ -131,13 +131,13 @@ export const HOST_TOOLS: readonly AgentTool[] = [
   {
     name: "start_chat_link",
     title: "Start a chat link",
-    description: "Start an iMessage or Telegram link. Give the person the returned browser link; only they can confirm it after sending the code from their own phone.",
+    description: "Start an iMessage, Telegram or SMS link. Give the person the returned browser link; only they can confirm it after sending the code from their own phone. SMS takes no number: the page asks for SMS consent first.",
     role: "host",
     scope: "host:write",
     readOnly: false,
-    input: z.object({ channel: z.enum(["imessage", "whatsapp", "telegram"]), number: NUMBER_INPUT.optional(), retryKey: retryKeySchema }).strict().refine(args => args.channel === "telegram" ? args.number === undefined : Boolean(args.number), { message: "A number is required except for Telegram." }),
+    input: z.object({ channel: z.enum(["imessage", "whatsapp", "telegram", "sms"]), number: NUMBER_INPUT.optional(), retryKey: retryKeySchema }).strict().refine(args => args.channel === "telegram" || args.channel === "sms" ? args.number === undefined : Boolean(args.number), { message: "A number is required except for Telegram and SMS." }),
     async run(context, raw) {
-      const args = raw as { channel: "imessage" | "whatsapp" | "telegram"; number?: string; retryKey: string };
+      const args = raw as { channel: "imessage" | "whatsapp" | "telegram" | "sms"; number?: string; retryKey: string };
       return startAgentLink(context, createImessageLinkCommand(linkOptions(context.deps)), hostOf(context), args);
     },
   },
@@ -151,7 +151,7 @@ export const HOST_TOOLS: readonly AgentTool[] = [
     async run(context) {
       const readiness = await readReadiness(context.deps.db, hostOf(context));
       const intake = await readHostIntake(context.deps.db, hostOf(context));
-      const links = readiness.ready && readiness.handle ? setupLinks(context.deps.origin, readiness.handle) : null;
+      const links = readiness.ready && readiness.handle ? agentShareLinks(context.deps.origin, readiness.handle) : null;
       return ok({
         chat: chatStatus(await readImessageStatus(context.deps.db, linkOptions(context.deps).tokenKeys, hostOf(context), linkChannels(linkOptions(context.deps)))),
         intake,
@@ -193,7 +193,7 @@ export const HOST_TOOLS: readonly AgentTool[] = [
     role: "host",
     async run(context) {
       const state = await readSetupState(context.deps.setup, hostOf(context), { includeCalendars: false });
-      return state ? ok({ ...mcpSetupView(state), nextStep: setupNextStep(state.nextAction, context.deps.origin, state) }) : unavailable();
+      return state ? ok({ ...mcpSetupView(state, context.deps.origin), nextStep: setupNextStep(state.nextAction, context.deps.origin, state) }) : unavailable();
     },
     scope: "host:read",
     title: "Get setup",
@@ -222,7 +222,7 @@ export const HOST_TOOLS: readonly AgentTool[] = [
       });
       if (!outcome.ok) return commandError(outcome.error);
       const state = await readSetupState(context.deps.setup, hostOf(context));
-      return ok({ ...outcome.result, setup: state ? mcpSetupView(state) : null,
+      return ok({ ...outcome.result, setup: state ? mcpSetupView(state, context.deps.origin) : null,
         nextStep: state ? setupNextStep(state.nextAction, context.deps.origin, state) : "Read get_setup again." });
     },
     scope: "host:write",
@@ -265,7 +265,7 @@ export const HOST_TOOLS: readonly AgentTool[] = [
         retryKey: args.retryKey,
       });
       if (!outcome.ok && outcome.error.reason === "destination_not_writable") await recordDestinationAccess(context.deps.db, hostOf(context), live);
-      return outcome.ok ? ok({ ...outcome.result, next: "Setup is confirmed. Give the host the booking link to share. You are not notified of new requests: tell the host to ask you to check for requests, and use list_requests when they do." }) : commandError(outcome.error);
+      return outcome.ok ? ok({ ...outcome.result, links: agentShareLinks(context.deps.origin, outcome.result.handle), next: "Setup is confirmed. Give the host the booking link to share. You are not notified of new requests: tell the host to ask you to check for requests, and use list_requests when they do." }) : commandError(outcome.error);
     },
     scope: "host:write",
     title: "Confirm setup",

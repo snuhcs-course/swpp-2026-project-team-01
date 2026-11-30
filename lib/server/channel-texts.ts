@@ -437,12 +437,14 @@ export const CHANNEL_REPLIES = {
     stop: {
       imessage: "Unlinked. You won't get iMessages from Find Me a Time.",
       kakaotalk: "Unlinked. You won't get KakaoTalk messages from Find Me a Time.",
+      sms: "Find Me a Time: Unlinked. You won't get texts from Find Me a Time. To link again, sign in at findmeatime.com/app.",
       telegram: "Unlinked. You won't get Telegram messages from Find Me a Time.",
       whatsapp: "Unlinked. You won't get WhatsApp messages from Find Me a Time.",
     } satisfies Record<StoredChannel, string>,
     guestStop: {
       imessage: "Stopped. You won't get request updates from Find Me a Time on this channel. To start again, open the booking link from your request email and connect this messenger again.",
       kakaotalk: "Stopped. You won't get request updates from Find Me a Time on this channel. To start again, open the booking link from your request email and connect this messenger again.",
+      sms: "Find Me a Time: Stopped. You won't get request updates by text. To start again, open the booking link from your request email.",
       telegram: "Stopped. You won't get request updates from Find Me a Time on this channel. To start again, open the booking link from your request email and connect this messenger again.",
       whatsapp: "Stopped. You won't get request updates from Find Me a Time on this channel. To start again, open the booking link from your request email and connect this messenger again.",
     } satisfies Record<StoredChannel, string>,
@@ -588,6 +590,7 @@ export const CHANNEL_REPLIES = {
     unlinked: {
       imessage: "This number isn't linked to a Find Me a Time host. Sign in at findmeatime.com/app and choose Connect iMessage.",
       kakaotalk: "This KakaoTalk chat isn't linked to a Find Me a Time host. Sign in at findmeatime.com/app and choose Use KakaoTalk instead.",
+      sms: "Find Me a Time: This number isn't linked to a host. Sign in at findmeatime.com/app and choose Connect SMS. Reply STOP to opt out.",
       telegram: "This Telegram account isn't linked to a Find Me a Time host. Sign in at findmeatime.com/app and choose Connect Telegram.",
       whatsapp: "This number isn't linked to a Find Me a Time host. Sign in at findmeatime.com/app and choose Connect WhatsApp.",
     } satisfies Record<StoredChannel, string>,
@@ -597,6 +600,8 @@ export const CHANNEL_REPLIES = {
     // and the schedule are a link to the same view on /app instead.
     kakaotalkSlotReview: (url: string) => `KakaoTalk can't show the picture, so check the open times and confirm them on the web: ${url}`,
     kakaotalkSchedule: (url: string) => `KakaoTalk can't show the picture of your schedule. See it on the web: ${url}`,
+    // SMS carries no picture (sms-channel design 4): the open times are a link to /app.
+    smsSlotReview: (url: string) => `Texts can't show the picture, so check the open times and confirm them on the web: ${url}`,
     guestClosed: "This request is closed, so messages here no longer reach Thyme.",
     guestSwitched: (host: string) => `Now talking about your request with ${host}.`,
     yourHost: "your host",
@@ -635,12 +640,14 @@ export const CHANNEL_REPLIES = {
     stop: {
       imessage: "연결을 끊었어요. 이제 Find Me a Time의 iMessage를 받지 않아요.",
       kakaotalk: "연결을 끊었어요. 이제 Find Me a Time의 KakaoTalk 메시지를 받지 않아요.",
+      sms: "Find Me a Time: 연결을 끊었어요. 이제 Find Me a Time의 문자를 받지 않아요. 다시 연결하려면 findmeatime.com/app 에 로그인해 주세요.",
       telegram: "연결을 끊었어요. 이제 Find Me a Time의 Telegram 메시지를 받지 않아요.",
       whatsapp: "연결을 끊었어요. 이제 Find Me a Time의 WhatsApp 메시지를 받지 않아요.",
     } satisfies Record<StoredChannel, string>,
     guestStop: {
       imessage: "중단했어요. 이 채널로는 Find Me a Time의 요청 업데이트를 더 이상 보내지 않아요. 다시 받으려면 요청 이메일의 예약 링크를 열어 이 메신저를 다시 연결해 주세요.",
       kakaotalk: "중단했어요. 이 채널로는 Find Me a Time의 요청 업데이트를 더 이상 보내지 않아요. 다시 받으려면 요청 이메일의 예약 링크를 열어 이 메신저를 다시 연결해 주세요.",
+      sms: "Find Me a Time: 중단했어요. 이제 요청 업데이트를 문자로 보내지 않아요. 다시 받으려면 요청 이메일의 예약 링크를 열어 주세요.",
       telegram: "중단했어요. 이 채널로는 Find Me a Time의 요청 업데이트를 더 이상 보내지 않아요. 다시 받으려면 요청 이메일의 예약 링크를 열어 이 메신저를 다시 연결해 주세요.",
       whatsapp: "중단했어요. 이 채널로는 Find Me a Time의 요청 업데이트를 더 이상 보내지 않아요. 다시 받으려면 요청 이메일의 예약 링크를 열어 이 메신저를 다시 연결해 주세요.",
     } satisfies Record<StoredChannel, string>,
@@ -776,6 +783,7 @@ export const CHANNEL_REPLIES = {
     unlinked: {
       imessage: "이 번호는 Find Me a Time 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect iMessage를 선택해 주세요.",
       kakaotalk: "이 KakaoTalk 채팅은 Find Me a Time 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Use KakaoTalk instead를 선택해 주세요.",
+      sms: "Find Me a Time: 이 번호는 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect SMS를 선택해 주세요. 수신을 원하지 않으면 STOP을 보내 주세요.",
       telegram: "이 Telegram 계정은 Find Me a Time 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect Telegram을 선택해 주세요.",
       whatsapp: "이 번호는 Find Me a Time 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect WhatsApp을 선택해 주세요.",
     } satisfies Record<StoredChannel, string>,
@@ -783,6 +791,7 @@ export const CHANNEL_REPLIES = {
     textOnlyTelegram: "텍스트 메시지만 읽을 수 있어요. 사진, 스티커, 음성 메시지는 Thyme에게 전달되지 않아요.",
     kakaotalkSlotReview: (url: string) => `카카오톡에서는 사진을 보여드릴 수 없어서, 열 시간은 웹에서 확인하고 확정해 주세요: ${url}`,
     kakaotalkSchedule: (url: string) => `카카오톡에서는 일정 사진을 보여드릴 수 없어요. 웹에서 확인해 주세요: ${url}`,
+    smsSlotReview: (url: string) => `문자로는 사진을 보여드릴 수 없어서, 열 시간은 웹에서 확인하고 확정해 주세요: ${url}`,
     guestClosed: "이 요청은 종료되어 이제 여기 메시지는 Thyme에게 전달되지 않아요.",
     guestSwitched: (host: string) => `이제 ${host}님과의 요청에 대해 이야기해요.`,
     yourHost: "상대 호스트",
@@ -1175,3 +1184,32 @@ export const ROOM_HOST_NOTICES: Texts<{
       `"${roomPurpose(purpose)}" (${ref}) 모임을 부른 분이 아무도 답하기 전에 단톡방에서 조건을 바꿔서, 이 모임의 링크는 닫혔고 예약된 것은 없어요. 새 모임이 그 자리를 이어요.`,
   },
 };
+
+// The fixed SMS texts (sms-channel D9, D12): the service answers keywords
+// itself, so each names the brand. Opt-out, HELP and START are the same for
+// hosts, guests and senders with no binding, and are sent at most once a day
+// per sender. They are bilingual, since an unlinked sender has no language.
+export const SMS_SUPPORT_ADDRESS = "support@findmeatime.com";
+
+export const SMS_TEXTS = {
+  optOut:
+    "Find Me a Time: You're unsubscribed and won't get more texts. To link again, sign in at findmeatime.com. / 수신을 거부했어요. 다시 연결하려면 findmeatime.com 에서 연결해 주세요.",
+  help: `Find Me a Time: Scheduling help at findmeatime.com or ${SMS_SUPPORT_ADDRESS}. Reply STOP to opt out. Msg & data rates may apply. / 도움: ${SMS_SUPPORT_ADDRESS}, 수신거부는 STOP`,
+  start:
+    "Find Me a Time: To get texts again, link this number from findmeatime.com. / 다시 받으려면 findmeatime.com 에서 이 번호를 연결해 주세요.",
+  // The per-recipient cap's single notice (D12, design 9).
+  limitReached: {
+    en: "Find Me a Time: You've reached today's text limit. Let's continue at findmeatime.com/app.",
+    ko: "Find Me a Time: 오늘 보낼 수 있는 문자 한도에 도달했어요. findmeatime.com/app 에서 이어서 이야기해요.",
+  },
+  // A schedule picture asked for by SMS is answered in words (host-schedule-lookup).
+  noPictures: {
+    en: "SMS can't carry pictures, so here it is in words.",
+    ko: "문자로는 사진을 보낼 수 없어서 글로 알려 드릴게요.",
+  },
+  // A decision by SMS needs its reference (D14): the exact text to send.
+  needsReference: {
+    en: (text: string) => `To do that by text, send exactly: ${text}`,
+    ko: (text: string) => `문자로 하려면 정확히 이렇게 보내 주세요: ${text}`,
+  },
+} as const;

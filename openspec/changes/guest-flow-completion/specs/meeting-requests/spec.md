@@ -95,6 +95,11 @@ Ready public hosts SHALL accept requests without requester signup. The service S
 - **WHEN** evaluated candidates are available in the requester conversation
 - **THEN** the requester can explicitly select a candidate, review the resulting exact proposal, and separately confirm agreement before host review
 
+#### Scenario: Web candidate choices are not repeated in chat
+- **WHEN** evaluated candidates are displayed on the web booking page
+- **THEN** the assistant directs the guest to the candidate card instead of repeating its numbered times in a chat message
+- **AND** after the guest selects a time, the assistant names the selected time naturally and asks them to review the proposal
+
 #### Scenario: Host offers one form
 - **WHEN** the host meets only online and the guest has said what the meeting is for
 - **THEN** the assistant does not ask for the form or the length, and drafts the details, which apply at once

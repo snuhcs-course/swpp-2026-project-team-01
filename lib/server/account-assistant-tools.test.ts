@@ -10,7 +10,7 @@ import { requestRef } from "./request-ref";
 import type { HostRequestItem } from "../contracts/host-request";
 
 vi.mock("./setup-tools", async importOriginal => ({ ...await importOriginal<typeof import("./setup-tools")>(), authorizeSetupTool: vi.fn() }));
-vi.mock("./channel-selection", async importOriginal => ({ ...await importOriginal<typeof import("./channel-selection")>(), channelOfTurn: vi.fn() }));
+vi.mock("./channel-selection", async importOriginal => ({ ...await importOriginal<typeof import("./channel-selection")>(), channelOfTurn: vi.fn(), smsReferenceProblem: vi.fn(async () => null) }));
 vi.mock("./host-requests", () => ({ listHostRequests: vi.fn(), readHostRequest: vi.fn() }));
 vi.mock("./host-sent-requests", () => ({ listSentRequests: vi.fn() }));
 vi.mock("./commands", async importOriginal => ({ ...await importOriginal<typeof import("./commands")>(), runCommand: vi.fn() }));

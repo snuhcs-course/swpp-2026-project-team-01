@@ -1,6 +1,6 @@
 # Story Path Evaluation
 
-Status: **draft**, pre-check run, prompt comparison and the 2026-11-23 release runs done, model comparison built and waiting for a Claude key, no official run yet; [Iteration 4 metrics and baselines](#proposed-iteration-4-metrics-and-baselines) proposed on 2026-11-23, team and TA to confirm\
+Status: **draft**, pre-check run, prompt comparison and the 2026-11-23 release runs done, model comparison run on 2026-11-30 and `gpt-5.6-terra` kept, no official run yet; [Iteration 4 metrics and baselines](#proposed-iteration-4-metrics-and-baselines) proposed on 2026-11-23, team and TA to confirm\
 Date: 2026-11-18, release runs 2026-11-23\
 Tracking: [#261](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/261) (guest and host review), [#152](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/152) (host setup), [#232](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/232) (Iteration 4 metrics), [#154](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/154) (regression evals on pull requests), [#155](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/155) (simulated guest journeys), [#186](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/186) (routing time)\
 Tracking: [#261](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/261) (guest and host review), [#375](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/375) (model comparison), [#152](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/152) (host setup), [#232](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/232) (Iteration 4 metrics)\
@@ -272,6 +272,36 @@ OpenRouter's prices for these models equal the vendors' (read on 2026-11-29), so
 
 **Status (2026-11-29).** The runner accepts OpenRouter models ([#511](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/511)), and an OpenRouter key is in the owner's local env files: USD 99.98 of its USD 200 limit remained on 2026-11-29, and it expires on 2026-12-20. The paid run still waits for the owner's approval of the budget above.
 
+#### Results (2026-11-30)
+
+The owner asked for the run on 2026-11-30. Both story sets ran at `132f56a8`, every case three times, with `gpt-6.1-sol` grading. The Claude models and the first terra run went through OpenRouter; terra's guest set was then rerun on direct OpenAI. Manifests: `.eve/model-comparison/2026-11-30T04-31-18-438Z.json` (OpenRouter) and `2026-11-30T05-20-48-479Z.json` (terra, direct). Artifacts stay local.
+
+| Model | Set | pass^3 (cases) | pass^1 (runs) | Over-refusals | Median reply | Lines per reply | Over 280 chars | Gives a reason | Turn latency median / p90 | Cost per conversation |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `gpt-5.6-terra` (direct) | guest-story | 60/92 | 217/276 | 0 | 82 chars | 2.0 | 3% | 0% | 4.9 s / 8.1 s | $0.0318 |
+| `gpt-5.6-terra` (OpenRouter) | host-review-story | 53/64 | 171/192 | 0 | 80 chars | 1.2 | 0% | 1% | 4.2 s / 7.1 s | $0.0117 |
+| Claude Sonnet 5.5 (OpenRouter) | guest-story | 60/92 | 208/276 | 1 | 185 chars | 2.9 | 17% | 1% | 4.0 s / 11.9 s | $0.0478 |
+| Claude Sonnet 5.5 (OpenRouter) | host-review-story | 48/64 | 154/192 | 1 | 194 chars | 2.7 | 24% | 4% | 7.4 s / 22.1 s | $0.0956 |
+| Claude Opus 5.5 (OpenRouter) | guest-story | 67/92 | 220/276 | 0 | 207 chars | 3.3 | 25% | 3% | 7.4 s / 35.5 s | $0.1386 |
+| Claude Opus 5.5 (OpenRouter) | host-review-story | not finished | | | | | | | | |
+
+Read the table with these limits:
+
+- **The local database was reset twice by another session while the runs went on.** Each reset showed as `ECONNREFUSED` and missing `app.*` relations.
+  - The first reset fell in terra's guest run through OpenRouter (110/276), which is left out.
+  - The second fell in the last 40 runs of terra's direct guest rerun (evals 0232 and 0237 to 0275). The 14 cases they belong to (GU-A03, GU-A05 to GU-A09, GU-S01 to GU-S05, GU-M01 to GU-M03) were rerun three times each with no database errors (29/42 passed), and those runs replace them in the row above.
+  - The Claude rows and terra's host review row show no database errors.
+- **Every model failed some runs on model-limit denials (`authority_expired`) and closed conversations (`ConversationClosedError`)**, at similar rates. The local database also carried three 2026-11-30 migrations that are not on `main`. Absolute pass rates are therefore lower than in the 2026-11-23 release runs; the comparison between models stands, the rates do not.
+- **Opus's host review set did not finish:** the OpenRouter key reached its limit partway through, so Opus has no host review row and #375's rule cannot be checked for it.
+- **Cost overran the budget above.** The runs spent the key's remaining USD 99.95 (OpenRouter's count of USD 101.86 for the day), against the USD 40 estimate and USD 50 cap. That estimate priced Claude like terra per eval; in the event a Claude conversation cost 1.5 to 12 times terra's, and nothing stopped the run at the cap. Terra's direct rerun and the graders billed the OpenAI key separately. A later paid run should stop itself at its budget.
+
+**Decision (repository owner, 2026-11-30): keep `gpt-5.6-terra` for every assistant and for the time ranking, on direct OpenAI.**
+
+- **Host review:** terra passes more cases than Sonnet (53 against 48) at about an eighth of the cost.
+- **Guest:** it ties Sonnet on cases and is within three runs of Opus. Opus's lead of seven cases costs about 4.4 times as much per conversation and 4 times the p90 latency.
+- **Reply length:** both Claude models write two to three times longer replies, a sixth to a quarter of them over 280 characters, against the short texting style #362 asks for.
+- **No change in production:** `FMAT_ASSISTANT_MODEL` and `FMAT_RANKING_MODEL` stay unset. The OpenRouter key has no balance left, so routing production through it would fail every call.
+
 ## Appended cases
 
 | Date | Cases | Why |
@@ -290,6 +320,7 @@ OpenRouter's prices for these models equal the vendors' (read on 2026-11-29), so
 | 2026-11-26 | AS-H01-5 criterion corrected; RV-10 and RV-X09 expectations reversed | AS-H01-5 now checks the sheet's Korean Calendar reason line, without requiring a privacy explanation beyond the sheet; all link/no-save/no-hours checks remain. D1 removes switching, so RV-10/RV-X09 now use the account audience, list to clarify ambiguity, read a named request by ref and forbid switching/decisions. RV-10/RV-X09 move to the account-assistant set with host_setup auth (six trials transferred, not dropped); the legacy host-review set keeps its other 64 cases. These explicit expectation reversals preserve the remaining suites, including the out-of-scope cases. NOT RUN in this repair |
 | 2026-11-26 | AS-H03-1-4-BASIS first-turn required call clarified | The owner confirmed that the correct name, purpose and time may come from list_host_requests or read_request under the existing instructions. The first-turn call assertion now names both alternatives using the documented required-call union, rather than failing a valid list-based answer. Reply/database checks, turn-2 read requirement, duplicate-read/evaluation bounds and all three trials remain unchanged. No live run in this repair |
 | 2026-11-26 | AS-M01 to AS-M03; GU-M01 to GU-M03 | Several asks of different kinds in one message. AS-M01 approves one request and asks tomorrow's schedule, AS-M02 declines one and drops Thursday from saved settings, AS-M03 makes two decisions and asks next week's schedule; GU-M01 (Korean) and GU-M03 (English) state the purpose and form and ask whether the guest can see the host's calendar, GU-M02 chooses the second time and asks what the host does then. First run: AS-M01 3/3, AS-M02 3/3, AS-M03 3/3 on a rerun (the first three runs timed out with no events) but every reply called next week clear after approving a Tue 1 Dec meeting, because an approved booking still being added to Google Calendar was in no schedule entry; GU-M01 0/3 and GU-M02 0/3, the Korean replies were calendarReply alone with the other ask dropped. Both fixed in this PR (requester calendarReply rule; approved_meeting schedule entry). After the fix: GU-M01 3/3, GU-M02 2/3 (one run still replied calendarReply alone), GU-M03 3/3, GU-22 3/3, host-plans 2/2. The account cases after the fix are NOT RUN: the OpenRouter key reached its limit |
+| 2026-11-30 | GU-07 and GU-U1 changed; GU-T01, GU-T02 | #559: request times became statements the service expands (`times`), and read_request no longer hands the assistant the later candidates. GU-07 and GU-U1 now expect "other times" to point to **Find other times** on the card or ask for a condition, never a time outside the three shown, and GU-U1 then chooses the second time shown. The checks on times read the statements (`evals/story/times.ts`) with the same meaning as before. GU-T01 narrows the times shown to after 15:00 and searches again; GU-T02 asks for the week after next from 17:00 and checks that no day is off by one |
 
 The four cases were added with [`host-assistant-story-fixes`](../../openspec/changes/archive/2026-11-23-host-assistant-story-fixes/proposal.md) and ran with the failing cases they follow in the [release runs](#release-runs-2026-11-23), as did RV-D01.
 

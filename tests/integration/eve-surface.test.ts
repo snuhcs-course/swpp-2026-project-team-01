@@ -70,6 +70,10 @@ describe("agent service surface", () => {
     // header it stores nothing and starts no work.
     ["POST", "/telegram/webhook"],
     ["GET", "/telegram/webhook"],
+    // The SMS webhook (sms-channel design 2): unsigned, or on a deployment
+    // without SMS, it stores nothing and starts no work.
+    ["POST", "/sms/webhook"],
+    ["GET", "/sms/webhook"],
   ])("refuses %s %s without starting work or leaking internals", async (method, path) => {
     const requests = fake.requests.length;
     const response = await fetch(`${server.url}${path}`, {

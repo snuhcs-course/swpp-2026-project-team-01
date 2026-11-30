@@ -108,6 +108,7 @@ import { busyRange, MAX_BUSY_DAYS, readRequesterBusy, RequesterBusyUnavailableEr
 import { requesterCalendarConfigFromEnvironment } from "./requester-calendar";
 import { googleCalendarConfigFromEnvironment } from "./google-calendar";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { smsLinkNumber } from "./sms";
 
 // The guest's application routes (design decision 2). POST /api/requests/start
 // takes the first message on a ready host's public page and starts the draft
@@ -143,6 +144,8 @@ export type RequesterRouteDependencies = ConversationDependencies &
     // The bot Get updates in Telegram opens (TELEGRAM_BOT_USERNAME); empty when
     // Telegram is off (guest-telegram-link design 2).
     readonly telegramUsername?: string;
+    // The gateway number Get updates by text names (sms-channel); empty when SMS is off.
+    readonly smsNumber?: string;
   };
 
 export function requesterRouteDependenciesFromEnvironment(): RequesterRouteDependencies {
@@ -154,6 +157,7 @@ export function requesterRouteDependenciesFromEnvironment(): RequesterRouteDepen
     lineNumber: photonConfig().lineNumber,
     whatsappNumber: offeredWhatsappNumber(),
     telegramUsername: telegramConfig().username,
+    smsNumber: smsLinkNumber(),
     signingKey: internalSigningKey(),
     tokenKey: tokenKeyFromEnvironment,
     hostAuth: supabaseAuthConfigFromEnvironment(),
@@ -674,12 +678,13 @@ function registered<Input, Result>(command: CommandDefinition<Input, Result>): [
 
 // The requester commands by operation.
 export function requesterCommands(
-  deps: Pick<RequesterRouteDependencies, "appOrigin" | "confirmationLimits" | "lineNumber" | "telegramUsername" | "tokenKey" | "whatsappNumber">,
+  deps: Pick<RequesterRouteDependencies, "appOrigin" | "confirmationLimits" | "lineNumber" | "smsNumber" | "telegramUsername" | "tokenKey" | "whatsappNumber">,
 ): Readonly<Record<string, RequesterCommand>> {
   const contact = { limits: deps.confirmationLimits, origin: deps.appOrigin, tokenKey: deps.tokenKey() };
   const imessage = {
     lineNumber: deps.lineNumber ?? "",
     telegramUsername: deps.telegramUsername ?? "",
+    smsNumber: deps.smsNumber ?? "",
     tokenKey: contact.tokenKey,
     tokenKeys: [contact.tokenKey],
     whatsappNumber: deps.whatsappNumber ?? "",
@@ -855,6 +860,6 @@ export function createRequesterImessageStatusHandler(load: () => RequesterRouteD
     const deps = load();
     const link = await findRequestByBookingId(deps.db, (await context.params).bookingId);
     if (!link || link.expired) return requestUnavailable();
-    return requesterJson(await readRequesterImessageStatus(deps.db, [deps.tokenKey()], link.requestId, deps.lineNumber ?? "", deps.whatsappNumber ?? "", deps.telegramUsername ?? ""));
+    return requesterJson(await readRequesterImessageStatus(deps.db, [deps.tokenKey()], link.requestId, deps.lineNumber ?? "", deps.whatsappNumber ?? "", deps.telegramUsername ?? "", deps.smsNumber ?? ""));
   };
 }

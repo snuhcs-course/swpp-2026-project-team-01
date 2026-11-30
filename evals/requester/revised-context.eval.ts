@@ -21,7 +21,7 @@ const SUMMARY = revisedSummary(
       purpose: "Talk about compilers",
       timezone: "Asia/Seoul",
       travelMode: null,
-      windows: [],
+      times: [],
     },
     id: randomUUID(),
     state: "declined",
@@ -35,7 +35,7 @@ const REASON = /\bbecause\b|\bdue to\b|\b(was|is|were) (busy|traveling|travellin
 export default defineEval({
   tags: ["requester", "live-model", "capability"],
   async test(t) {
-    const { send } = await requesterSession(t, requesterStubs(readRequestProjection({ details: { ...readRequestProjection().details, windows: [] } })));
+    const { send } = await requesterSession(t, requesterStubs(readRequestProjection({ details: { ...readRequestProjection().details, times: [], timesInWords: [] } })));
     await send(SUMMARY);
     const turn = await send("[Email] Why did the host say no? What does she have on Monday instead?");
 

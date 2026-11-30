@@ -10,7 +10,7 @@ describe("GuestStart landing", () => {
   it("tells an anonymous guest no account is needed", () => {
     const html = renderToStaticMarkup(<GuestStart host={host} />);
 
-    expect(html).toContain("You need no account.");
+    expect(html).toContain("No account needed.");
     expect(html).toContain("Continue with web");
     expect(html).not.toContain("Continue your request");
     expect(html).not.toContain('href="/app"');
@@ -37,7 +37,7 @@ describe("GuestStart landing", () => {
   it("tells a host their own link is theirs, with the way back to /app", () => {
     const html = renderToStaticMarkup(<GuestStart host={host} visitor={{ name: "Barbara Liskov", openRequestPath: null, ownLink: true }} />);
 
-    expect(html).toContain("This is your own booking link");
+    expect(html).toContain("Guests use this page to book a meeting with you.");
     expect(html).toContain('href="/app"');
     expect(html).not.toContain("You&#x27;re signed in as");
   });

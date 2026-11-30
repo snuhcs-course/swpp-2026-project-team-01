@@ -24,9 +24,9 @@ import { readReadiness } from "./readiness";
 import { withdrawRequestCommand } from "./request-lifecycle";
 import { agreeCommand, allowTripCommand, changeAgreementCommand, chooseCandidateCommand, evaluateCommand } from "./request-proposals";
 import { localPatchSchema, updateDetailsCommand } from "./request-reviews";
+import { TIMES_FIELD_NOTE } from "./time-rules";
 import { readRequesterView } from "./requester-routes";
 import { hostCalendarsCommand, type HostCalendarsOutcome, hostCalendarsMessage, readHostCalendarsView } from "./requester-host-profiles";
-import { isValidTimeZone } from "../contracts/timezone";
 
 // The requester's MCP tools (agent-access design 4 and 8). An unbound bootstrap
 // grant lists them all but runs only get_host and create_request; once bound,
@@ -78,7 +78,7 @@ async function projection(context: AgentToolContext, requestId: string) {
   return {
     ...agentRequesterProjection(view, requestId),
     ...(hostCalendars ? { yourHostCalendars: hostCalendars } : {}),
-    updates: chatStatus(await readRequesterImessageStatus(context.deps.db, options.tokenKeys, requestId, options.lineNumber, options.whatsappNumber, options.telegramUsername)),
+    updates: chatStatus(await readRequesterImessageStatus(context.deps.db, options.tokenKeys, requestId, options.lineNumber, options.whatsappNumber, options.telegramUsername, options.smsNumber)),
   };
 }
 
@@ -212,15 +212,15 @@ export const REQUESTER_TOOLS: readonly AgentTool[] = [
     name: "start_updates_link",
     title: "Start an updates link",
     description:
-      "Start an iMessage or Telegram updates link for this request. iMessage needs the person's own phone number; Telegram needs none. Give the person the browser link to send the code, or start the bot, and confirm; nothing is linked yet.",
+      "Start an iMessage, Telegram or SMS updates link for this request. iMessage needs the person's own phone number; Telegram and SMS need none, and the SMS page asks for consent first. Give the person the browser link to send the code, or start the bot, and confirm; nothing is linked yet.",
     role: "requester",
     scope: "request:write",
     readOnly: false,
     // As start_chat_link: a number for iMessage and WhatsApp, none for Telegram (guest-telegram-link D2).
     input: z
-      .object({ channel: z.enum(["imessage", "whatsapp", "telegram"]), number: NUMBER_INPUT.optional(), retryKey: retryKeySchema })
+      .object({ channel: z.enum(["imessage", "whatsapp", "telegram", "sms"]), number: NUMBER_INPUT.optional(), retryKey: retryKeySchema })
       .strict()
-      .refine((args) => (args.channel === "telegram" ? args.number === undefined : Boolean(args.number)), { message: "A number is required except for Telegram." }),
+      .refine((args) => (args.channel === "telegram" || args.channel === "sms" ? args.number === undefined : Boolean(args.number)), { message: "A number is required except for Telegram and SMS." }),
     async run(context, raw) {
       const requestId = requestOf(context);
       if (!requestId) return unavailable();
@@ -301,10 +301,10 @@ export const REQUESTER_TOOLS: readonly AgentTool[] = [
   },
   requestCommandTool({
     description:
-      "Change the meeting details (purpose, durationMinutes, mode, location or meetingLink, windows in local time, travelMode). It applies at once: pass what the person stated, and confirm with them first anything you inferred (such as afternoon read as 12:00-18:00, or in person from a place they named) or a value that differs from what the request holds. input.timezone names the zone the windows are in. Changing details after a proposal returns the request to choosing a time. While the request waits for the host's approval, call change_agreement first, only when the person asked to change it.",
+      `Change the meeting details (purpose, durationMinutes, mode, location or meetingLink, times, travelMode). It applies at once: pass what the person stated, and confirm with them first anything you inferred (such as afternoon read as clock times, or in person from a place they named) or a value that differs from what the request holds. ${TIMES_FIELD_NOTE} The times are in the request's timezone, which get_request shows. Changing details after a proposal returns the request to choosing a time. While the request waits for the host's approval, call change_agreement first, only when the person asked to change it.`,
     name: "update_request_details",
     command: (context) => loose(updateDetailsCommand({ origin: context.deps.origin, tokenKey: context.deps.tokenKey() })),
-    commandInput: z.object({ details: localPatchSchema.omit({ contactEmail: true, contactName: true }), timezone: z.string().min(1).max(64).refine(isValidTimeZone, "Not an IANA timezone.") }).strict(),
+    commandInput: z.object({ details: localPatchSchema.omit({ contactEmail: true, contactName: true }) }).strict(),
     scope: "request:write",
     title: "Update the request details",
     whileAwaitingApproval: REOPEN_FIRST,

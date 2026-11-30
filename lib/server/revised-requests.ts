@@ -1,8 +1,9 @@
-import { REVISED_SUMMARY_PREFIX, type RequestDetails } from "../contracts/request";
+import { REVISED_SUMMARY_PREFIX, type RequestDetails, timeRuleText } from "../contracts/request";
 import { CommandError } from "./commands";
 import { issueContactConfirmation } from "./contact-confirmation";
 import { displayTime, isValidTimeZone } from "../contracts/timezone";
 import type { Queryable, Transaction } from "./database";
+import { localParts } from "./feasibility";
 import { requestRef } from "./request-ref";
 import { hostAcceptsRequests } from "./request-guard";
 import { requestExpiresAt } from "./request-lifecycle";
@@ -74,6 +75,14 @@ function stillAhead(intervals: readonly Interval[] | undefined, now: number) {
   return (intervals ?? []).filter((entry) => Date.parse(entry.end) > now);
 }
 
+// What the guest said about times that still reaches today or later in the
+// request's timezone (U17): a statement whose last date is past is dropped.
+function timesStillAhead(details: RequestDetails, now: number) {
+  const zone = details.timezone && isValidTimeZone(details.timezone) ? details.timezone : "UTC";
+  const today = localParts(now, zone).date;
+  return (details.times ?? []).filter((rule) => !rule.to || rule.to >= today);
+}
+
 // The summary the revised discussion opens with: the earlier request's details,
 // the times proposed in it, how it ended, and the times now left out (U17),
 // never the host's notes, rules, reasons or discussion.
@@ -90,7 +99,8 @@ export function revisedSummary(earlier: Pick<ClosedRequest, "id" | "state" | "de
   if (details.mode === "online") lines.push("Mode: online");
   if (details.mode === "in_person") lines.push(`Mode: in person${details.location ? ` at ${details.location}` : ""}`);
   if (proposed.length > 0) lines.push(`Times proposed before: ${proposed.map(time).join("; ")}`);
-  if (details.windows?.length) lines.push(`The guest's preferred times, carried over: ${details.windows.map(time).join("; ")}`);
+  const times = timesStillAhead(details, Date.now());
+  if (times.length) lines.push(`When the guest said the meeting may happen, carried over (in ${zone}): ${times.map((rule) => timeRuleText(rule)).join("; ")}`);
   if (details.excludedTimes?.length) {
     lines.push(`These times no longer work for the host and are left out of the search; never give or guess a reason: ${details.excludedTimes.map(time).join("; ")}`);
   }
@@ -251,8 +261,8 @@ export async function reviseClosedRequest(
     purpose: earlier.purpose ?? null,
     timezone: earlier.timezone ?? "UTC",
     travelMode: earlier.travelMode ?? null,
-    // The guest's windows and the excluded times still ahead (U17).
-    windows: stillAhead(earlier.windows, Date.now()),
+    // What the guest said about times, and the excluded times, still ahead (U17).
+    times: timesStillAhead(earlier, Date.now()),
     excludedTimes: stillAhead(
       [...(earlier.excludedTimes ?? []), ...(declined ? [{ end: declined.end_at.toISOString(), start: declined.start_at.toISOString() }] : [])],
       Date.now(),
@@ -267,7 +277,7 @@ export async function reviseClosedRequest(
     set state = 'gathering', requester_name = ${closed.requester_name}, contact_email = ${closed.contact_email},
         contact_confirmed_email = ${confirmed}, details = ${tx.json(details as unknown as Parameters<typeof tx.json>[0])},
         identified_at = now(), identity_requested_at = now(), revised_from_request_id = ${closed.id},
-        expires_at = ${requestExpiresAt(new Date())}, revision = revision + 1, updated_at = now()
+        expires_at = ${requestExpiresAt(new Date(), details)}, revision = revision + 1, updated_at = now()
     where id = ${requestId}
   `;
 

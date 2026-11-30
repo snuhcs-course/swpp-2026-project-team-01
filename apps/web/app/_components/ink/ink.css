@@ -98,6 +98,11 @@
 .ink .handoff h1:focus, .ink .modal h2:focus, .ink .modal h1:focus { outline: none; }
 .ink .handoff .lede { font-size: 19px; }
 .ink .handoff .lede.small { font-size: 15px; line-height: 1.5; max-width: 42ch; color: var(--muted-ink); }
+.ink .inner[data-screen="booking-landing"] { gap: clamp(24px, 3cqi, 36px); }
+.ink .handoff.booking-landing { padding-top: clamp(12px, 3cqi, 36px); gap: 18px; }
+.ink .booking-landing .agent-start { padding-top: 0; gap: 10px; }
+.ink .booking-landing .alt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding-top: 0; }
+.ink .booking-landing .alt p { margin: 0; }
 .ink .primary-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box;
   min-height: 52px; padding: 0 24px; border: 0; border-radius: 9999px; cursor: pointer; text-decoration: none;

@@ -111,6 +111,7 @@ describe("diagnostics snapshot", () => {
       "inputs_unanswered",
       "kakaotalk_relay_down",
       "kakaotalk_wrong_room",
+      "sms_gateway_stale",
     ]);
     expect(result.notMeasured.join(" ")).toMatch(/authorization_denials.*stale_actions.*provider_readiness.*recipient_delivery/);
   });
@@ -171,6 +172,18 @@ describe("diagnostics snapshot", () => {
 
     await db`update app.bookings set dispatched_at = now() where id = ${bookingId}`;
     await db`update app.email_deliveries set completed_at = now() where id = ${email!.id}`;
+  });
+
+  it("reports a stale SMS gateway and not a fresh one (sms-channel D16)", async () => {
+    const seen = async (minutesAgo: number) => {
+      await db`
+        insert into app.sms_gateway_health (gateway, last_seen_at, device_id) values ('gateway', now() - make_interval(mins => ${minutesAgo}), 'diagnostics')
+        on conflict (gateway) do update set last_seen_at = excluded.last_seen_at
+      `;
+      return (await snapshot()).categories.find((category) => category.name === "sms_gateway_stale")!;
+    };
+    expect(await seen(31)).toMatchObject({ count: 1, sample: ["gateway"] });
+    expect(await seen(5)).toMatchObject({ count: 0, sample: [] });
   });
 
   it("leaves an expired lease in place", async () => {
@@ -345,7 +358,7 @@ describe("fmat-admin diagnostics usage", () => {
       channels: { name: string; periods: Record<string, unknown>[] }[];
     };
     expect(report).toMatchObject({ environment: "local", from: "1970-01-05", to: "1970-01-11" });
-    expect(report.channels.map((channel) => channel.name)).toEqual(["imessage", "whatsapp", "telegram", "kakaotalk"]);
+    expect(report.channels.map((channel) => channel.name)).toEqual(["imessage", "whatsapp", "telegram", "kakaotalk", "sms"]);
     expect(report.channels[0]!.periods).toEqual([
       { start: "1970-01-05", recordedDays: 2, activeHosts: 3, inboundMessages: 16, guestLinks: 3, guestBookings: 1 },
     ]);

@@ -283,7 +283,7 @@ On 2026-11-23 the repository owner decided every sub-issue of #325. #326, #329, 
 | G01 W-7.4 | Draft made | Dismiss on the card, or "That's not it" | The draft is dropped and nothing changes<br><br>Expected AI behavior: Ask once what does not fit |  |  |  |  |  |
 | G01 W-8/1 | Times found | Look at the candidate card<br>Case: None | "No times found yet" / none without the guest's calendar → "No usable times were found. Enter your free times manually." |  |  |  |  |  |
 | G01 W-8/2 | Times found | Look at the candidate card<br>Case: Candidates needing travel | "These times depend on your trip" + Your trip takes |  |  |  |  |  |
-| G01 W-8.1 | Three candidates shown | "Any other times?" | Expected AI behavior: Give the next three from laterCandidates, numbered; search again only when none are left |  |  |  |  |  |
+| G01 W-8.1 | Three candidates shown | "Any other times?" | Expected AI behavior: Point to **Find other times** on the card for the next ones, or ask for a condition; never name a time outside the three shown (#559) |  |  |  |  |  |
 | G01 W-8.2 | Candidates shown | "Mondays aren't great" | Expected AI behavior: Record all of Monday as less preferred only and say other times remain possible; do not remove Monday |  |  |  |  |  |
 | G01 W-8.3/1 | Choosing a time (before agreeing) | **Change** on the meeting details reply ("Change the meeting details") | Meeting details card: purpose · length · mode · place or link · time zone · free times · preferences → Save details → times found again |  |  |  |  |  |
 | G01 W-8.3/2 | Choosing a time (before agreeing) | **Change** on the meeting details reply ("Change the meeting details")<br>Case: Changed elsewhere | "This request changed since you last saw it. Check it and try again." |  |  |  |  |  |

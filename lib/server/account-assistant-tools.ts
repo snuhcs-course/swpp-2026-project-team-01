@@ -1,7 +1,8 @@
+import { TIMES_FIELD_NOTE } from "./time-rules";
 import { stripChannelMarkers } from "../contracts/messaging-channel";
 import { textLanguage } from "./channel-language";
 import { z } from "zod";
-import { channelOfTurn, matchHostRequests } from "./channel-selection";
+import { channelOfTurn, matchHostRequests, namesReference, smsReferenceProblem } from "./channel-selection";
 import type { Database } from "./database";
 import { HostReviewToolDeniedError, proposeSharedChangesToolInput, type HostReviewToolCall } from "./host-review-tools";
 import { listHostRequests, readHostRequest } from "./host-requests";
@@ -54,12 +55,12 @@ const sentDraft = draftRequestReviewToolInput.shape;
 export const sentDraftToolInput = draftRequestReviewToolInput.extend({
   intent: sentDraft.intent.describe("details/availability to record what the owner stated; question/unknown to ask, changing nothing."),
   details: sentDraft.details.describe(
-    "Omit for question/unknown. windows: required availability; preferred, lessPreferred and preferredWeekly windows are soft and never remove times. Dates YYYY-MM-DD, clock HH:MM, owner's timezone. Omit durationMinutes unless stated or given by host.notes.",
+    `Omit for question/unknown. ${TIMES_FIELD_NOTE} The times are in the owner's timezone. Omit durationMinutes unless stated or given by host.notes.`,
   ),
   inferredTime: sentDraft.inferredTime.describe("True for an assumed time-of-day bound; reviewed before it applies."),
   inferredMode: sentDraft.inferredMode.describe("True if online/in person came from a named place; confirmed before it applies."),
   clarifications: sentDraft.clarifications.describe(
-    `For question/unknown, only: ${CLARIFICATION_CATEGORIES.join(", ")} ; missing_time only when no time can be inferred; ambiguous_local_time only after a rejection for it.`,
+    `For question/unknown, only: ${CLARIFICATION_CATEGORIES.join(", ")} ; missing_time only when no time can be inferred.`,
   ),
 });
 // propose_shared_changes' input for a received ref, with the same validation and
@@ -113,6 +114,10 @@ export async function assertSentAnswer(db: Database, call: RequestToolCall, acti
   const { linkedMessagingTurn } = await import("./channel-selection");
   const turn = await linkedMessagingTurn(db, call.sessionId, actor.id);
   if (!turn) throw new HostReviewToolDeniedError();
+  // By SMS an answer about a sent request names its reference (sms-channel D14).
+  if (turn.channel === "sms" && !namesReference(turn.message, requestRef(call.requesterRequestId!))) {
+    throw new Error(`By SMS this needs the reference, so nothing changed. Tell the host to send their answer with ${requestRef(call.requesterRequestId!)} in it.`);
+  }
   if (!needsPendingQuestion(turn.message, requestRef(call.requesterRequestId!))) return;
   const [state] = await db<{ revision: number; version: number | null }[]>`
     select r.revision, (select max(p.version) from app.proposals p where p.request_id = r.id) as version
@@ -180,6 +185,14 @@ export async function decideAccountRequests(db: Database, call: HostReviewToolCa
   for (const [index, item] of input.items.entries()) {
     try {
       const target = await accountRequestCall(db, call, item.ref, item.action);
+      // By SMS each decision names its exact reference (sms-channel D14).
+      const base = requestRef(target.requestId!);
+      const reference = item.version === null ? base : `${base}-${item.version}${item.action === "approve" && item.option ? `-${item.option}` : ""}`;
+      const unreferenced = await smsReferenceProblem(db, call.sessionId, actor.id, reference, `${item.action === "cancel" ? "cancel" : item.action} ${reference}`);
+      if (unreferenced) {
+        results.push({ ref: item.ref, action: item.action, result: { problem: unreferenced } });
+        continue;
+      }
       const outcome = await runCommand({ db, authenticate: async () => actor }, decisionCommand(call), {
         resourceId: target.requestId!, expectedRevision: item.expectedRevision,
         retryKey: `tool:${call.callId}:${index}`, input: item,

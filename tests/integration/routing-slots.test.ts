@@ -60,7 +60,7 @@ describe("routing time and the slots offered to guests", () => {
           purpose: "Talk about compilers",
           timezone: "Asia/Seoul",
           travelMode: "transit",
-          windows: [{ end: seoul("12:30"), start: seoul("11:00") }],
+          times: [{ effect: "only" as const, from: MONDAY, to: MONDAY, start: "11:00", end: "12:30" }],
         } as never)})
       returning id
     `;

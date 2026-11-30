@@ -28,10 +28,10 @@ import type { Queryable } from "./database";
 //   calendar   the Calendar step, from identification; settled by the web
 //              start's identity step, Skip for now or saved calendars
 //              (calendar_settled_at)
-//   meeting    the meeting step, from identification (guest-flow-completion
-//              U13): the page's question about the purpose, answered in
-//              conversation and recorded through a review; answered once the
-//              request has a purpose
+//   meeting    the meeting step, after Calendar is settled
+//              (guest-flow-completion U13): the page's question about the
+//              purpose, answered in conversation and recorded through a
+//              review; answered once the request has a purpose
 //   times      each evaluation, when it was requested; and Find times while
 //              there is no current one and finding times is the next step
 //   proposal   each proposal version, when Choose this time made it
@@ -52,16 +52,13 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   contactEmail: "email",
   contactName: "name",
   durationMinutes: "length",
-  preferredWindows: "preferred times",
-  lessPreferredWindows: "less preferred times",
-  preferredWeeklyWindows: "weekly preferences",
   linkPlan: "meeting link",
   location: "place",
   mode: "mode",
   purpose: "purpose",
   timezone: "timezone",
+  times: "times",
   travelMode: "travel",
-  windows: "free times",
 };
 
 type RequestRow = {
@@ -212,8 +209,9 @@ export async function readGuestThread(db: Queryable, requestId: string, current:
     }
 
     const settled = request.calendar_settled_at !== null;
+    const calendarAt = request.calendar_settled_at ?? identifiedAt;
     cards.push({
-      at: iso(identifiedAt),
+      at: iso(calendarAt),
       id: "calendar",
       kind: "calendar",
       ...(step === "calendar"
@@ -228,9 +226,9 @@ export async function readGuestThread(db: Queryable, requestId: string, current:
       // terms are the host's and nobody picks a time.
       const answered = request.group_answered_at;
       const done = request.group_done_at;
-      cards.push({ at: iso(identifiedAt), id: "group_question", kind: "group_question", status: step === "group_question" ? "open" : answered ? "answered" : "waiting" });
+      cards.push({ at: iso(calendarAt), id: "group_question", kind: "group_question", status: step === "group_question" ? "open" : answered ? "answered" : "waiting" });
       cards.push({
-        at: iso(answered ?? identifiedAt),
+        at: iso(answered ?? calendarAt),
         id: "group_review",
         kind: "group_review",
         ...(step === "group_review" ? { status: "open" } : done ? { receipt: { text: "Confirmed" }, status: "answered" } : { status: "waiting" }),
@@ -240,7 +238,7 @@ export async function readGuestThread(db: Queryable, requestId: string, current:
     }
 
     cards.push({
-      at: iso(identifiedAt),
+      at: iso(calendarAt),
       id: "meeting",
       kind: "meeting",
       ...(step === "meeting" ? { status: "open" } : request.purpose ? { receipt: { text: request.purpose }, status: "answered" } : { status: "waiting" }),

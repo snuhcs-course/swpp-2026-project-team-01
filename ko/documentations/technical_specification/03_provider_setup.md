@@ -235,6 +235,33 @@ iMessage 채널에 대한 Photon과 eve 문서입니다. Phase 6은 Spectrum SDK
 
 **아직 열려 있음. 캠페인이 승인되고 할당된 뒤 다시 테스트:** 수신 도착과 그 이벤트, STOP/HELP/START 전달, `+82`로의 전달, 수신 거부한 수신자에 대한 문제 코드, 메시지당 가격.
 
+## SMS Gate
+
+[`sms-channel` 변경](../../openspec/changes/sms-channel/proposal.md)은 안드로이드 폰 한 대에서 클라우드 모드로 동작하는 [SMS Gate](https://docs.sms-gate.app/)(capcom6/android-sms-gateway)를 통해 SMS를 주고받습니다. 사용자는 이 수업 프로젝트에 한해 통신사 약관 위반 위험을 감수하기로 했습니다([제안서](../../openspec/changes/sms-channel/proposal.md)).
+
+### 게이트웨이 폰, 2026-11-30
+
+- **기기와 SIM.** 삼성 폰(SMS Gate는 `samsung/r0qksx`로 보고함)과 전용 LG U+ SIM입니다. 번호는 `SMS_NUMBER`이며 이 문서에는 적지 않습니다.
+- **앱.** [GitHub 릴리스](https://github.com/capcom6/android-sms-gateway/releases/latest)의 APK로 설치했으며 Google Play에는 없습니다. 삼성의 **Auto Blocker**를 끄기 전에는 설치가 거부되므로 끄고 설치한 뒤 다시 켜십시오.
+- **설정.** 클라우드 서버 켬, **Start on boot** 켬, 배터리 사용 제한 없음입니다. 웹훅 서명 키와 종단 간 암호문(passphrase)을 설정했습니다. **Content Provider Monitoring**(받은 메시지함 감시)은 켜져 있습니다. 하트비트는 5분마다 도착했습니다.
+- **자격 증명.** 클라우드 사용자 이름, 비밀번호, 기기 ID는 앱의 홈 화면에 표시됩니다. 이를 사용한 `GET /3rdparty/v1/devices`는 기기 하나를 나열하며, 그 `id`가 `SMSGATE_DEVICE_ID`입니다.
+- **아직 기록하지 않음:** 요금제의 일일 전송 한도와 국제 SMS 지원 범위, SMS Gate의 로컬 기록 설정, 메시지 앱의 오래된 대화 삭제(작업 1.2).
+
+### 스파이크, 2026-11-30
+
+`sms-channel`의 작업 1.3으로, 클라우드 자격 증명을 사용해 `https://api.sms-gate.app/3rdparty/v1`에 대해 실행했습니다. 이벤트는 Cloudflare 퀵 터널 뒤의 임시 로컬 수신기로 전달되었고, 수신기가 모든 서명을 검사했습니다. 모든 테스트 문자는 게이트웨이에서 자기 번호로 보냈으므로, 다른 번호의 발신자는 아직 확인해야 합니다.
+
+- **웹훅 등록.** `{ url, event }`로 `POST /3rdparty/v1/webhooks`는 `201`로 응답하며 호출당 이벤트 하나이고, `GET`은 기기 ID 없이 목록을 반환합니다. 서비스가 실행 중일 때 한 등록은 **STOP SERVICE** 후 다시 시작해야 폰이 반영합니다. 나중에 등록한 `mms:*` 이벤트는 재시작 전까지 오지 않았습니다.
+- **서명.** 모든 이벤트에 `X-Signature`와 `X-Timestamp`가 있었으며, 원본 본문 뒤에 타임스탬프를 이어 붙인 값의 16진수 HMAC-SHA256이 매번 일치했습니다.
+- **전송.** `{ id, textMessage: { text }, phoneNumbers, withDeliveryReport: true }`로 `POST /3rdparty/v1/message`는 `202`와 상태 `Pending`으로 응답하며 우리 `id`를 유지합니다. 메시지는 2초 안에 `Sent`에 도달했습니다. 202자의 한국어 문자는 SMS 4개 조각으로, 90자는 2개로 나갔습니다(`sms:sent.partsCount`).
+- **전달 보고 없음.** 다섯 번의 전송 모두 전달 보고를 요청했지만 `sms:delivered`는 나오지 않았습니다. 이 통신사에서는 `Sent`가 기대할 수 있는 마지막 상태입니다.
+- **짧은 수신 문자.** `payload.message`를 가진 `sms:received`로 도착합니다. `sender`는 국내 형식(`010…`)이고 `recipient`는 E.164입니다.
+- **긴 수신 문자.** 폰은 한국어 70자를 넘는 문자를 LMS로 보내며, 이는 MMS로 전달됩니다. 크기, 제목, 트랜잭션 ID(텍스트는 없음)를 가진 `mms:received`로 도착하고 1초 안에 `mms:downloaded`가 이어지는데, 그 `body`에 전체 텍스트가 들어 있습니다. 삼성의 기본 제목은 `제목없음`이며 `attachments`는 비어 있었습니다. 이 경우 두 SMS 이벤트는 발생하지 않습니다. `payload.messageId`는 두 MMS 이벤트에서 서로 다르므로 수신 기록은 이벤트 `id`를 키로 삼습니다.
+- **하트비트.** `system:ping`은 상태 점검(최근 한 시간의 실패 메시지, 연결 상태와 전송 방식)을 담고, `app:started`는 SIM 카드를 통신사 이름과 번호와 함께 나열합니다.
+- **로그.** 클라우드 모드에서 `GET /3rdparty/v1/logs`는 `501`로 응답합니다.
+
+**아직 열려 있음:** 다른 번호에서 온 문자, 미국 번호로의 전송, `sms:failed` 사유, 반복된 메시지 `id`, 폰이 꺼져 있는 동안 클라우드가 메시지를 얼마나 보관하는지.
+
 ## WhatsApp Business
 
 WhatsApp Business는 호스트 WhatsApp 채널의 전송 수단입니다. 2026-11-02에 [`host-whatsapp-channel` 변경](../../openspec/changes/archive/2026-11-24-host-whatsapp-channel/proposal.md#decisions)에서 제안되어 2026-11-03에 루프백 대역(`PHOTON_API_URL`이 `/whatsapp/messages`에서 WhatsApp에 응답)에 대해 구현되었으며, 실제 WhatsApp 메시지는 보내거나 받은 적이 없습니다. iMessage와 같은 Photon 프로젝트(`findmeatime`)에서 Photon Spectrum의 `whatsapp_business` 플랫폼을 통해 동작하며, 사용자가 2026-11-02에 이를 활성화했습니다. Photon은 WhatsApp 이벤트를 같은 서명으로 같은 웹훅 `https://findmeatime.com/photon/webhook`에 전달합니다. 수신기는 서명을 한 번 검사하고 플랫폼별로 라우팅합니다(D2). 이 변경 이전에는 iMessage 수신기가 이들을 확인 응답하고 무시했으며(이슈 #62, PR #63), 지금도 그렇고, WhatsApp 이벤트는 이제 그 뒤에 WhatsApp 파서에 도달합니다. 발신 메시지는 기존 `PHOTON_PROJECT_ID`와 `PHOTON_PROJECT_SECRET`으로 클라우드 모드의 `@spectrum-ts/whatsapp-business` 12.14.0을 사용하므로 Meta 자격 증명은 Photon이 보유합니다(D1). 발신자는 WhatsApp 연락처 ID로, `+` 없이 숫자만 쓴 국제 번호입니다(D3).
@@ -387,7 +414,7 @@ Dots, Muse, Instinct, ChatGPT, Codex, Claude, Claude Code를 두 스킬 프롬�
 
 - `npm run admin -- diagnostics snapshot --operator <name> --project <ref>`는 열 가지 카테고리를 출력합니다. 소진된, 리스가 만료된, 기한이 지난 작업, 쓰기가 존재할 수 있는 예약(`bookings_uncertain`)과 15분보다 오래된 예약 확보, 불확실한 트랜잭션 이메일과 스레드 답장, 불확실하거나 실패한 iMessage 전송, 실패한 대화 세션, 10분 뒤에도 답이 없는 입력입니다. 각각은 개수, 가장 오래된 타임스탬프, 최대 20개의 식별자를 보여 줍니다(`--samples`로 줄일 수 있고 `--json`은 객체를 출력). 만료된 리스를 포함해 아무것도 변경하지 않으며, 빈 스냅샷은 공급자나 전달이 동작한다는 증거가 아닙니다.
 - `npm run admin -- diagnostics rejections --operator <name> --project <ref>`는 현재와 직전 23 UTC 시간의 인가 거부 및 오래된 동작(stale action) 개수를 출력합니다. 이들은 배포에 `DIAGNOSTICS_REJECTIONS=1`이 설정된 동안에만, 명령 파이프라인에 도달한 실패에 대해서만 기록되며, 버킷은 10,000에서 멈추고 그렇다고 알려 줍니다. 거부의 증가는 탐색 시도나 고장 난 클라이언트를, 오래된 동작의 증가는 사람들이 오래된 제안에 대해 행동하고 있음을 가리킵니다.
-- `npm run admin -- diagnostics usage --operator <name> --project <ref>`는 iMessage, WhatsApp, Telegram별로 활성 바인딩이 있는 호스트, 수신 메시지, 게스트가 채널을 연결한 요청, 그 채널에서 확정된 예약을 최근 14일에 대해 UTC 일별로 출력합니다(`--periods`는 최대 90). `--by week`는 이를 월요일부터의 ISO 주로 묶어(기본 8, 최대 52) 일별 값을 합산하고 가장 바쁜 날의 활성 호스트를 제공하며, `--until <YYYY-MM-DD>`는 보고서를 더 일찍 끝내고, `--json`은 객체를 출력합니다. 개수는 `app.channel_usage_days`에서 오며, 매시간 실행되는 `app-channel-usage` pg_cron 작업이 수신 기록, 바인딩, 예약으로부터 최근 7일을 다시 세므로 그 행들이 30일 뒤 삭제된 뒤에도 남습니다([`channel-usage-report` 설계](../../openspec/changes/archive/2026-11-23-channel-usage-report/design.md)). 개수와 날짜만 출력하며 아무것도 변경하지 않습니다. 기록되지 않았거나 부분적으로만 기록되었다고 표시된 기간은 활동이 없던 기간이 아니라 누락된 기간(첫 집계 이전이거나 pg_cron이 중단된 동안)이며, 요청은 시작된 채널을 기록하지 않으므로 게스트 링크가 가장 가까운 척도입니다.
+- `npm run admin -- diagnostics usage --operator <name> --project <ref>`는 iMessage, WhatsApp, Telegram, KakaoTalk, SMS별로 활성 바인딩이 있는 호스트, 수신 메시지, 게스트가 채널을 연결한 요청, 그 채널에서 확정된 예약을 최근 14일에 대해 UTC 일별로 출력합니다(`--periods`는 최대 90). `--by week`는 이를 월요일부터의 ISO 주로 묶어(기본 8, 최대 52) 일별 값을 합산하고 가장 바쁜 날의 활성 호스트를 제공하며, `--until <YYYY-MM-DD>`는 보고서를 더 일찍 끝내고, `--json`은 객체를 출력합니다. 개수는 `app.channel_usage_days`에서 오며, 매시간 실행되는 `app-channel-usage` pg_cron 작업이 수신 기록, 바인딩, 예약으로부터 최근 7일을 다시 세므로 그 행들이 30일 뒤 삭제된 뒤에도 남습니다([`channel-usage-report` 설계](../../openspec/changes/archive/2026-11-23-channel-usage-report/design.md)). 개수와 날짜만 출력하며 아무것도 변경하지 않습니다. 기록되지 않았거나 부분적으로만 기록되었다고 표시된 기간은 활동이 없던 기간이 아니라 누락된 기간(첫 집계 이전이거나 pg_cron이 중단된 동안)이며, 요청은 시작된 채널을 기록하지 않으므로 게스트 링크가 가장 가까운 척도입니다.
 
 ### 복구
 

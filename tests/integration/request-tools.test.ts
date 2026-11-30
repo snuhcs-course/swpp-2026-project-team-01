@@ -23,6 +23,7 @@ import { ORIGIN } from "./support/guests";
 import { testTokenKey } from "./support/requests";
 import {
   asRequester,
+  COMPLETE_DETAILS,
   busy,
   evaluationDeps,
   indexRequesterSession,
@@ -284,20 +285,23 @@ describe("draft_request_review on a revised request (U17)", () => {
     const day = (offset: number) => new Date(Date.now() + offset * 86_400_000);
     const excluded = { end: day(9).toISOString(), start: day(5).toISOString() };
     await db`update app.requests set details = details || ${db.json({ excludedTimes: [excluded] })} where id = ${r.requestId}`;
-    const local = (offset: number) => ({ date: day(offset).toISOString().slice(0, 10), end: "11:00", start: "10:00" });
+    const local = (offset: number) => ({ effect: "only" as const, end: "11:00", from: day(offset).toISOString().slice(0, 10), start: "10:00", to: day(offset).toISOString().slice(0, 10) });
 
-    const refused = await draftRequestReviewForTool(db, r.call(), { details: { windows: [local(7)] }, intent: "availability" });
+    const refused = await draftRequestReviewForTool(db, r.call(), { details: { times: [local(7)] }, intent: "availability" });
     expect(refused).toMatchObject({ problem: "excluded_window", recorded: false });
     expect(JSON.stringify(refused)).not.toMatch(/busy|rule|event|note/i);
 
     expect(
-      await draftRequestReviewForTool(db, r.call(), { details: { windows: [local(20)] }, intent: "availability" }, { waitMs: 50 }),
+      await draftRequestReviewForTool(db, r.call(), { details: { times: [local(20)] }, intent: "availability" }, { waitMs: 50 }),
     ).toMatchObject({ recorded: true });
   });
 });
 
 describe("draft_request_review with only the guest's days (U21)", () => {
   const date = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const on = (day: string, effect: "only" | "prefer" | "avoid" = "only", clock: { start?: string; end?: string } = {}) => ({ effect, from: day, to: day, ...clock });
+  const timesOf = async (requestId: string) =>
+    (await db<{ details: { times?: { effect: string }[] } }[]>`select details from app.requests where id = ${requestId}`)[0]!.details.times ?? [];
   const states = async (requestId: string) =>
     (await db<{ state: string }[]>`select state from app.request_reviews where request_id = ${requestId} order by created_at`).map(
       (review) => review.state,
@@ -308,7 +312,7 @@ describe("draft_request_review with only the guest's days (U21)", () => {
     const result = await draftRequestReviewForTool(
       db,
       r.call(),
-      { details: { windows: [{ date: date(3), end: "23:59", start: "00:00" }] }, intent: "availability" },
+      { details: { times: [on(date(3))] }, intent: "availability" },
       { waitMs: 50 },
     );
 
@@ -321,7 +325,7 @@ describe("draft_request_review with only the guest's days (U21)", () => {
   it("asks for confirmation before applying inferred afternoon availability", async () => {
     const r = await requester();
     const result = await draftRequestReviewForTool(db, r.call(), {
-      details: { windows: [{ date: date(3), start: "12:00", end: "18:00" }] },
+      details: { times: [on(date(3), "only", { end: "18:00", start: "12:00" })] },
       inferredTime: true,
       intent: "availability",
     }, { waitMs: 50 });
@@ -329,63 +333,51 @@ describe("draft_request_review with only the guest's days (U21)", () => {
     expect(await states(r.requestId)).toEqual(["pending"]);
   });
 
-  it("keeps preferred times separate from availability until the guest applies them", async () => {
+  it("keeps an assumed preferred time on the card until the guest applies it", async () => {
     const r = await requester();
     const day = date(3);
     const result = await draftRequestReviewForTool(db, r.call(), {
-      details: { windows: [{ date: day, start: "00:00", end: "23:59" }], preferredWindows: [{ date: day, start: "12:00", end: "18:00" }] },
+      details: { times: [on(day), on(day, "prefer", { end: "18:00", start: "12:00" })] },
       inferredTime: true,
       intent: "availability",
     }, { waitMs: 50 });
     expect(result).toMatchObject({ recorded: true, review: { canApply: true } });
     const [review] = await db<{ id: string }[]>`select id from app.request_reviews where request_id = ${r.requestId} and state = 'pending'`;
-    const [before] = await db<{ details: { preferredWindows?: unknown }; revision: number }[]>`select details, revision from app.requests where id = ${r.requestId}`;
-    expect(before!.details.preferredWindows).toBeUndefined();
+    const [before] = await db<{ revision: number }[]>`select revision from app.requests where id = ${r.requestId}`;
+    // The request keeps the times it was created with until the guest applies the card.
+    expect(await timesOf(r.requestId)).toEqual(COMPLETE_DETAILS.times);
     await asRequester(db, r.requestId, applyReviewCommand({ origin: ORIGIN, tokenKey: testTokenKey }), { reviewId: review!.id }, { expectedRevision: before!.revision });
-    const [after] = await db<{ details: { windows: unknown[]; preferredWindows: unknown[] } }[]>`select details from app.requests where id = ${r.requestId}`;
-    expect(after!.details.windows).toHaveLength(1);
-    expect(after!.details.preferredWindows).toHaveLength(1);
+    expect(await timesOf(r.requestId)).toEqual([on(day), on(day, "prefer", { end: "18:00", start: "12:00" })]);
   });
 
-  it("applies an adjustment to existing preferred times without another review", async () => {
+  it("applies a changed list of times at once, keeping what the guest did not change", async () => {
     const r = await requester();
-    const day = date(3);
-    const other = date(4);
-    const original = [{ start: `${day}T00:00:00.000Z`, end: `${day}T03:00:00.000Z` }];
-    await db`update app.requests set details = details || ${db.json({ preferredWindows: original })} where id = ${r.requestId}`;
-    const [before] = await db<{ details: { windows: unknown[] } }[]>`select details from app.requests where id = ${r.requestId}`;
+    const kept = on(date(3));
+    await db`update app.requests set details = details || ${db.json({ times: [kept, on(date(3), "prefer", { end: "12:00", start: "09:00" })] })} where id = ${r.requestId}`;
     const result = await draftRequestReviewForTool(db, r.call(), {
-      details: { preferredWindows: [{ date: other, start: "09:00", end: "12:00" }] },
+      details: { times: [kept, on(date(4), "prefer", { end: "12:00", start: "09:00" })] },
       intent: "availability",
     }, { waitMs: 50 });
     expect(result).toMatchObject({ recorded: true });
     expect(await states(r.requestId)).toEqual(["applied"]);
-    const [after] = await db<{ details: { windows: unknown[]; preferredWindows: unknown[] } }[]>`select details from app.requests where id = ${r.requestId}`;
-    expect(after!.details.windows).toEqual(before!.details.windows);
-    expect(after!.details.preferredWindows).toHaveLength(1);
-    expect(after!.details.preferredWindows).not.toEqual(original);
+    expect(await timesOf(r.requestId)).toEqual([kept, on(date(4), "prefer", { end: "12:00", start: "09:00" })]);
   });
 
-  it("records a less preferred day without removing availability", async () => {
+  it("narrows times already stated to after a clock time, and reads them back with their weekdays (#559)", async () => {
     const r = await requester();
-    const [before] = await db<{ details: { windows: unknown[] } }[]>`select details from app.requests where id = ${r.requestId}`;
-    await draftRequestReviewForTool(db, r.call(), { intent: "availability", details: { lessPreferredWindows: [{ date: date(3), start: "00:00", end: "23:59" }] } }, { waitMs: 50 });
+    await draftRequestReviewForTool(db, r.call(), { details: { times: [{ effect: "only", from: date(7), to: date(13) }] }, intent: "availability" }, { waitMs: 50 });
+    await draftRequestReviewForTool(db, r.call(), { details: { times: [{ effect: "only", from: date(7), start: "15:00", to: date(13) }] }, intent: "availability" }, { waitMs: 50 });
+    expect(await states(r.requestId)).toEqual(["applied", "applied"]);
+    const read = await readRequestForTool(db, r.call());
+    expect(read.details.times).toEqual([{ effect: "only", from: date(7), start: "15:00", to: date(13) }]);
+    expect(read.details.timesInWords[0]).toMatch(/^Only [A-Z][a-z]{2} \d{4}-\d{2}-\d{2} to [A-Z][a-z]{2} \d{4}-\d{2}-\d{2}, from 15:00$/);
+  });
+
+  it("records a day the guest would rather avoid without removing it from the search", async () => {
+    const r = await requester();
+    await draftRequestReviewForTool(db, r.call(), { intent: "availability", details: { times: [{ effect: "avoid", weekdays: ["monday"] }] } }, { waitMs: 50 });
     expect(await states(r.requestId)).toEqual(["applied"]);
-    const [after] = await db<{ details: { windows: unknown[]; lessPreferredWindows: unknown[] } }[]>`select details from app.requests where id = ${r.requestId}`;
-    expect(after!.details.windows).toEqual(before!.details.windows);
-    expect(after!.details.lessPreferredWindows).toHaveLength(1);
-  });
-
-  it("saves recurring preferences for this request after confirmation and exposes them on reread", async () => {
-    const r = await requester();
-    const weekly = [{ weekday: "monday" as const, start: "12:00", end: "18:00" }];
-    const result = await draftRequestReviewForTool(db, r.call(), { details: { preferredWeeklyWindows: weekly }, inferredTime: true, intent: "availability" });
-    expect(result).toMatchObject({ recorded: true, review: { canApply: true } });
-    expect((await readRequestForTool(db, r.call())).details.preferredWeeklyWindows).toEqual([]);
-    const [review] = await db<{ id: string }[]>`select id from app.request_reviews where request_id = ${r.requestId} and state = 'pending'`;
-    const [before] = await db<{ revision: number }[]>`select revision from app.requests where id = ${r.requestId}`;
-    await asRequester(db, r.requestId, applyReviewCommand({ origin: ORIGIN, tokenKey: testTokenKey }), { reviewId: review!.id }, { expectedRevision: before!.revision });
-    expect((await readRequestForTool(db, r.call())).details.preferredWeeklyWindows).toEqual(weekly);
+    expect(await timesOf(r.requestId)).toEqual([{ effect: "avoid", weekdays: ["monday"] }]);
   });
 
   it("applies days with a stated detail and keeps a changed purpose for the review card (#411)", async () => {
@@ -393,17 +385,17 @@ describe("draft_request_review with only the guest's days (U21)", () => {
     const withPurpose = await draftRequestReviewForTool(
       db,
       r.call(),
-      { details: { purpose: "Talk about parsers", windows: [{ date: date(3), end: "12:00", start: "10:00" }] }, intent: "details" },
+      { details: { purpose: "Talk about parsers", times: [on(date(3), "only", { end: "12:00", start: "10:00" })] }, intent: "details" },
       { waitMs: 50 },
     );
-    expect(withPurpose).toMatchObject({ appliedFields: ["available times"], recorded: true, review: { canApply: true, patch: { purpose: "Talk about parsers" } } });
+    expect(withPurpose).toMatchObject({ appliedFields: ["times"], recorded: true, review: { canApply: true, patch: { purpose: "Talk about parsers" } } });
     expect(await states(r.requestId)).toEqual(["superseded", "applied", "pending"]);
     // Nothing is searched while the purpose waits on the card.
     const [evaluations] = await db<{ count: number }[]>`select count(*)::int as count from app.evaluations where request_id = ${r.requestId}`;
     expect(evaluations!.count).toBe(0);
 
     const unsure = await requester({ details: { mode: null } });
-    await draftRequestReviewForTool(db, unsure.call(), { details: { windows: [{ date: date(3), end: "12:00", start: "10:00" }] }, intent: "availability" }, { waitMs: 50 });
+    await draftRequestReviewForTool(db, unsure.call(), { details: { times: [on(date(3), "only", { end: "12:00", start: "10:00" })] }, intent: "availability" }, { waitMs: 50 });
     expect(await states(unsure.requestId)).toEqual(["applied"]);
   });
 });
@@ -451,13 +443,13 @@ describe("draft_request_review applies what the guest stated (#411)", () => {
     const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
     const call = r.call();
     const input = {
-      details: { mode: "online" as const, purpose: "Investment advice", windows: [{ date, end: "18:00", start: "12:00" }] },
+      details: { mode: "online" as const, purpose: "Investment advice", times: [{ effect: "only" as const, end: "18:00", from: date, start: "12:00", to: date }] },
       inferredTime: true,
       intent: "details" as const,
     };
 
     const first = await draftRequestReviewForTool(db, call, input, { waitMs: 50 });
-    expect(first).toMatchObject({ appliedFields: expect.arrayContaining(["purpose"]), recorded: true, review: { patch: { windows: expect.any(Array) } } });
+    expect(first).toMatchObject({ appliedFields: expect.arrayContaining(["purpose"]), recorded: true, review: { patch: { times: expect.any(Array) } } });
     expect(await states(r.requestId)).toEqual(["superseded", "applied", "pending"]);
 
     // The request now holds the purpose and form; the retry must not re-split.
@@ -493,10 +485,12 @@ describe("time and place pairs", () => {
     const call = r.call();
     const waiting = evaluateCandidatesForTool(db, call, { waitMs: 10_000 });
     await runEvaluation(db, evaluationDeps(db, google), await evaluationJobFor(r.requestId, call.callId));
-    const result = (await waiting) as { candidates: { location: string }[]; laterCandidates: { location: string }[] };
+    const result = (await waiting) as { candidates: { location: string }[]; moreOnCard: number };
 
     expect(result.candidates.map((candidate) => candidate.location)).toEqual(["AA Cafe", "AA Cafe", "AA Cafe"]);
-    expect(result.laterCandidates.map((candidate) => candidate.location)).toEqual(["Seolleung Station", "Seolleung Station", "Seolleung Station"]);
+    // The paired times at the other place are on the card, not in the reply.
+    expect(result).not.toHaveProperty("laterCandidates");
+    expect(result.moreOnCard).toBeGreaterThanOrEqual(3);
   });
 
   it("still asks for a place when the host decides it per meeting", async () => {

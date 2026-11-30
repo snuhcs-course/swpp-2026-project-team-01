@@ -8,6 +8,7 @@ import { CommandError, commandFailure, type CommandContext } from "./commands";
 import type { Database, Transaction } from "./database";
 import { lockOpenRequest, hostAcceptsRequests } from "./request-guard";
 import { localPatchSchema, updateDetailsCommand } from "./request-reviews";
+import { TIMES_FIELD_NOTE } from "./time-rules";
 import { admitCreation, type CreationLimits, identifyDraft, insertDraftRequest, NETWORK_CREATION_LIMITS } from "./request-start";
 import type { TokenKey } from "./token-encryption";
 
@@ -41,7 +42,7 @@ export const createRequestInput = z
     details: localPatchSchema
       .omit({ contactEmail: true, contactName: true })
       .optional()
-      .describe("The meeting details the requester already gave: purpose, durationMinutes, mode, location or meetingLink, windows in the requester's local time, travelMode. Leave out anything they did not say."),
+      .describe(`The meeting details the requester already gave: purpose, durationMinutes, mode, location or meetingLink, times in the requester's timezone, travelMode. Leave out anything they did not say. ${TIMES_FIELD_NOTE}`),
   })
   .strict();
 
@@ -125,7 +126,7 @@ export async function createIdentifiedAgentRequest(
       actor: { id: requestId, kind: "requester_request" },
       correlationId: context.correlationId,
       expectedRevision: identified.revision,
-      input: { details: input.details, timezone: input.timezone },
+      input: { details: input.details },
       resourceId: requestId,
       retryKey: context.retryKey,
     });

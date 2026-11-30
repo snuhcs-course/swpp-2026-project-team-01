@@ -8,6 +8,7 @@ import type { ChannelLanguage } from "./channel-language";
 import { lockActiveHost } from "./analysis";
 import { assertRevision, type CommandDefinition, CommandError } from "./commands";
 import type { Queryable } from "./database";
+import { localParts } from "./feasibility";
 import { enqueueButtonRetirement, enqueueHostNotice } from "./imessage-notices";
 
 export { TUTORIAL_TEXT };
@@ -85,7 +86,11 @@ export function chooseTutorialCommand(
         language,
         purpose: language === "ko" ? "프로젝트 소개 미팅" : "Project introduction",
         timezone,
-        windows: [{ start: start.toISOString(), end: end.toISOString() }, { start: later.toISOString(), end: laterEnd.toISOString() }],
+        times: [[start, end], [later, laterEnd]].map(([from, to]) => {
+          const day = localParts(from!.getTime(), timezone);
+          const clock = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+          return { effect: "only", end: clock(localParts(to!.getTime(), timezone).minute), from: day.date, start: clock(day.minute), to: day.date };
+        }),
       };
       const name = language === "ko" ? "김하늘 (샘플)" : "Alex Kim (sample)";
       const [request] = await tx<{ id: string }[]>`

@@ -12,8 +12,11 @@ import {
   IMESSAGE_LINK_LIMITS,
   linkLockKey,
   NUMBER_INPUT,
+  SMS_CONSENT_INPUT,
+  smsConsentOf,
   telegramDisplayName,
 } from "./imessage-links";
+import { withSmsHealth } from "./sms";
 import { recordOutbound } from "./imessage-outbox";
 import type { PhotonRegistrar } from "./photon";
 import { activeRequesterBinding, endRequesterBindings, requesterBindingName, requesterBindingRecipient } from "./requester-imessage-bindings";
@@ -53,6 +56,8 @@ export type RequesterLinkOptions = {
   readonly whatsappNumber?: string;
   // The Telegram bot's username without "@"; Telegram linking is unavailable without one.
   readonly telegramUsername?: string;
+  // The SMS gateway's number (smsLinkNumber); SMS linking is unavailable without one.
+  readonly smsNumber?: string;
   readonly linkLimits?: Partial<typeof IMESSAGE_LINK_LIMITS>;
   // Registers the entered number with Photon; the deployment's by default.
   readonly registrar?: PhotonRegistrar;
@@ -60,9 +65,10 @@ export type RequesterLinkOptions = {
 
 // The address a guest channel's screens name: the iMessage line, the WhatsApp
 // digits or the Telegram bot's username, "" where the channel is not configured.
-function channelAddress(options: Pick<RequesterLinkOptions, "lineNumber" | "whatsappNumber" | "telegramUsername">, channel: GuestChannel) {
+function channelAddress(options: Pick<RequesterLinkOptions, "lineNumber" | "whatsappNumber" | "telegramUsername" | "smsNumber">, channel: GuestChannel) {
   if (channel === "whatsapp") return options.whatsappNumber ?? "";
   if (channel === "telegram") return options.telegramUsername ?? "";
+  if (channel === "sms") return options.smsNumber ?? "";
   return options.lineNumber;
 }
 
@@ -89,7 +95,7 @@ const noInput = z.object({}).strict() as unknown as z.ZodType<Record<string, nev
 
 export function createRequesterImessageLinkCommand(
   options: RequesterLinkOptions,
-): CommandDefinition<{ channel?: GuestChannel; number?: string }, { linkId: string }> {
+): CommandDefinition<{ channel?: GuestChannel; number?: string; consentVersion?: string }, { linkId: string }> {
   const limits = { ...IMESSAGE_LINK_LIMITS, ...options.linkLimits };
 
   return {
@@ -99,12 +105,15 @@ export function createRequesterImessageLinkCommand(
     input: z.union([
       z.object({ channel: z.enum(["imessage", "whatsapp"]).optional(), number: NUMBER_INPUT }).strict(),
       z.object({ channel: z.literal("telegram") }).strict(),
+      // SMS takes no number, only the consent the box gave (guest-sms-channel).
+      z.object({ channel: z.literal("sms"), consentVersion: SMS_CONSENT_INPUT }).strict(),
     ]),
     operation: REQUESTER_IMESSAGE_OPERATIONS.create,
     async run(tx, context) {
       const requestId = assertRequest(context);
       const channel = context.input.channel ?? "imessage";
       if (!channelAddress(options, channel)) throw new CommandError("unavailable_configuration");
+      const consent = await smsConsentOf(tx, channel, context.input.consentVersion);
       const request = await lockRequestLinking(tx, requestId);
       assertIdentified(request);
       if (request.details.notificationPreference === "email_only") throw new CommandError("invalid_input");
@@ -122,9 +131,10 @@ export function createRequesterImessageLinkCommand(
       const [row] = await tx<{ id: string }[]>`select gen_random_uuid() as id`;
       const sealed = sealToken(options.tokenKey, code, codeContext(row!.id));
       await tx`
-        insert into app.imessage_links (id, request_id, channel, method, code_hash, code_ciphertext, sealed_key_id, line_number, expires_at)
+        insert into app.imessage_links
+          (id, request_id, channel, method, code_hash, code_ciphertext, sealed_key_id, line_number, expires_at, sms_consent_version, sms_consent_at)
         values (${row!.id}, ${requestId}, ${channel}, 'code', ${hashLinkCode(code)}, ${sealed.ciphertext}, ${sealed.keyId}, ${lineNumber},
-                now() + make_interval(mins => ${limits.validMinutes}))
+                now() + make_interval(mins => ${limits.validMinutes}), ${consent?.version ?? null}, ${consent ? consent.at : null})
       `;
       return { linkId: row!.id };
     },
@@ -203,14 +213,19 @@ export async function readRequesterImessageStatus(
   lineNumber: string,
   whatsappNumber = "",
   telegramUsername = "",
+  configuredSmsNumber = "",
 ): Promise<RequesterImessageStatus> {
+  // SMS is offered only while its gateway is healthy (sms-channel D16); an
+  // attempt or a binding keeps the number.
+  const smsNumber = (await withSmsHealth(db, { sms: configuredSmsNumber || null })).sms ?? "";
+  const sms = smsNumber ? { smsNumber } : {};
   const [preference] = await db<{ email_only: boolean }[]>`
     select details ->> 'notificationPreference' = 'email_only' as email_only
     from app.requests where id = ${requestId}
   `;
-  if (preference?.email_only) return { emailOnly: true, lineNumber, state: "none", telegramUsername: telegramUsername || null, whatsappNumber: whatsappNumber || null };
-  if (!lineNumber && !whatsappNumber && !telegramUsername) return { state: "unavailable" };
-  const numberOf = (channel: GuestChannel) => channelAddress({ lineNumber, telegramUsername, whatsappNumber }, channel);
+  if (preference?.email_only) return { emailOnly: true, lineNumber, state: "none", telegramUsername: telegramUsername || null, whatsappNumber: whatsappNumber || null, ...sms };
+  if (!lineNumber && !whatsappNumber && !telegramUsername && !smsNumber && !configuredSmsNumber) return { state: "unavailable" };
+  const numberOf = (channel: GuestChannel) => channelAddress({ lineNumber, smsNumber: configuredSmsNumber, telegramUsername, whatsappNumber }, channel);
 
   const [link] = await db<
     {
@@ -246,7 +261,10 @@ export async function readRequesterImessageStatus(
   }
 
   const binding = await activeRequesterBinding(db, requestId);
-  if (!binding) return { lineNumber, state: "none", telegramUsername: telegramUsername || null, whatsappNumber: whatsappNumber || null };
+  if (!binding) {
+    if (!lineNumber && !whatsappNumber && !telegramUsername && !smsNumber) return { state: "unavailable" };
+    return { lineNumber, state: "none", telegramUsername: telegramUsername || null, whatsappNumber: whatsappNumber || null, ...sms };
+  }
 
   let sender = binding.channel === "telegram" ? telegramDisplayName(null, null) : "••••";
   try {

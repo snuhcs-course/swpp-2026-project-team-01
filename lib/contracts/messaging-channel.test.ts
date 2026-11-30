@@ -6,7 +6,9 @@ import {
   deviceKind,
   displayWhatsAppNumber,
   isMessagingChannel,
+  cameFromMessagingChannel,
   shownChannel,
+  smsGatewayHealthy,
   stripChannelMarkers,
   switchChannels,
   telegramLinkFor,
@@ -38,9 +40,9 @@ describe("deviceKind", () => {
 });
 
 describe("isMessagingChannel", () => {
-  it("accepts the three channels and nothing else", () => {
-    expect(["imessage", "whatsapp", "telegram"].every(isMessagingChannel)).toBe(true);
-    expect(isMessagingChannel("sms")).toBe(false);
+  it("accepts the channels and nothing else", () => {
+    expect(["imessage", "whatsapp", "telegram", "sms", "kakaotalk"].every(isMessagingChannel)).toBe(true);
+    expect(isMessagingChannel("email")).toBe(false);
     expect(isMessagingChannel(null)).toBe(false);
   });
 });
@@ -191,5 +193,65 @@ describe("KakaoTalk beside the device default (host-kakaotalk-channel D6)", () =
     expect(channelName("kakaotalk")).toBe("KakaoTalk");
     expect(isMessagingChannel("kakaotalk")).toBe(true);
     expect(stripChannelMarkers("[KakaoTalk] 좋아요")).toBe("좋아요");
+  });
+});
+
+// sms-channel D8 and D16: Apple devices get iMessage, every other device gets
+// SMS first when it is configured and its gateway is healthy. A stale gateway
+// is left out of the channels, exactly as an unconfigured one.
+describe("SMS by device (sms-channel D8)", () => {
+  const withSms = { ...all, sms: "+821000000000" };
+  const smsAndTelegram = { imessage: null, sms: "+821000000000", telegram: "findmeatime_bot", whatsapp: null };
+  const stale = { ...all, sms: null };
+
+  it("gives Android SMS first, then WhatsApp and Telegram, never iMessage", () => {
+    expect(shownChannel("android", withSms)).toBe("sms");
+    expect(switchChannels("android", withSms, "sms")).toEqual(["whatsapp", "telegram"]);
+    expect(shownChannel("android", smsAndTelegram)).toBe("sms");
+    expect(switchChannels("android", smsAndTelegram, "sms")).toEqual(["telegram"]);
+  });
+
+  it("gives Apple devices iMessage with SMS as a choice", () => {
+    expect(shownChannel("apple", withSms)).toBe("imessage");
+    expect(switchChannels("apple", withSms, "imessage")).toEqual(["telegram", "whatsapp", "sms"]);
+  });
+
+  it("gives other computers SMS without asking, with every other channel as a choice", () => {
+    expect(shownChannel("other", withSms)).toBe("sms");
+    expect(switchChannels("other", withSms, "sms")).toEqual(["imessage", "whatsapp", "telegram"]);
+    expect(shownChannel("other", withSms, "telegram")).toBe("telegram");
+  });
+
+  it("falls back to the earlier rule when SMS is not configured or stale", () => {
+    for (const channels of [all, stale]) {
+      expect(shownChannel("android", channels)).toBe("whatsapp");
+      expect(shownChannel("apple", channels)).toBe("imessage");
+      expect(shownChannel("other", channels)).toBeNull();
+      expect(askChannels(channels)).toEqual(["imessage", "whatsapp", "telegram"]);
+      expect(switchChannels("apple", channels, "imessage")).not.toContain("sms");
+    }
+  });
+
+  it("names and marks SMS text, and drops a copied marker from a reply", () => {
+    expect(channelName("sms")).toBe("SMS");
+    expect(cameFromMessagingChannel("[SMS] yes")).toBe(true);
+    expect(cameFromMessagingChannel("SMS yes")).toBe(false);
+    expect(stripChannelMarkers("[SMS] Booked for Friday.")).toBe("Booked for Friday.");
+  });
+});
+
+describe("smsGatewayHealthy (sms-channel D16)", () => {
+  const now = new Date("2026-11-30T12:00:00Z");
+
+  it("is healthy within the threshold and stale after it", () => {
+    expect(smsGatewayHealthy(new Date("2026-11-30T11:31:00Z"), now)).toBe(true);
+    expect(smsGatewayHealthy("2026-11-30T11:30:00Z", now)).toBe(true);
+    expect(smsGatewayHealthy(new Date("2026-11-30T11:29:00Z"), now)).toBe(false);
+    expect(smsGatewayHealthy(new Date("2026-11-30T11:50:00Z"), now, 5)).toBe(false);
+  });
+
+  it("is stale with no heartbeat or an unreadable one", () => {
+    expect(smsGatewayHealthy(null, now)).toBe(false);
+    expect(smsGatewayHealthy("not a date", now)).toBe(false);
   });
 });

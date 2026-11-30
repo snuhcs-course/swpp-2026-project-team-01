@@ -302,7 +302,7 @@ describe("the rule and travel review", () => {
   it("applies a host allowance for an unresolved trip of one candidate (Manual allowance confirmed)", async () => {
     const office = `Office ${randomUUID()}, Gangnam`;
     const request = await seedSchedulingRequest(db, google, {
-      details: { location: `Cafe ${randomUUID()}`, mode: "in_person", windows: [{ end: seoul("13:00"), start: seoul("12:00") }] },
+      details: { location: `Cafe ${randomUUID()}`, mode: "in_person", times: [{ effect: "only" as const, from: MONDAY, to: MONDAY, start: "12:00", end: "13:00" }] },
       events: [{ ...busy("10:00", "11:00"), location: office }],
     });
     const found = await asHost(db, request.hostAccountId, request.requestId, hostEvaluateCommand(), {}, { retryKey: "find" });
