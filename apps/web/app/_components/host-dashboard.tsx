@@ -64,6 +64,7 @@ export function HostDashboard({ timeZone, today: firstDay }: { readonly timeZone
   const [showThyme, setShowThyme] = useState(true);
   const [showSent, setShowSent] = useState(true);
   const [showReceived, setShowReceived] = useState(true);
+  const [wideLayout, setWideLayout] = useState(false);
   // Loaded periods for this visit (#365): the grid stays while a period loads,
   // a period seen before shows at once, and the periods either side load ahead.
   const [cache] = useState(() => createDashboardCache(fetchDashboardRange));
@@ -74,6 +75,16 @@ export function HostDashboard({ timeZone, today: firstDay }: { readonly timeZone
   const toolbarRef = useRef<HTMLDivElement>(null);
   const daysRef = useRef<HTMLDivElement>(null);
   const weekScrollRef = useRef<HTMLDivElement>(null);
+
+  // Match the layout breakpoint: wide screens keep a useful full-day canvas,
+  // while a narrow window or phone shows only the hours with activity.
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1221px)");
+    const update = () => setWideLayout(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
 
   // On a narrow screen only the toolbar and the day headers stay at the top, so
   // the day headers stick just under the toolbar, whose height can wrap.
@@ -116,7 +127,7 @@ export function HostDashboard({ timeZone, today: firstDay }: { readonly timeZone
   const weekKeys = new Set(days.map(dayKey));
   const hours = weekHours(data?.weeklyWindows ?? lastWindows, (data?.events ?? [])
     .filter((event) => !event.allDay && weekKeys.has(eventDay(event, zone)))
-    .map((event) => ({ start: minutes(event.start, zone), end: minutes(event.end, zone) })));
+    .map((event) => ({ start: minutes(event.start, zone), end: minutes(event.end, zone) })), wideLayout);
   const gridStart = hours.start * 60, gridEnd = hours.end * 60;
   const hourLabels = Array.from({ length: hours.end - hours.start }, (_, index) => hours.start + index);
 

@@ -105,8 +105,11 @@ describe("dashboard cache", () => {
 describe("weekHours", () => {
   const open = (start: string, end: string) => ({ start, end });
 
-  it("covers the host's open hours, not a fixed day (#482)", () => {
-    expect(weekHours([open("10:00", "20:00")], [])).toEqual({ start: 10, end: 20 });
+  it("keeps the default day visible on wide screens and extends through late open hours (#482, #542)", () => {
+    expect(weekHours([open("10:00", "20:00")], [], true)).toEqual({ start: 8, end: 20 });
+    expect(weekHours([open("10:00", "14:00")], [], true)).toEqual({ start: 8, end: 19 });
+    expect(weekHours([], [{ start: 10 * 60, end: 14 * 60 + 30 }], true)).toEqual({ start: 8, end: 19 });
+    expect(weekHours([open("10:00", "14:00")], [])).toEqual({ start: 10, end: 14 });
   });
 
   it("runs from the earliest opening to the latest closing, rounding out to whole hours", () => {

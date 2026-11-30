@@ -1,0 +1,7 @@
+# Design
+
+`weekHours` currently returns the extrema of any weekly window or timed event and uses 08:00–19:00 only when both lists are empty. Clamp the computed range to include that default day only while the side-by-side desktop layout is active (above 1220px). On a narrow window or phone, use the existing activity-based range; if there are no windows or events, keep the existing 08:00–19:00 fallback. This preserves #482's ability to show earlier and later activity while preventing a short week from making the wide grid and calendar card collapse. The existing 60px-per-hour grid height then fills more of the wide desktop page without drawing artificial blank space below the last hour. A `matchMedia` listener follows the same 1220px breakpoint as the Dashboard layout so resizing updates the time range without reloading data.
+
+Change only the received-request source selectors in `host-dashboard.css`. Use the existing blue palette: `panel-me` for the block fill, `botanical` for its dashed edge and `primary` for its text; use a lighter blue tint for the agenda and detail badge. Keep the dashed edge and **To decide** wording because colour alone cannot identify an unapproved request. Other warning or status uses of amber remain unchanged.
+
+Check narrow and wide screens, a short-hour week, a 10:00–20:00 week and an event after 19:00. Verify all timed blocks remain in the computed range and the source treatments stay distinct.
