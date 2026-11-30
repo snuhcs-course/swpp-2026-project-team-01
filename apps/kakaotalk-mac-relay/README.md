@@ -95,7 +95,12 @@ What the checklist found:
 Walked by hand on 2026-11-30 with a test build of the helper and the relay's own delivery code (`sendToRoom`), in an SSH session, before the helper was rebuilt in place:
 
 - two untitled test groups of the same members, so two rows with one label: `room-scan` read both windows, the room check picked a different window for each room, and a line answering a message in one landed only there (checked in the database);
-- leaving one of the two: the room check picked its window, the helper opened the menu and the sheet, and after **Leave** only that room left the database. The press on **Leave** was made by hand in that run;
+- leaving one of the two: the room check picked its window, the helper opened the menu and the sheet, and after **Leave** only that room left the database. The press on **Leave** was made by hand in that run (the helper's own press is in the production pass below);
 - a digest that no longer fits the window: `room-post` and `room-leave` answer `changed`, nothing is typed and no menu is opened.
+
+Walked in production on 2026-11-30, after the helper was rebuilt in place and granted again (`"trusted": true`, `"roomCheck": true`, one daemon), in the untitled test group that was left:
+
+- a member's call (`타임래빗, … 잡아줘`): the service answered it, and the reply landed in that room 20 seconds later, through the room check (`claim done`, `landed`);
+- a member's `/kickout`: the goodbye landed and the account left, and only that room left the database (`left`). This was the helper's own press on **Leave**. The goodbye's first try ended `not_started` with `window unreadable`, and the retry five seconds later landed: a window read at once after it opens may not have its rows yet.
 
 Not walked: a message that arrives during the check (`relay.test.ts` covers it with the stand-in), and two titled groups with one title, which take the same path as two rows with one label.
