@@ -600,6 +600,8 @@ export const CHANNEL_REPLIES = {
     // and the schedule are a link to the same view on /app instead.
     kakaotalkSlotReview: (url: string) => `KakaoTalk can't show the picture, so check the open times and confirm them on the web: ${url}`,
     kakaotalkSchedule: (url: string) => `KakaoTalk can't show the picture of your schedule. See it on the web: ${url}`,
+    // SMS carries no picture (sms-channel design 4): the open times are a link to /app.
+    smsSlotReview: (url: string) => `Texts can't show the picture, so check the open times and confirm them on the web: ${url}`,
     guestClosed: "This request is closed, so messages here no longer reach Thyme.",
     guestSwitched: (host: string) => `Now talking about your request with ${host}.`,
     yourHost: "your host",
@@ -789,6 +791,7 @@ export const CHANNEL_REPLIES = {
     textOnlyTelegram: "텍스트 메시지만 읽을 수 있어요. 사진, 스티커, 음성 메시지는 Thyme에게 전달되지 않아요.",
     kakaotalkSlotReview: (url: string) => `카카오톡에서는 사진을 보여드릴 수 없어서, 열 시간은 웹에서 확인하고 확정해 주세요: ${url}`,
     kakaotalkSchedule: (url: string) => `카카오톡에서는 일정 사진을 보여드릴 수 없어요. 웹에서 확인해 주세요: ${url}`,
+    smsSlotReview: (url: string) => `문자로는 사진을 보여드릴 수 없어서, 열 시간은 웹에서 확인하고 확정해 주세요: ${url}`,
     guestClosed: "이 요청은 종료되어 이제 여기 메시지는 Thyme에게 전달되지 않아요.",
     guestSwitched: (host: string) => `이제 ${host}님과의 요청에 대해 이야기해요.`,
     yourHost: "상대 호스트",
