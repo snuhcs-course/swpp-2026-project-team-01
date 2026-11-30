@@ -492,6 +492,15 @@ OpenSpec 변경은 필요하지 않습니다. 1단계를 막고 있는 유지보
 - [ ] 변경, 스키마, 릴레이 라우트와 아웃박스, 채널 동작, `/app` 카드, Android 릴레이 앱([작업 목록](../../openspec/changes/host-kakaotalk-channel/tasks.md) 그룹 1–5).
 - [ ] 승인 후 릴리스: 릴레이 휴대폰, 제품의 KakaoTalk 계정, 프로덕션 시크릿(그룹 6).
 
+### SMS 채널 — `sms-channel`
+
+목표: 어떤 휴대폰의 호스트와 게스트든 명시적 동의 뒤에 SMS를 연결하고, SMS Gate를 실행하는 Android 게이트웨이 폰 한 대를 통해 다른 채팅과 같은 방식으로 일반 텍스트로 사용할 수 있게 합니다([제안서](../../openspec/changes/sms-channel/proposal.md), #489, [SMS 결정](../02_product_requirements.md#target-users)). 선행 조건: 10단계, `link-on-code`, `channel-actions-in-words`; #488의 동의 페이지. 작업 그룹마다 풀 리퀘스트 하나로 전달하며, `SMS_NUMBER`가 설정되지 않은 채 병합되면 SMS는 어디에서도 제공되지 않습니다.
+
+- [x] 계약, 문구, 도구 enum(#572); SMS Gate 전송, 웹훅, 아웃박스 상한(#577); 동의 뒤의 연결, 키워드, 참조 번호로 하는 결정(#579)(작업 그룹 2~4).
+- [x] 웹 카드의 SMS 상태, UI의 기기 규칙, 브라우저 대역(stand-in)(작업 그룹 5와 작업 3.3, #585).
+- [x] 문서와 그 한국어 번역본(작업 6.1).
+- [ ] 게이트웨이 폰의 요금제 한도와 남은 스파이크 확인(작업 1.2와 1.3), 팀원의 D1~D16 검토(작업 1.1), Production 변수 설정 뒤의 실제 폰 확인(작업 7.2), 그 후 아카이브.
+
 ### KakaoTalk 그룹 미팅 — `group-chat-scheduling`
 
 목표: KakaoTalk 그룹의 구성원이 방에서 제품의 계정을 호출하여 그룹 미팅을 시작하고, 방은 그 한 번의 답장으로 링크를 받습니다. 서비스가 호출자의 KakaoTalk 사용자 ID로 알고 있는 호스트가 요청을 받을 수 있으면 그 호스트가 진행하고, 그렇지 않으면 호스트 없이 진행됩니다(2026-11-30부터, [설계 12](../../openspec/changes/group-chat-scheduling/design.md#12-starting-with-no-host-2026-11-30)). 주최자인 호출자가 그곳에서 이를 닫고, 취소하고, 확정합니다([제안서](../../openspec/changes/group-chat-scheduling/proposal.md), #502, FR-45; [그룹 미팅 흐름](../user_experience/07_group_meeting_flow.md#meetings-started-from-a-kakaotalk-room)). 선행 조건: `group-scheduling`(2026-11-29에 보관됨)과 Mac 릴레이가 활성화된 #501의 KakaoTalk 변경(`host-kakaotalk-channel`, `host-kakaotalk-mac-relay`, `kakaotalk-group-conversations`, 아직 열려 있음). 작업 그룹마다 하나의 풀 리퀘스트로 전달되며, 모두 서버 스위치 `KAKAOTALK_ROOM_MEETINGS` 뒤에 있습니다. 소유자가 2026-11-30에 프로덕션에서 이를 켰으며, 그때부터 방 확인도 켜져 있습니다.
@@ -519,6 +528,7 @@ OpenSpec 변경은 필요하지 않습니다. 1단계를 막고 있는 유지보
 | 8 운영과 릴리스 | 전부 | 진단은 4 이후 시작 가능 |
 | 9 호스트 WhatsApp 채널 | 6, 그리고 iMessage 전용 수신기 수정(PR #63) | 8단계 릴리스 단계; 레인 A의 열이 반영된 뒤 레인들이 겹침 |
 | 10 호스트 Telegram 채널 | 6, 9 | 9단계의 Android 확인; 레인 A의 채널 값이 반영된 뒤 레인들이 겹침 |
+| SMS 채널 | 10, `link-on-code`, `channel-actions-in-words` | 웹 상태(작업 그룹 5)는 문서 및 폰 확인과 겹침 |
 
 첫 시연 가능한 이정표는 4단계의 끝입니다: 실제 Google Calendar를 통한 웹 전용 예약. 그 뒤 5, 6, 7단계는 각자 명명된 클라이언트, 기기, 받은편지함 인수를 갖는 세 개의 병렬 브랜치로 진행할 수 있습니다.
 

@@ -186,7 +186,7 @@ Photon의 [전달률 지침](https://photon.codes/docs/best-practices/imessage-d
 
 - **옵트인 폼(803, 806).** 모든 번호 입력란(`NumberForm`: `/app` 연결 단계, 랜딩의 iMessage 및 WhatsApp 시작, Connect iMessage 또는 WhatsApp 카드, 게스트의 **Get updates**)에는 별도의 SMS 동의 체크박스가 하나씩 있으며, 기본값은 해제, 필수 아님이고, 캠페인의 동의 문구를 한 글자도 바꾸지 않고 담으며 `/privacy-policy`와 `/terms-of-service`로의 링크를 둡니다. 캠페인의 **How people opt in and out** 항목에 쓸 공개 옵트인 경로는 로그인 전에 폼을 보여 주는 랜딩의 **Onboard with iMessage**, `https://findmeatime.com/?flow=imessage`입니다. 동의 문구나 사용 사례가 바뀌면 캠페인, 폼, 두 정책 페이지를 함께 바꾸십시오. 폼은 모든 서비스 화면과 마찬가지로 영어로만 제공됩니다(`localeOf`는 항상 영어로 응답). SMS 약관의 한국어 문구는 한국어 정책 페이지에 있습니다. 제출 버튼은 Photon의 예시 폼처럼 체크박스를 따릅니다. 랜딩의 iMessage 및 WhatsApp 시작은 예전에 "By sending, you agree to get texts"라고 말했으나, 이제는 iMessage 메시지를 말하므로 체크박스가 유일한 SMS 동의입니다.
 - **선택은 아직 저장되지 않습니다.** 폼은 선택을 제출 핸들러에 넘기지만 어느 연결 경로도 이를 기록하지 않습니다. 연결 시도는 입력한 번호를 보관하지 않으므로([공유 회선과 등록 사용자](#shared-lines-and-registered-users) 참고), 동의 행에는 귀속될 번호가 없습니다. SMS 채널의 변경은 첫 문자 전에 번호, 동의, 그 시각, 동의 문구의 버전을 저장하고, `/privacy`가 사람들에게 알리는 대로 그 전에 연결된 번호는 다시 물어야 합니다. 여기에는 기억해 둔 번호를 선택 없이 다시 보내는 랜딩 시작의 재시도(`imessage-start.tsx`의 `postStart`)도 포함됩니다. Photon의 폼 페이지는 폼이 동의를 기록해야 한다고 하므로, SMS가 시작될 때 선택이 번호와 함께 기록된다고 캠페인의 **How people opt in and out**에 명시하십시오.
-- **개인정보 처리방침(805, 852).** `/privacy`(그리고 같은 고지를 제공하는 `/privacy-policy`)에는 문자 발송이 시작될 때까지 선택이 보관되지 않는다고 말하는 **Text messages (SMS)** 섹션이 있으며, "Mobile information will not be sold or shared with third parties for promotional or marketing purposes."라고 밝히고 문자를 전달하는 공급자 외에는 SMS 옵트인 데이터와 동의를 모든 공유에서 제외합니다. Google Analytics 문구는 Analytics가 전화번호를 보지 않는다고 말합니다.
+- **개인정보 처리방침(805, 852).** `/privacy`(그리고 같은 고지를 제공하는 `/privacy-policy`)에는 번호 입력란의 선택은 보관되지 않는다는 점, SMS 자체는 별도의 동의 상자 뒤에서 연결된다는 점, 4년간의 동의 기록을 말하는 **Text messages (SMS)** 섹션이 있으며, "Mobile information will not be sold or shared with third parties for promotional or marketing purposes."라고 밝히고 문자를 전달하는 공급자 외에는 SMS 옵트인 데이터와 동의를 모든 공유에서 제외합니다. Google Analytics 문구는 Analytics가 전화번호를 보지 않는다고 말합니다. 처리자 목록에는 [SMS Gate](#sms-gate) 게이트웨이 폰, 통신사, 선택적 종단 간 암호화를 갖춘 SMS Gate의 릴레이가 명시되며, 보존 섹션에는 폰 자체의 사본이 명시됩니다.
 - **약관(806).** `/terms-of-service`에는 **Text messages (SMS)** 섹션이 있습니다. 전송되는 내용, 메시지 빈도, 메시지 및 데이터 요금, 수신 거부를 위한 STOP 답장, 도움을 위한 HELP 또는 `support@findmeatime.com`, 통신사의 책임 문구를 담습니다.
 - **브랜드 웹사이트(804, 807).** 랜딩의 푸터는 사업체 이름, 운영 주체(SNU SWPP 2026 Team 01), `support@findmeatime.com`을 보여 줍니다.
 - **키워드 응답.** `lib/server/imessage-commands.ts`는 이미 iMessage, WhatsApp, Telegram에서 `stop`과 `help`에 답합니다. Photon이 캠페인의 키워드 응답으로 SMS의 STOP, HELP, START에 답하는지는 문서화되어 있지 않습니다. 문자 하나에 응답이 두 번이 아니라 한 번만 가도록 SMS 변경에서 확정하십시오.
@@ -262,6 +262,29 @@ iMessage 채널에 대한 Photon과 eve 문서입니다. Phase 6은 Spectrum SDK
 
 **아직 열려 있음:** 다른 번호에서 온 문자, 미국 번호로의 전송, `sms:failed` 사유, 반복된 메시지 `id`, 폰이 꺼져 있는 동안 클라우드가 메시지를 얼마나 보관하는지.
 
+### 변수와 웹훅
+
+채널은 `SMS_NUMBER`, `SMSGATE_USERNAME`, `SMSGATE_PASSWORD`, `SMSGATE_WEBHOOK_KEY`가 모두 설정되었을 때만 구성된 것으로 취급되며, 가장 최근의 하트비트(`system:ping` 또는 `app:started`)가 `SMS_GATEWAY_STALE_MINUTES` 안에 있는 동안에만 제공됩니다. 값은 메시징 게이트 아래에서 Vercel Production에만 설정하며, `.env.example`이 기본값과 함께 나열합니다.
+
+- **`SMS_NUMBER`.** 게이트웨이 폰의 번호로, E.164 또는 한국식 국내 형식(`010…`)입니다. SMS 카드의 딥링크와 QR 코드가 이 번호를 수신자로 지정합니다.
+- **`SMSGATE_USERNAME`, `SMSGATE_PASSWORD`, `SMSGATE_DEVICE_ID`.** 앱의 홈 화면에 있는 클라우드 자격 증명과 기기 ID입니다. 기기 ID를 설정하면 전송은 그 기기를 지정하고 다른 기기의 하트비트는 무시됩니다.
+- **`SMSGATE_WEBHOOK_KEY`.** 앱에 설정한 서명 키입니다. 에이전트 서비스의 `POST /sms/webhook`(`vercel.ts`가 `/sms/*`를 eve로 라우팅)은 채널이 구성되지 않은 동안 `404`, 64 KB를 넘는 본문에 `413`, 잘못된 서명이나 300초보다 오래된 타임스탬프에 `401`, 이미 알려진 이벤트 ID에 다른 본문이 오면 `409`로 응답합니다. 수신 기록의 키는 `sms:<event id>`입니다.
+- **`SMSGATE_ENCRYPTION_PASSPHRASE`.** 선택 사항이며 앱의 종단 간 설정과 같은 암호문입니다. 설정하면 각 전송의 텍스트와 번호가 SMS Gate의 암호문 모드(`$aes-256-cbc/pbkdf2-sha1$i=75000$…`)로 암호화되고 `isEncrypted: true`로 표시되어, 릴레이는 암호문만 봅니다. 이는 [설계](../../openspec/changes/sms-channel/design.md#1-transport)가 설명하는 기기 키 모드가 아니라 공유 암호문을 사용합니다. 실제 폰에서는 확인되지 않았으므로, 의존하기 전에 암호화된 전송이 읽을 수 있는 상태로 도착하는지 확인하십시오(작업 7.2).
+- **`SMSGATE_API_URL`.** 기본값은 `https://api.sms-gate.app`입니다. 테스트는 이를 루프백 대역(stand-in)으로 지정하며, Production에서는 설정하지 않은 채로 두십시오.
+- **상한.** `SMS_DAILY_LIMIT`(기본 40)은 제한 안내를 포함해 한 수신자에게 24시간 동안 보내는 문자를 제한합니다. `SMS_PHONE_HOURLY_LIMIT`(기본 100)은 폰의 시간당 전송을 제한하며, 작업 1.2가 통신사 요금제의 실제 한도를 기록하면 그보다 낮게 설정하십시오. `SMS_GATEWAY_STALE_MINUTES`(기본 30)는 하트비트 정체 기준입니다. 진단 스냅샷은 고정된 30분을 사용합니다.
+
+`npm run sms:webhooks`(또는 `npm run sms:webhooks -- --origin https://findmeatime.com`)는 `sms:received`, `mms:downloaded`, `sms:sent`, `sms:delivered`, `sms:failed`, `system:ping`, `app:started`를 `https://findmeatime.com/sms/webhook`에 이벤트마다 하나씩 등록합니다. 빠진 것만 등록하므로 두 번째 실행은 아무것도 바꾸지 않으며, 이어서 등록 목록을 보여 주고 운영자에게 폰에서 **STOP SERVICE**를 누른 뒤 서비스를 시작하라고 알려 줍니다. 폰은 그때에만 등록 내용을 불러옵니다. 다른 origin이나 SMS Gate의 클라우드 또는 루프백 대역 외의 `SMSGATE_API_URL`은 거부하며, 자격 증명은 절대 출력하지 않습니다.
+
+### 폰의 일상 관리
+
+- 폰은 Wi-Fi와 모바일 데이터가 있는 충전기에 연결해 두고, 서비스를 실행하며, **Start on boot**를 켜고 배터리 사용을 제한하지 않은 상태로 유지하십시오. 하트비트 간격은 `SMS_GATEWAY_STALE_MINUTES`보다 충분히 짧아야 하며, 5분으로 기록되어 있습니다.
+- 앱 업데이트, 새 웹훅 등록, 서명 키나 암호문 변경 뒤에는 **STOP SERVICE**를 누르고 다시 시작한 다음 하트비트가 도착했는지 확인하십시오(`sms_gateway_stale` 카테고리가 비어 있음).
+- 전용 SIM만 사용하고, 팀원의 개인 번호는 절대 사용하지 마십시오. 요금제의 일일 전송 한도와 국제 전송 지원을 확인하고, SMS Gate의 로컬 기록을 끄거나 제한하며, 메시지 앱이 오래된 대화를 삭제하도록 설정하십시오(작업 1.2). 폰 자체의 사본은 서비스의 30일 삭제보다 오래 남으며, 개인정보 처리방침이 이를 밝힙니다.
+- 폰이 꺼져 있거나 조용하면 런북의 [오래된 SMS 게이트웨이](#stale-sms-gateway)를 따르십시오.
+
+사용자의 승인 없이 에이전트 세션에서 게이트웨이의 자격 증명을 바꾸거나, 웹훅을 등록하거나, 문자를 보내지 마십시오.
+
+
 ## WhatsApp Business
 
 WhatsApp Business는 호스트 WhatsApp 채널의 전송 수단입니다. 2026-11-02에 [`host-whatsapp-channel` 변경](../../openspec/changes/archive/2026-11-24-host-whatsapp-channel/proposal.md#decisions)에서 제안되어 2026-11-03에 루프백 대역(`PHOTON_API_URL`이 `/whatsapp/messages`에서 WhatsApp에 응답)에 대해 구현되었으며, 실제 WhatsApp 메시지는 보내거나 받은 적이 없습니다. iMessage와 같은 Photon 프로젝트(`findmeatime`)에서 Photon Spectrum의 `whatsapp_business` 플랫폼을 통해 동작하며, 사용자가 2026-11-02에 이를 활성화했습니다. Photon은 WhatsApp 이벤트를 같은 서명으로 같은 웹훅 `https://findmeatime.com/photon/webhook`에 전달합니다. 수신기는 서명을 한 번 검사하고 플랫폼별로 라우팅합니다(D2). 이 변경 이전에는 iMessage 수신기가 이들을 확인 응답하고 무시했으며(이슈 #62, PR #63), 지금도 그렇고, WhatsApp 이벤트는 이제 그 뒤에 WhatsApp 파서에 도달합니다. 발신 메시지는 기존 `PHOTON_PROJECT_ID`와 `PHOTON_PROJECT_SECRET`으로 클라우드 모드의 `@spectrum-ts/whatsapp-business` 12.14.0을 사용하므로 Meta 자격 증명은 Photon이 보유합니다(D1). 발신자는 WhatsApp 연락처 ID로, `+` 없이 숫자만 쓴 국제 번호입니다(D3).
@@ -298,7 +321,7 @@ Photon의 Beta 페이지 [WhatsApp](https://photon.codes/docs/beta/messaging/wha
 
 사용자의 승인 없이 에이전트 세션에서 Photon 프로젝트의 플랫폼, 회선, 웹훅을 절대 변경하거나 템플릿을 등록하거나 WhatsApp 메시지를 보내지 마십시오.
 
-2026-11-16부터 숨김([#221](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/221)): WhatsApp 연결이 데모나 테스트를 하기에는 너무 불안정해서 화면은 iMessage와 Telegram만 제공합니다. `WHATSAPP_OFFERED=1`이 아니면, `PHOTON_WHATSAPP_NUMBER`가 설정되어 있어도 웹 서비스는 모든 화면에 빈 WhatsApp 번호를 넘깁니다. 호스트의 카드와 연결 단계, 랜딩 시작(`/?flow=whatsapp`은 Telegram으로 시작), 게스트의 **Get updates in WhatsApp**, 에이전트의 채팅 링크는 WhatsApp을 구성되지 않은 것으로 취급합니다. 이미 연결된 바인딩은 계속 수신하고 전송합니다. 브라우저 테스트는 WhatsApp 화면이 계속 검증되도록 `WHATSAPP_OFFERED=1`을 설정합니다. WhatsApp을 다시 제공하려면 Vercel Production에 `WHATSAPP_OFFERED=1`을 설정하고 재배포하십시오.
+2026-11-16부터 숨김([#221](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/221)): WhatsApp 연결이 데모나 테스트를 하기에는 너무 불안정해서 화면은 iMessage, Telegram, 그리고 구성된 곳에서는 SMS만 제공합니다. `WHATSAPP_OFFERED=1`이 아니면, `PHOTON_WHATSAPP_NUMBER`가 설정되어 있어도 웹 서비스는 모든 화면에 빈 WhatsApp 번호를 넘깁니다. 호스트의 카드와 연결 단계, 랜딩 시작(`/?flow=whatsapp`은 Telegram으로 시작), 게스트의 **Get updates in WhatsApp**, 에이전트의 채팅 링크는 WhatsApp을 구성되지 않은 것으로 취급합니다. 이미 연결된 바인딩은 계속 수신하고 전송합니다. 브라우저 테스트는 WhatsApp 화면이 계속 검증되도록 `WHATSAPP_OFFERED=1`을 설정합니다. WhatsApp을 다시 제공하려면 Vercel Production에 `WHATSAPP_OFFERED=1`을 설정하고 재배포하십시오.
 
 ### 거부된 WhatsApp 답장 진단
 
@@ -412,7 +435,7 @@ Dots, Muse, Instinct, ChatGPT, Codex, Claude, Claude Code를 두 스킬 프롬�
 
 ### 일일 진단
 
-- `npm run admin -- diagnostics snapshot --operator <name> --project <ref>`는 열 가지 카테고리를 출력합니다. 소진된, 리스가 만료된, 기한이 지난 작업, 쓰기가 존재할 수 있는 예약(`bookings_uncertain`)과 15분보다 오래된 예약 확보, 불확실한 트랜잭션 이메일과 스레드 답장, 불확실하거나 실패한 iMessage 전송, 실패한 대화 세션, 10분 뒤에도 답이 없는 입력입니다. 각각은 개수, 가장 오래된 타임스탬프, 최대 20개의 식별자를 보여 줍니다(`--samples`로 줄일 수 있고 `--json`은 객체를 출력). 만료된 리스를 포함해 아무것도 변경하지 않으며, 빈 스냅샷은 공급자나 전달이 동작한다는 증거가 아닙니다.
+- `npm run admin -- diagnostics snapshot --operator <name> --project <ref>`는 열 가지 카테고리를 출력합니다. 소진된, 리스가 만료된, 기한이 지난 작업, 쓰기가 존재할 수 있는 예약(`bookings_uncertain`)과 15분보다 오래된 예약 확보, 불확실한 트랜잭션 이메일과 스레드 답장, 불확실하거나 실패한 iMessage 전송, 실패한 대화 세션, 10분 뒤에도 답이 없는 입력입니다. 이후 변경에서 KakaoTalk 릴레이의 카테고리와, 30분보다 오래 조용한 SMS 게이트웨이 폰을 뜻하는 `sms_gateway_stale`이 추가되었으며, 하트비트를 한 번도 보내지 않은 게이트웨이는 행이 없고 보고되지 않습니다. 각각은 개수, 가장 오래된 타임스탬프, 최대 20개의 식별자를 보여 줍니다(`--samples`로 줄일 수 있고 `--json`은 객체를 출력). 만료된 리스를 포함해 아무것도 변경하지 않으며, 빈 스냅샷은 공급자나 전달이 동작한다는 증거가 아닙니다.
 - `npm run admin -- diagnostics rejections --operator <name> --project <ref>`는 현재와 직전 23 UTC 시간의 인가 거부 및 오래된 동작(stale action) 개수를 출력합니다. 이들은 배포에 `DIAGNOSTICS_REJECTIONS=1`이 설정된 동안에만, 명령 파이프라인에 도달한 실패에 대해서만 기록되며, 버킷은 10,000에서 멈추고 그렇다고 알려 줍니다. 거부의 증가는 탐색 시도나 고장 난 클라이언트를, 오래된 동작의 증가는 사람들이 오래된 제안에 대해 행동하고 있음을 가리킵니다.
 - `npm run admin -- diagnostics usage --operator <name> --project <ref>`는 iMessage, WhatsApp, Telegram, KakaoTalk, SMS별로 활성 바인딩이 있는 호스트, 수신 메시지, 게스트가 채널을 연결한 요청, 그 채널에서 확정된 예약을 최근 14일에 대해 UTC 일별로 출력합니다(`--periods`는 최대 90). `--by week`는 이를 월요일부터의 ISO 주로 묶어(기본 8, 최대 52) 일별 값을 합산하고 가장 바쁜 날의 활성 호스트를 제공하며, `--until <YYYY-MM-DD>`는 보고서를 더 일찍 끝내고, `--json`은 객체를 출력합니다. 개수는 `app.channel_usage_days`에서 오며, 매시간 실행되는 `app-channel-usage` pg_cron 작업이 수신 기록, 바인딩, 예약으로부터 최근 7일을 다시 세므로 그 행들이 30일 뒤 삭제된 뒤에도 남습니다([`channel-usage-report` 설계](../../openspec/changes/archive/2026-11-23-channel-usage-report/design.md)). 개수와 날짜만 출력하며 아무것도 변경하지 않습니다. 기록되지 않았거나 부분적으로만 기록되었다고 표시된 기간은 활동이 없던 기간이 아니라 누락된 기간(첫 집계 이전이거나 pg_cron이 중단된 동안)이며, 요청은 시작된 채널을 기록하지 않으므로 게스트 링크가 가장 가까운 척도입니다.
 
@@ -424,6 +447,16 @@ Dots, Muse, Instinct, ChatGPT, Codex, Claude, Claude Code를 두 스킬 프롬�
 
 두 명령 모두 환경과 동작을 출력하고 `--yes`가 주어지지 않으면 입력된 ID를 요구합니다. 모든 복구는 운영자, 동작, 대상, 발견된 상태, 사유, 환경과 함께 `app.operator_operations`에 기록됩니다.
 
+#### 오래된 SMS 게이트웨이
+
+스냅샷의 `sms_gateway_stale`은 게이트웨이 폰이 30분 동안 `system:ping`이나 `app:started`를 보내지 않았다는 뜻입니다. 정체된 동안에는 새 연결에 SMS가 제공되지 않고, 기존 바인딩은 유지되며, SMS 전송은 시도를 소모하지 않은 채 보류되어 기다립니다. 5분마다 다시 확인하고, 다음 하트비트가 오면 즉시 풀어 줍니다. SMS Gate가 `429`로 답했거나 닿지 못한 전송도 같은 방식으로 기다리며 60초 뒤에 재시도합니다. 아무것도 잃어버리지 않으므로 아무것도 다시 보내지 마십시오.
+1. 폰을 점검하십시오: 전원, Wi-Fi 또는 모바일 데이터, SMS Gate 서비스가 실행 중인지. **STOP SERVICE**로 서비스를 재시작하고 시작하십시오. 재시작하면 `app:started`가 전송됩니다.
+2. 폰을 교체했거나 초기화했다면 `npm run sms:webhooks`로 웹훅을 다시 등록하고, 서비스를 재시작하며, 기기 ID가 바뀌었다면 `SMSGATE_DEVICE_ID`를 갱신하고(재배포) 하십시오. 다른 기기의 하트비트는 무시됩니다.
+3. 스냅샷을 다시 실행하십시오: 하트비트가 도착하면 카테고리가 비고, 대기 중이던 문자가 상한 아래에서 나갑니다.
+
+SMS를 서비스에서 빼려면 `SMS_NUMBER`를 해제하고 재배포하십시오([마이그레이션 계획](../../openspec/changes/sms-channel/design.md#migration-plan)).
+
+
 ### 백업 복원
 
 - **훈련.** `npm run restore:drill`(결과를 살펴보려면 `-- --keep` 추가)은 로컬 스택의 데이터베이스 컨테이너 안에서 실행됩니다. 로컬 스키마와 마이그레이션 이력으로 `fmat_drill_source`를 만들고, 합성 픽스처 `scripts/fixtures/restore-drill.sql`로 채우고, `pg_dump --format=custom`으로 백업하고, 그 백업을 비어 있는 `fmat_drill_restored`에 `pg_restore`로 복원한 다음, 모든 테이블의 행 수와 행 해시, 마이그레이션 이력, 제약 조건 유효성을 비교하고, 복원된 사본에서 진단 스냅샷을 실행합니다. 개수와 해시만 출력하고, 로컬 데이터베이스가 바뀌지 않았는지 확인하며, 두 데이터베이스를 삭제합니다. 릴리스 전과 마이그레이션을 추가하는 모든 변경 뒤에 실행하십시오. 마지막 실행은 [인수 기록](07_acceptance_record.md#phase-8--operations-and-release)에 있습니다.
@@ -431,7 +464,7 @@ Dots, Muse, Instinct, ChatGPT, Codex, Claude, Claude Code를 두 스킬 프롬�
 
 ### 보존과 삭제
 
-- **보존**은 자동으로 실행됩니다. `pg_cron` 작업 `app-retention`이 매시간 17분에 `app.cleanup_retained_records(1000)`를 호출합니다. 종료된 요청은 종료 90일 뒤 그 아래의 모든 것과 함께 삭제하되, 아직 존재하는 계정과 연결된 요청은 그 계정의 이력으로 보관합니다([`guest-account-history`](../../openspec/specs/guest-account-history/spec.md)). 완료된 작업, 명령 결과, 링크 재전송 기록, 허용 창, 에이전트 프로토콜 시도는 30일 뒤, 소진된 작업과 모델 확보는 90일 뒤, 운영자 감사 행은 1년 뒤, 계정 이메일은 끝난 뒤 30일, KakaoTalk 방 바인딩은 끝난 뒤 30일([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md#8-consent-stop-and-cancel))에 삭제하며, 실행당 규칙당 최대 1,000행입니다. 이전 규칙은 유지됩니다. 캘린더 분석, 가입 및 생성 시도, 초안은 24시간 뒤, 이메일과 iMessage 기록은 30일 뒤, 요청자 권한 부여는 종료 시점입니다. `select * from cron.job_run_details where jobid = (select jobid from cron.job where jobname = 'app-retention') order by start_time desc limit 5`로 확인합니다. 그 이력은 7일 동안 보관됩니다. 매시간 47분에 작업 `app-cron-history`가 7일보다 전에 끝났거나 재시작으로 중단되어 7일보다 전에 시작된 실행을 삭제합니다. 이후 실행은 비워진 공간을 재사용하므로 대시보드의 데이터베이스 크기는 줄어드는 대신 증가를 멈춥니다.
+- **보존**은 자동으로 실행됩니다. `pg_cron` 작업 `app-retention`이 매시간 17분에 `app.cleanup_retained_records(1000)`를 호출합니다. 종료된 요청은 종료 90일 뒤 그 아래의 모든 것과 함께 삭제하되, 아직 존재하는 계정과 연결된 요청은 그 계정의 이력으로 보관합니다([`guest-account-history`](../../openspec/specs/guest-account-history/spec.md)). 완료된 작업, 명령 결과, 링크 재전송 기록, 허용 창, 에이전트 프로토콜 시도는 30일 뒤, 소진된 작업과 모델 확보는 90일 뒤, 운영자 감사 행은 1년 뒤, 계정 이메일은 끝난 뒤 30일, KakaoTalk 방 바인딩은 끝난 뒤 30일([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md#8-consent-stop-and-cancel))에 삭제하며, 실행당 규칙당 최대 1,000행입니다. 이전 규칙은 유지됩니다. 캘린더 분석, 가입 및 생성 시도, 초안은 24시간 뒤, 이메일과 iMessage 기록(다른 채널과 SMS 기록 포함)은 30일 뒤, SMS 동의 기록은 바인딩이 끝난 4년 뒤, 요청자 권한 부여는 종료 시점입니다. `select * from cron.job_run_details where jobid = (select jobid from cron.job where jobname = 'app-retention') order by start_time desc limit 5`로 확인합니다. 그 이력은 7일 동안 보관됩니다. 매시간 47분에 작업 `app-cron-history`가 7일보다 전에 끝났거나 재시작으로 중단되어 7일보다 전에 시작된 실행을 삭제합니다. 이후 실행은 비워진 공간을 재사용하므로 대시보드의 데이터베이스 크기는 줄어드는 대신 증가를 멈춥니다.
 - **셀프서비스 삭제.** 호스트는 설정에서 자신의 계정을 삭제합니다([`self-service-account-deletion`](../../openspec/changes/archive/2026-11-24-self-service-account-deletion/design.md)). `host_accounts.deletion_due_at`이 예정 시각을 보관하고 그때 `host_deletion` 작업이 `app.operator_delete_host`를 실행하며, `operator_operations`에 운영자 `self-service`로 기록됩니다. 로그인하면 이것이 지워집니다. 보류 중인 항목은 `select id, deletion_due_at from app.host_accounts where deletion_due_at is not null`로 찾습니다. `booking_pending`으로 계속 실패하는 `host_deletion` 작업은 예약 쓰기를 기다리는 중이므로 `recover booking`으로 조정하십시오. 지원에 연락하는, 아직 로그인할 수 있는 호스트는 설정으로 안내하십시오.
 - **요청에 따른 삭제.** 로그인할 수 없는 사람과 요청의 경우, 요청이 계정의 주소에서 왔는지 확인한 다음 `npm run admin -- delete-host --host <handle-id-or-google-address> --reason <text> --operator <name> --project <ref>`(다른 사람과 예약만 하는 계정에는 핸들이 없으므로, 요청이 온 Google 주소로 지정)나 `npm run admin -- delete-request --request <id> --reason <text> --operator <name> --project <ref>`를 실행합니다. 요청자의 경우 그가 보낸 예약 링크에서 요청을 찾습니다. `select request_id from app.booking_links where link_hash = encode(sha256(convert_to(lower('<bookingId>'), 'UTF8')), 'hex')`(`lib/server/booking-links.ts`의 `hashBookingId`가 계산하는 해시). 호스트에게는 핸들 이력이 있는 정지된 이름 없는 계정 행만 남으므로 그 핸들은 다른 누구에게도 할당되지 않으며, `restore`는 이를 거부하고 같은 Google 계정은 나중에 새로 가입합니다. 계정을 삭제하면 그 계정이 다른 호스트에게 보낸 아직 열려 있는 요청도 철회하고, 그들과 예약했지만 아직 시작되지 않은 미팅도 하나의 `account_requests_close` 작업을 통해 취소합니다. 로컬에서는 `npm run jobs:dev`를 실행하거나 워커가 처리하게 하십시오([`guest-account-history`](../../openspec/specs/guest-account-history/spec.md)). 두 명령 모두 예약 쓰기가 존재할 수 있는 동안에는 거부하므로 먼저 `recover booking`으로 조정하십시오. 이미 생성된 캘린더 이벤트, 그 사람 본인의 메일, AgentMail 스레드, Photon 대화, OpenAI의 남용 로그는 데이터베이스 밖에 있으므로 답장에서 그렇게 말하십시오.
 - **고지.** [`/privacy`](../../apps/web/app/privacy/page.tsx)는 호스트와 요청자를 위한 이 규칙들을 영어와 한국어로 명시합니다. 보존이나 공급자 변경이 있을 때는 같은 풀 리퀘스트에서 이를 변경하십시오.

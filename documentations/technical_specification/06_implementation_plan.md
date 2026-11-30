@@ -494,9 +494,9 @@ Goal: a host can link KakaoTalk through the product's relay phone and use it as 
 
 Goal: hosts and guests on any phone can link SMS behind explicit consent and use it as they use the other chats, in plain text, through one Android gateway phone running SMS Gate ([proposal](../../openspec/changes/sms-channel/proposal.md), #489, [SMS decision](../02_product_requirements.md#target-users)). Prerequisite: Phase 10, `link-on-code` and `channel-actions-in-words`; the consent pages of #488. Delivered as one pull request per task group; merged with `SMS_NUMBER` unset, SMS is offered nowhere.
 
-- [x] Contracts, texts and tool enums (#572); the SMS Gate transport, webhook and outbox caps (#577); linking behind consent, keywords and decisions by reference (#579) (task groups 2 to 4, except the stand-in of task 3.3).
-- [ ] The SMS states of the web cards and the device rule in the UI (task group 5).
-- [ ] The documents and their Korean mirrors (task 6.1).
+- [x] Contracts, texts and tool enums (#572); the SMS Gate transport, webhook and outbox caps (#577); linking behind consent, keywords and decisions by reference (#579) (task groups 2 to 4).
+- [x] The SMS states of the web cards, the device rule in the UI and the browser stand-in (task group 5 and task 3.3, #585).
+- [x] The documents and their Korean mirrors (task 6.1).
 - [ ] The gateway phone's plan limits and the remaining spike checks (tasks 1.2 and 1.3), a teammate's review of D1 to D16 (task 1.1), and the real-phone checks after the Production variables are set (task 7.2), then archive.
 
 ### KakaoTalk group meetings — `group-chat-scheduling`

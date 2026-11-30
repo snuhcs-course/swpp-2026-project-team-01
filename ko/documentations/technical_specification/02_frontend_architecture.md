@@ -111,6 +111,8 @@ supabase/tests/             grants, invariants and concurrency tests
 
 같은 카드가 Telegram도 연결합니다([`host-telegram-channel`](../../openspec/changes/archive/2026-11-24-host-telegram-channel/proposal.md#decisions), 설계 6). **Telegram 연결(Connect Telegram)**은 코드를 만든 뒤 `https://t.me/<TELEGRAM_BOT_USERNAME>?start=<code>`로 이동합니다. 컴퓨터에서는 같은 링크를 QR 코드와 **복사(Copy)**로도 제공하고, 확인 화면은 Telegram 이름과 함께 Telegram이 봇 대화를 자기 서버에 보관한다는 문장을 보여 줍니다. Telegram 대화의 버튼은 웹 컴포넌트가 아닙니다. 서버가 Bot API 인라인 키보드로 보내며(설계 7), 버튼을 누르면 웹 앱이 아니라 에이전트 서비스의 `POST /telegram/webhook`으로 전달됩니다.
 
+같은 카드가 SMS도 연결하며([`sms-channel`](../../openspec/changes/sms-channel/proposal.md#decisions), 설계 5와 6), 랜딩의 `/?flow=sms`, 예약 페이지의 **Get updates by text**, 에이전트 연결 페이지(`/connect/link/{token}`)도 마찬가지입니다. `channelOffer`는 서버가 SMS가 설정되었고 게이트웨이가 정상이라고 보고하는 동안, iPhone, iPad, Mac이 아닌 모든 기기에서 SMS를 먼저 제시합니다. 각 화면은 `SmsConsent`(`apps/web/app/_components/sms/sms-consent.tsx`)를 렌더링합니다: 체크되지 않은 체크박스와 `SMS_CONSENT_TEXT`, 개인정보 처리방침 및 이용약관 링크, `SMS_PRIVACY_NOTE`, 그리고 체크하기 전에는 비활성화되는 **Get my code**이며, 이 버튼은 시도를 만드는 요청에 `SMS_CONSENT_VERSION`(`lib/contracts/sms-consent.ts`)을 전달합니다. 이후 코드는 iMessage처럼 표시되며 `deepLinkFor`가 게이트웨이 번호를 수신자로 지정합니다: 휴대폰에서는 **Open Messages**, 컴퓨터에서는 번호, 코드, **Copy**, QR 코드입니다. SMS에는 번호 입력란이 표시되지 않습니다.
+
 ## 명령, 아티팩트, 사람의 결정
 
 카드는 현재 리비전과 허용된 동작을 가진, 타입이 지정된 허용 목록(allowlist) 기반 투영입니다. 후보 선택, 요청자 합의, 호스트 승인, 예약 디스패치, 확정된 영수증을 구분합니다. 확인은 현재의 제안/설정 검토를 식별해야 하며, 모델의 문장, OAuth 권한 부여, 전달 영수증으로는 충분하지 않습니다.
