@@ -7,7 +7,7 @@ Define persistent site chrome, direct host navigation, the settings modal's sect
 
 ### Requirement: Persistent site header
 
-Every web page that displays the Find Me a Time site header SHALL keep that header visible at the top while its own content scrolls. The header SHALL have an opaque surface colour and a subtle bottom boundary that distinguishes it from the page canvas. Content and sticky subnavigation SHALL remain readable below it on narrow and wide screens.
+Every web page that displays the Find Me a Time site header SHALL keep that header visible at the top while its own content scrolls. The header SHALL use the opaque canvas colour and a subtle bottom boundary. Page titles SHALL have clear spacing below it, and sticky subnavigation SHALL remain readable below it on narrow and wide screens.
 
 #### Scenario: Scroll a document page
 
@@ -44,7 +44,7 @@ The host header SHALL show direct icon controls for the other host destination, 
 
 ### Requirement: Settings sections
 
-The host settings modal SHALL show the host's current booking URL in a top row when setup is ready and copy it to the clipboard when clicked, with success or failure feedback. Below that row it SHALL provide Availability, Preferences, and Connected apps as separate sections inside one modal. A host SHALL be able to switch sections without closing the modal, and existing account-settings deep links SHALL open the relevant Preferences section.
+The host settings modal SHALL show the host's current booking URL in a top row when setup is ready and copy it to the clipboard when clicked, with success or failure feedback. Below that row, without an extra blank strip, it SHALL provide Availability, Preferences, and Connected apps as separate sections inside one modal. Connected apps SHALL group messaging, Google Calendar, and agents in distinct white cards. A host SHALL be able to switch sections without closing the modal, and existing account-settings deep links SHALL open the relevant Preferences section.
 
 #### Scenario: Manage connected apps from settings
 

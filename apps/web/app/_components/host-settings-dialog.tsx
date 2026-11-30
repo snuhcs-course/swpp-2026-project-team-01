@@ -221,7 +221,7 @@ export function HostSettingsDialog() {
       <DialogTrigger asChild>
         <Button aria-label="Settings" size="icon" title="Settings" type="button" variant="ghost"><SettingsIcon aria-hidden className="size-5" /></Button>
       </DialogTrigger>
-      <DialogContent aria-describedby={undefined} className="flex h-[min(85dvh,760px)] max-h-[calc(100dvh-2rem)] flex-col overflow-hidden bg-card p-0 text-card-foreground sm:max-w-4xl">
+      <DialogContent aria-describedby={undefined} className="flex h-[min(85dvh,760px)] max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden bg-card p-0 text-card-foreground sm:max-w-4xl">
         <DialogHeader className="shrink-0">
           <DialogTitle className="border-b border-border px-5 py-4">Settings</DialogTitle>
         </DialogHeader>
