@@ -32,9 +32,9 @@ export function periodRange(anchor: Date, view: View) {
 }
 
 // The hours the week grid draws, as whole hours [start, end) of the local day.
-// It runs from the earliest opening to the latest closing of the host's weekly
-// hours, widened to hold the week's timed events; an overnight window runs to
-// midnight and from midnight. With neither, it is 08:00 to 19:00.
+// On wide screens it shows at least 08:00 to 19:00; narrower layouts keep only
+// the hours needed for open windows and events. An overnight window runs to
+// midnight and from midnight.
 export const DEFAULT_WEEK_HOURS = { start: 8, end: 19 } as const;
 
 const clockMinutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
@@ -44,6 +44,7 @@ export function weekHours(
   // Each timed event's start and end, in minutes of its local day; an end before
   // the start runs past midnight, and an end equal to the start is a moment.
   events: readonly { readonly start: number; readonly end: number }[],
+  includeDefaultDay = false,
 ) {
   const spans: [number, number][] = [];
   for (const window of windows) {
@@ -54,8 +55,10 @@ export function weekHours(
   for (const event of events) spans.push([event.start, event.end < event.start ? 1440 : Math.max(event.end, event.start + 1)]);
   const used = spans.filter(([start, end]) => end > start);
   if (used.length === 0) return { ...DEFAULT_WEEK_HOURS };
-  const start = Math.floor(Math.min(...used.map(([from]) => from)) / 60);
-  const end = Math.ceil(Math.max(...used.map(([, to]) => to)) / 60);
+  const first = Math.floor(Math.min(...used.map(([from]) => from)) / 60);
+  const last = Math.ceil(Math.max(...used.map(([, to]) => to)) / 60);
+  const start = includeDefaultDay ? Math.min(DEFAULT_WEEK_HOURS.start, first) : first;
+  const end = includeDefaultDay ? Math.max(DEFAULT_WEEK_HOURS.end, last) : last;
   return { start, end: Math.max(end, start + 1) };
 }
 
