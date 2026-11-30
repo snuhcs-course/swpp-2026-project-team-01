@@ -7,7 +7,6 @@ import { hashBookingId, openBookingLink, sealBookingLink } from "./booking-links
 import { type CommandDefinition, CommandError } from "./commands";
 import { issueContactConfirmation } from "./contact-confirmation";
 import type { Queryable, Transaction } from "./database";
-import { addDays, startOfLocalDay } from "./feasibility";
 import { hostAcceptsRequests, hostCanContinueRequests, type LockedParticipation, type LockedRequest, lockOpenRequest } from "./request-guard";
 import { requestExpiresAt } from "./request-lifecycle";
 import { recordRequesterGrants, type RequesterGoogleIdentity } from "./requester-grants";
@@ -179,12 +178,8 @@ export async function insertDraftRequest(
         purpose: group.purpose,
         timezone: draft.timezone,
         travelMode: null,
-        windows: [
-          {
-            end: new Date(startOfLocalDay(addDays(group.rangeEnd, 1), group.timezone)).toISOString(),
-            start: new Date(startOfLocalDay(group.rangeStart, group.timezone)).toISOString(),
-          },
-        ],
+        // The group's dates, which its own search keeps to (group-scheduling).
+        times: [{ effect: "only", from: group.rangeStart, to: group.rangeEnd }],
       }
     : {
         durationMinutes: offer?.duration_minutes ?? null,
@@ -194,8 +189,8 @@ export async function insertDraftRequest(
         mode: offer?.meeting_mode === "online" || offer?.meeting_mode === "in_person" ? offer.meeting_mode : null,
         purpose: null,
         timezone: draft.timezone,
+        times: [],
         travelMode: null,
-        windows: [],
       };
 
   await tx`
@@ -303,7 +298,7 @@ export async function identifyDraft(
         details = ${tx.json(details as Parameters<typeof tx.json>[0])},
         state = 'gathering', identified_at = now(),
         identity_requested_at = coalesce(identity_requested_at, now()),
-        expires_at = ${group ? GROUP_OPEN_EXPIRY : requestExpiresAt(request.created_at, details.windows ?? [])},
+        expires_at = ${group ? GROUP_OPEN_EXPIRY : requestExpiresAt(request.created_at, details)},
         revision = revision + 1, updated_at = now()
     where id = ${request.id}
   `;

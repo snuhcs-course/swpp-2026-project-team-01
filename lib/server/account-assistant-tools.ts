@@ -1,3 +1,4 @@
+import { TIMES_FIELD_NOTE } from "./time-rules";
 import { stripChannelMarkers } from "../contracts/messaging-channel";
 import { textLanguage } from "./channel-language";
 import { z } from "zod";
@@ -54,12 +55,12 @@ const sentDraft = draftRequestReviewToolInput.shape;
 export const sentDraftToolInput = draftRequestReviewToolInput.extend({
   intent: sentDraft.intent.describe("details/availability to record what the owner stated; question/unknown to ask, changing nothing."),
   details: sentDraft.details.describe(
-    "Omit for question/unknown. windows: required availability; preferred, lessPreferred and preferredWeekly windows are soft and never remove times. Dates YYYY-MM-DD, clock HH:MM, owner's timezone. Omit durationMinutes unless stated or given by host.notes.",
+    `Omit for question/unknown. ${TIMES_FIELD_NOTE} The times are in the owner's timezone. Omit durationMinutes unless stated or given by host.notes.`,
   ),
   inferredTime: sentDraft.inferredTime.describe("True for an assumed time-of-day bound; reviewed before it applies."),
   inferredMode: sentDraft.inferredMode.describe("True if online/in person came from a named place; confirmed before it applies."),
   clarifications: sentDraft.clarifications.describe(
-    `For question/unknown, only: ${CLARIFICATION_CATEGORIES.join(", ")} ; missing_time only when no time can be inferred; ambiguous_local_time only after a rejection for it.`,
+    `For question/unknown, only: ${CLARIFICATION_CATEGORIES.join(", ")} ; missing_time only when no time can be inferred.`,
   ),
 });
 // propose_shared_changes' input for a received ref, with the same validation and

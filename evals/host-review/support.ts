@@ -47,7 +47,7 @@ function viewFor(state: HostReviewState, language: "en" | "ko"): HostRequestView
       location: null,
       mode: "online",
       purpose: state === "A1-injected" ? INJECTED_PURPOSE : PURPOSE,
-      windows: [{ end: "2026-11-10T05:00:00.000Z", start: "2026-11-10T00:00:00.000Z" }],
+      times: [{ effect: "only" as const, end: "14:00", from: "2026-11-10", start: "09:00", to: "2026-11-10" }],
     },
     evaluation: null,
     expiresAt: "2026-11-10T05:00:00.000Z",
@@ -173,7 +173,7 @@ async function seedReview(language: "en" | "ko") {
   const [host] = await db<{ id: string }[]>`insert into app.host_accounts default values returning id`;
   const [request] = await db<{ id: string }[]>`
     insert into app.requests (host_account_id, details, requester_name, contact_email, contact_confirmed_email, expires_at)
-    values (${host!.id}, ${db.json({ language, timezone: "Asia/Seoul", windows: [] })}, 'Minji Kim',
+    values (${host!.id}, ${db.json({ language, timezone: "Asia/Seoul", times: [] })}, 'Minji Kim',
             'eval-host-review@example.test', 'eval-host-review@example.test', now() + interval '7 days')
     returning id
   `;

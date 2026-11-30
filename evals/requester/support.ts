@@ -44,7 +44,7 @@ export const THREE_TIMES = {
       ].map(([id, time]) => ({ durationMinutes: 30, id, location: null, meetingLink: "google_meet", mode: "online", time })),
       evaluationId: "00000000-0000-4000-8000-000000000001",
       failure: null,
-      laterCandidates: [],
+      moreOnCard: 0,
       message: null,
       state: "completed",
       tripsToConfirm: 0,
@@ -82,7 +82,8 @@ export function readRequestProjection(overrides: Record<string, unknown> = {}) {
       purpose: "Talk about compilers",
       timezone: "Asia/Seoul",
       travelMode: null,
-      windows: ["Mon 9 Nov, 10:00 GMT+9 to Mon 9 Nov, 12:00 GMT+9"],
+      times: [{ effect: "only", end: "12:00", from: "2026-11-09", start: "10:00", to: "2026-11-09" }],
+      timesInWords: ["Only Mon 2026-11-09, 10:00–12:00"],
     },
     host: { displayName: "\"Ada Lovelace\"" },
     missing: [],
@@ -153,7 +154,7 @@ async function seedRequest(language: "en" | "ko", confirmed: boolean, details: R
   const contact = `eval-${randomUUID().slice(0, 8)}@example.test`;
   const [request] = await db<{ id: string }[]>`
     insert into app.requests (host_account_id, details, requester_name, contact_email, contact_confirmed_email, expires_at)
-    values (${host!.id}, ${db.json({ language, timezone: "Asia/Seoul", windows: [], ...details } as Parameters<typeof db.json>[0])}, 'Eval Requester',
+    values (${host!.id}, ${db.json({ language, timezone: "Asia/Seoul", times: [], ...details } as Parameters<typeof db.json>[0])}, 'Eval Requester',
             ${contact}, ${confirmed ? contact : null}, now() + interval '7 days')
     returning id
   `;

@@ -131,17 +131,19 @@ describe("expiry", () => {
     expect(await closure(request.requestId)).toEqual({ ...CLOSED, state: "expired" });
   });
 
-  it("ends a request at its latest requested window's end when that comes first", async () => {
+  it("ends a request at the end of the latest time its statements allow when that comes first", async () => {
     const created = new Date();
-    const end = new Date(created.getTime() + 2 * 86_400_000);
-    expect(requestExpiresAt(created, [{ end: end.toISOString(), start: created.toISOString() }])).toEqual(end);
+    const utcDate = (offset: number) => new Date(created.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
+    const inTwoDays = [{ effect: "only" as const, end: "10:00", from: utcDate(2), start: "09:00", to: utcDate(2) }];
+    expect(requestExpiresAt(created, { times: inTwoDays, timezone: "UTC" })).toEqual(new Date(`${utcDate(2)}T10:00:00.000Z`));
+    expect(requestExpiresAt(created, { times: [{ effect: "only", start: "09:00" }], timezone: "UTC" }).getTime()).toBe(created.getTime() + 7 * 86_400_000);
     expect(requestExpiresAt(created).getTime()).toBe(created.getTime() + 7 * 86_400_000);
 
     const request = await seedClosable();
-    const windows = [{ end: new Date(Date.now() - 60_000).toISOString(), start: new Date(Date.now() - 3_600_000).toISOString() }];
+    const details = { times: [{ effect: "only" as const, from: utcDate(-2), to: utcDate(-2) }], timezone: "UTC" };
     await db`
-      update app.requests set details = details || ${db.json({ windows })},
-        expires_at = ${requestExpiresAt(new Date(Date.now() - 86_400_000), windows)}
+      update app.requests set details = details || ${db.json(details)},
+        expires_at = ${requestExpiresAt(new Date(Date.now() - 86_400_000), details)}
       where id = ${request.requestId}
     `;
 

@@ -269,11 +269,11 @@ describe("a participant's Calendar and terms (task 3.2)", () => {
     expect(await evaluateCandidatesForTool(db, tool())).toEqual({ message: GROUP_TERMS_MESSAGE, recorded: false });
     // The meeting details card's command, at the current revision, is refused as well.
     const saved = await call(createRequesterCommandHandler(() => guest), { bookingId: joined.bookingId }, "/commands", {
-      body: { expectedRevision: before.revision, input: { details: { durationMinutes: 30 }, timezone: "Asia/Seoul" }, operation: "request.update_details", retryKey: randomUUID() },
+      body: { expectedRevision: before.revision, input: { details: { durationMinutes: 30 } }, operation: "request.update_details", retryKey: randomUUID() },
     });
     expect([saved.status, await saved.json()]).toEqual([404, UNAVAILABLE]);
     const details = updateDetailsCommand({ limits: guest.confirmationLimits, origin: guest.appOrigin, tokenKey: guest.tokenKey() });
-    expect(await asRequester(db, joined.requestId, details, { details: { durationMinutes: 30 }, timezone: "Asia/Seoul" }, { expectedRevision: before.revision })).toMatchObject({
+    expect(await asRequester(db, joined.requestId, details, { details: { durationMinutes: 30 } }, { expectedRevision: before.revision })).toMatchObject({
       error: { category: "forbidden", reason: "group_terms_fixed" },
       ok: false,
     });

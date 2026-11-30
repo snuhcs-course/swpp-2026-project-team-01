@@ -31,10 +31,10 @@ describe("calendar screenshot intake", () => {
     const response = await upload(handler, draft.bookingId, image());
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ marks });
-    const [request] = await db<{ details: { windows: unknown[] }; calendar_settled_at: Date | null }[]>`
+    const [request] = await db<{ details: { times: unknown[] }; calendar_settled_at: Date | null }[]>`
       select details, calendar_settled_at from app.requests where id = ${draft.requestId}
     `;
-    expect(request?.details.windows).toEqual([]);
+    expect(request?.details.times).toEqual([]);
     expect(request?.calendar_settled_at).toBeNull();
 
     expect((await upload(handler, randomUUID(), image())).status).toBe(404);

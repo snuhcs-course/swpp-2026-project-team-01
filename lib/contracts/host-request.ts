@@ -1,5 +1,5 @@
 import type { BookingStatusView } from "./booking";
-import type { LinkPlan, RequestState } from "./request";
+import type { LinkPlan, RequestState, TimeRule } from "./request";
 import type { MeetingMode } from "./setup";
 
 // The host's view of a request (host-review-and-booking design 3): the inbox
@@ -113,7 +113,8 @@ export type HostRequestView = {
     readonly mode: MeetingMode | null;
     readonly location: string | null;
     readonly linkPlan: LinkPlan | null;
-    readonly windows: readonly { readonly start: string; readonly end: string }[];
+    // When the guest said the meeting may happen, in their timezone.
+    readonly times: readonly TimeRule[];
   };
   readonly proposal: HostProposal | null;
   readonly booking: BookingStatusView | null;

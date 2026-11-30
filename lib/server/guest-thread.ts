@@ -52,16 +52,13 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   contactEmail: "email",
   contactName: "name",
   durationMinutes: "length",
-  preferredWindows: "preferred times",
-  lessPreferredWindows: "less preferred times",
-  preferredWeeklyWindows: "weekly preferences",
   linkPlan: "meeting link",
   location: "place",
   mode: "mode",
   purpose: "purpose",
   timezone: "timezone",
+  times: "times",
   travelMode: "travel",
-  windows: "free times",
 };
 
 type RequestRow = {

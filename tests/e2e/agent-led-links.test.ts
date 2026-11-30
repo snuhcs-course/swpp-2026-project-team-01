@@ -99,7 +99,7 @@ for (const role of ["host", "requester"] as const) test(`${role} starts a link t
     bookingUrl = emails[0]!.text.match(/http:\/\/localhost:\d+\/booking\/[a-f0-9-]+/)?.[0] ?? null;
     expect(bookingUrl).toBeTruthy();
     evidence.A5 = { created, emailSubject: emails[0]!.subject, requests: 1, emails: 1 };
-    const changed = await call(resource, token, "update_request_details", { expectedRevision: created.request.revision, retryKey: randomUUID(), input: { timezone: "Asia/Seoul", details: { purpose: "It's about our seed round.", windows: [{ date: MONDAY, start: "10:00", end: "13:00" }] } } });
+    const changed = await call(resource, token, "update_request_details", { expectedRevision: created.request.revision, retryKey: randomUUID(), input: { details: { purpose: "It's about our seed round.", times: [{ effect: "only" as const, from: MONDAY, to: MONDAY, start: "10:00", end: "13:00" }] } } });
     expect(changed.request.details.purpose).toBe("It's about our seed round.");
     const finding = call(resource, token, "find_times", { retryKey: randomUUID() });
     await expect.poll(async () => (await db`select id from app.evaluations where request_id = ${requestId!} and state = 'pending'`).length).toBeGreaterThan(0);

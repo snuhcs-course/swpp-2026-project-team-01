@@ -187,7 +187,7 @@ export async function readHostRequest(db: Database | Transaction, hostAccountId:
       location: details.location ?? null,
       mode: details.mode ?? null,
       purpose: details.purpose ?? null,
-      windows: details.windows ?? [],
+      times: details.times ?? [],
     },
     evaluation,
     expiresAt: request.expires_at.toISOString(),

@@ -316,7 +316,6 @@ export type RequestTerms = {
   readonly windows: readonly { readonly start: Date; readonly end: Date }[];
   readonly preferredWindows?: readonly { readonly start: Date; readonly end: Date }[];
   readonly lessPreferredWindows?: readonly { readonly start: Date; readonly end: Date }[];
-  readonly preferredWeeklyWindows?: readonly WeeklyWindow[];
   readonly timezone: string;
   readonly travelMode: RequesterTravelMode | null;
 };
@@ -956,20 +955,17 @@ function plan(input: FeasibilityInput): Plan {
       (a.placeIndex ?? 0) - (b.placeIndex ?? 0),
   );
   const preferred = request.preferredWindows ?? [];
-  const weekly = request.preferredWeeklyWindows ?? [];
   const lessPreferred = request.lessPreferredWindows ?? [];
-  const recurring = weeklyIntervals(weekly, request.timezone, paired);
   // A guest-host's own weekly windows and weekly limit (#60) come after the
   // host's keys and the request's stated preferences: inside their hours
   // first, then weeks below their limit first. Neither removes a candidate.
   const guest = guestPreferences(input.requesterPreferences ?? null, paired, request.timezone);
   const stated = (entry: (typeof paired)[number]) =>
-    Number(preferred.some((window) => entry.start >= window.start.getTime() && entry.end <= window.end.getTime())) +
-    Number(recurring.some((window) => entry.start >= window.start && entry.end <= window.end)) -
+    Number(preferred.some((window) => entry.start >= window.start.getTime() && entry.end <= window.end.getTime())) -
     3 * Number(lessPreferred.some((window) => entry.start < window.end.getTime() && entry.end > window.start.getTime()));
   const score = (entry: (typeof paired)[number]) => stated(entry) + guest.score(entry);
   // The host's weekly-limit preference, then their trip preference, outweigh
-  // all guest preference signals (score is within [-3, 2.75]; the request's
+  // all guest preference signals (score is within [-3, 1.75]; the request's
   // stated preferences move it in whole steps and the guest-host's own
   // preferences by 0.5 and 0.25, so the stated ones come first).
   const hostWeight = (entry: (typeof paired)[number]) => 20 * Number(entry.belowLimit) + 6 * tripScore(entry);
@@ -983,7 +979,7 @@ function plan(input: FeasibilityInput): Plan {
   // With stated preferences, an alternative is a time none of them favours,
   // whatever the guest-host's own preferences say; otherwise it is a time
   // outside the guest-host's preferences.
-  const anyStated = preferred.length > 0 || weekly.length > 0 || lessPreferred.length > 0;
+  const anyStated = preferred.length > 0 || lessPreferred.length > 0;
   if (anyStated || guest.active) {
     const retain = anyStated ? stated : score;
     const alternatives = ranked.filter((entry) => retain(entry) <= 0 && !kept.includes(entry));

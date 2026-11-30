@@ -18,8 +18,7 @@ import {
   revisionOf,
   runEvaluation,
   seedSchedulingRequest,
-  seoul,
-} from "./support/scheduling";
+  seoul, MONDAY } from "./support/scheduling";
 
 // Candidates, proposals and agreement on the booking page (task 6.3, and task
 // 4.3's agreement with an unconfirmed address): the card commands through the
@@ -93,14 +92,14 @@ async function agreements(requestId: string) {
 describe("scheduling from the cards without the model", () => {
   it("saves details, finds times, chooses one and agrees, with the contact still unconfirmed", async () => {
     const r = await seedSchedulingRequest(db, google, {
-      details: { durationMinutes: null, mode: null, purpose: null, windows: [] },
+      details: { durationMinutes: null, mode: null, purpose: null, times: [] },
       events: [busy("10:00", "10:30")],
     });
 
     const saved = await command(
       r.bookingId,
       "request.update_details",
-      { details: { durationMinutes: 30, mode: "online", purpose: "Intro call", windows: [{ date: seoul("10:00").slice(0, 10), end: "11:00", start: "10:00" }] }, timezone: "Asia/Seoul" },
+      { details: { durationMinutes: 30, mode: "online", purpose: "Intro call", times: [{ effect: "only" as const, from: seoul("10:00").slice(0, 10), to: seoul("10:00").slice(0, 10), start: "10:00", end: "11:00" }] } },
       1,
     );
     expect(saved).toMatchObject({ ok: true, result: { revision: 2, state: "gathering" } });
@@ -246,7 +245,7 @@ describe("agreement guards", () => {
 
   it("rejects agreement once the details changed after the proposal", async () => {
     const r = await proposed();
-    await command(r.bookingId, "request.update_details", { details: { purpose: "A different meeting" }, timezone: "Asia/Seoul" }, 1);
+    await command(r.bookingId, "request.update_details", { details: { purpose: "A different meeting" } }, 1);
 
     const agreed = await command(r.bookingId, "request.agree", { version: 1 }, 2);
 
@@ -381,7 +380,7 @@ describe("time and place pairs", () => {
     routes.setRoute(office, area, "TRANSIT", 10);
     routes.setRoute(area, venue, "TRANSIT", 10);
     const r = await seedSchedulingRequest(db, google, {
-      details: { location: null, mode: "in_person", travelMode: "transit", windows: [{ end: seoul("12:00"), start: seoul("10:00") }] },
+      details: { location: null, mode: "in_person", travelMode: "transit", times: [{ effect: "only" as const, from: MONDAY, to: MONDAY, start: "10:00", end: "12:00" }] },
       events: [atPlace("10:00", "10:30", office)],
       settings: { location: { areas: [area], kind: "places", venue } },
     });

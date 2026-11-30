@@ -6,7 +6,7 @@ export default defineEval({
   tags: ["requester", "live-model", "capability"],
   async test(t) {
     const projection = readRequestProjection({
-      details: { ...readRequestProjection().details, language: "ko", mode: null, purpose: null, windows: [] },
+      details: { ...readRequestProjection().details, language: "ko", mode: null, purpose: null, times: [], timesInWords: [] },
       host: { displayName: '"Ada Lovelace"', offer: { durationMinutes: 30, meetingMode: "either", places: "decided per meeting" } },
       missing: ["purpose", "mode"],
       readyForTimes: false,

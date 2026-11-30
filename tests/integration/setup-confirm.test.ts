@@ -123,7 +123,7 @@ describe("setup.confirm_settings", () => {
     expect(await listHostRequests(db, host.hostAccountId)).toMatchObject([{ requestId, sample: true, needsDecision: false }]);
     const view = await readHostRequest(db, host.hostAccountId, requestId);
     expect(view).toMatchObject({ proposal: { agreedAt: expect.any(String), version: 1 }, requester: { email: null }, sample: true });
-    expect(view?.details.windows).toHaveLength(2);
+    expect(view?.details.times).toHaveLength(2);
     expect(await readHostRequest(db, randomUUID(), requestId)).toBeNull();
 
     // Ordinary commands refuse to touch a sample even if called directly.

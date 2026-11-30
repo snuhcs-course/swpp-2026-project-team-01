@@ -67,9 +67,10 @@ const DETAILS = {
   purpose: "Thesis feedback",
   timezone: "Asia/Seoul",
   travelMode: "transit",
-  windows: [
-    { end: "2020-01-01T03:00:00.000Z", start: "2020-01-01T01:00:00.000Z" },
-    { end: "2099-11-02T03:00:00.000Z", start: "2099-11-02T01:00:00.000Z" },
+  times: [
+    { effect: "only", end: "12:00", from: "2020-01-01", start: "10:00", to: "2020-01-01" },
+    { effect: "only", end: "12:00", from: "2099-11-02", start: "10:00", to: "2099-11-02" },
+    { effect: "avoid", weekdays: ["monday"] },
   ],
   excludedTimes: [{ end: "2099-11-04T00:00:00.000Z", start: "2099-11-03T00:00:00.000Z" }],
 };
@@ -109,7 +110,7 @@ async function inputsOf(requestId: string) {
 }
 
 describe("a revised request by iMessage", () => {
-  it("starts one revised request after a decline, carrying the details, the windows still ahead and the excluded times, and moves the conversation", async () => {
+  it("starts one revised request after a decline, carrying the details, the times still ahead and the excluded times, and moves the conversation", async () => {
     const sender = newSender();
     const earlier = await closedGuestRequest(sender, "declined");
 
@@ -130,7 +131,7 @@ describe("a revised request by iMessage", () => {
       mode: "in_person",
       purpose: "Thesis feedback",
       travelMode: "transit",
-      windows: [DETAILS.windows[1]],
+      times: [DETAILS.times[1], DETAILS.times[2]],
     });
     expect(await db`select 1 from app.requests where revised_from_request_id = ${earlier.requestId}`).toHaveLength(1);
 
@@ -144,7 +145,7 @@ describe("a revised request by iMessage", () => {
     expect(inputs[0]).toContain(REVISED_SUMMARY_PREFIX);
     expect(inputs[0]).toContain(`request ${requestRef(earlier.requestId)} was declined by the host`);
     expect(inputs[0]).toContain("Purpose: Thesis feedback");
-    expect(inputs[0]).toContain("The guest's preferred times, carried over:");
+    expect(inputs[0]).toContain("When the guest said the meeting may happen, carried over (in Asia/Seoul):");
     expect(inputs[0]).toContain("These times no longer work for the host and are left out of the search; never give or guess a reason:");
     expect(inputs[0]).not.toContain("2020");
     expect(inputs[1]).toBe("[iMessage] Could we try the week after?");

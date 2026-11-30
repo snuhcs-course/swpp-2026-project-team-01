@@ -154,23 +154,6 @@ describe("deterministic intervals", () => {
     expect(starts(result)).toContain(kst("2026-11-02", "10:00").toISOString());
   });
 
-  it("prioritizes a weekly preference without excluding other feasible times", () => {
-    const windows = ["2026-11-02", "2026-11-03"].map((date) => ({ start: kst(date, "10:00"), end: kst(date, "17:00") }));
-    const result = evaluateFeasibility(input({ request: { windows, preferredWeeklyWindows: [{ weekday: "tuesday", start: "12:00", end: "17:00" }] } }));
-    expect(starts(result)[0]).toBe(kst("2026-11-03", "12:00").toISOString());
-    expect(starts(result)).toContain(kst("2026-11-02", "10:00").toISOString());
-  });
-
-  it("recognizes a weekly preference crossing midnight", () => {
-    const result = evaluateFeasibility(input({
-      host: { ...HOST, weeklyWindows: [{ weekday: "monday", start: "21:00", end: "03:00" }] },
-      request: { windows: [{ start: kst("2026-11-02", "21:00"), end: kst("2026-11-03", "03:00") }], preferredWeeklyWindows: [{ weekday: "monday", start: "23:00", end: "02:00" }] },
-    }));
-    expect(starts(result)[0]).toBe(kst("2026-11-02", "23:00").toISOString());
-    expect(starts(result)).toContain(kst("2026-11-03", "01:00").toISOString());
-    expect(starts(result)).toContain(kst("2026-11-02", "21:00").toISOString());
-  });
-
   it("never offers a start at or before the clock", () => {
     const result = evaluateFeasibility(input({ now: kst("2026-11-02", "12:20") }));
     expect(starts(result)).toEqual([kst("2026-11-02", "12:30").toISOString()]);
@@ -1442,14 +1425,15 @@ describe("a guest-host's own preferences (#60)", () => {
   });
 
   it("keeps times the stated preferences do not favour even when the guest-host's hours cover them", () => {
-    // Stated weekly windows cover the whole of two weeks' afternoons (more
+    // Stated preferences cover the whole of two weeks' weekday afternoons (more
     // than the candidate cut); the guest-host's own hours cover the mornings.
     const twoWeeks = { end: kst("2026-11-14", "00:00"), start: kst("2026-11-02", "00:00") };
-    const afternoons = (["monday", "tuesday", "wednesday", "thursday", "friday"] as const).map((weekday) => ({ end: "17:00", start: "13:00", weekday }));
+    const weekdays = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13"];
+    const afternoons = weekdays.map((date) => ({ end: kst(date, "17:00"), start: kst(date, "13:00") }));
     const mornings = (["monday", "tuesday", "wednesday", "thursday", "friday"] as const).map((weekday) => ({ end: "13:00", start: "10:00", weekday }));
     const result = evaluateFeasibility(
       input({
-        request: { preferredWeeklyWindows: afternoons, windows: [twoWeeks] },
+        request: { preferredWindows: afternoons, windows: [twoWeeks] },
         requesterPreferences: preferences({ weeklyWindows: mornings }),
       }),
     );

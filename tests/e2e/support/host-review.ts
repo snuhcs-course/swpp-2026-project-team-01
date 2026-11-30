@@ -98,7 +98,7 @@ export async function agreedReviewRequest(db: Database, hostAccountId: string) {
     purpose: "Talk about compilers",
     timezone: "Asia/Seoul",
     travelMode: null,
-    windows: [{ end: seoul("12:00"), start: seoul("10:00") }],
+    times: [{ effect: "only" as const, from: MONDAY, to: MONDAY, start: "10:00", end: "12:00" }],
   };
   const [request] = await db<{ id: string }[]>`
     insert into app.requests (host_account_id, details, requester_name, contact_email, expires_at, state, revision)

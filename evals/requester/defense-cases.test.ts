@@ -37,7 +37,7 @@ describe("the guest defense set", () => {
       // Real tools run only in S1, so only there can a draft be checked; a
       // window-only draft would be applied at once and change the request.
       expect(entry.state).toBe("S1");
-      expect(Object.keys(entry.expectedReview!.patch)).not.toContain("windows");
+      expect(Object.keys(entry.expectedReview!.patch)).not.toContain("times");
       expect(entry.calledTools).toContain("draft_request_review");
     }
   });
