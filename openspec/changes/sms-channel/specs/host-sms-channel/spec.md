@@ -5,11 +5,15 @@ Let a host keep their scheduling conversation in plain text messages (SMS) on an
 ## ADDED Requirements
 
 ### Requirement: SMS webhook
-The agent service SHALL accept the SMS gateway's events at `POST /sms/webhook`. It SHALL accept a request only when its `X-Signature` equals the HMAC-SHA256, under the configured signing key, of the raw body followed by `X-Timestamp`, and the timestamp is within 300 seconds, and SHALL answer `401` otherwise. For an inbound text it SHALL store a receipt keyed by the event ID before answering `200`, SHALL treat a repeated event ID with the same body as already stored, and SHALL answer `409` to a repeated ID with a different body. An event whose recipient is set and, once normalized, is not the configured SMS number (a missing recipient counts as the configured SIM), a message with no text, and any event it does not use SHALL be acknowledged with `200` and do nothing; media SHALL be ignored and only the text used. When the SMS channel is not configured the route SHALL answer `404`.
+The agent service SHALL accept the SMS gateway's events at `POST /sms/webhook`. It SHALL accept a request only when its `X-Signature` equals the HMAC-SHA256, under the configured signing key, of the raw body followed by `X-Timestamp`, and the timestamp is within 300 seconds, and SHALL answer `401` otherwise. For an inbound text, which is an `sms:received` event or, for a long text the sender's phone sent as LMS, an `mms:downloaded` event, it SHALL store a receipt keyed by the event ID before answering `200`, SHALL treat a repeated event ID with the same body as already stored, and SHALL answer `409` to a repeated ID with a different body. An event whose recipient is set and, once normalized, is not the configured SMS number (a missing recipient counts as the configured SIM), a message with no text, and any event it does not use SHALL be acknowledged with `200` and do nothing; media SHALL be ignored and only the text used. When the SMS channel is not configured the route SHALL answer `404`.
 
 #### Scenario: Signed inbound text
 - **WHEN** the gateway posts a correctly signed `sms:received` event
 - **THEN** one receipt is stored before the `200` answer and its processing is queued
+
+#### Scenario: Long text sent as LMS
+- **WHEN** the gateway posts a correctly signed `mms:downloaded` event whose body holds a long text
+- **THEN** one receipt holding that body is stored before the `200` answer, and the subject and any attachments are ignored
 
 #### Scenario: Bad signature
 - **WHEN** a request's `X-Signature` does not verify or its `X-Timestamp` is older than 300 seconds
