@@ -25,7 +25,7 @@ describe("the agreement notice text", () => {
   it("lists the people, purpose, time with the zone, length and place, and says it is not booked", () => {
     expect(agreementNoticeText(summary)).toBe(
       [
-        "ℹ️ You sent this to Ada Lovelace:",
+        "🔔 You sent this to Ada Lovelace:",
         "- People: Ada Lovelace and Grace Hopper",
         "- Purpose: Talk about compilers",
         "- When: Mon, Nov 30, 2026, 10:00 AM–10:30 AM (Asia/Seoul)",

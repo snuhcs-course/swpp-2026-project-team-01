@@ -559,8 +559,8 @@ export const CHANNEL_REPLIES = {
     newRequest: (summary: string) => `❓ New request\n${summary}\n\nTell me if you'd like to talk about it here.`,
     booked: (name: string, when: string) => `✅ Booked with ${name}\n${when}\nIt's on your calendar.`,
     bookingFailed: (ref: string, when: string, link: string) => `⚠️ Booking not confirmed\nRequest ${ref} · ${when}\n\nCheck it in Find Me a Time: ${link}`,
-    bookingSlow: (ref: string, when: string, link: string) => `ℹ️ Booking is still being confirmed\nRequest ${ref} · ${when}\n\nCheck it in Find Me a Time: ${link}`,
-    bookingCancelled: (name: string, when: string) => `ℹ️ ${name} cancelled your meeting\n${when}\nIt's being removed from your calendar.`,
+    bookingSlow: (ref: string, when: string, link: string) => `🔔 Booking is still being confirmed\nRequest ${ref} · ${when}\n\nCheck it in Find Me a Time: ${link}`,
+    bookingCancelled: (name: string, when: string) => `🔔 ${name} cancelled your meeting\n${when}\nIt's being removed from your calendar.`,
     bookingEventLeft: (ref: string, when: string, link: string) =>
       `⚠️ Calendar action needed\nRequest ${ref} · ${when}\nThe meeting is cancelled, but its event couldn't be removed from Google Calendar.\n\nPlease delete it there yourself: ${link}`,
   },
@@ -742,8 +742,8 @@ export const CHANNEL_REPLIES = {
     newRequest: (summary: string) => `❓ 새 요청\n${summary}\n\n여기서 이야기하고 싶으시면 말씀해 주세요.`,
     booked: (name: string, when: string) => `✅ ${name}님과 예약됐어요\n${when}\n캘린더에 들어가 있어요.`,
     bookingFailed: (ref: string, when: string, link: string) => `⚠️ 예약이 확정되지 않았어요\n요청 ${ref} · ${when}\n\nFind Me a Time에서 확인해 주세요: ${link}`,
-    bookingSlow: (ref: string, when: string, link: string) => `ℹ️ 예약을 확인 중이에요\n요청 ${ref} · ${when}\n\nFind Me a Time에서 확인해 주세요: ${link}`,
-    bookingCancelled: (name: string, when: string) => `ℹ️ ${name}님이 미팅을 취소했어요\n${when}\n캘린더에서 지우고 있어요.`,
+    bookingSlow: (ref: string, when: string, link: string) => `🔔 예약을 확인 중이에요\n요청 ${ref} · ${when}\n\nFind Me a Time에서 확인해 주세요: ${link}`,
+    bookingCancelled: (name: string, when: string) => `🔔 ${name}님이 미팅을 취소했어요\n${when}\n캘린더에서 지우고 있어요.`,
     bookingEventLeft: (ref: string, when: string, link: string) =>
       `⚠️ 캘린더에서 직접 삭제해 주세요\n요청 ${ref} · ${when}\n미팅은 취소됐지만 Google Calendar 일정을 지우지 못했어요.\n\n확인: ${link}`,
   },

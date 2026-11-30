@@ -105,7 +105,7 @@ export function agreementNoticeText(summary: AgreementSummary) {
     ? `It is waiting for ${summary.hostName}'s approval. Your booked meeting stays as it is until then.`
     : `It is waiting for ${summary.hostName}'s approval and is not booked yet.`;
   return [
-    `ℹ️ You sent this to ${summary.hostName}:`,
+    `🔔 You sent this to ${summary.hostName}:`,
     ...agreementDetailLines(summary).map((line) => `- ${line}`),
     "",
     status,

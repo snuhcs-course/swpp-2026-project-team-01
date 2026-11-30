@@ -61,36 +61,36 @@ export const GUEST_NOTICE_TEXTS = {
       changes.length > 0
         ? [`❓ ${host} changed the meeting details`, ...bullets(changes), "", "Nothing is agreed yet. Reply here to agree or ask for something else."].join("\n")
         : `❓ ${host} changed the meeting details\n${when}\n\nNothing is agreed yet. Reply here to agree or ask for something else.`,
-    status_declined: (host: string) => `ℹ️ ${host} declined this meeting request.\nIt is closed. Reply here if you'd like to ask again.`,
-    status_expired: (host: string) => `ℹ️ Your meeting request with ${host} expired.\nReply here if you'd like to try again.`,
+    status_declined: (host: string) => `🔔 ${host} declined this meeting request.\nIt is closed. Reply here if you'd like to ask again.`,
+    status_expired: (host: string) => `🔔 Your meeting request with ${host} expired.\nReply here if you'd like to try again.`,
     status_pending: (host: string, when: string) =>
-      `ℹ️ ${host} approved the meeting\n${when}\n\nGoogle Calendar is still confirming it. Nothing is booked yet; I'll tell you when it is.`,
+      `🔔 ${host} approved the meeting\n${when}\n\nGoogle Calendar is still confirming it. Nothing is booked yet; I'll tell you when it is.`,
     booking_confirmation: (host: string, when: string) =>
       `✅ Booked with ${host}\n${when}\n\nThe invitation is in your email. Ask here anytime about the time or place.`,
     status_change_dropped: (host: string, when: string, reason: "declined" | "expired") =>
       reason === "declined"
-        ? `ℹ️ ${host} kept your meeting as it was.\n${when}`
-        : `ℹ️ Your change wasn't settled in time.\nYour meeting with ${host} stays at ${when}.`,
+        ? `🔔 ${host} kept your meeting as it was.\n${when}`
+        : `🔔 Your change wasn't settled in time.\nYour meeting with ${host} stays at ${when}.`,
     status_cancelled: (host: string, when: string) =>
-      `ℹ️ ${host} cancelled your meeting\n${when}\n\nThe calendar invitation is cancelled too. Write here if you'd like to ask for a new time.`,
+      `🔔 ${host} cancelled your meeting\n${when}\n\nThe calendar invitation is cancelled too. Write here if you'd like to ask for a new time.`,
   },
   ko: {
     status_new_version: (host: string, when: string, changes: readonly string[] = []) =>
       changes.length > 0
         ? [`❓ ${host}님이 미팅 내용을 바꾸어 보냈어요`, ...bullets(changes), "", "아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요."].join("\n")
         : `❓ ${host}님이 미팅 내용을 바꾸어 보냈어요\n${when}\n\n아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요.`,
-    status_declined: (host: string) => `ℹ️ ${host}님이 미팅 요청을 거절했어요.\n요청은 종료됐어요. 다시 요청하려면 여기에 답장해 주세요.`,
-    status_expired: (host: string) => `ℹ️ ${host}님과의 미팅 요청이 만료됐어요.\n다시 시도하려면 여기에 답장해 주세요.`,
+    status_declined: (host: string) => `🔔 ${host}님이 미팅 요청을 거절했어요.\n요청은 종료됐어요. 다시 요청하려면 여기에 답장해 주세요.`,
+    status_expired: (host: string) => `🔔 ${host}님과의 미팅 요청이 만료됐어요.\n다시 시도하려면 여기에 답장해 주세요.`,
     status_pending: (host: string, when: string) =>
-      `ℹ️ ${host}님이 미팅을 승인했어요\n${when}\n\nGoogle Calendar에서 아직 확인 중이에요. 확정되면 여기로 알려 드릴게요.`,
+      `🔔 ${host}님이 미팅을 승인했어요\n${when}\n\nGoogle Calendar에서 아직 확인 중이에요. 확정되면 여기로 알려 드릴게요.`,
     booking_confirmation: (host: string, when: string) =>
       `✅ ${host}님과 예약됐어요\n${when}\n\n초대장은 이메일에 있어요. 시간이나 장소가 궁금하면 여기로 물어보세요.`,
     status_change_dropped: (host: string, when: string, reason: "declined" | "expired") =>
       reason === "declined"
-        ? `ℹ️ ${host}님이 미팅을 원래대로 유지했어요.\n${when}에 그대로 진행돼요.`
-        : `ℹ️ 변경이 기한 안에 마무리되지 않았어요.\n${host}님과의 미팅은 ${when} 그대로예요.`,
+        ? `🔔 ${host}님이 미팅을 원래대로 유지했어요.\n${when}에 그대로 진행돼요.`
+        : `🔔 변경이 기한 안에 마무리되지 않았어요.\n${host}님과의 미팅은 ${when} 그대로예요.`,
     status_cancelled: (host: string, when: string) =>
-      `ℹ️ ${host}님이 미팅을 취소했어요\n${when}\n\n캘린더 초대도 취소돼요. 새 시간을 원하시면 여기에 적어 주세요.`,
+      `🔔 ${host}님이 미팅을 취소했어요\n${when}\n\n캘린더 초대도 취소돼요. 새 시간을 원하시면 여기에 적어 주세요.`,
   },
 } as const;
 
