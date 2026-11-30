@@ -61,6 +61,26 @@ export const ROOM_LIMITED_LINES = 3;
 export const ROOM_LIMITED_MINUTES = 10;
 const LIMITED_KEY = "limited:";
 
+// The limited lines a room was sent in the last ROOM_LIMITED_MINUTES.
+async function limitedLinesSent(q: Queryable, roomHash: string, now: (() => number) | undefined) {
+  const since = new Date((now ?? Date.now)() - ROOM_LIMITED_MINUTES * 60_000);
+  const [recent] = await q<{ count: number }[]>`
+    select count(*)::int as count from app.imessage_outbox
+    where recipient_hash = ${roomHash} and kind = 'notice' and state <> 'suppressed'
+      and dedupe_key like ${`${ROOM_LINE_KEY}${LIMITED_KEY}%`} and created_at > ${since}
+  `;
+  return recent?.count ?? 0;
+}
+
+// Whether a room can still be sent a limited line: a call that would replace
+// a meeting checks it first, since its line counts toward the budget
+// (group-chat-scheduling design 12) and a replacement whose line is
+// suppressed would close the old link with no new one posted.
+export async function roomBudgetLeft(q: Queryable, groupId: string, now?: () => number) {
+  const [group] = await q<{ room_hash: string }[]>`select room_hash from app.kakaotalk_groups where id = ${groupId}`;
+  return group ? (await limitedLinesSent(q, group.room_hash, now)) < ROOM_LIMITED_LINES : false;
+}
+
 // The Mac relay's log ID of the room message a line or a leave answers, for
 // the room check (group-chat-scheduling design 10): the receipt's message ID
 // is the relay's event ID, kakaotalk:<room ID>:log:<log ID>. From a receipt
@@ -103,15 +123,7 @@ export async function postRoomLine(
   const room = await roomRecipient(tx, keys, groupId);
   if (!room) return false;
   let suppressedAs = options.suppressedAs;
-  if (options.limited && !suppressedAs) {
-    const since = new Date((options.now ?? Date.now)() - ROOM_LIMITED_MINUTES * 60_000);
-    const [recent] = await tx<{ count: number }[]>`
-      select count(*)::int as count from app.imessage_outbox
-      where recipient_hash = ${room.roomHash} and kind = 'notice' and state <> 'suppressed'
-        and dedupe_key like ${`${ROOM_LINE_KEY}${LIMITED_KEY}%`} and created_at > ${since}
-    `;
-    if ((recent?.count ?? 0) >= ROOM_LIMITED_LINES) suppressedAs = "room_budget";
-  }
+  if (options.limited && !suppressedAs && (await limitedLinesSent(tx, room.roomHash, options.now)) >= ROOM_LIMITED_LINES) suppressedAs = "room_budget";
   await recordOutbound(tx, {
     answersLogId: suppressedAs ? null : await answeredLogId(tx, room.roomId, options),
     channel: "kakaotalk",

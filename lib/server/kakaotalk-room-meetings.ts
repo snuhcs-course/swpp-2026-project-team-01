@@ -28,7 +28,7 @@ import { readHostStanding } from "./host-eligibility";
 import { hostAcceptsRequests } from "./request-guard";
 import { type JobHandler, publishJob } from "./jobs";
 import { queueKakaoTalkLeave } from "./kakaotalk-outbox";
-import { answeredAlready, answeredLogId, lockRoom, noticeRoomHost, postRoomLine, roomIdOf } from "./kakaotalk-room-posts";
+import { answeredAlready, answeredLogId, lockRoom, noticeRoomHost, postRoomLine, roomBudgetLeft, roomIdOf } from "./kakaotalk-room-posts";
 import type { CallTerms } from "./kakaotalk-room-terms";
 import { closeRequest } from "./request-lifecycle";
 import { requestRef } from "./request-ref";
@@ -531,6 +531,13 @@ async function lapseStart(tx: Transaction, deps: Pick<RoomMeetingDependencies, "
 //     meeting with no host.
 
 export const ORGANIZER_LIMIT = 3;
+// The furthest a room meeting may start, in days from today (design 12).
+export const ROOM_HORIZON_DAYS = 60;
+// How long a meeting with no host nobody has answered holds its room against
+// another member's call (design 12).
+export const TAKEOVER_HOURS = 24;
+// The job that ends a meeting with no host whose range passed unbooked.
+export const ROOM_HOSTLESS_END_JOB = "kakaotalk_room_hostless_end";
 // The defaults of a term the call leaves out (design 12).
 export const DEFAULT_DURATION_MINUTES = 60;
 export const DEFAULT_RANGE_DAYS = 14;
@@ -559,6 +566,7 @@ export type StartOutcome =
   | "detached"
   | "reattached"
   | "limit"
+  | "too_far"
   | "cannot_start"
   | "invalid_terms"
   | "open_chat"
@@ -594,14 +602,16 @@ async function lockOrganizer(tx: Transaction, organizerHash: string) {
 }
 
 // The live starts and meetings a caller organizes: starts that have not
-// lapsed and meetings that are not booked or cancelled, bound or detached,
-// with a host or none.
+// lapsed and meetings that are not booked or cancelled and whose range has
+// not ended, bound or detached, with a host or none, so stale meetings never
+// hold a caller back (design 12).
 export async function organizerLoad(q: Queryable, organizerHash: string) {
   const [row] = await q<{ count: number }[]>`
     select (select count(*) from app.kakaotalk_room_meetings
             where organizer_hash = ${organizerHash} and group_meeting_id is null and expires_at > now())::int
          + (select count(*) from app.group_meetings
-            where organizer_hash = ${organizerHash} and state in ('collecting', 'closed', 'booking'))::int as count
+            where organizer_hash = ${organizerHash} and state in ('collecting', 'closed', 'booking')
+              and range_end >= (now() at time zone timezone)::date)::int as count
   `;
   return row?.count ?? 0;
 }
@@ -686,26 +696,52 @@ async function replaceStart(tx: Transaction, deps: RoomMeetingDependencies, star
 
 type MeetingTerms = { readonly purpose: string; readonly durationMinutes: number; readonly rangeStart: string; readonly rangeEnd: string; readonly participants: number };
 
+// A purpose the call states: cleaned, and none when it is only a word for a
+// meeting, which the extraction may give for "모임 시간 잡아줘".
+const GENERIC_PURPOSES = new Set(["모임", "일정", "시간", "약속", "미팅", "만남", "meeting", "meetup"]);
+const purposeKey = (purpose: string) => purpose.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+function statedPurpose(purpose: string | null) {
+  const cleaned = purpose ? cleanPurpose(purpose) : null;
+  return cleaned && !GENERIC_PURPOSES.has(purposeKey(cleaned)) ? cleaned : null;
+}
+
+// Whether two purposes are the same one, reworded: one key holds the other
+// ("스터디" and "스터디 모임"), so the extraction's wording alone replaces
+// nothing.
+export function samePurpose(a: string, b: string) {
+  const left = purposeKey(a);
+  const right = purposeKey(b);
+  return left === right || (left.length > 0 && right.length > 0 && (left.includes(right) || right.includes(left)));
+}
+
 // The terms of a call: what it gives over the base (the defaults, or the
 // meeting it replaces). A range that cannot be searched is not used: the
-// base's is, and the introduction says which. Null for a purpose that reads as
-// a link or holds a phone or account number, which starts nothing.
-function callTerms(call: RoomCall, base: MeetingTerms, hosted: boolean): MeetingTerms | null {
-  const given = call.terms.purpose ? cleanPurpose(call.terms.purpose) : null;
-  if (call.terms.purpose && !given) return null;
+// base's is, and the introduction says which. "invalid" for a purpose that
+// reads as a link or holds a phone or account number, and "too_far" for
+// dates that start more than ROOM_HORIZON_DAYS ahead, which start nothing.
+function callTerms(call: RoomCall, base: MeetingTerms, hosted: boolean): MeetingTerms | "invalid" | "too_far" {
+  if (call.terms.purpose && !cleanPurpose(call.terms.purpose)) return "invalid";
   const range = call.terms.rangeStart && call.terms.rangeEnd ? { rangeEnd: call.terms.rangeEnd, rangeStart: call.terms.rangeStart } : null;
-  const usable = range && !groupTermsProblem(range, localDate(new Date(), ROOM_TIMEZONE)) ? range : null;
+  const today = localDate(new Date(), ROOM_TIMEZONE);
+  if (range && range.rangeStart > addDays(today, ROOM_HORIZON_DAYS)) return "too_far";
+  const usable = range && !groupTermsProblem(range, today) ? range : null;
   return {
     durationMinutes: call.terms.durationMinutes ?? base.durationMinutes,
     participants: call.terms.participants === null ? base.participants : givenParticipants(call.terms.participants, hosted),
-    purpose: given ?? base.purpose,
+    purpose: statedPurpose(call.terms.purpose) ?? base.purpose,
     rangeEnd: usable?.rangeEnd ?? base.rangeEnd,
     rangeStart: usable?.rangeStart ?? base.rangeStart,
   };
 }
 
 const sameTerms = (a: MeetingTerms, b: MeetingTerms) =>
-  a.purpose === b.purpose && a.durationMinutes === b.durationMinutes && a.rangeStart === b.rangeStart && a.rangeEnd === b.rangeEnd && a.participants === b.participants;
+  samePurpose(a.purpose, b.purpose) && a.durationMinutes === b.durationMinutes && a.rangeStart === b.rangeStart && a.rangeEnd === b.rangeEnd && a.participants === b.participants;
+
+// The number of people of a meeting replaced by one whose host question came
+// out the other way: a host does not answer on the link, a meeting with no
+// host's organizer does.
+const convertedParticipants = (participants: number, from: boolean, to: boolean) => (from === to ? participants : atBounds(participants + (to ? -1 : 1)));
 
 // The account the caller's meeting is created on: a recognized host who can
 // take requests, or null for a meeting with no host; "suspended" for a
@@ -721,22 +757,39 @@ async function hostForCaller(tx: Transaction, organizerHash: string): Promise<st
   return (await hostAcceptsRequests(tx, identity.host_account_id)) ? identity.host_account_id : null;
 }
 
+// Whether group-scheduling's creation would take these terms for the host:
+// a range not yet past in the host's own zone. A host whose creation would
+// refuse them gets a meeting with no host instead.
+async function hostTakesTerms(tx: Transaction, hostAccountId: string, terms: MeetingTerms) {
+  const [settings] = await tx<{ timezone: string | null }[]>`
+    select settings ->> 'timezone' as timezone from app.host_settings where host_account_id = ${hostAccountId}
+  `;
+  return groupTermsProblem(terms, localDate(new Date(), groupTimezone(settings?.timezone))) === null;
+}
+
+// The first local midnight after a range's last day in the rooms' zone: when
+// a meeting with no host that was not booked ends (ROOM_HOSTLESS_END_JOB).
+async function rangeEndsAt(tx: Transaction, rangeEnd: string) {
+  const [row] = await tx<{ at: Date }[]>`select ((${rangeEnd}::date + 1)::timestamp at time zone ${ROOM_TIMEZONE}) as at`;
+  return row!.at;
+}
+
 // A call's meeting, created at once and bound to the room (design 12): on the
-// host's account through group-scheduling's creation, or with no host. A host
-// whose creation refuses the terms (a range past in their own zone) gets a
-// meeting with no host instead. Its introduction, and the host's notice.
+// host's account through group-scheduling's creation, or with no host. Its
+// introduction, and the host's notice; a meeting with no host also gets the
+// job that ends it when its range has passed unbooked.
 async function openRoomMeeting(
   tx: Transaction,
   deps: RoomMeetingDependencies,
   call: Pick<RoomCall, "groupId" | "organizerHash" | "organizerName">,
-  hostAccountId: string | null,
+  host: string | null,
   terms: MeetingTerms,
 ) {
-  const forHost = hostAccountId ? await createGroupMeetingForHost(tx, { hostAccountId, organizerHash: call.organizerHash, terms, tokenKey: deps.tokenKey }) : null;
-  const hosted = forHost && "id" in forHost ? forHost : null;
-  const created = hosted ?? (await createGroupMeetingWithNoHost(tx, { organizerHash: call.organizerHash, terms, tokenKey: deps.tokenKey }));
-  if ("problem" in created) return created;
-  const host = hosted ? hostAccountId : null;
+  const created = host
+    ? await createGroupMeetingForHost(tx, { hostAccountId: host, organizerHash: call.organizerHash, terms, tokenKey: deps.tokenKey })
+    : await createGroupMeetingWithNoHost(tx, { organizerHash: call.organizerHash, terms, tokenKey: deps.tokenKey });
+  // Every refusal was checked before anything was ended: a refusal here is a bug, and rolls the call back.
+  if ("problem" in created) throw new Error(`room meeting creation refused: ${created.problem}`);
   const [binding] = await tx<{ id: string }[]>`
     insert into app.kakaotalk_room_meetings (group_id, group_meeting_id, bound_at, host_account_id)
     values (${call.groupId}, ${created.id}, now(), ${host})
@@ -754,25 +807,42 @@ async function openRoomMeeting(
   if (host) {
     const language = await hostConversationLanguage(tx, host);
     await noticeRoomHost(tx, deps, host, `${binding!.id}:created`, ROOM_HOST_NOTICES[language].created(terms.purpose, requestRef(created.id), link));
+  } else {
+    await publishJob(tx, { dedupeKey: `meeting:${created.id}`, kind: ROOM_HOSTLESS_END_JOB, payload: { groupMeetingId: created.id }, runAfter: await rangeEndsAt(tx, terms.rangeEnd) });
   }
   return { bindingId: binding!.id, groupMeetingId: created.id, introduction };
 }
 
-// Ends a bound meeting nobody has answered, for the organizer's call that
-// replaces it (design 12): it is cancelled as the organizer's 취소 cancels one,
-// with no line and no claimed identity removed. The caller holds the room row
-// and the meeting.
-async function endForReplacement(tx: Transaction, row: StartRow, group: GroupRow) {
+// Ends a bound meeting nobody has answered, for the call that replaces it
+// (design 12): it is cancelled as the organizer's 취소 cancels one, with no
+// line and no claimed identity removed, and a host it had is told. The caller
+// holds the room row and the meeting.
+async function endForReplacement(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, group: GroupRow) {
   await closeMeetingRows(tx, row, group);
+  if (group.host_account_id === null) return;
+  const language = await hostConversationLanguage(tx, group.host_account_id);
+  await noticeRoomHost(tx, deps, group.host_account_id, `${row.id}:replaced`, ROOM_HOST_NOTICES[language].replaced(group.purpose, requestRef(group.id)));
 }
+
+// What a call does to the room's bound or detached meeting, decided before
+// anything is written.
+type Plan =
+  | { readonly kind: "fresh"; readonly oldStart: StartRow | null }
+  // The organizer's own unanswered meeting with other terms, or (takeover)
+  // anyone's call to a meeting with no host nobody answered in a day.
+  | { readonly kind: "replace"; readonly row: StartRow; readonly group: GroupRow; readonly takeover: boolean };
 
 export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCall): Promise<{ readonly outcome: StartOutcome; readonly groupMeetingId?: string }> {
   return (await deps.db.begin(async (tx) => {
     // A line that answers the call and carries no new result: limited.
     const refuse = (kind: string, text: string) => postRoomLine(tx, deps, call.groupId, `${kind}:${call.inputId}`, text, { inputId: call.inputId, limited: true });
-    // The caller first, then the room's group row, then its start or binding:
-    // three live starts per caller hold across rooms, one per room across
-    // callers, and one fixed line per call.
+    const hint = async (outcome: "not_asked" | "invalid_terms") => {
+      await refuse("hint", ROOM_LINES.startHint());
+      return { outcome };
+    };
+    // The caller first, then the room's group row, then its start or binding,
+    // then its meeting: three live starts per caller hold across rooms, one
+    // per room across callers, and one fixed line per call.
     await lockOrganizer(tx, call.organizerHash);
     const room = await lockRoom(tx, call.groupId);
     if (!room) return { outcome: "room_left" as const };
@@ -782,89 +852,148 @@ export async function startFromCall(deps: RoomMeetingDependencies, call: RoomCal
 
     let existing: StartRow | null = await lockRoomRow(tx, call.groupId);
     if (existing && (await endStaleBinding(tx, existing))) existing = null;
-    // The meeting a call of its organizer replaces, and the terms it had.
-    let replacing: MeetingTerms | null = null;
 
+    // Phase 1: what the call would do, with nothing written but its refusals.
+    let plan: Plan;
     if (existing?.group_meeting_id) {
       const mine = (await organizerOf(tx, existing)) === call.organizerHash;
-      // A message that only gives terms acts only on its organizer's own bound meeting.
-      if (!call.asks && !(mine && !existing.detached)) {
-        await refuse("hint", ROOM_LINES.startHint());
-        return { outcome: "not_asked" as const };
-      }
-      if (existing.detached) {
-        if (!mine) {
-          const group = await readGroup(tx, existing.group_meeting_id);
-          await refuse(`${existing.id}:detached`, ROOM_LINES.detachedMeeting(group?.purpose ?? DEFAULT_PURPOSE));
-          return { outcome: "detached" as const };
-        }
-        await reattachRoom(tx, deps, existing, call.inputId, call.inputId);
-        return { groupMeetingId: existing.group_meeting_id, outcome: "reattached" as const };
-      }
-      const group = mine ? await readGroup(tx, existing.group_meeting_id, { lock: true }) : null;
-      if (group?.state === "collecting") {
-        const current = { durationMinutes: group.duration_minutes, participants: group.participant_limit, purpose: group.purpose, rangeEnd: group.range_end, rangeStart: group.range_start };
-        const asked = callTerms(call, current, group.host_account_id !== null);
-        if (!asked) {
-          await refuse("hint", ROOM_LINES.startHint());
-          return { outcome: "invalid_terms" as const };
-        }
-        if (!sameTerms(asked, current)) {
-          // The organizer changes the terms only before anyone answers.
-          if ((await doneCount(tx, group.id)) > 0) {
-            await refuse(`${existing.id}:locked`, ROOM_LINES.termsLocked(group.purpose));
-            return { groupMeetingId: group.id, outcome: "terms_locked" as const };
+      const group = await readGroup(tx, existing.group_meeting_id, { lock: true });
+      if (!group) return hint("not_asked");
+      const unanswered = group.state === "collecting" && (await doneCount(tx, group.id)) === 0;
+      // A meeting with no host nobody has answered in a day holds its room no
+      // longer: anyone's call that asks replaces it (design 12).
+      const takeover =
+        !mine && call.asks && unanswered && group.host_account_id === null && Date.now() - group.created_at.getTime() >= TAKEOVER_HOURS * 3_600_000;
+      if (takeover) {
+        plan = { group, kind: "replace", row: existing, takeover: true };
+      } else {
+        // A message that only gives terms acts only on its organizer's own bound meeting.
+        if (!call.asks && !(mine && !existing.detached)) return hint("not_asked");
+        if (existing.detached) {
+          if (!mine) {
+            await refuse(`${existing.id}:detached`, ROOM_LINES.detachedMeeting(group.purpose));
+            return { outcome: "detached" as const };
           }
-          await endForReplacement(tx, existing, group);
-          replacing = current;
+          await reattachRoom(tx, deps, existing, call.inputId, call.inputId);
+          return { groupMeetingId: group.id, outcome: "reattached" as const };
         }
-      }
-      if (!replacing) {
-        if (!call.asks) {
-          await refuse("hint", ROOM_LINES.startHint());
-          return { outcome: "not_asked" as const };
+        const current: MeetingTerms = {
+          durationMinutes: group.duration_minutes,
+          participants: group.participant_limit,
+          purpose: group.purpose,
+          rangeEnd: group.range_end,
+          rangeStart: group.range_start,
+        };
+        const asked = mine && group.state === "collecting" ? callTerms(call, current, group.host_account_id !== null) : null;
+        if (asked === "invalid") return hint("invalid_terms");
+        if (asked === "too_far") {
+          await refuse("far", ROOM_LINES.tooFarAhead(ROOM_HORIZON_DAYS));
+          return { outcome: "too_far" as const };
         }
-        await postMeetingState(tx, deps, existing, `${existing.id}:bound:${call.inputId}`, call.inputId);
-        return { groupMeetingId: existing.group_meeting_id, outcome: "bound" as const };
+        const changes = asked !== null && !sameTerms(asked, current);
+        // The organizer changes the terms only before anyone answers.
+        if (changes && !unanswered) {
+          await refuse(`${existing.id}:locked`, ROOM_LINES.termsLocked(group.purpose));
+          return { groupMeetingId: group.id, outcome: "terms_locked" as const };
+        }
+        if (!changes) {
+          if (!call.asks) return hint("not_asked");
+          await postMeetingState(tx, deps, existing, `${existing.id}:bound:${call.inputId}`, call.inputId);
+          return { groupMeetingId: group.id, outcome: "bound" as const };
+        }
+        plan = { group, kind: "replace", row: existing, takeover: false };
       }
     } else {
-      if (!call.asks) {
-        await refuse("hint", ROOM_LINES.startHint());
-        return { outcome: "not_asked" as const };
-      }
-      if (existing) await replaceStart(tx, deps, existing);
-      if ((await organizerLoad(tx, call.organizerHash)) >= ORGANIZER_LIMIT) {
-        await refuse("limit", ROOM_LINES.limitReached(call.organizerName));
-        return { outcome: "limit" as const };
-      }
+      if (!call.asks) return hint("not_asked");
+      plan = { kind: "fresh", oldStart: existing };
     }
 
-    const host = await hostForCaller(tx, call.organizerHash);
+    // A replacement's line counts toward the room's limited lines: with none
+    // left, nothing is replaced, and the line that says so is suppressed too.
+    if (plan.kind === "replace" && !(await roomBudgetLeft(tx, call.groupId))) {
+      await postMeetingState(tx, deps, plan.row, `${plan.row.id}:bound:${call.inputId}`, call.inputId);
+      return { groupMeetingId: plan.group.id, outcome: "bound" as const };
+    }
+
+    // The caller's live starts and meetings, less the one this call replaces
+    // when it is theirs.
+    const ownReplaced =
+      plan.kind === "replace" ? !plan.takeover : plan.oldStart !== null && plan.oldStart.organizer_hash === call.organizerHash && !plan.oldStart.expired;
+    if ((await organizerLoad(tx, call.organizerHash)) - (ownReplaced ? 1 : 0) >= ORGANIZER_LIMIT) {
+      await refuse("limit", ROOM_LINES.limitReached(call.organizerName));
+      return { outcome: "limit" as const };
+    }
+    const recognized = await hostForCaller(tx, call.organizerHash);
     // A suspended host starts nothing, and the room is not told why.
-    if (host === "suspended") {
+    if (recognized === "suspended") {
       await refuse("cannot", ROOM_LINES.cannotStart());
       return { outcome: "cannot_start" as const };
     }
-    const base: MeetingTerms = replacing ?? {
-      ...defaultRange(),
-      durationMinutes: DEFAULT_DURATION_MINUTES,
-      participants: defaultParticipants(room.member_count, host !== null),
-      purpose: DEFAULT_PURPOSE,
+
+    // The host question first, then the terms that depend on it: the number
+    // of people counts the organizer only when there is no host.
+    const termsFor = (hosted: boolean) => {
+      if (plan.kind === "replace" && !plan.takeover) {
+        const { group } = plan;
+        const base: MeetingTerms = {
+          durationMinutes: group.duration_minutes,
+          participants: convertedParticipants(group.participant_limit, group.host_account_id !== null, hosted),
+          purpose: group.purpose,
+          rangeEnd: group.range_end,
+          rangeStart: group.range_start,
+        };
+        return callTerms(call, base, hosted);
+      }
+      return callTerms(call, { ...defaultRange(), durationMinutes: DEFAULT_DURATION_MINUTES, participants: defaultParticipants(room.member_count, hosted), purpose: DEFAULT_PURPOSE }, hosted);
     };
-    const terms = callTerms(call, base, host !== null);
-    if (!terms) {
-      await refuse("hint", ROOM_LINES.startHint());
-      return { outcome: "invalid_terms" as const };
+    let host = recognized;
+    let terms = termsFor(host !== null);
+    if (host && typeof terms === "object" && !(await hostTakesTerms(tx, host, terms))) {
+      host = null;
+      terms = termsFor(false);
     }
+    if (terms === "invalid") return hint("invalid_terms");
+    if (terms === "too_far") {
+      await refuse("far", ROOM_LINES.tooFarAhead(ROOM_HORIZON_DAYS));
+      return { outcome: "too_far" as const };
+    }
+    if (!host && groupTermsProblem(terms, localDate(new Date(), ROOM_TIMEZONE))) return hint("invalid_terms");
+
+    // Phase 2: every refusal is behind us; end what the call replaces, then open its meeting.
+    if (plan.kind === "fresh" && plan.oldStart) await replaceStart(tx, deps, plan.oldStart);
+    if (plan.kind === "replace") await endForReplacement(tx, deps, plan.row, plan.group);
     const meeting = await openRoomMeeting(tx, deps, call, host, terms);
-    if ("problem" in meeting) {
-      await refuse("hint", ROOM_LINES.startHint());
-      return { outcome: "invalid_terms" as const };
+    if (plan.kind === "replace") {
+      await postRoomLine(tx, deps, call.groupId, `${meeting.bindingId}:introduction`, ROOM_LINES.replaced(meeting.introduction), { inputId: call.inputId, limited: true });
+      return { groupMeetingId: meeting.groupMeetingId, outcome: "replaced" as const };
     }
-    const text = replacing ? ROOM_LINES.replaced(meeting.introduction) : meeting.introduction;
-    await postRoomLine(tx, deps, call.groupId, `${meeting.bindingId}:introduction`, text, { inputId: call.inputId });
-    return { groupMeetingId: meeting.groupMeetingId, outcome: replacing ? ("replaced" as const) : ("created" as const) };
+    await postRoomLine(tx, deps, call.groupId, `${meeting.bindingId}:introduction`, meeting.introduction, { inputId: call.inputId });
+    return { groupMeetingId: meeting.groupMeetingId, outcome: "created" as const };
   })) as { readonly outcome: StartOutcome; readonly groupMeetingId?: string };
+}
+
+// kakaotalk_room_hostless_end, at the first midnight after a meeting with no
+// host's range (design 12): one that was never booked ends. Its requests close
+// as expired, which revokes their grants, its binding ends, and a live room is
+// told once. Its row and answers then go with retention, 30 days later.
+export function createRoomHostlessEndHandler(load: () => RoomMeetingDependencies = roomMeetingDependenciesFromEnvironment): JobHandler {
+  return async (tx, job) => {
+    const groupMeetingId = typeof job.payload.groupMeetingId === "string" ? job.payload.groupMeetingId : null;
+    if (!groupMeetingId) return { ended: false };
+    // The room's row before the meeting's, the order the room's commands take.
+    const [row] = await tx<StartRow[]>`
+      select ${START_COLUMNS(tx)} from app.kakaotalk_room_meetings where group_meeting_id = ${groupMeetingId} and ended_at is null for update
+    `;
+    const group = await readGroup(tx, groupMeetingId, { lock: true });
+    if (!group || group.host_account_id !== null || (group.state !== "collecting" && group.state !== "closed")) return { ended: false };
+    if (group.range_end >= localDate(new Date(), groupTimezone(group.timezone))) return { ended: false };
+    await cancelGroupRows(tx, group);
+    if (row) {
+      await tx`update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now() where id = ${row.id}`;
+      if (!row.detached) await postRoomLine(tx, load(), row.group_id, `${row.id}:ended`, ROOM_LINES.meetingEnded(group.purpose));
+    }
+    return { ended: true };
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -918,6 +1047,13 @@ export async function cancelMeeting(tx: Transaction, deps: RoomMeetingDependenci
 // expire and its participant requests close as the close does, and its
 // binding ends. The caller holds the room row and the meeting.
 async function closeMeetingRows(tx: Transaction, row: StartRow, group: GroupRow) {
+  await cancelGroupRows(tx, group);
+  await tx`update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now() where id = ${row.id}`;
+}
+
+// The meeting cancelled, its drafts expired and its participant requests
+// closed as expired, which revokes their grants. The caller holds the meeting.
+async function cancelGroupRows(tx: Transaction, group: GroupRow) {
   await tx`
     update app.group_meetings set state = 'cancelled', closed_at = coalesce(closed_at, now()), updated_at = now() where id = ${group.id}
   `;
@@ -934,7 +1070,6 @@ async function closeMeetingRows(tx: Transaction, row: StartRow, group: GroupRow)
     select r.id from app.requests r where r.group_meeting_id = ${group.id} and r.closed_at is null and r.state <> 'draft' for update of r
   `;
   for (const request of open) await closeRequest(tx, request.id, "expired");
-  await tx`update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now() where id = ${row.id}`;
 }
 
 // The organizer's 취소 (design 8): the room's start, or its meeting that is not

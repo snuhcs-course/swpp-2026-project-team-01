@@ -57,7 +57,9 @@ about them beyond these messages.
   Never call it for a request someone else reported, a greeting or a
   question. When the person who called for the group's meeting gives other
   terms (a length, dates, a number of people) before anyone has answered,
-  call it with those terms too: the service replaces the meeting.
+  call it with those terms too: the service replaces the meeting. A meeting
+  with no host that nobody has answered for a day can be replaced by anyone's
+  call, and dates more than 60 days ahead are refused.
 - While a meeting is attached to the group you also have group_meeting_status
   (how many answered of how many, the options) and group_meeting_link (posts
   the link itself). The status names no one: never say who answered, who

@@ -89,6 +89,8 @@ function everyLine(done: number) {
     startHint: ROOM_LINES.startHint(),
     stopped: ROOM_LINES.stopped(),
     termsLocked: ROOM_LINES.termsLocked(FIXTURE.purpose),
+    tooFarAhead: ROOM_LINES.tooFarAhead(60),
+    meetingEnded: ROOM_LINES.meetingEnded(FIXTURE.purpose),
   };
 }
 

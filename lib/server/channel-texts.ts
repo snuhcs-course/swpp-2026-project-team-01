@@ -977,8 +977,13 @@ export const ROOM_LINES = {
   // The organizer's call with other terms once someone answered (design 12).
   termsLocked: (purpose: string) =>
     `'${roomPurpose(purpose)}' 모임은 이미 답한 분이 있어서 조건을 바꿀 수 없어요. 바꾸려면 '타임래빗 취소'를 보낸 뒤 다시 불러 주세요.`,
-  // The organizer's call with other terms before anyone answered: the new meeting's introduction (design 12).
+  // The organizer's call with other terms before anyone answered, or a call that takes over a meeting
+  // with no host nobody answered in 24 hours: the new meeting's introduction (design 12).
   replaced: (introduction: string) => `조건을 바꿔서 새 링크를 만들었어요. 이전 링크는 닫혔어요. ${introduction}`,
+  // A call for dates that start more than ROOM_HORIZON_DAYS ahead (design 12).
+  tooFarAhead: (days: number) => `모임은 오늘부터 ${days}일 안에 시작하는 날짜로만 잡을 수 있어요. 날짜를 바꿔서 다시 불러 주세요.`,
+  // A meeting with no host whose dates passed with no time confirmed (design 12).
+  meetingEnded: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 날짜가 지나 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.`,
   // A call in a room whose meeting was detached, from anyone but its organizer (design 3).
   detachedMeeting: (purpose: string) => `이 방에는 이미 열린 '${roomPurpose(purpose)}' 모임이 있어요. 모임을 부른 분만 다시 이어 가거나 취소할 수 있어요.`,
   // A caller at the limit of three live starts and meetings (design 3).
@@ -1111,6 +1116,7 @@ export function roomTimeText(start: Date, end: Date, zone: string) {
 export const ROOM_HOST_NOTICES: Texts<{
   readonly created: (purpose: string, ref: string, link: string) => string;
   readonly startReplaced: (purpose: string) => string;
+  readonly replaced: (purpose: string, ref: string) => string;
   readonly detached: (purpose: string, ref: string) => string;
   readonly left: (purpose: string, ref: string) => string;
   readonly leaveFailed: (purpose: string, ref: string) => string;
@@ -1132,6 +1138,8 @@ export const ROOM_HOST_NOTICES: Texts<{
     startLeft: (purpose) => `I was asked to leave the KakaoTalk group that asked you to host "${roomPurpose(purpose)}", so that meeting will not start. Nothing else changed.`,
     startReplaced: (purpose) =>
       `A new call in the KakaoTalk group that asked you to host "${roomPurpose(purpose)}" started another meeting there, so that one will not start. Nothing else changed.`,
+    replaced: (purpose, ref) =>
+      `The organizer changed the terms of "${roomPurpose(purpose)}" (${ref}) in its KakaoTalk group before anyone answered, so its link is closed and nothing was booked; a new meeting takes its place.`,
   },
   ko: {
     booked: (purpose, ref, option) => `"${roomPurpose(purpose)}" (${ref}) 모임을 부른 분이 단톡방에서 확정했어요: ${option}. 예약 캘린더에 넣었고, 구글이 초대장을 보내요.`,
@@ -1142,5 +1150,7 @@ export const ROOM_HOST_NOTICES: Texts<{
     leaveFailed: (purpose, ref) => `"${roomPurpose(purpose)}" (${ref}) 단톡방에서 결국 나가지 못해서 아직 그 방에 있어요. 모임 이야기는 그 방에 더 올리지 않아요. 누구든 그 방에서 /kickout을 다시 보내면 돼요.`,
     startLeft: (purpose) => `"${roomPurpose(purpose)}" 모임을 맡겨 달라고 한 단톡방에서 나가 달라고 해서 나왔어요. 그 모임은 시작하지 않아요. 다른 것은 그대로예요.`,
     startReplaced: (purpose) => `"${roomPurpose(purpose)}" 모임을 맡겨 달라고 한 단톡방에서 새로 모임을 불러서, 그 모임은 시작하지 않아요. 다른 것은 그대로예요.`,
+    replaced: (purpose, ref) =>
+      `"${roomPurpose(purpose)}" (${ref}) 모임을 부른 분이 아무도 답하기 전에 단톡방에서 조건을 바꿔서, 이 모임의 링크는 닫혔고 예약된 것은 없어요. 새 모임이 그 자리를 이어요.`,
   },
 };
