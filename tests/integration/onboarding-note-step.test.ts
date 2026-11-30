@@ -170,7 +170,7 @@ describe("the note step after the place answer", () => {
     expect(image!.review_hash).toBe(proposal!.proposalHash);
     const preview = await sentImage(image!.id);
     expect(openOn(preview, BIRTHDAY_DAY).length).toBeGreaterThan(0);
-    expect(photon.sends.at(-1)?.content).toMatchObject({ summary: expect.stringMatching(/Shall I open these settings for booking\?$/) });
+    expect(photon.sends.at(-1)?.content).toMatchObject({ summary: expect.stringMatching(/^❓ 4\/4 · Open times\n[\s\S]*Open these settings for booking\?$/u) });
     expect(await slotImageWaits(db, host.hostAccountId)).toBe(false);
 
     // 확인 after the image went out sends no second image.
@@ -252,8 +252,8 @@ describe("a review left unanswered (design 8)", () => {
     expect(await slotImageWaits(db, host.hostAccountId)).toBe(false);
 
     expect(await laterNotes(host.hostAccountId)).toHaveLength(0);
-    expect(photon.sends.at(-1)?.content).toMatchObject({ kind: "image", summary: expect.stringContaining(channelReplies("en").onboarding.noteReviewLater(`${deps.appOrigin}/app/notes`)) });
-    expect(photon.sends.at(-1)?.content).toMatchObject({ summary: expect.stringMatching(/Shall I open these settings for booking\?$/) });
+    expect(photon.sends.at(-1)?.content).toMatchObject({ kind: "image", summary: expect.stringContaining(channelReplies("en").onboarding.noteReviewLater(`${deps.appOrigin}/app/notes`).replace(/^🔔 /u, "")) });
+    expect(photon.sends.at(-1)?.content).toMatchObject({ summary: expect.stringMatching(/^❓ 4\/4 · Open times\n[\s\S]*Open these settings for booking\?$/u) });
 
     // A 확인 after that records the answer and sends no second image.
     const review = await readNoteReview(db, host.hostAccountId);

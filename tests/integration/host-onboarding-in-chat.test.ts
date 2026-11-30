@@ -165,7 +165,7 @@ describe("hours question", () => {
     const [notice] = await db<{ id: string }[]>`select id from app.imessage_outbox where host_account_id = ${host.hostAccountId} and dedupe_key like 'onboarding-hours:%'`;
     const content = (await im.send(notice!.id, { ...im.sendDeps(), tokenKeys: deps.calendar.tokenKeys })).sent[0]?.content;
     expect(content).toMatchObject({ text: expect.stringContaining("Calendar meeting pattern") });
-    expect(content).toMatchObject({ text: expect.stringContaining("Shall I set your meeting hours") });
+    expect(content).toMatchObject({ text: expect.stringMatching(/^❓ 2\/4 · Meeting hours\n[\s\S]*Use these hours\?$/u) });
   });
 
   it("uses the starter default after a failed analysis", async () => {
@@ -187,7 +187,7 @@ describe("slot preview and acceptance", () => {
     await sendPreview(call, host, `I recorded online meetings. ${randomUUID()}`);
     const image = photon.sends.find(send => send.content.kind === "image" && send.content.preview.reviewRef === ref && send.channel === channel);
     expect(image?.content).toMatchObject({ kind: "image", language: "en", preview: { meetingMode: "online", reviewRef: ref, days: expect.any(Array) } });
-    expect(image?.content).toMatchObject({ summary: expect.stringMatching(/^4\/4 · Open times\nI recorded online meetings\. \[removed credential\][\s\S]*Shall I open these settings for booking\?$/) });
+    expect(image?.content).toMatchObject({ summary: expect.stringMatching(/^❓ 4\/4 · Open times\nI recorded online meetings\. \[removed credential\][\s\S]*Open these settings for booking\?$/u) });
     const [reply] = await im.outbox({ hostAccountId: host.hostAccountId, kind: "turn" });
     expect(reply!.state).toBe("waiting");
     expect(await im.send(reply!.id)).toEqual({ result: "completed", sent: [] });

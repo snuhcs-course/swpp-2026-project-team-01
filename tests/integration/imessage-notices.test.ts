@@ -86,6 +86,8 @@ describe("host summaries", () => {
     expect(await db`select 1 from app.jobs where kind = ${IMESSAGE_NOTICE_JOB} and payload ->> 'requestId' = ${plain.requestId}`).toHaveLength(0);
 
     const { request } = await linkedAgreed();
+    // The current version's summary goes first; only the outdated one is left.
+    await noticesSent(request.hostAccountId, request.requestId);
     await db.begin((tx) => enqueueHostNotice(tx, request.requestId, { kind: "awaiting_approval", version: 9 }));
     const texts = await noticesSent(request.hostAccountId, request.requestId);
     expect(texts).toEqual([]);
@@ -123,7 +125,7 @@ describe("host summaries", () => {
     await db`update app.bookings set state = 'reserved', dispatched_at = null, payload = null where id = ${bookingId}`;
     request.setCalendar({ insertBehavior: { [request.calendarId]: { status: 403 } } });
     await runBooking(db, bookingDeps(db, google), bookingId);
-    expect((await noticesSent(request.hostAccountId, request.requestId))[0]).toContain("wasn't confirmed");
+    expect((await noticesSent(request.hostAccountId, request.requestId))[0]).toMatch(/^⚠️ Booking not confirmed\nRequest .+\n\nCheck it in Find Me a Time: http:\/\/localhost:3000\/app\?request=/u);
   });
 
   it("tells the host nothing when the requester is identified, only once a time is agreed", async () => {
