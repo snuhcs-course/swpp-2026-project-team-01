@@ -1,0 +1,108 @@
+{
+  "branch": "feat/bare-approve-decline",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:090fa6eb-6f2c-46a8-980f-758c4cca066f": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 300,
+          "cache_read": 35856641,
+          "cache_write_5m": 0,
+          "cache_write_1h": 150298,
+          "output": 72401,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T05:13:48.649Z",
+      "last": "2026-11-30T07:21:06.608Z"
+    },
+    "claude:25eb5cfb-020e-408a-9aed-ae2c58ea885f/agent-a764c4ae4493b0c3e": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 661,
+          "cache_read": 153986204,
+          "cache_write_5m": 3335258,
+          "cache_write_1h": 0,
+          "output": 318122,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T05:08:23.806Z",
+      "last": "2026-11-30T07:20:00.143Z"
+    },
+    "claude:a6342e47-069b-4e1d-a030-d558e9ea0de7": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 332,
+          "cache_read": 49056912,
+          "cache_write_5m": 0,
+          "cache_write_1h": 665031,
+          "output": 76618,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T06:41:32.454Z",
+      "last": "2026-11-30T07:21:19.657Z"
+    },
+    "claude:a6342e47-069b-4e1d-a030-d558e9ea0de7/agent-adc04267fa882c8b4": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 56,
+          "cache_read": 3742654,
+          "cache_write_5m": 176501,
+          "cache_write_1h": 0,
+          "output": 24083,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T07:16:08.076Z",
+      "last": "2026-11-30T07:21:07.221Z"
+    },
+    "claude:b9383027-37a9-4e5d-968f-234f5386c623": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 64,
+          "cache_read": 4837647,
+          "cache_write_5m": 0,
+          "cache_write_1h": 124474,
+          "output": 17257,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T07:11:58.013Z",
+      "last": "2026-11-30T07:21:17.408Z"
+    },
+    "claude:f1ce5d97-d5e4-4c3e-b983-58aedc058e85": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 770,
+          "cache_read": 172194462,
+          "cache_write_5m": 0,
+          "cache_write_1h": 711211,
+          "output": 247735,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T05:46:11.691Z",
+      "last": "2026-11-30T07:19:25.196Z"
+    }
+  }
+}

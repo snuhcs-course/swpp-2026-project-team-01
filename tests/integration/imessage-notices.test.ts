@@ -72,7 +72,7 @@ describe("host summaries", () => {
     expect(text).toMatch(/^❓ Your approval is needed\n\n/);
     // Deciding works in words, so the summary says so, names no command and
     // selects the request (D23; channel-actions-in-words D3).
-    expect(text).toContain(`To decide by message, include its ref: "approve ${requestRef(request.requestId)}"`);
+    expect(text).toContain(`If another request is waiting too, add its ref: "approve ${requestRef(request.requestId)}"`);
     expect(text).not.toContain(`approve ${reviewRef(request.requestId, 1)}`);
     expect(text).not.toContain(`decline ${reviewRef(request.requestId, 1)}`);
     expect(await im.bindingOf(request.hostAccountId)).not.toHaveProperty("selected_request_id");

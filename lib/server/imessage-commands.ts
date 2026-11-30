@@ -59,14 +59,21 @@ import type { TokenKey } from "./token-encryption";
 
 export type ParsedCommand =
   | { readonly name: "help" | "requests" | "setup" | "review" | "changes" | "stop" }
-  | { readonly name: "request" | "share" | "dismiss" | "approve" | "confirm"; readonly ref: string }
+  | { readonly name: "request" | "share" | "dismiss" | "confirm"; readonly ref: string }
+  // A bare "approve" or a bare request ref decides the one request awaiting
+  // approval, or the named request's current proposal (bare-approve-decline).
+  | { readonly name: "approve"; readonly ref: string | null }
   // `decline <ref> [YYYY-MM-DD …]`: up to 14 other dates that no longer work
   // (decline-with-unavailable-dates, #58).
-  | { readonly name: "decline"; readonly ref: string; readonly dates?: readonly string[] };
+  | { readonly name: "decline"; readonly ref: string | null; readonly dates?: readonly string[] };
 
 // "unlink" is the same as "stop" (host-whatsapp-channel design 8, D12).
 const BARE = new Set(["help", "requests", "setup", "review", "changes", "stop", "unlink"]);
 const WITH_REF = new Set(["request", "share", "dismiss", "approve", "decline", "confirm"]);
+// The decision words that work alone or beside a ref, in either order for
+// Korean ("승인", "6DVB2C 승인") as the Korean notice words them.
+const DECISION_WORDS: Readonly<Record<string, "approve" | "decline">> = { approve: "approve", decline: "decline", 승인: "approve", 거절: "decline" };
+const REF = /^[0-9a-z-]{4,20}$/i;
 
 // A Telegram command word: "/name", optionally "@<bot username>" (every bot's ends in "bot").
 const SLASHED = /^\/([a-z]+)(?:@[a-z][a-z0-9_]{1,28}bot)?$/i;
@@ -78,6 +85,12 @@ export function parseCommand(text: string): ParsedCommand | null {
 
   if (slashed && name === "start" && words.length === 1) return { name: "help" };
   if (words.length === 1 && BARE.has(name)) return { name: name === "unlink" ? "stop" : name } as ParsedCommand;
+  if (words.length === 1 && DECISION_WORDS[name]) return { name: DECISION_WORDS[name], ref: null };
+  const korean = words.length === 2 && !slashed ? DECISION_WORDS[words[1]!] : undefined;
+  if (korean && /^[가-힣]+$/.test(words[1]!) && REF.test(words[0]!)) return { name: korean, ref: words[0]!.toUpperCase() };
+  if (words.length === 2 && /^[가-힣]+$/.test(name) && DECISION_WORDS[name] && REF.test(words[1]!)) {
+    return { name: DECISION_WORDS[name], ref: words[1]!.toUpperCase() };
+  }
   if (words.length === 2 && WITH_REF.has(name) && /^[0-9a-z-]{4,20}$/i.test(words[1]!)) {
     return { name, ref: words[1]!.toUpperCase() } as ParsedCommand;
   }
@@ -328,6 +341,39 @@ async function requestByRef(deps: CommandDependencies, hostAccountId: string, re
   const matches = rows.filter((row) => requestRef(row.id) === ref);
   if (matches.length !== 1) return { error: matches.length === 0 ? "unknown" : "ambiguous" } as const;
   return { requestId: matches[0]!.id } as const;
+}
+
+// The `<request>-<version>` a decision acts on (bare-approve-decline): a full
+// reference as given; a request ref alone, at its current proposal; no ref, the
+// one request awaiting approval. Two or more waiting decide nothing and list
+// them, so a notice arriving just before the reply cannot change the target.
+async function decisionRef(
+  deps: CommandDependencies,
+  message: BoundMessage,
+  ref: string | null,
+  language: ChannelLanguage,
+): Promise<{ ref: string } | Reply> {
+  const texts = channelReplies(language);
+  if (ref && splitRef(ref)) return { ref };
+  let requestId: string;
+  if (ref) {
+    const found = await requestByRef(deps, message.hostAccountId, ref);
+    if ("error" in found) return { text: found.error === "ambiguous" ? texts.ambiguousRef(deps.origin) : texts.unknownRef(deps.origin) };
+    requestId = found.requestId;
+  } else {
+    const waiting = (await listHostRequests(deps.db, message.hostAccountId)).filter((item) => item.state === "awaiting_host_approval");
+    if (waiting.length === 0) return { text: texts.nothingToDecide };
+    if (waiting.length > 1) {
+      return {
+        text: [texts.waitingRequests, ...waiting.slice(0, 10).map((item) => texts.requestLine(requestRef(item.requestId), item.requesterName, STATE_WORDS[language][item.state])), texts.whichToDecide].join("\n"),
+      };
+    }
+    requestId = waiting[0]!.requestId;
+  }
+  const view = await readHostRequest(deps.db, message.hostAccountId, requestId);
+  if (!view) return { text: texts.unknownRef(deps.origin) };
+  // No proposal to act on: decide() explains a closed request or a missing one.
+  return { ref: reviewRef(requestId, view.proposal?.version ?? 0) };
 }
 
 // `<request>-<suffix>` split, or null.
@@ -685,11 +731,13 @@ export async function executeCommand(tx: Transaction, deps: CommandDependencies,
       result = await changes(deps, message, command.name, language, command.ref);
       break;
     case "approve":
-      result = await decide(deps, message, command.name, command.ref, language);
+    case "decline": {
+      const target = await decisionRef(deps, message, command.ref, language);
+      result = "ref" in target
+        ? await decide(deps, message, command.name, target.ref, language, command.name === "decline" ? command.dates : [])
+        : target;
       break;
-    case "decline":
-      result = await decide(deps, message, command.name, command.ref, language, command.dates);
-      break;
+    }
     case "confirm": {
       const confirmed = await confirmSettings(deps, message, command.ref, language);
       if (confirmed.saved) await enqueueSettingsButtonRetirement(tx, message.hostAccountId, `imessage:${message.receipt.id}`);

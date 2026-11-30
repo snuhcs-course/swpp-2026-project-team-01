@@ -404,7 +404,7 @@ export function telegramButtonsOf(buttons: WhatsAppButtons): TelegramButtons | n
   for (const item of buttons.items) {
     const command = parseCallbackData(item.id);
     if (command?.name === "approve") {
-      const [ref = "", version = ""] = command.ref.split("-");
+      const [ref = "", version = ""] = (command.ref ?? "").split("-");
       const options = buttons.items.filter((entry) => parseCallbackData(entry.id)?.name === "approve").length;
       return { kind: "decision", ref, version: Number(version), ...(options > 1 ? { options } : {}) };
     }

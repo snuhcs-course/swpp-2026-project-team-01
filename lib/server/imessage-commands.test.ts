@@ -18,6 +18,16 @@ describe("parseCommand", () => {
     expect(parseCommand("confirm 1a2b3c4d")).toEqual({ name: "confirm", ref: "1A2B3C4D" });
   });
 
+  it("reads a bare decision word, and a Korean one beside a ref (bare-approve-decline)", () => {
+    expect(parseCommand(" Approve ")).toEqual({ name: "approve", ref: null });
+    expect(parseCommand("decline")).toEqual({ name: "decline", ref: null });
+    expect(parseCommand("승인")).toEqual({ name: "approve", ref: null });
+    expect(parseCommand("거절")).toEqual({ name: "decline", ref: null });
+    expect(parseCommand("approve 6dvb2c")).toEqual({ name: "approve", ref: "6DVB2C" });
+    expect(parseCommand("6dvb2c 승인")).toEqual({ name: "approve", ref: "6DVB2C" });
+    expect(parseCommand("거절 6DVB2C")).toEqual({ name: "decline", ref: "6DVB2C" });
+  });
+
   it("reads stop and unlink as stop (host-whatsapp-channel D12)", () => {
     expect(parseCommand("STOP")).toEqual({ name: "stop" });
     expect(parseCommand(" unlink ")).toEqual({ name: "stop" });
@@ -32,13 +42,14 @@ describe("parseCommand", () => {
     // A linked host tapping Start again gets help; /start <code> is linking, read before commands.
     expect(parseCommand("/start")).toEqual({ name: "help" });
     expect(parseCommand("start")).toBeNull();
-    for (const text of ["/approve", "/yes", "requests@findmeatime_bot", "/requests@someone", "/requests @findmeatime_bot", "//requests"]) {
+    expect(parseCommand("/approve")).toEqual({ name: "approve", ref: null });
+    for (const text of ["/yes", "requests@findmeatime_bot", "/requests@someone", "/requests @findmeatime_bot", "//requests"]) {
       expect(parseCommand(text)).toBeNull();
     }
   });
 
   it("leaves everything else to the assistant", () => {
-    for (const text of ["yes", "Yes, approve it", "approve", "approve it please", "review the proposal", "ok", "approve K7Q2MX-3 now", "help me"]) {
+    for (const text of ["yes", "Yes, approve it", "approve it please", "승인해 줘", "6DVB2C approve", "review the proposal", "ok", "approve K7Q2MX-3 now", "help me"]) {
       expect(parseCommand(text)).toBeNull();
     }
   });

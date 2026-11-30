@@ -92,6 +92,30 @@ describe("request commands", () => {
     expect(await approvalsOf(request.requestId)).toHaveLength(0);
   });
 
+  it("decides the one waiting request on a bare approve, and asks which when two wait (bare-approve-decline)", async () => {
+    const first = await agreedRequest(db, google);
+    const { sender } = await im.link(first.hostAccountId);
+
+    const approved = await say(sender, first.hostAccountId, "approve");
+    expect(approved.delivered.outcome).toBe("command");
+    expect(approved.reply).toBe("Approved. I'm adding it to your calendar and will tell you when it's confirmed.");
+    expect(await approvalsOf(first.requestId)).toHaveLength(1);
+    expect((await say(sender, first.hostAccountId, "decline")).reply).toBe("No request is waiting for your approval.");
+
+    const two = await agreedRequest(db, google);
+    const { sender: other } = await im.link(two.hostAccountId);
+    const three = await agreedRequest(db, google, { requesterName: "Minji Kim", sameHostAs: two });
+    const asked = await say(other, two.hostAccountId, "approve");
+    expect(asked.reply).toContain(`${requestRef(two.requestId)}: `);
+    expect(asked.reply).toContain(`${requestRef(three.requestId)}: `);
+    expect(await approvalsOf(two.requestId)).toHaveLength(0);
+    expect(await approvalsOf(three.requestId)).toHaveLength(0);
+
+    // The ref alone decides that request's current proposal.
+    expect((await say(other, two.hostAccountId, `approve ${requestRef(three.requestId)}`)).reply).toMatch(/^Approved\./);
+    expect(await approvalsOf(three.requestId)).toHaveLength(1);
+  });
+
   it("approves the current proposal once, also when replayed and after a web approval", async () => {
     const request = await agreedRequest(db, google);
     const { sender } = await im.link(request.hostAccountId);
