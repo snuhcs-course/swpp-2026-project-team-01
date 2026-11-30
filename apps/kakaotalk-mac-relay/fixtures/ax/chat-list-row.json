@@ -1,0 +1,284 @@
+{
+ "AXRole": "AXRow",
+ "AXSelected": true,
+ "AXSubrole": "AXTableRow",
+ "frame": [
+  610,
+  338,
+  322,
+  74
+ ],
+ "index": 0,
+ "children": [
+  {
+   "actions": [
+    "AXShowMenu"
+   ],
+   "AXEnabled": true,
+   "AXFocused": true,
+   "AXRole": "AXCell",
+   "AXSelected": true,
+   "frame": [
+    610,
+    338,
+    322,
+    74
+   ],
+   "children": [
+    {
+     "AXDescription": "Profile",
+     "AXEnabled": true,
+     "AXFocused": false,
+     "AXIdentifier": "_NS:11",
+     "AXRole": "AXButton",
+     "frame": [
+      630,
+      353,
+      44,
+      44
+     ]
+    },
+    {
+     "AXEnabled": true,
+     "AXFocused": false,
+     "AXIdentifier": "_NS:40",
+     "AXRole": "AXStaticText",
+     "AXValue": "테스트 그룹",
+     "frame": [
+      683,
+      348,
+      79,
+      19
+     ]
+    },
+    {
+     "AXEnabled": true,
+     "AXFocused": false,
+     "AXIdentifier": "Count Label",
+     "AXRole": "AXStaticText",
+     "AXValue": "5",
+     "frame": [
+      761,
+      348,
+      14,
+      18
+     ]
+    },
+    {
+     "AXEnabled": true,
+     "AXFocused": false,
+     "AXIdentifier": "_NS:69",
+     "AXRole": "AXStaticText",
+     "AXValue": "11:09 AM",
+     "frame": [
+      858,
+      354,
+      57,
+      17
+     ]
+    },
+    {
+     "actions": [
+      "AXScrollLeftByPage",
+      "AXScrollRightByPage",
+      "AXScrollUpByPage",
+      "AXScrollDownByPage"
+     ],
+     "AXFocused": false,
+     "AXIdentifier": "_NS:87",
+     "AXRole": "AXScrollArea",
+     "frame": [
+      675,
+      369,
+      174,
+      40
+     ],
+     "children": [
+      {
+       "actions": [
+        "AXShowMenu"
+       ],
+       "AXFocused": false,
+       "AXIdentifier": "_NS:91",
+       "AXRole": "AXTextArea",
+       "AXValue": "마지막 메시지",
+       "frame": [
+        685,
+        369,
+        164,
+        40
+       ]
+      }
+     ]
+    },
+    {
+     "actions": [
+      "AXCancel"
+     ],
+     "AXEnabled": true,
+     "AXIdentifier": "_NS:189",
+     "AXRole": "AXMenu",
+     "children": [
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXRole": "AXMenuItem",
+       "AXIdentifier": "openChatRoom:",
+       "AXTitle": "Enter chatroom"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXRole": "AXMenuItem",
+       "AXIdentifier": "callVoiceTalk:",
+       "AXTitle": "Voice Call"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXRole": "AXMenuItem",
+       "AXIdentifier": "callFaceTalk:",
+       "AXTitle": "Video Call"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": false,
+       "AXRole": "AXMenuItem"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXRole": "AXMenuItem",
+       "AXIdentifier": "editName:",
+       "AXTitle": "Edit Chatroom Name"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXRole": "AXMenuItem",
+       "AXIdentifier": "changePin:",
+       "AXTitle": "Pin to Top"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXRole": "AXMenuItem",
+       "AXIdentifier": "toggleFavorite:",
+       "AXTitle": "Favorites"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": false,
+       "AXRole": "AXMenuItem"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXRole": "AXMenuItem",
+       "AXIdentifier": "changePushAlert:",
+       "AXTitle": "Notifications"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": false,
+       "AXRole": "AXMenuItem",
+       "AXIdentifier": "markAsRead:",
+       "AXTitle": "Mark as Read"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": false,
+       "AXRole": "AXMenuItem"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXRole": "AXMenuItem",
+       "AXIdentifier": "createChatFolderAction:",
+       "AXTitle": "New folder"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXRole": "AXMenuItem",
+       "AXIdentifier": "archiveChatRoom:",
+       "AXTitle": "Store in Silent Chatroom"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": true,
+       "AXRole": "AXMenuItem",
+       "AXIdentifier": "leaveChatRoom:",
+       "AXTitle": "Leave chatroom"
+      },
+      {
+       "actions": [
+        "AXCancel",
+        "AXPress",
+        "AXPick"
+       ],
+       "AXEnabled": false,
+       "AXRole": "AXMenuItem"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -314,6 +314,46 @@ describe("the room check (design 10)", () => {
     expect((await groupOf(twin)).left).toBe(false);
   });
 
+  it("an untitled group: a call is answered, and its reply names the call and goes only to the row whose window shows it", async () => {
+    const kim = member("김민지");
+    const park = member("박서준");
+    // Another untitled group of the same two members, with the same chat-list label, listed first.
+    const twin = group("", [kim, park]);
+    const roomId = group("", [kim, park]);
+    await known(twin, kim);
+    await known(roomId, kim);
+    const called = await say(roomId, park, "타임래빗, 안녕");
+    // With room meetings on, the call is no longer kept as context.
+    expect(called.outcome).toBe("forwarded");
+    expect(await answersOf(roomId, "turn")).toBe(called.logId);
+    const [input] = await db<{ id: string }[]>`select id from app.conversation_inputs where client_input_id = ${called.receiptId}`;
+    await im.endTurn(input!.id, "안녕하세요! 무엇을 도와드릴까요?");
+    const done = await drain();
+    expect(done.map((entry) => entry.outcome)).toEqual(["accepted"]);
+    expect(current.ui.scanned).toEqual(["김민지, 박서준"]);
+    expect(current.ui.roomPosts).toEqual([{ chatId: roomId, text: "안녕하세요! 무엇을 도와드릴까요?" }]);
+    expect(posted(twin)).toEqual([]);
+    // kakaocli, which opens the first row that contains a name, is never used.
+    expect(current.messenger.sent).toEqual([]);
+  });
+
+  it("an untitled group's reply waits while the relay lists no checked room", async () => {
+    const kim = member("김민지");
+    const roomId = group("", [kim, member("박서준")]);
+    await known(roomId, kim);
+    const called = await say(roomId, kim, "타임래빗, 안녕");
+    expect(called.outcome).toBe("forwarded");
+    const [input] = await db<{ id: string }[]>`select id from app.conversation_inputs where client_input_id = ${called.receiptId}`;
+    await im.endTurn(input!.id, "안녕하세요!");
+    // A helper that cannot read a chat window: the relay asks for no room check.
+    current.ui.probed = { ...current.ui.probed, roomCheck: false };
+    expect(await drain()).toEqual([]);
+    expect(posted(roomId)).toEqual([]);
+    current.ui.probed = { ...current.ui.probed, roomCheck: true };
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
+    expect(posted(roomId)).toEqual(["안녕하세요!"]);
+  });
+
   it("two rooms with the same name: the meeting's lines and the leave reach only the room they belong to", async () => {
     const organizer = member("모임장");
     const roomId = group("스터디방", [organizer, member("회원")]);

@@ -1,6 +1,6 @@
 import { type KakaoReader, logIdAfter, type Room } from "./kakao-db.ts";
-import { expectedRun, matchingWindows, RECENT_MESSAGES, type WindowMessage } from "./room-check.ts";
-import { chatListLabel, chatListName, chatListPicks, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms } from "./rooms.ts";
+import { expectedRun, matchingWindows, possibleWindows, RECENT_MESSAGES, type WindowMessage } from "./room-check.ts";
+import { chatListName, chatListPicks, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms, shownLabel } from "./rooms.ts";
 
 // Sending and leaving with the wrong-room checks (host-kakaotalk-mac-relay
 // designs 5 and 7). kakaocli opens a chat by name, never by room ID, so:
@@ -129,7 +129,9 @@ async function checkedName(deps: DeliveryDeps, room: Room, rooms: readonly Room[
 // message arrived is never taken for the room's.
 async function checkedWindow(deps: DeliveryDeps, room: Room, answersLogId: string | null): Promise<{ label: string; index: number; digest: string } | Outcome> {
   const users = await deps.db.users();
-  const label = chatListLabel(room, users);
+  const labels = await deps.ui.chatListNames();
+  if (labels === null) return { detail: "chat list unavailable", outcome: "not_started" };
+  const label = shownLabel(room, users, labels);
   if (!label) return { detail: "no chat-list label", outcome: "failed" };
   const before = await deps.db.recentMessages(room.chatId, RECENT_MESSAGES);
   const expected = expectedRun(before, deps.myUserId, (userId) => users.get(userId) ?? [], answersLogId);
@@ -145,6 +147,13 @@ async function checkedWindow(deps: DeliveryDeps, room: Room, answersLogId: strin
   if (matches.length !== 1) {
     return { detail: matches.length === 0 ? "no window shows the room's messages" : `${matches.length} windows show the room's messages`, outcome: "failed" };
   }
+  // Another window that might show the run, with a sender it does not give,
+  // could be the room's own: then the one that matched may be a copy.
+  const possible = possibleWindows(
+    scan.windows.map((window) => window.messages),
+    expected.run,
+  );
+  if (possible.length !== 1) return { detail: `${possible.length} windows might show the room's messages`, outcome: "failed" };
   const index = matches[0]!;
   return { digest: scan.windows[index]!.digest, index, label };
 }

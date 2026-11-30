@@ -76,7 +76,7 @@ sequenceDiagram
 - **The terms.** The purpose defaults to the room's title, the number of people to the room's member count less the account and the organizer. A missing length, date range or number is asked for once; only the organizer's next call fills it, within an hour.
 - **A host the service knows** by the organizer's KakaoTalk user ID (their own linked KakaoTalk, or an earlier claim they confirmed with `맞아`) gets the meeting at once, and the room gets the introduction; a host still setting up gets it when their setup is confirmed, and a suspended one a neutral line.
 - **Anyone else gets a claim link** in the room, addressed to them by their KakaoTalk name.
-- **Limits.** A room holds one start or meeting at a time; an organizer runs at most three. Calls in a group with no title of its own stay context for now (the group conversation answers only titled groups), so a meeting cannot start in one yet.
+- **Limits.** A room holds one start or meeting at a time; an organizer runs at most three. A group with no title of its own can start a meeting too: its lines and replies go through the room check below.
 
 ### The claim
 
@@ -107,7 +107,7 @@ The claim link, the claimed line with the claiming account's Google name, the in
 
 `/kickout` detaches the room's meeting as `그만` does (the host is told, and the meeting goes on) or ends a start that has no meeting yet, posts the goodbye and asks the Mac relay to leave the room. The account never leaves on its own: a booked room keeps it until someone sends `/kickout`. A leave that does not happen is told to the meeting's host, and a later `/kickout` tries again.
 
-The Mac relay picks a room by its title in the chat list. A group with no title of its own, whose chat-list label lists its members, or one whose title another room shares, gets the room check instead: the relay opens each chat-list row with that label and posts or leaves only in the one window that ends with the message being answered and the messages around it, as its own copy of the room holds them, or, for a post that answers no message such as the introduction after a host's setup, the room's three newest messages. No window or more than one matching: nothing is posted or left. The room check is built and off on the Mac mini until its helper can read a chat window ([relay README](../../apps/kakaotalk-mac-relay/README.md#before-the-room-check-runs)); until then such a room's lines wait, and its leave fails and tells the host.
+The Mac relay picks a room by its title in the chat list. A group with no title of its own, whose chat-list label lists its members, or one whose title another room shares, gets the room check instead: the relay opens each chat-list row with that label and posts or leaves only in the one window that ends with the message being answered and the messages around it, as its own copy of the room holds them, or, for a post that answers no message such as the introduction after a host's setup, the room's three newest messages. No window or more than one matching: nothing is posted or left. The room check runs on the Mac mini since 2026-11-30 ([relay README](../../apps/kakaotalk-mac-relay/README.md#the-room-check-on-the-mac-mini)). It reads KakaoTalk in English, and a window that shows a message otherwise than the relay's copy holds it, such as one cut with 전체보기, does not match: that room's line then waits or fails, and a failed leave tells the host.
 
 ### The participant's link
 

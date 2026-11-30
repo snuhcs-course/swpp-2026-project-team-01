@@ -1,0 +1,105 @@
+{
+ "actions": [
+  "AXRaise"
+ ],
+ "AXFocused": true,
+ "AXIdentifier": "_NS:7",
+ "AXRole": "AXSheet",
+ "frame": [
+  1175,
+  488,
+  268,
+  210
+ ],
+ "children": [
+  {
+   "AXDescription": "Profile",
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXIdentifier": "_NS:15",
+   "AXRole": "AXButton",
+   "frame": [
+    1199,
+    512,
+    44,
+    44
+   ]
+  },
+  {
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXIdentifier": "_NS:22",
+   "AXRole": "AXStaticText",
+   "AXValue": "김민지, 박서준, 이서연",
+   "frame": [
+    1254,
+    516,
+    166,
+    36
+   ]
+  },
+  {
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXIdentifier": "_NS:41",
+   "AXRole": "AXStaticText",
+   "AXValue": "Do you want to leave the chatroom?",
+   "frame": [
+    1198,
+    569,
+    222,
+    18
+   ]
+  },
+  {
+   "actions": [
+    "AXPress"
+   ],
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXIdentifier": "_NS:48",
+   "AXRole": "AXCheckBox",
+   "AXSubrole": "AXToggle",
+   "AXTitle": "Leave Quietly",
+   "AXValue": 0,
+   "frame": [
+    1198,
+    599,
+    114,
+    22
+   ]
+  },
+  {
+   "actions": [
+    "AXPress"
+   ],
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXIdentifier": "_NS:67",
+   "AXRole": "AXButton",
+   "AXTitle": "Cancel",
+   "frame": [
+    1198,
+    643,
+    109,
+    32
+   ]
+  },
+  {
+   "actions": [
+    "AXPress"
+   ],
+   "AXEnabled": true,
+   "AXFocused": false,
+   "AXIdentifier": "_NS:73",
+   "AXRole": "AXButton",
+   "AXTitle": "Leave",
+   "frame": [
+    1312,
+    643,
+    108,
+    32
+   ]
+  }
+ ]
+}

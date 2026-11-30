@@ -8,7 +8,7 @@ The main KakaoTalk relay of the proposed [`host-kakaotalk-mac-relay`](../../open
 - **Claims** outbox messages and sends them with `kakaocli send`, after checking that the room's name picks it and no other room, in the database and in the chat list. After sending it checks in the database that the message landed in the claimed room. A message found elsewhere is reported `uncertain` with reason `wrong_room`.
 - **Never writes first**: it sends into a 1:1 room only after the other person wrote there, and never sends the phone's nudge.
 - **Leaves** a group room for a `leave` claim, through the chat window's menu.
-- **Checks the room** before it posts in or leaves a group that its name cannot pick (no title of its own, or a title another room's name contains): it opens each chat-list row with the room's label and acts only in the one window that shows what the database holds for the room ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 10, [`PROTOCOL.md`](../kakaotalk-relay/PROTOCOL.md#the-room-check)). The helper cannot read a chat window yet, so this stays off: see [Before the room check runs](#before-the-room-check-runs).
+- **Checks the room** before it posts in or leaves a group that its name cannot pick (no title of its own, or a title another room's name contains): it opens each chat-list row with the room's label and acts only in the one window that shows what the database holds for the room ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 10, [`PROTOCOL.md`](../kakaotalk-relay/PROTOCOL.md#the-room-check)). What the helper reads and presses there was recorded on the Mac mini on 2026-11-30: see [The room check on the Mac mini](#the-room-check-on-the-mac-mini).
 - **Beats** every minute: database readable, accessibility trusted, screen locked, KakaoTalk version and sendable rooms. It claims nothing while the screen is locked.
 
 The marks file (`state.json`) holds only each room's last handled log ID and the first start time. No message text is written to disk.
@@ -20,11 +20,12 @@ The marks file (`state.json`) holds only each room's last handled log ID and the
 | `src/relay.ts` | The watch, claim and heartbeat loops |
 | `src/delivery.ts` | Sending and leaving, with the wrong-room checks |
 | `src/room-check.ts` | The room check's window matching: what a window must show for a room |
+| `src/chat-window.ts` | How a chat window's accessibility tree is read, as the helper reads it, tested against the recorded window |
 | `src/kakao-db.ts`, `src/bplist.ts` | The SQL, row parsing and the display-member decoder |
 | `src/rooms.ts`, `src/events.ts` | The room rules and the webhook events |
 | `src/signer.ts` | Request signing, checked against PROTOCOL.md's vectors |
 | `src/adapters.ts`, `src/main.ts` | `kakaocli`, the helper, the state file and the entry point |
-| `src/testing.ts`, `fixtures/` | Test doubles and rows recorded on the Mac mini (IDs and names replaced) |
+| `src/testing.ts`, `fixtures/` | Test doubles, and database rows and accessibility trees recorded on the Mac mini (IDs, names and message texts replaced) |
 | `helper/KakaoAX.swift` | `kakao-ax`: `supervise`, `probe`, `rows`, `leave`, and the room check's `room-scan`, `room-post`, `room-leave` |
 | `launchd/` | The LaunchAgent template |
 
@@ -34,7 +35,7 @@ Tests: `npm test` runs the unit tests here; `tests/integration/kakaotalk-mac-rel
 
 Each step that changes the Mac, signs in an account or sets a secret needs the owner's approval (proposal Q2).
 
-1. **KakaoTalk.** Install KakaoTalk for Mac and sign in to the product's account. Keep the main window open. Turn KakaoTalk's own lock mode off.
+1. **KakaoTalk.** Install KakaoTalk for Mac and sign in to the product's account. Keep the main window open. Turn KakaoTalk's own lock mode off. Keep its language English: the helper finds the chat window's **Menu**, **Leave chatroom**, **Leave** and **Send** by the titles recorded in English, and presses nothing when they read otherwise.
 2. **One user.** The Mac has only the relay's user account: `kakaocli` takes the database key and message text as arguments, which other users could read with `ps`.
 3. **Screen.** The relay sends nothing while the session is locked, because KakaoTalk then exposes no windows. Turn the screen lock off (`sysadminctl -screenLock off -password -`, typed by the owner) and keep the display from sleeping: on 2026-11-26 the session reported itself locked once the display slept, and waking it showed the lock screen. The second LaunchAgent, `launchd/com.findmeatime.kakaotalk-mac-relay.caffeinate.plist`, runs `caffeinate -d` to hold the display on without changing a setting. Keep the Mac in a room that is itself locked, and keep FileVault on.
 4. **kakaocli.** Install `kakaocli` 0.6.0 (`brew install silver-flight-group/tap/kakaocli`) and apply the fix below, or build the patched copy: `swift build -c release` in a checkout with the patch.
@@ -55,6 +56,7 @@ Each step that changes the Mac, signs in an account or sets a secret needs the o
 - **Healthy.** `launchctl print gui/$(id -u)/com.findmeatime.kakaotalk-mac-relay` says `state = running`, and the log's last `relay started` line has no `heartbeat answered`, `database unreadable` or `… failed` line after it. The relay logs a heartbeat only when the service does not answer `200`.
 - **Grants.** A one-shot LaunchAgent that runs `kakao-ax probe` prints `"trusted":true` when Accessibility is granted. Running `probe` from a shell or over SSH reports the shell's grants, not the helper's.
 - **Restart.** `launchctl kickstart -k gui/$(id -u)/com.findmeatime.kakaotalk-mac-relay`. Stop it with `launchctl bootout gui/$(id -u)/com.findmeatime.kakaotalk-mac-relay`; the daemon finishes its loops first, which can take a minute.
+- **A rebuilt helper.** Stop the agent with `bootout`, build `kakao-ax` in place, grant it Accessibility and Full Disk Access again (step 7), then `launchctl bootstrap` the agent. `kakao-ax probe` run by the helper's own agent must say `"trusted": true` and `"roomCheck": true`, and `pgrep -fl app/src/main.ts` one daemon.
 - **Known gap.** If the helper itself is killed with `SIGKILL`, launchd starts a new helper and daemon while the old daemon keeps running (seen on 2026-11-29). Check `pgrep -fl app/src/main.ts` after such a kill and stop the older process.
 
 ## The kakaocli patch
@@ -69,29 +71,31 @@ The chats tab is also an `AXButton` now, not an `AXCheckBox`, so `kakaocli` no l
 
 ## Device checks still open
 
-- One real leave on a test group, and a recording of the chat window's menu as a fixture (task 5.3). Until then `kakao-ax leave` looks the menu up by title and does nothing unless it finds exactly one.
+- `kakao-ax leave --name` (a group the name rule addresses) has not left a real group yet. It opens the row and leaves through the window's menu as `room-leave` does, which is recorded below.
+- An open chat: the account is in none, so `linkId` and the open-chat flag are checked only from the database's columns.
 - `fixtures/ax/rows.json` is a `kakao-ax rows` recording from 2026-11-26 with names replaced. Pass the database path as `"db"` in `config.json`: without `--db`, `kakaocli query` spends about 12 seconds detecting the user ID on every call.
 
-## Before the room check runs
+## The room check on the Mac mini
 
-The room check ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) task 5.1, design 10) is built and tested against the stand-ins in `src/testing.ts`, and it is off on the Mac mini. The recorded fixtures hold the chat list only, so the helper does not know which elements of a chat window hold a message, its sender and its text, or the message input field. `roomCheckRecorded` in `helper/KakaoAX.swift` is `false`, so:
+The room check ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) task 5.1, design 10) reads and acts in a chat window as recorded on the Mac mini on 2026-11-30, with KakaoTalk 26.10.0 in English on macOS 27.2: `roomCheckRecorded` in `helper/KakaoAX.swift` is `true`, `kakao-ax probe` says `"roomCheck": true`, the relay lists `checkedRooms`, and the service hands such a room its meeting lines and its group's replies while `KAKAOTALK_ROOM_MEETINGS` is on. The recordings are `fixtures/ax/chat-window.json` (a group's window, with its menu shown once), `chat-list-row.json` (a chat-list row with its menu) and `leave-sheet.json` (the sheet that confirms leaving), with every name and message text replaced. `src/chat-window.ts` states the reading rules and `chat-window.test.ts` runs them on the recordings; the helper applies the same rules to the live window, so the two change together.
 
-- `kakao-ax probe` says `"roomCheck": false`, the relay lists no `checkedRooms`, and the service hands out no room meeting line for a group the name rule cannot address: such a line waits in the outbox, as it did before.
-- `room-scan`, `room-post` and `room-leave` answer `{"stage": "unrecorded"}` before they touch anything, and the relay reports the claim `failed` (`chat window not recorded`). A `/kickout` in such a group therefore leaves nothing, and the host of the room's meeting, if there is one, is told that the account is still in the room.
-- Rooms the name rule addresses (a title no other room's name contains) are posted in and left by name, as before.
+The helper posts no keyboard or mouse event. Everything it does is an accessibility action on one element of KakaoTalk, found by its role and by an identifier or a recorded title, and it presses a button or a menu item only when it finds exactly one. So nothing it does can land in another application, and it works whichever application is in front.
 
-Check on the Mac mini, with a test group, the screen unlocked and names replaced in every recording:
+What the checklist found:
 
-1. **The message list.** Open a group chat window and record its accessibility tree (Xcode's Accessibility Inspector, or a one-off dump) as `fixtures/ax/chat-window.json`. Note which element holds the list of messages, which element holds each message's text, and which holds its sender's name; whether a run of one sender's messages repeats the name or shows it once; how the account's own messages are told apart (they show no sender); and whether the list holds only the rows on screen or every loaded row.
-2. **Where an opened window starts.** Whether a window opened from the chat list shows the newest message at its bottom, or opens at the first unread message (`여기까지 읽었습니다`). The relay needs the newest message at the window's end; if KakaoTalk opens at the first unread, the helper must scroll the list to its end first, through the same guarded press, and read it back.
-3. **What a message shows.** That a message's text in the window equals `NTChatMessage.message` (line breaks, emoji, links, a long message cut with 전체보기), and which `NTUser` name (`displayName`, `friendNickName`, `nickName`) the window shows for a member; the relay accepts any of them.
-4. **The input field.** Which element takes the message, and that focusing it, setting its value, reading the value back and pressing Return sends the message and empties the field (what `kakaocli send` does).
-5. **The window's title.** The helper requires an opened window's title to equal the chat-list label. Check it for an untitled group and for a titled one.
-6. **An untitled group's label.** That the chat-list label of an untitled group is its members' names in `NTChatRoom.displayMemberIds` order, joined by `", "`, as `chatListLabel` in `src/rooms.ts` computes it (task 1.3). A label formed otherwise matches no row, and nothing is posted or left.
-7. **Leaving.** Which menu path leaves a room: the window's menu button's title (`메뉴`, `Menu`, `더보기` or `More` are tried), the leave item's title (`나가기`, `채팅방 나가기`, `Leave`, `Leave Chat`, `Leave chatroom`) and the confirmation button. Record the menu as a fixture (host-kakaotalk-mac-relay task 5.3) and narrow `menuTitles` and `leaveTitles` to what it shows.
+1. **The message list.** The window's one top-level `AXScrollArea` with an `AXTable` holds one `AXRow` per item, for every loaded row, on screen or not (27 rows with 8 on screen, and the same 27 after scrolling away). A row's `AXCell` holds a date (one `AXButton`), a feed line such as an invitation (one `AXTextArea` with an identifier), or a message, whose text is the value of an `AXTextArea` with no identifier. A member's message that starts a run has the profile `AXButton`, the name in an `AXStaticText`, the text, then the time; the member's next messages in the run show the text alone, with no name; the account's own show the text alone too. Only where the text stands tells those two apart: a member's starts 60 points from the cell's left edge, the account's ends 18 points from its right edge. A text at neither edge, and a member's message with no name above it, get no sender, which matches no one.
+2. **Where an opened window starts.** A window opened with one unread message ended with that message. Since the table holds every loaded row, the reading does not depend on where the window is scrolled; the helper still sets the vertical scroll bar to its end when it is elsewhere. Not checked: a room with many unread messages, which KakaoTalk may load only in part. The window then would not end with the room's newest messages, and nothing would be posted or left.
+3. **What a message shows.** All 23 text messages of the test group equaled `NTChatMessage.message`, with mentions (`@name`) and links, and each member's label was the first `NTUser` name (`displayName`). Not recorded: a message with line breaks, a long message cut with 전체보기, a reply to a message, and pictures or emoticons between texts. A window that shows any of these otherwise than the database does not match. A member could use that to keep their own room's window from matching and copy the run into another room with the same label, so the relay also refuses to act when a second window might be the room's (its texts match and it gives no sender where the names would differ): then nothing is posted or left.
+4. **The input field and sending.** The field is the one `AXTextArea` in a top-level `AXScrollArea` with no table (`AXDescription` "Enter a message"). The helper focuses it, sets its value, reads the value back and presses the window's **Send** button. A press made at once sent nothing, and one made later sent the text, so the helper waits half a second and presses up to three times until the field empties; **Send** does nothing on an empty field, and the helper does not press again once the window's newest message is the account's own with that text. If the field never empties the helper takes the text back and reports `unsure`. The window closes after a post, so the room's later messages are not marked read.
+5. **The window's title.** The `AXTitle` equals the chat-list label, for a titled group and for an untitled one.
+6. **An untitled group's label.** It lists the names of `NTChatRoom.displayMemberIds`, joined by `", "`, sorted by name, not in the database's order (the database held 조, 최, D, 이; the list showed D, 이, 조, 최). So `shownLabel` in `src/rooms.ts` looks in the chat list for the one label that lists exactly those names in any order, and the helper is given that label.
+7. **Leaving.** The window's `AXButton` described "Menu" shows an `AXMenu` whose item "Leave chatroom" opens an `AXSheet` in the window ("Do you want to leave the chatroom?") with a "Leave Quietly" box, **Cancel** and **Leave**. The helper presses **Leave** and leaves the box as it is. A window just opened answers the press on "Menu" and shows nothing, so the helper presses again, up to four times, until the leave item is there.
+8. **Opening a row.** Return on a selected row opened nothing, in an SSH session and in the Mac's own session. The helper shows the row's own menu (`AXShowMenu` on its cell) and presses the item whose identifier is `openChatRoom:`, which needs no key or click and works for a row that is off screen.
 
-Then fill in `windowMessages` and `inputField` in `helper/KakaoAX.swift` from the recording, add a relay unit test that reads the recorded window, set `roomCheckRecorded` to `true`, rebuild the helper (and grant it Accessibility and Full Disk Access again, since a rebuilt helper needs them), and walk these by hand, each once, before turning `KAKAOTALK_ROOM_MEETINGS` on:
+Walked by hand on 2026-11-30 with a test build of the helper and the relay's own delivery code (`sendToRoom`), in an SSH session, before the helper was rebuilt in place:
 
-- two test groups with the same title: `kakao-ax room-scan --label <title>` reports two windows with the right messages, and a line answering a message in one is posted only there;
-- an untitled test group and a second one with the same members: a `/kickout` in one posts the goodbye and leaves only that one;
-- a window scrolled away from its newest messages, or a room that gets a message during the check: nothing is posted or left (`failed` or `not_started`).
+- two untitled test groups of the same members, so two rows with one label: `room-scan` read both windows, the room check picked a different window for each room, and a line answering a message in one landed only there (checked in the database);
+- leaving one of the two: the room check picked its window, the helper opened the menu and the sheet, and after **Leave** only that room left the database. The press on **Leave** was made by hand in that run;
+- a digest that no longer fits the window: `room-post` and `room-leave` answer `changed`, nothing is typed and no menu is opened.
+
+Not walked: a message that arrives during the check (`relay.test.ts` covers it with the stand-in), and two titled groups with one title, which take the same path as two rows with one label.
