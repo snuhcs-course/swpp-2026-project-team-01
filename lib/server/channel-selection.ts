@@ -1,5 +1,5 @@
 import type { HostRequestItem } from "../contracts/host-request";
-import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, type MessagingChannel, TELEGRAM_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
+import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, type MessagingChannel, SMS_PREFIX, TELEGRAM_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
 import type { Queryable } from "./database";
 import { requestRef } from "./request-ref";
 
@@ -10,6 +10,7 @@ export function channelOf(message: string): MessagingChannel | null {
   if (message.startsWith(WHATSAPP_PREFIX)) return "whatsapp";
   if (message.startsWith(TELEGRAM_PREFIX)) return "telegram";
   if (message.startsWith(KAKAOTALK_PREFIX)) return "kakaotalk";
+  if (message.startsWith(SMS_PREFIX)) return "sms";
   return null;
 }
 

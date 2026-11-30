@@ -4,7 +4,7 @@
 // Browser-safe: the card and the link step pick the channel a device is offered
 // here, and build WhatsApp's and Telegram's one-tap links.
 
-export const MESSAGING_CHANNELS = ["imessage", "whatsapp", "telegram", "kakaotalk"] as const;
+export const MESSAGING_CHANNELS = ["imessage", "whatsapp", "telegram", "sms", "kakaotalk"] as const;
 
 export type MessagingChannel = (typeof MESSAGING_CHANNELS)[number];
 
@@ -25,8 +25,9 @@ export function isMessagingChannel(value: unknown): value is MessagingChannel {
 }
 
 // The kind of device the screens run on (D7): Android has no iMessage; an
-// iPhone, iPad or Mac has Messages; any other computer asks which app the host
-// uses on their phone.
+// iPhone, iPad or Mac has Messages; any other computer gets SMS when it is
+// configured (sms-channel D8) and otherwise asks which app the host uses on
+// their phone.
 export type DeviceKind = "android" | "apple" | "other";
 
 export function deviceKind(userAgent: string): DeviceKind {
@@ -90,22 +91,41 @@ export function telegramChatLinkFor(username: string) {
 // (KAKAOTALK_ACCOUNT_ID).
 // KakaoTalk is left out, rather than null, where it is not configured, so a
 // deployment without it answers exactly as before (host-kakaotalk-channel).
-export type ConfiguredChannels = { readonly [Channel in Exclude<MessagingChannel, "kakaotalk">]: string | null } & { readonly kakaotalk?: string | null };
+// SMS is the gateway phone's number (SMS_NUMBER), and like KakaoTalk is left
+// out where it is not configured. The server also leaves it out while the
+// gateway is stale (sms-channel D16, smsGatewayHealthy), so a stale phone is
+// offered nowhere.
+export type ConfiguredChannels = { readonly [Channel in Exclude<MessagingChannel, "kakaotalk" | "sms">]: string | null } & {
+  readonly kakaotalk?: string | null;
+  readonly sms?: string | null;
+};
+
+// The SMS gateway phone counts as alive while its latest heartbeat
+// (system:ping or app:started) is at most staleMinutes old (sms-channel D16).
+export const SMS_GATEWAY_STALE_MINUTES = 30;
+
+export function smsGatewayHealthy(lastSeenAt: Date | string | null, now: Date = new Date(), staleMinutes = SMS_GATEWAY_STALE_MINUTES) {
+  if (!lastSeenAt) return false;
+  const seen = typeof lastSeenAt === "string" ? new Date(lastSeenAt) : lastSeenAt;
+  if (Number.isNaN(seen.getTime())) return false;
+  return now.getTime() - seen.getTime() <= staleMinutes * 60_000;
+}
 
 // The configured channels in the order the screens list them.
 export function configuredChannels(channels: ConfiguredChannels): MessagingChannel[] {
   return MESSAGING_CHANNELS.filter((channel) => Boolean(channels[channel]));
 }
 
-// The channels each device kind is offered, first channel first (D7): Android
-// gets WhatsApp, else Telegram; an Apple device gets iMessage, then Telegram,
-// then WhatsApp; another computer gets them all, by its host's answer.
+// The channels each device kind is offered, first channel first (D7, sms-channel
+// D8): an Apple device gets iMessage, then Telegram, WhatsApp and SMS; every
+// other device gets SMS first when it is configured, then Android WhatsApp,
+// else Telegram, and another computer the rest, by its host's answer.
 // KakaoTalk is never a device's default (host-kakaotalk-channel D6, Q4): it is
 // offered as "Use KakaoTalk instead" beside the default on every device.
 const OFFERED: Readonly<Record<DeviceKind, readonly MessagingChannel[]>> = {
-  android: ["whatsapp", "telegram"],
-  apple: ["imessage", "telegram", "whatsapp"],
-  other: ["imessage", "whatsapp", "telegram"],
+  android: ["sms", "whatsapp", "telegram"],
+  apple: ["imessage", "telegram", "whatsapp", "sms"],
+  other: ["sms", "imessage", "whatsapp", "telegram"],
 };
 
 function offered(device: DeviceKind, channels: ConfiguredChannels) {
@@ -129,19 +149,20 @@ export function askChannels(channels: ConfiguredChannels) {
 
 // The channel a card or link step shows before any attempt exists (D7): the
 // host's choice, else the device's first configured channel; null when another
-// computer must first ask which app the host uses, or nothing is configured. An
+// computer must first ask which app the host uses, or nothing is configured. A
+// computer with SMS configured goes straight to SMS (sms-channel D8). An
 // attempt or a binding names its own channel, which wins over this.
 export function shownChannel(device: DeviceKind, channels: ConfiguredChannels, chosen: MessagingChannel | null = null): MessagingChannel | null {
   const list = offered(device, channels);
   if (list.length === 0) return null;
   if (chosen && channels[chosen]) return chosen;
   if (list.length === 1) return list[0]!;
-  return device === "other" ? null : list[0]!;
+  return device === "other" && list[0] !== "sms" ? null : list[0]!;
 }
 
 // The other channels a device may switch to from `current`, each as "Use …
-// instead" (D7): on Android the other of WhatsApp and Telegram; on an Apple
-// device or another computer every other configured channel.
+// instead" (D7): on Android the others of SMS, WhatsApp and Telegram; on an
+// Apple device or another computer every other configured channel.
 export function switchChannels(device: DeviceKind, channels: ConfiguredChannels, current: MessagingChannel): MessagingChannel[] {
   return offeredWithKakaoTalk(device, channels).filter((channel) => channel !== current);
 }
@@ -151,6 +172,7 @@ export function channelName(channel: MessagingChannel) {
   if (channel === "whatsapp") return "WhatsApp";
   if (channel === "telegram") return "Telegram";
   if (channel === "kakaotalk") return "KakaoTalk";
+  if (channel === "sms") return "SMS";
   return "iMessage";
 }
 
@@ -163,17 +185,19 @@ export const WHATSAPP_PREFIX = "[WhatsApp] ";
 export const TELEGRAM_PREFIX = "[Telegram] ";
 // A linked KakaoTalk chat (host-kakaotalk-channel).
 export const KAKAOTALK_PREFIX = "[KakaoTalk] ";
+// A linked SMS number (sms-channel D13).
+export const SMS_PREFIX = "[SMS] ";
 // A requester's email in their thread (requester-email-channel).
 export const EMAIL_PREFIX = "[Email] ";
 
 export function cameFromMessagingChannel(message: string) {
-  return [IMESSAGE_PREFIX, WHATSAPP_PREFIX, TELEGRAM_PREFIX, KAKAOTALK_PREFIX].some((prefix) => message.startsWith(prefix));
+  return [IMESSAGE_PREFIX, WHATSAPP_PREFIX, TELEGRAM_PREFIX, SMS_PREFIX, KAKAOTALK_PREFIX].some((prefix) => message.startsWith(prefix));
 }
 
 // The markers belong to forwarded input only. The model sometimes copies one to
 // the start of its reply (#410), so every outgoing channel reply drops any
 // leading marker, repeated or bolded ones included, whatever the model wrote.
-const MARKER_NAMES = [IMESSAGE_PREFIX, WHATSAPP_PREFIX, TELEGRAM_PREFIX, KAKAOTALK_PREFIX, EMAIL_PREFIX].map((prefix) => prefix.trim().slice(1, -1));
+const MARKER_NAMES = [IMESSAGE_PREFIX, WHATSAPP_PREFIX, TELEGRAM_PREFIX, SMS_PREFIX, KAKAOTALK_PREFIX, EMAIL_PREFIX].map((prefix) => prefix.trim().slice(1, -1));
 const LEADING_MARKER = new RegExp(`^\\s*(?:\\*\\*)?\\[(?:${MARKER_NAMES.join("|")})\\](?:\\*\\*)?[ \\t]*:?\\s*`, "i");
 
 export function stripChannelMarkers(text: string) {
