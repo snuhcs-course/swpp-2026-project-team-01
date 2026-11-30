@@ -132,7 +132,7 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
   return (
     <div className="space-y-4">
         {appsMode ? (
-          <section aria-labelledby="messaging-apps-heading" className="space-y-3">
+          <section aria-labelledby="messaging-apps-heading" className="space-y-3 rounded-2xl bg-card p-4 sm:p-5">
             <div>
               <h3 className="text-sm font-semibold" id="messaging-apps-heading">Messaging app</h3>
             </div>
@@ -159,9 +159,8 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
             {manageMessaging ? <ImessageCard expandedInitially /> : null}
           </section>
         ) : null}
-        {appsMode ? <div className="h-px bg-border" /> : null}
-        {appsMode ? <><ConnectedGoogleCalendar /><div className="h-px bg-border" /></> : null}
-        <section aria-labelledby="connected-agents-heading" className="space-y-3">
+        {appsMode ? <div className="rounded-2xl bg-card p-4 sm:p-5"><ConnectedGoogleCalendar /></div> : null}
+        <section aria-labelledby="connected-agents-heading" className={`space-y-3 ${appsMode ? "rounded-2xl bg-card p-4 sm:p-5" : ""}`}>
           <div>
             <h3 className="text-sm font-semibold" id="connected-agents-heading">Connected agents</h3>
             <p className="text-muted-foreground mt-1 text-sm">Agents you allowed to work with Find Me a Time. Revoking one stops it at its next request.</p>
