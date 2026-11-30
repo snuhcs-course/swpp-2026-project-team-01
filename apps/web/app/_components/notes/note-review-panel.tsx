@@ -151,7 +151,7 @@ export function NoteReviewPanel({
   return (
     <div className={cn("flex flex-col gap-3", className)}>
       {headingId ? (
-        <h1 className="font-display text-[26px] leading-[1.15] text-foreground" id={headingId}>
+        <h1 className="font-display text-[24px] leading-[1.15] text-foreground" id={headingId}>
           {done ? t.doneTitle : t.title}
         </h1>
       ) : null}

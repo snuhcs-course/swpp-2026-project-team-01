@@ -41,7 +41,7 @@ export function GuestCard({
     >
       <div className="flex flex-col gap-0.5">
         {label ? <p className="min-h-6 text-xs leading-6 font-semibold text-primary">{label}</p> : null}
-        <h3 className="font-display text-[26px] leading-[1.15] text-foreground outline-none" id={guestCardHeadingId(id)} tabIndex={-1}>
+        <h3 className="font-display text-[24px] leading-[1.15] text-foreground outline-none" id={guestCardHeadingId(id)} tabIndex={-1}>
           {title}
         </h3>
         {description ? <div className="text-sm text-muted-foreground">{description}</div> : null}

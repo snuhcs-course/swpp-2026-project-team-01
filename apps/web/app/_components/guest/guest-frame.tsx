@@ -34,7 +34,7 @@ export function RequestPanel({
     <div className="flex flex-col gap-4">
       <section className="flex flex-col gap-1">
         <p className="font-medium text-muted-foreground text-sm">Meeting request with</p>
-        <h2 className="break-words font-display text-[40px] leading-[1.05]">{host.displayName}</h2>
+        <h2 className="break-words font-display text-[34px] leading-[1.05]">{host.displayName}</h2>
         {host.handle ? <p className="font-mono text-muted-foreground text-sm">@{host.handle}</p> : null}
       </section>
       {children ? <div className="flex flex-col gap-1 rounded-2xl bg-card p-4">{children}</div> : null}

@@ -52,7 +52,7 @@ async function Consent({ searchParams }: { readonly searchParams: SearchParams }
 function Unavailable() {
   return (
     <>
-      <h1 className="font-display text-[clamp(36px,5vw,52px)] leading-[1.05]">This connection request is not available</h1>
+      <h1 className="font-display text-[clamp(32px,4vw,44px)] leading-[1.05]">This connection request is not available</h1>
       <p className="text-muted-foreground">
         It expired, was already answered or was opened in another browser. Nothing was connected. Start again from your agent.
       </p>
@@ -71,7 +71,7 @@ function Open({ problem, view }: { readonly problem: string | null; readonly vie
   if (view.role === "host" && view.signedIn !== "eligible") {
     return (
       <>
-        <h1 className="font-display text-[clamp(36px,5vw,52px)] leading-[1.05]">Sign in to connect {view.clientName}</h1>
+        <h1 className="font-display text-[clamp(32px,4vw,44px)] leading-[1.05]">Sign in to connect {view.clientName}</h1>
         <p className="text-muted-foreground">
           {view.signedIn === "ineligible"
             ? "This host account cannot connect agents right now."
@@ -91,7 +91,7 @@ function Open({ problem, view }: { readonly problem: string | null; readonly vie
     <form action="/connect/decision" className="flex flex-col gap-6" method="post">
       <input name="transaction" type="hidden" value={view.transactionId} />
       <div>
-        <h1 className="font-display text-[clamp(36px,5vw,52px)] leading-[1.05]">
+        <h1 className="font-display text-[clamp(32px,4vw,44px)] leading-[1.05]">
           {view.role === "host" ? `Connect ${view.clientName} to your account?` : `Let ${view.clientName} request a meeting for you?`}
         </h1>
         <p className="mt-2 text-muted-foreground">
