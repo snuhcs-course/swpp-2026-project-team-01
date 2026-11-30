@@ -213,6 +213,42 @@ describe("a meeting with no host's options", () => {
     expect(between).not.toHaveBeenCalled();
   });
 
+  it("keeps only half-hour starts under the engine's cap, so a common free time starting at :15 is still found for everyone", async () => {
+    // Fourteen days; A is busy 08:00 to 13:15 every day, B is free.
+    const days = Array.from({ length: 14 }, (_, index) => `2026-11-${String(2 + index).padStart(2, "0")}`);
+    const busyA = participant("a", { busy: days.map((date) => busy(kst(date, "08:00"), kst(date, "13:15"))) });
+    const options = await findGroupOptions(
+      hostless({ participants: [busyA, participant("b")], range: { end: kst("2026-11-16", "00:00"), start: kst("2026-11-02", "00:00") } }),
+      { between: vi.fn(async () => null), estimate: routes(10), hash },
+    );
+    expect(options.length).toBeGreaterThanOrEqual(OPTIONS_SHOWN);
+    for (const option of options) {
+      expect(option.missing).toEqual([]);
+      const local = new Date(option.start.getTime() + 9 * 3_600_000);
+      expect(local.getUTCMinutes() % 30).toBe(0);
+      expect(local.getUTCHours() * 60 + local.getUTCMinutes()).toBeGreaterThanOrEqual(13 * 60 + 30);
+    }
+  });
+
+  it("spreads its first options across the evening, the afternoon and the morning of different days, and none before 10:00", async () => {
+    const options = await findGroupOptions(
+      hostless({ participants: [participant("a"), participant("b")], range: { end: kst("2026-11-16", "00:00"), start: kst("2026-11-02", "00:00") } }),
+      { between: vi.fn(async () => null), estimate: routes(10), hash },
+    );
+    const first = options.slice(0, OPTIONS_SHOWN).map((option) => new Date(option.start.getTime() + 9 * 3_600_000));
+    const hours = first.map((date) => date.getUTCHours());
+    expect(hours[0]).toBeGreaterThanOrEqual(18);
+    expect(hours[1]).toBeGreaterThanOrEqual(13);
+    expect(hours[1]).toBeLessThan(18);
+    expect(hours[2]).toBeGreaterThanOrEqual(10);
+    expect(hours[2]).toBeLessThan(13);
+    expect(new Set(first.map((date) => date.toISOString().slice(0, 10))).size).toBe(OPTIONS_SHOWN);
+    // The hours before 10:00 come only after every evening, afternoon and morning time kept.
+    const local = options.map((option) => new Date(option.start.getTime() + 9 * 3_600_000).getUTCHours());
+    const firstEarly = local.findIndex((hour) => hour < 10);
+    if (firstEarly >= 0) expect(local.slice(firstEarly).every((hour) => hour < 10 || hour >= 22)).toBe(true);
+  });
+
   it("never offers a time before 08:00, and offers the most people's times when none fits everyone", async () => {
     const early = participant("a", { busy: [busy(kst("2026-11-07", "08:00"), kst("2026-11-08", "00:00"))] });
     const options = await findGroupOptions(
