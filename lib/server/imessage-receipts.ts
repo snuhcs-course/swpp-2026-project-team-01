@@ -1,6 +1,6 @@
 import { listSentRequests } from "./host-sent-requests";
 import { getChatMessageLengthError } from "../contracts/chat-message";
-import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, type StoredChannel, TELEGRAM_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
+import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, SMS_PREFIX, type StoredChannel, TELEGRAM_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
 import { type NoticeDependencies, noticeDependenciesFromEnvironment } from "./booking-notices";
 import { AdmissionLimitError } from "./conversation-admission";
 import {
@@ -126,11 +126,12 @@ function receiptDependenciesFromEnvironment(): ImessageReceiptDependencies {
 
 // Forwarded text is marked, so the shared transcript and the assistant know
 // where it came from (D11). The prefixes live in the browser-safe contract.
-export { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, TELEGRAM_PREFIX, WHATSAPP_PREFIX };
+export { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, SMS_PREFIX, TELEGRAM_PREFIX, WHATSAPP_PREFIX };
 
 const PREFIXES: Readonly<Record<StoredChannel, string>> = {
   imessage: IMESSAGE_PREFIX,
   kakaotalk: KAKAOTALK_PREFIX,
+  sms: SMS_PREFIX,
   telegram: TELEGRAM_PREFIX,
   whatsapp: WHATSAPP_PREFIX,
 };

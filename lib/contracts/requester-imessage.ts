@@ -12,9 +12,12 @@
 // The code links as soon as it arrives (link-on-code D1): "pending" goes straight
 // to "linked", whose sender is masked (maskedSender) or the Telegram name.
 
-export type GuestChannel = "imessage" | "whatsapp" | "telegram";
+// SMS joins as a fourth guest channel (guest-sms-channel): "none" names the
+// gateway phone's number in smsNumber, and an SMS code is sent from Messages to
+// that number like an iMessage code.
+export type GuestChannel = "imessage" | "whatsapp" | "telegram" | "sms";
 
-export const GUEST_CHANNELS = ["imessage", "whatsapp", "telegram"] as const satisfies readonly GuestChannel[];
+export const GUEST_CHANNELS = ["imessage", "whatsapp", "telegram", "sms"] as const satisfies readonly GuestChannel[];
 
 export const REQUESTER_IMESSAGE_OPERATIONS = {
   emailOnly: "request.notifications.email_only",
@@ -28,7 +31,7 @@ export type RequesterImessageStatus =
   | { readonly state: "unavailable" }
   // lineNumber is the iMessage line ("" without one); whatsappNumber the WhatsApp
   // digits, and telegramUsername the bot's username, each null without one.
-  | { readonly state: "none"; readonly lineNumber: string; readonly whatsappNumber: string | null; readonly telegramUsername: string | null; readonly emailOnly?: boolean }
+  | { readonly state: "none"; readonly lineNumber: string; readonly whatsappNumber: string | null; readonly telegramUsername: string | null; readonly smsNumber?: string | null; readonly emailOnly?: boolean }
   // A link code to send from the guest's iMessage or WhatsApp, as shown, to
   // lineNumber; on Telegram, the bot's start link carries the code.
   | {

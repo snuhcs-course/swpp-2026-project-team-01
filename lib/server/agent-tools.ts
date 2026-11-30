@@ -95,6 +95,13 @@ const NEXT_ACTIONS: Readonly<Record<CommandErrorCategory, string>> = {
   unavailable_configuration: "The service is not fully configured for this; tell the person to continue on the web.",
 };
 
+// A channel the service cannot link through the agent here: SMS until its
+// consent-gated connect page exists (sms-channel task 4.6), and any channel
+// this deployment has not configured.
+export function channelUnavailable(): ToolResult {
+  return { category: "unavailable_configuration", message: COMMAND_ERROR_MESSAGES.unavailable_configuration, nextAction: NEXT_ACTIONS.unavailable_configuration, ok: false };
+}
+
 export function commandError(error: CommandFailure): ToolResult {
   if (error.category === "forbidden") return unavailable();
   if (error.reason === "proposal_superseded") {

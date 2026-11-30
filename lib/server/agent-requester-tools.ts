@@ -11,6 +11,7 @@ import {
   commandError,
   expectedRevisionSchema,
   retryKeySchema,
+  channelUnavailable,
   runAsGrant,
   type ToolResult,
   unavailable,
@@ -212,19 +213,20 @@ export const REQUESTER_TOOLS: readonly AgentTool[] = [
     name: "start_updates_link",
     title: "Start an updates link",
     description:
-      "Start an iMessage or Telegram updates link for this request. iMessage needs the person's own phone number; Telegram needs none. Give the person the browser link to send the code, or start the bot, and confirm; nothing is linked yet.",
+      "Start an iMessage, Telegram or SMS updates link for this request. iMessage needs the person's own phone number; Telegram and SMS need none, and the SMS page asks for consent first. Give the person the browser link to send the code, or start the bot, and confirm; nothing is linked yet.",
     role: "requester",
     scope: "request:write",
     readOnly: false,
     // As start_chat_link: a number for iMessage and WhatsApp, none for Telegram (guest-telegram-link D2).
     input: z
-      .object({ channel: z.enum(["imessage", "whatsapp", "telegram"]), number: NUMBER_INPUT.optional(), retryKey: retryKeySchema })
+      .object({ channel: z.enum(["imessage", "whatsapp", "telegram", "sms"]), number: NUMBER_INPUT.optional(), retryKey: retryKeySchema })
       .strict()
-      .refine((args) => (args.channel === "telegram" ? args.number === undefined : Boolean(args.number)), { message: "A number is required except for Telegram." }),
+      .refine((args) => (args.channel === "telegram" || args.channel === "sms" ? args.number === undefined : Boolean(args.number)), { message: "A number is required except for Telegram and SMS." }),
     async run(context, raw) {
       const requestId = requestOf(context);
       if (!requestId) return unavailable();
       const args = raw as { channel: GuestChannel; number?: string; retryKey: string };
+      if (args.channel === "sms") return channelUnavailable();
       return startAgentLink(context, createRequesterImessageLinkCommand(linkOptions(context.deps)), requestId, args);
     },
   },
