@@ -13,7 +13,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(61);
+select plan(62);
 
 select is_empty(
   $$
@@ -441,6 +441,19 @@ select throws_ok(
   $$ insert into app.requester_oauth_transactions (state_hash, binding_hash, verifier_ciphertext, verifier_key_id, purpose, host_account_id, intake_id)
      values ('s1', 'b1', 'v', 'k', 'intake', null, gen_random_uuid()) $$,
   '23514', null, 'a consent round trip has no host only for a request'
+);
+
+-- Account deletion: a participation of a meeting with no host that the account joined is closed with its sent requests.
+insert into app.host_accounts (id) values ('00000000-0000-4000-8000-0000000000c7');
+insert into app.requests (id, host_account_id, state, requester_name, contact_email, expires_at, group_meeting_id)
+values ('00000000-0000-4000-8000-0000000000d2', null, 'gathering', '참가자', 'joiner@example.test', '9999-12-31T00:00:00Z', '00000000-0000-4000-8000-0000000000a5');
+insert into app.requester_host_profiles (request_id, host_account_id) values ('00000000-0000-4000-8000-0000000000d2', '00000000-0000-4000-8000-0000000000c7');
+do $$ begin perform * from app.operator_delete_host('00000000-0000-4000-8000-0000000000c7', 'test', 'hostless participation', 'local'); end $$;
+
+select ok(
+  (select payload -> 'requestIds' ? '00000000-0000-4000-8000-0000000000d2' from app.jobs
+   where kind = 'account_requests_close' and dedupe_key = 'account:00000000-0000-4000-8000-0000000000c7'),
+  'deleting an account closes its participation in a meeting with no host'
 );
 
 -- Retention: a meeting with no host goes, with its requests, 30 days after its range ends.
