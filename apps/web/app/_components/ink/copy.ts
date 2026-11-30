@@ -308,6 +308,39 @@ const en = {
       calendarConnectedLede: "Setup continues in WhatsApp. Thyme just sent you the next step there.",
     },
   },
+  // The words that differ for SMS (sms-channel design 5), laid over the iMessage ones by channelCopy: the code
+  // is texted from the phone's Messages to the gateway number, after the consent box.
+  sm: {
+    landing: { noImessage: "Not on an iPhone?" },
+    send: {
+      start: "Onboard by text message",
+      startOpensPhone: "Your Messages app opens with a text to Thyme already written. Tap send, then come back here.",
+      startOpensDesktop: "Text Thyme's number from your phone: scan the QR code, or send the code yourself.",
+      fine: "SMS is not end-to-end encrypted, and your carrier's message and data rates may apply. Reply STOP to stop anytime, HELP for help.",
+      opensNote: "Your Messages app opens with this text written. Tap send, then come back here.",
+      qrTag: "PHONE",
+      qrTitle: "Scan with your phone",
+      qrBody: "Messages opens with the text written. Tap send.",
+      qrAlt: "QR code that opens Messages on your phone with the text to Thyme written",
+      copyBody: "Text this exact message to Thyme's number.",
+      popupTitle: "Text Thyme one message",
+      popupLede: "It's already written. Send it from your phone's Messages, and this page moves on by itself.",
+      waitingLede: "Tap send in Messages. This page moves on as soon as your text arrives.",
+      waitingStartLede: "Tap send in Messages, then come back here. Next, you sign in with Google once.",
+      reopen: "Messages didn't open, or the text is gone? Open it again",
+      unavailable: "Starting by text message isn't available right now.",
+    },
+    link: {
+      heading: "Connect Thyme by text message",
+      lede: "Agree to texts, then text Thyme one code from your phone. Sending it links this number to your account.",
+      ledePhone: "Agree to texts, then text Thyme one code. It's written for you, and sending it links this number.",
+      altDesktop: "Rather not now?",
+      altPhone: "Rather not now?",
+      connected: "Your number is linked by text.",
+      connectedLede: "You can onboard with Thyme by text message. Thyme just texted you a hello.",
+      calendarConnectedLede: "Setup continues by text message. Thyme just texted you the next step.",
+    },
+  },
   // The words that differ for Telegram, laid over the iMessage ones by channelCopy.
   tg: {
     landing: { noImessage: "No Telegram?" },
@@ -354,7 +387,7 @@ export const COPY: Record<Locale, Copy> = { en, ko: en };
 // The words for a channel's screens: WhatsApp's, Telegram's or KakaoTalk's laid over the iMessage ones.
 export function channelCopy(t: Copy, channel: MessagingChannel): Copy {
   if (channel === "imessage") return t;
-  const over = channel === "whatsapp" ? t.wa : channel === "kakaotalk" ? t.kt : t.tg;
+  const over = channel === "whatsapp" ? t.wa : channel === "kakaotalk" ? t.kt : channel === "sms" ? t.sm : t.tg;
   const number = channel === "whatsapp" ? { ...t.number, ...t.wa.number } : t.number;
   return { ...t, landing: { ...t.landing, ...over.landing }, link: { ...t.link, ...over.link }, number, send: { ...t.send, ...over.send } };
 }

@@ -10,6 +10,8 @@ export default async function globalSetup() {
   try {
     await clearServiceWindow(db);
     await db`delete from app.signup_attempts`;
+    // No gateway heartbeat, so SMS is offered nowhere until tests/e2e/sms-link.test.ts records one.
+    await db`delete from app.sms_gateway_health`;
   } finally {
     await db.end();
   }

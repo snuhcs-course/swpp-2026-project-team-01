@@ -2,7 +2,7 @@
 
 import { MAX_CALENDAR_IMAGE_BYTES, type ScreenshotMark } from "@lib/contracts/calendar-screenshot";
 import { EMAIL_LINK_CREATE_OPERATION, EMAIL_LINK_UNLINK_OPERATION, type EmailLinkStatus } from "@lib/contracts/email-link";
-import { deepLinkFor, qrDeepLink } from "@lib/contracts/imessage";
+import { deepLinkFor, qrDeepLink, smsQrPayload } from "@lib/contracts/imessage";
 import { channelName, displayWhatsAppNumber, telegramLinkFor, whatsAppLinkFor } from "@lib/contracts/messaging-channel";
 import { type GuestChannel, REQUESTER_IMESSAGE_OPERATIONS, type RequesterImessageStatus } from "@lib/contracts/requester-imessage";
 import type { GroupReview, GroupUnavailableTime } from "@lib/contracts/group-meeting";
@@ -15,6 +15,7 @@ import { browserLanguage } from "@/app/_components/guest/timezone";
 import { ContactCardLine, CopyButton, useMessagesPlatform } from "@/app/_components/imessage/imessage-card";
 import { channelCopy, COPY } from "@/app/_components/ink/copy";
 import { NumberForm } from "@/app/_components/ink/number-form";
+import { SmsConsent } from "@/app/_components/sms/sms-consent";
 import { Button } from "@/components/ui/button";
 import { AgentMessage } from "@/components/chat/message";
 import { CheckIcon } from "lucide-react";
@@ -770,12 +771,19 @@ export function EmailLinkLine({ context }: { readonly context: RequesterCardCont
 // opened at once on a phone, and elsewhere a QR code of it with **Open
 // Telegram** (Telegram Desktop or Telegram Web) and Copy. The sender shows by
 // their Telegram name, and the card says where Telegram keeps the chat.
+// **Get updates by text** sits beside them wherever SMS is configured and its
+// gateway is healthy (guest-sms-channel): the SMS consent checkbox unticked with
+// the encryption and rates sentence and **Get my code**, disabled until ticked;
+// then the code to text to the SMS number, opened in Messages on a phone and
+// shown with Copy and a QR code elsewhere. No number is asked for.
 export function ImessageUpdates({ context, onlyLinked = false }: { readonly context: Pick<RequesterCardContext, "bookingId" | "timezone" | "run">; readonly onlyLinked?: boolean }) {
   const [status, setStatus] = useState<RequesterImessageStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The channel whose number the card is asking for.
   const [askNumber, setAskNumber] = useState<GuestChannel | null>(null);
+  // Get updates by text shows the SMS consent first.
+  const [askConsent, setAskConsent] = useState(false);
   const platform = useMessagesPlatform();
   const { bookingId, run } = context;
 
@@ -821,10 +829,34 @@ export function ImessageUpdates({ context, onlyLinked = false }: { readonly cont
   const link = pending && phone ? (appLink ?? deepLinkFor(platform, pending.lineNumber, pending.message)) : null;
   // A Mac has Messages too, offered beside the QR code and Copy as on the host's link screens (D17).
   const macLink = pending && pending.channel === "imessage" && platform === "mac" ? deepLinkFor("mac", pending.lineNumber, pending.message) : null;
+  const sms = pending?.channel === "sms";
   const qr = useMemo(
-    () => (pending && !phone ? renderSVG(appLink ?? (whatsapp || telegram ? "" : qrDeepLink(pending.lineNumber, pending.message)), { border: 2 }) : null),
-    [pending, phone, whatsapp, telegram, appLink],
+    () =>
+      pending && !phone
+        ? renderSVG(appLink ?? (whatsapp || telegram ? "" : sms ? smsQrPayload(pending.lineNumber, pending.message) : qrDeepLink(pending.lineNumber, pending.message)), { border: 2 })
+        : null,
+    [pending, phone, whatsapp, telegram, sms, appLink],
   );
+
+  // SMS needs no number, only the consent: the code is made once the box is ticked.
+  async function startSms(consentVersion: string) {
+    setBusy(true);
+    setError(null);
+    const outcome = await run(REQUESTER_IMESSAGE_OPERATIONS.create, { channel: "sms", consentVersion });
+    setBusy(false);
+    if (!outcome.ok) {
+      setError(outcome.error.category === "rate_limited" ? "Too many codes this hour. Try again later." : outcome.error.message);
+      return;
+    }
+    const next = await check();
+    if (next?.state !== "pending") {
+      setError("Your code could not be shown. Try again.");
+      return;
+    }
+    setAskConsent(false);
+    const opened = next.channel === "sms" && phone ? deepLinkFor(platform, next.lineNumber, next.message) : null;
+    if (opened) window.location.assign(opened);
+  }
 
   // Telegram needs no number: the code is made at once and the bot's start link opened on a phone.
   async function startTelegram() {
@@ -850,6 +882,20 @@ export function ImessageUpdates({ context, onlyLinked = false }: { readonly cont
         <CheckIcon aria-hidden className="size-4 shrink-0" />
         Email updates only
       </p>
+    );
+  }
+
+  if (status.state === "none" && askConsent) {
+    return (
+      <InnerStep description="Get this request's updates by text message, and reply there. You text Thyme a code to link your number." title="Get updates by text">
+        <SmsConsent busy={busy} onStart={(consentVersion) => void startSms(consentVersion)} />
+        <GuestCardActions>
+          <Button disabled={busy} onClick={() => setAskConsent(false)} type="button" variant="ghost">
+            Cancel
+          </Button>
+        </GuestCardActions>
+        <ErrorLine message={error} />
+      </InnerStep>
     );
   }
 
@@ -915,6 +961,11 @@ export function ImessageUpdates({ context, onlyLinked = false }: { readonly cont
           {status.telegramUsername ? (
             <Button className="min-h-11" disabled={busy} onClick={() => void startTelegram()} type="button" variant="outline">
               Get updates in Telegram
+            </Button>
+          ) : null}
+          {status.smsNumber ? (
+            <Button className="min-h-11" disabled={busy} onClick={() => setAskConsent(true)} type="button" variant="outline">
+              Get updates by text
             </Button>
           ) : null}
           <Button
@@ -1019,11 +1070,13 @@ export function ImessageUpdates({ context, onlyLinked = false }: { readonly cont
             : "Open WhatsApp here, or scan the code with your phone, and send this message."
           : link
             ? "Messages should open with the message written. Tap send there."
-            : macLink
-              ? "Open Messages on this Mac, or send this message from your iPhone's Messages."
-              : "Send this message from your iPhone's Messages."
+            : sms
+              ? "Text this message to the number from your phone's Messages, or scan the code with your phone."
+              : macLink
+                ? "Open Messages on this Mac, or send this message from your iPhone's Messages."
+                : "Send this message from your iPhone's Messages."
       }
-      title={`Get updates in ${channelName(status.channel)}`}
+      title={sms ? "Get updates by text" : `Get updates in ${channelName(status.channel)}`}
     >
       <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-secondary px-3 py-2">
         <p className="text-xs font-medium text-muted-foreground">To</p>
@@ -1036,7 +1089,7 @@ export function ImessageUpdates({ context, onlyLinked = false }: { readonly cont
       </div>
       {qr ? (
         <div
-          aria-label={whatsapp ? "QR code that opens WhatsApp with this message on your phone" : "QR code that opens Messages with this message on your iPhone"}
+          aria-label={whatsapp ? "QR code that opens WhatsApp with this message on your phone" : sms ? "QR code that opens Messages with this text on your phone" : "QR code that opens Messages with this message on your iPhone"}
           className="size-40 rounded-lg bg-white p-1 [&_svg]:size-full"
           // The SVG is generated locally from the line number and the message.
           dangerouslySetInnerHTML={{ __html: qr }}

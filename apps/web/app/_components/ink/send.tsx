@@ -1,6 +1,6 @@
 "use client";
 
-import { deepLinkFor, type MessagesPlatform, messagesPlatform, qrDeepLink } from "@lib/contracts/imessage";
+import { deepLinkFor, type MessagesPlatform, messagesPlatform, qrDeepLink, smsQrPayload } from "@lib/contracts/imessage";
 import { appLinkTarget, displayWhatsAppNumber, type MessagingChannel, telegramLinkFor, whatsAppLinkFor } from "@lib/contracts/messaging-channel";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { renderSVG } from "uqr";
@@ -39,8 +39,14 @@ const computerLink = (code: SendCode) =>
       ? telegramLinkFor(code.lineNumber, code.message)
       : deepLinkFor("mac", code.lineNumber, code.message);
 
-// The link a QR code carries: wa.me for WhatsApp, telegram.me for Telegram, the iOS sms: link for iMessage.
-const qrLink = (code: SendCode) => (code.channel === "imessage" ? qrDeepLink(code.lineNumber, code.message) : (computerLink(code) ?? ""));
+// The link a QR code carries: wa.me for WhatsApp, telegram.me for Telegram, the iOS sms: link for iMessage, and
+// for SMS the SMSTO: payload both iPhone and Android cameras open as a text (sms-channel design 5).
+const qrLink = (code: SendCode) =>
+  code.channel === "imessage"
+    ? qrDeepLink(code.lineNumber, code.message)
+    : code.channel === "sms"
+      ? smsQrPayload(code.lineNumber, code.message)
+      : (computerLink(code) ?? "");
 
 export function usePlatform(): MessagesPlatform {
   const [platform, setPlatform] = useState<MessagesPlatform>("other");
@@ -230,7 +236,7 @@ export function SendPanel({
       ) : null}
       <MessagePreview code={code} gone={gone} t={t} />
       {/* A Mac opens its Messages; any computer opens WhatsApp or Telegram, on the web or the desktop app. */}
-      <Ways code={code} gone={gone} labels={labels} here={code.channel !== "imessage" || platform === "mac"} t={t} />
+      <Ways code={code} gone={gone} labels={labels} here={(code.channel !== "imessage" && code.channel !== "sms") || platform === "mac"} t={t} />
       <div className="modal-foot">{foot}</div>
     </>
   );
