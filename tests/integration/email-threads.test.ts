@@ -78,7 +78,7 @@ describe("starting by email", () => {
     const [waiting] = await repliesFor(message.thread_id);
 
     // Before the turn ends the job only waits.
-    expect(await runReply(waiting!.id)).toBe("failed");
+    expect(await runReply(waiting!.id)).toBe("deferred");
     expect(agentmail.repliesIn(message.thread_id)).toHaveLength(0);
 
     await endTurn(input!.id, "Happy to help. How long should the meeting be?");
