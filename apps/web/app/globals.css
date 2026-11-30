@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "./shadcn.css";
 
-.site-header { position: sticky; top: 0; z-index: 40; min-height: 76px; background: var(--surface); border-bottom: 1px solid var(--hairline); }
+.site-header { position: sticky; top: 0; z-index: 40; min-height: 76px; background: var(--canvas); border-bottom: 1px solid var(--hairline); }
 @media (max-width: 800px) { .site-header { min-height: 68px; } }
 @source "../node_modules/streamdown/dist/*.js";
 
