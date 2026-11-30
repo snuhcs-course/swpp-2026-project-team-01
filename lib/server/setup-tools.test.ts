@@ -102,7 +102,7 @@ describe("setup capabilities resolve per audience", () => {
     expect(content).toContain('repeat its booking question');
     expect(content).toContain("asks once\n   whether they should count for busy times too");
     expect(content).toContain("Never repeat that question");
-    expect(content).toContain("setup is done");
+    expect(content).toContain("send confirm_settings's reply.text verbatim");
   });
 
   it("describes draft_settings to the model as JSON Schema", () => {
