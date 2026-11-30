@@ -175,7 +175,7 @@ describe("the Phase 6 join", () => {
     // The awaiting-approval summary arrives, asking for words, not commands.
     const [summary] = await summaries(host, request.requestId);
     expect(summary).toContain("Proposed meeting\nWhen:");
-    expect(summary).toContain(`To decide by message, include its ref: "approve ${ref}" or "decline ${ref}".`);
+    expect(summary).toContain(`To decide by message, just say "approve" or "decline". If another request is waiting too, add its ref ${ref} or the requester's name.`);
 
     // Select the request and ask a private question; the turn runs in eve.
     expect((await arrive(sender, `request ${ref}`)).outcome).toBe("command");
