@@ -1,0 +1,40 @@
+{
+  "branch": "fix/guest-card-position",
+  "user": "uzinfamily@naver.com",
+  "sessions": {
+    "codex:01a22ad3-7a07-7901-8d21-61c646295e8d": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6-luna": {
+          "input": 33344,
+          "cache_read": 2000384,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 15457,
+          "reasoning": 10983
+        }
+      },
+      "first": "2026-11-30T05:56:14.173Z",
+      "last": "2026-11-30T06:01:10.162Z"
+    },
+    "codex:01a22ad3-e7b6-75a3-b6ce-deea2a61489a": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 10843,
+          "cache_read": 110592,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 163,
+          "reasoning": 43
+        }
+      },
+      "first": "2026-11-30T05:56:14.051Z",
+      "last": "2026-11-30T06:01:24.735Z"
+    }
+  }
+}
