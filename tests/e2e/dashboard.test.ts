@@ -82,3 +82,31 @@ test.describe("in a browser whose time zone is not the server's", () => {
     expect(errors.filter((text) => /hydrat|#418/i.test(text))).toEqual([]);
   });
 });
+
+// The Dashboard shows the host's public link with an icon button that edits the
+// handle; a ready host's change goes live at once and the old handle is released.
+test("the host sees their handle on the dashboard and changes it from the pencil button", async ({ baseURL, context, db, page }) => {
+  const host = await signedInHost(db, context, baseURL!);
+  await readyReviewHost(db, host.hostAccountId, "Ada Lovelace", [
+    { end: "2026-12-01T03:00:00.000Z", id: "e2e-handle-event", start: "2026-12-01T02:00:00.000Z", summary: "Standup" },
+  ]);
+  const [{ handle }] = await db<{ handle: string }[]>`select handle from app.host_handles where host_account_id = ${host.hostAccountId} and released_at is null`;
+
+  await page.goto("/app");
+  const link = page.locator(".hd-handle-link");
+  await expect(link).toHaveAttribute("href", `/${handle}`);
+  await expect(link).toContainText(handle!);
+
+  const next = `${handle!.slice(0, 20)}-x`;
+  await page.getByRole("button", { name: "Edit handle" }).click();
+  const input = page.getByRole("dialog").getByLabel("Handle");
+  await expect(input).toHaveValue(handle!);
+  await input.fill(next);
+  await expect(page.getByRole("dialog")).toContainText("Available.");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(link).toHaveAttribute("href", `/${next}`);
+
+  await page.reload();
+  await expect(page.locator(".hd-handle-link")).toHaveAttribute("href", `/${next}`);
+});

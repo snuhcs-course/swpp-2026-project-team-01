@@ -1,5 +1,6 @@
 import { localDate } from "@lib/contracts/timezone";
 import { database } from "@lib/server/database";
+import { currentHandle } from "@lib/server/handles";
 import { hostTimeZone } from "@lib/server/host-schedule";
 import { hostAnalyticsTraits } from "@lib/server/product-analytics";
 import { tutorialOffered } from "@lib/server/host-tutorial";
@@ -82,11 +83,14 @@ async function Workspace({ searchParams }: { readonly searchParams: SearchParams
   if (!params.request && (params.view === "dashboard" || (atDefaultPage && !offerTutorial))) {
     // The Dashboard's first week is drawn from the host's saved time zone on
     // both sides, never from the server's or the browser's own zone (#526).
-    const timeZone = standing.hostAccountId ? await hostTimeZone(database(), standing.hostAccountId) : "UTC";
+    const [timeZone, handle] = standing.hostAccountId
+      ? await Promise.all([hostTimeZone(database(), standing.hostAccountId), currentHandle(database(), standing.hostAccountId)])
+      : ["UTC", null];
+    const origin = process.env.APP_ORIGIN?.trim() || "https://findmeatime.com";
     return (
       <>
         {identity}
-        <HostDashboard timeZone={timeZone} today={localDate(new Date(), timeZone)} />
+        <HostDashboard handle={handle} origin={origin} timeZone={timeZone} today={localDate(new Date(), timeZone)} />
       </>
     );
   }

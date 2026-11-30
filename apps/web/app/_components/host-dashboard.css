@@ -36,3 +36,14 @@
 .hd-received.hd-event,.hd-received.hd-month-event{background:var(--panel-me);border-color:var(--botanical);border-left-style:dashed;color:var(--primary)}
 .hd-agenda-item.hd-received{border-color:var(--botanical);border-left-style:dashed;background:color-mix(in srgb,var(--panel-me) 65%,white)}
 .hd-source.hd-received{background:var(--panel-me);color:var(--primary);border:1px dashed var(--botanical)}
+
+/* The host's public link under the heading, with an icon button that edits it. */
+.hd-handle{display:flex;align-items:center;gap:2px;margin-top:14px;min-width:0}
+.hd-handle-link{display:inline-flex;align-items:baseline;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:999px;background:white;border:1px solid #d9dfe8;padding:6px 12px;font-size:13px;color:#2c3e63;text-decoration:none}
+.hd-handle-link:hover{border-color:#a9b6cc}
+.hd-handle-host{color:#7d8797}
+.hd-handle-link strong{font-weight:650;overflow:hidden;text-overflow:ellipsis}
+.hd-handle-empty{color:#7d8797}
+/* The handle field's focus shows on its wrapper, which holds the link prefix. */
+.hd-handle-input{font-family:var(--font-mono)}
+.hd-handle-input:focus-visible{outline:none}
