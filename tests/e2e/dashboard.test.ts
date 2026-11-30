@@ -83,7 +83,7 @@ test.describe("in a browser whose time zone is not the server's", () => {
   });
 });
 
-// The Dashboard shows the host's public link with an icon button that edits the
+// The Dashboard shows the host's booking link, as Settings does, with an icon button that edits the
 // handle; a ready host's change goes live at once and the old handle is released.
 test("the host sees their handle on the dashboard and changes it from the pencil button", async ({ baseURL, context, db, page }) => {
   const host = await signedInHost(db, context, baseURL!);
@@ -93,9 +93,8 @@ test("the host sees their handle on the dashboard and changes it from the pencil
   const [{ handle }] = await db<{ handle: string }[]>`select handle from app.host_handles where host_account_id = ${host.hostAccountId} and released_at is null`;
 
   await page.goto("/app");
-  const link = page.locator(".hd-handle-link");
-  await expect(link).toHaveAttribute("href", `/${handle}`);
-  await expect(link).toContainText(handle!);
+  const link = page.getByRole("button", { name: "Copy booking link" });
+  await expect(link).toContainText(`/${handle}`);
 
   const next = `${handle!.slice(0, 20)}-x`;
   await page.getByRole("button", { name: "Edit handle" }).click();
@@ -105,8 +104,8 @@ test("the host sees their handle on the dashboard and changes it from the pencil
   await expect(page.getByRole("dialog")).toContainText("Available.");
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
-  await expect(link).toHaveAttribute("href", `/${next}`);
+  await expect(link).toContainText(`/${next}`);
 
   await page.reload();
-  await expect(page.locator(".hd-handle-link")).toHaveAttribute("href", `/${next}`);
+  await expect(page.getByRole("button", { name: "Copy booking link" })).toContainText(`/${next}`);
 });
