@@ -135,7 +135,7 @@ async function runCallStart(receiptId: string) {
   expect(await runJob(db, job!.id, createRoomCallHandler(() => deps))).toBe("completed");
 }
 
-const INTRODUCTION = /^안녕하세요, Thyme\(Find Me a Time\)이에요\. /;
+const INTRODUCTION = /^안녕하세요, Thyme이에요\. /;
 
 // The answered message a room's open row carries for the relay, from its sealed recipient.
 async function answersOf(roomId: string, kind: string) {
@@ -234,8 +234,9 @@ describe("/kickout through the Mac relay (design 9)", () => {
 
     expect((await say(roomId, member("내보냄"), "/kickout")).outcome).toBe("command");
     const done = await drain();
-    expect(done.map((entry) => entry.outcome)).toEqual(["accepted", "accepted", "accepted"]);
-    // The claim's line, then the goodbye; then the account left this room alone.
+    // The claim's line and the introduction's three messages, the goodbye, then the leave.
+    expect(done.map((entry) => entry.outcome)).toEqual(Array(6).fill("accepted"));
+    // The account left this room alone.
     expect(posted(roomId).at(-1)).toBe(GOODBYE);
     expect(current.ui.left).toEqual(["체크방 하나"]);
     expect(stillIn(roomId)).toBe(false);
@@ -340,8 +341,14 @@ describe("the room check (design 10)", () => {
     expect(started.outcome).toBe("command");
     await runCallStart(started.receiptId);
     expect(await answersOf(roomId, "notice")).toBe(started.logId);
-    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
-    expect(current.ui.roomPosts).toEqual([{ chatId: roomId, text: expect.stringMatching(INTRODUCTION) }]);
+    // The introduction's three messages, each through the room check, in order: after the first
+    // lands, the next one's check finds the account's own messages after the call.
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted", "accepted", "accepted"]);
+    expect(current.ui.scanned).toEqual(["김민지, 박서준", "김민지, 박서준", "김민지, 박서준"]);
+    expect(current.ui.roomPosts.map((post) => post.chatId)).toEqual([roomId, roomId, roomId]);
+    expect(current.ui.roomPosts[0]!.text).toMatch(INTRODUCTION);
+    expect(current.ui.roomPosts[1]!.text).toMatch(/\nhttp:\/\/localhost:3000\/g\/[A-Za-z0-9_-]+$/);
+    expect(current.ui.roomPosts[2]!.text).toContain("'Thyme 그만'");
     // A call in the room with its meeting goes to the conversation, and its reply names that call.
     const called = await say(roomId, kim, "Thyme, 안녕");
     expect(called.outcome).toBe("forwarded");
@@ -350,7 +357,7 @@ describe("the room check (design 10)", () => {
     await im.endTurn(input!.id, "안녕하세요! 무엇을 도와드릴까요?");
     const done = await drain();
     expect(done.map((entry) => entry.outcome)).toEqual(["accepted"]);
-    expect(current.ui.scanned).toEqual(["김민지, 박서준", "김민지, 박서준"]);
+    expect(current.ui.scanned).toEqual(["김민지, 박서준", "김민지, 박서준", "김민지, 박서준", "김민지, 박서준"]);
     expect(current.ui.roomPosts.at(-1)).toEqual({ chatId: roomId, text: "안녕하세요! 무엇을 도와드릴까요?" });
     expect(posted(twin)).toEqual([]);
     // kakaocli, which opens the first row that contains a name, is never used.
@@ -369,8 +376,8 @@ describe("the room check (design 10)", () => {
     expect(await drain()).toEqual([]);
     expect(posted(roomId)).toEqual([]);
     current.ui.probed = { ...current.ui.probed, roomCheck: true };
-    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
-    expect(posted(roomId)).toEqual([expect.stringMatching(INTRODUCTION)]);
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted", "accepted", "accepted"]);
+    expect(posted(roomId)).toEqual([expect.stringMatching(INTRODUCTION), expect.stringContaining("/g/"), expect.stringContaining("'Thyme 그만'")]);
   });
 
   it("two rooms with the same name: the meeting's lines and the leave reach only the room they belong to", async () => {
@@ -387,15 +394,34 @@ describe("the room check (design 10)", () => {
     expect((await say(roomId, organizer, "Thyme 마감")).outcome).toBe("command");
     expect((await say(roomId, member("내보냄"), "/kickout")).outcome).toBe("command");
     const done = await drain();
-    expect(done.map((entry) => entry.outcome)).toEqual(["accepted", "accepted", "accepted", "accepted"]);
-    expect(current.ui.roomPosts.map((entry) => entry.chatId)).toEqual([roomId, roomId, roomId]);
-    expect(current.ui.roomPosts.map((entry) => entry.text)).toEqual([expect.stringContaining("주최자가 정해졌어요"), expect.stringContaining("마감"), GOODBYE]);
+    expect(done.map((entry) => entry.outcome)).toEqual(Array(7).fill("accepted"));
+    expect(current.ui.roomPosts.map((entry) => entry.chatId)).toEqual(Array(6).fill(roomId));
+    expect(current.ui.roomPosts.map((entry) => entry.text)).toEqual([
+      expect.stringContaining("주최자가 정해졌어요"),
+      expect.stringMatching(INTRODUCTION),
+      expect.stringContaining("/g/"),
+      expect.stringContaining("'Thyme 그만'"),
+      expect.stringContaining("마감"),
+      GOODBYE,
+    ]);
     expect(current.ui.roomLeaves).toEqual([roomId]);
     expect(posted(other)).toEqual([]);
     expect(stillIn(other)).toBe(true);
     // Neither kakaocli nor the name rule touched either room.
     expect(current.messenger.sent).toEqual([]);
     expect(current.ui.left).toEqual([]);
+  });
+
+  it("a titled room gets the introduction's messages one at a time, in order", async () => {
+    const caller = member("순서대로");
+    const roomId = group("순서방", [caller, member("회원")]);
+    const called = await say(roomId, caller, "Thyme 잡아줘");
+    await runCallStart(called.receiptId);
+    const rows = (await outboxRows(roomId)).filter((row) => /:introduction:\d$/.test(row.dedupe_key));
+    expect(rows.map((row) => row.dedupe_key.slice(-14))).toEqual(["introduction:1", "introduction:2", "introduction:3"]);
+    const done = await drain();
+    expect(done.map((entry) => entry.id)).toEqual(rows.map((row) => row.id));
+    expect(posted(roomId)).toEqual([expect.stringMatching(INTRODUCTION), expect.stringContaining("/g/"), expect.stringContaining("'Thyme 그만'")]);
   });
 
   it("a fixed line for a call's input names that call as the message it answers, and never another room's", async () => {
@@ -463,11 +489,14 @@ describe("the room check (design 10)", () => {
     await db.begin((tx) => publishRoomMeetingsReady(tx, claimer));
     const [ready] = await db<{ id: string }[]>`select id from app.jobs where kind = ${ROOM_READY_JOB} and payload ->> 'hostAccountId' = ${claimer} and state = 'pending'`;
     expect(await runJob(db, ready!.id, createRoomReadyHandler(() => roomDeps))).toBe("completed");
-    const introduction = (await outboxRows(roomId)).find((row) => row.dedupe_key.endsWith(":introduction"))!;
-    expect(introduction).toBeDefined();
+    const introduction = (await outboxRows(roomId)).filter((row) => /:introduction:\d$/.test(row.dedupe_key));
+    expect(introduction).toHaveLength(3);
+    // Each answers no message: the first goes where the room's three newest messages show, and
+    // each next one where they are the account's own messages just posted.
     const done = await drain();
-    expect(done).toEqual([{ detail: "landed", id: introduction.id, outcome: "accepted" }]);
-    expect(current.ui.roomPosts.at(-1)).toEqual({ chatId: roomId, text: expect.stringContaining("안녕하세요, Thyme(Find Me a Time)이에요. 새주최님이") });
+    expect(done).toEqual(introduction.map((row) => ({ detail: "landed", id: row.id, outcome: "accepted" })));
+    expect(current.ui.roomPosts.slice(-3).map((post) => post.chatId)).toEqual([roomId, roomId, roomId]);
+    expect(current.ui.roomPosts.at(-3)).toEqual({ chatId: roomId, text: expect.stringContaining("안녕하세요, Thyme이에요. 새주최님이") });
     expect(posted(other)).toEqual([]);
   });
 
@@ -481,7 +510,7 @@ describe("the room check (design 10)", () => {
     await claimedStart(roomId, organizer, host);
     // No checkedRooms in the claim, as from a relay built before the room check: the line waits.
     expect(await drain()).toEqual([]);
-    expect((await outboxRows(roomId)).find((row) => row.dedupe_key.endsWith(":claimed"))).toMatchObject({ state: "queued" });
+    expect((await outboxRows(roomId)).find((row) => row.dedupe_key.endsWith(":claimed:1"))).toMatchObject({ state: "queued" });
 
     // Room meetings switched off: a relay that lists the room gets nothing for it either.
     current.ui.probed = { ...current.ui.probed, roomCheck: true };

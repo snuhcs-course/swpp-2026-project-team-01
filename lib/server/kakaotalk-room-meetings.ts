@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { ClaimedKakaotalkIdentity } from "../contracts/imessage";
 import { addDays, localDate } from "../contracts/timezone";
 import { hostConversationLanguage } from "./channel-language";
-import { cleanPurpose, ROOM_HOST_NOTICES, ROOM_LINES, roomName } from "./channel-texts";
+import { cleanPurpose, ROOM_HOST_NOTICES, ROOM_LINES, type RoomIntroduction, roomName } from "./channel-texts";
 import { type Database, database, type Queryable, type Transaction } from "./database";
 import { CHOICE_IN_FLIGHT_MS, optionLine, postRoomOptions, showMoreOptions } from "./group-close";
 import {
@@ -270,7 +270,6 @@ async function createRoomMeeting(tx: Transaction, deps: Pick<RoomMeetingDependen
     host: await hostName(tx, start.host_account_id!),
     link,
     participants: start.participant_limit!,
-    privacyUrl: `${origin}/privacy`,
   });
   // The host is told once, at creation, in their linked conversation, where
   // group-scheduling's tools then work as for any group meeting.
@@ -842,13 +841,8 @@ async function openRoomMeeting(
   `;
   const origin = deps.origin.replace(/\/+$/, "");
   const link = groupUrl(origin, created.token);
-  const introduction = ROOM_LINES.introduction({
-    ...terms,
-    caller: call.organizerName,
-    host: host ? await hostName(tx, host) : null,
-    link,
-    privacyUrl: `${origin}/privacy`,
-  });
+  // The introduction's terms: posted as the introduction, or as a replacement's.
+  const introduction: RoomIntroduction = { ...terms, caller: call.organizerName, host: host ? await hostName(tx, host) : null, link };
   if (host) {
     const language = await hostConversationLanguage(tx, host);
     await noticeRoomHost(tx, deps, host, `${binding!.id}:created`, ROOM_HOST_NOTICES[language].created(terms.purpose, requestRef(created.id), link));
@@ -1031,7 +1025,7 @@ export async function startFromCall(
       await postRoomLine(tx, deps, call.groupId, `${meeting.bindingId}:introduction`, ROOM_LINES.replaced(meeting.introduction), { ...answering, limited: true });
       return { groupMeetingId: meeting.groupMeetingId, outcome: "replaced" as const };
     }
-    await postRoomLine(tx, deps, call.groupId, `${meeting.bindingId}:introduction`, meeting.introduction, answering);
+    await postRoomLine(tx, deps, call.groupId, `${meeting.bindingId}:introduction`, ROOM_LINES.introduction(meeting.introduction), answering);
     return { groupMeetingId: meeting.groupMeetingId, outcome: "created" as const };
   };
   return (await (within ? run(within) : deps.db.begin(run))) as { readonly outcome: StartOutcome; readonly groupMeetingId?: string };

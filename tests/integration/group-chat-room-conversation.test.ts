@@ -36,7 +36,7 @@ import {
 import { addDays, localDate } from "../../lib/contracts/timezone";
 import { createRequestExpiryHandler } from "../../lib/server/request-lifecycle";
 import { testNotices } from "./support/requests";
-import { ROOM_LIMITED_LINES, ROOM_LIMITED_MINUTES } from "../../lib/server/kakaotalk-room-posts";
+import { postRoomLine, ROOM_LIMITED_LINES, ROOM_LIMITED_MINUTES } from "../../lib/server/kakaotalk-room-posts";
 import { createRoomProgressHandler, PROGRESS_INTERVAL_MINUTES, ROOM_PROGRESS_JOB } from "../../lib/server/kakaotalk-room-progress";
 import type { CallTerms, ExtractedCall } from "../../lib/server/kakaotalk-room-terms";
 import { groupMeetingLinkForTool, groupMeetingStatusForTool, type RoomToolCall, type RoomToolDependencies, startGroupMeetingForTool } from "../../lib/server/kakaotalk-room-tools";
@@ -415,9 +415,13 @@ describe("starting a meeting from a call (task 3.2)", () => {
     const row = (await roomRow(room))!;
     const group = (await readGroup(db, row.group_meeting_id!))!;
     expect(group).toMatchObject({ duration_minutes: 120, host_account_id: hostAccountId, participant_limit: 6, purpose: "회식", range_end: day(4), range_start: day(4), state: "collecting" });
-    const [line] = await texts(room);
-    expect(line).toMatch(/^안녕하세요, Thyme\(Find Me a Time\)이에요\. 이호스트님이 /);
-    expect(line).toContain(`/g/${openGroupToken([testTokenKey], group)}`);
+    // The introduction in three messages: the terms, the link alone on the second's last line, then the controls.
+    const lines = await texts(room);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^안녕하세요, Thyme이에요\. 이호스트님이 /);
+    expect(lines[1]!.split("\n").at(-1)).toBe(`${ORIGIN}/g/${openGroupToken([testTokenKey], group)}`);
+    expect(lines[1]).toContain("답은 이호스트님에게만 가요.");
+    expect(lines.join("\n")).not.toMatch(/개인정보|privacy/);
     const [notice] = await hostNotices(hostAccountId);
     expect(notice).toMatch(/^A group meeting "회식" \([A-Z0-9]+\) was started for you from a KakaoTalk group\. /);
     expect(notice).toContain(`/g/${openGroupToken([testTokenKey], group)}`);
@@ -460,7 +464,7 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect(row).toMatchObject({ claim_hash: null, host_account_id: null });
     // The organizer answers too: the room's count less the account.
     expect((await readGroup(db, row.group_meeting_id!))!).toMatchObject({ host_account_id: null, organizer_hash: organizer.hash, participant_limit: 6, timezone: "Asia/Seoul" });
-    expect((await texts(room))[0]).toMatch(/^안녕하세요, Thyme\(Find Me a Time\)이에요\. .+ 중 1시간, 6명 기준으로 '모임' 시간을 정할게요\. /);
+    expect((await texts(room))[0]).toMatch(/^안녕하세요, Thyme이에요\. .+ 중 1시간, 6명 기준으로 '모임' 시간을 정할게요\.$/);
     expect(await hostNotices(hostAccountId)).toEqual([]);
     expect(await db`select 1 from app.group_meetings where host_account_id = ${hostAccountId}`).toHaveLength(0);
     expect(await db`select 1 from app.kakaotalk_room_meetings where host_account_id = ${hostAccountId}`).toHaveLength(0);
@@ -488,10 +492,11 @@ describe("starting a meeting from a call (task 3.2)", () => {
     const group = (await readGroup(db, row.group_meeting_id!))!;
     expect(group).toMatchObject({ duration_minutes: 120, host_account_id: null, participant_limit: 6, purpose: "스터디", range_end: day(4), range_start: day(0), state: "collecting" });
     const lines = await texts(room);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(`${roomRangeText(day(0), day(4))} 중 2시간, 6명 기준으로 '스터디' 시간을 정할게요. 아무도 답하기 전이면 새사람님이 다시 불러서 바꿀 수 있어요`);
-    expect(lines[0]).toContain(`: ${ORIGIN}/g/${openGroupToken([testTokenKey], group)} `);
-    expect(lines[0]).not.toMatch(/claim|주최/);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toBe(`안녕하세요, Thyme이에요. ${roomRangeText(day(0), day(4))} 중 2시간, 6명 기준으로 '스터디' 시간을 정할게요.`);
+    expect(lines[1]).toBe(`아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 캘린더에서는 바쁜 시간만 읽어요.\n${ORIGIN}/g/${openGroupToken([testTokenKey], group)}`);
+    expect(lines[2]).toContain("아무도 답하기 전이면 새사람님이 다시 불러 바꿀 수 있고");
+    expect(lines.join("\n")).not.toMatch(/claim|주최|개인정보/);
     // Its link admits members at once.
     expect((await harness.startGroup(openGroupToken([testTokenKey], group), randomUUID())).status).toBe(201);
   });
@@ -507,9 +512,9 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!).toMatchObject({ host_account_id: null, organizer_hash: copycat.hash });
     expect(await db`select 1 from app.group_meetings where host_account_id = ${hostAccountId}`).toHaveLength(0);
     // The copied name is only the caller's, in the change hint, never a host's.
-    const [line] = await texts(room);
-    expect(line).toContain("아무도 답하기 전이면 박주최님이 다시 불러서 바꿀 수 있어요");
-    expect(line).not.toContain("정하려고 해요");
+    const lines = await texts(room);
+    expect(lines[2]).toContain("아무도 답하기 전이면 박주최님이 다시 불러 바꿀 수 있고");
+    expect(lines.join("\n")).not.toContain("정하려고 해요");
   });
 
   it("starts at a bare call in a room with no meeting, reads the terms it leaves out from the room's earlier messages, and consumes them", async () => {
@@ -1235,7 +1240,9 @@ describe("a claim and the caller's confirmation (review H1)", () => {
     expect((await roomRow(room))!.group_meeting_id).not.toBeNull();
     expect(await identityOf(caller)).toBeNull();
     // The claimed line names a Google account, and asks the caller to confirm or cancel.
-    expect((await texts(room)).at(-1)).toMatch(/^주최자가 정해졌어요\((?:구글 계정 이름: [^)]+|이름이 없는 구글 계정)\)\. 확인전님, 이 구글 계정이 본인 것이면 'Thyme 맞아'를, 아니면 'Thyme 취소'를 보내 주세요\. 안녕하세요/);
+    const claimedLines = await texts(room);
+    expect(claimedLines.at(-4)).toMatch(/^주최자가 정해졌어요\((?:구글 계정 이름: [^)]+|이름이 없는 구글 계정)\)\. 확인전님, 이 구글 계정이 본인 것이면 'Thyme 맞아'를, 아니면 'Thyme 취소'를 보내 주세요\.$/);
+    expect(claimedLines.at(-3)).toMatch(/^안녕하세요, Thyme이에요\. /);
     const next = newRoom();
     expect((await callAccount(next, caller, `Thyme, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
     expect((await readGroup(db, (await roomRow(next))!.group_meeting_id!))!.host_account_id).toBeNull();
@@ -1424,7 +1431,7 @@ describe("limits on the room's lines (review M3)", () => {
       vi.useRealTimers();
     }
     // The introduction itself carries a result and is never limited.
-    expect((await roomRows(room)).find((row) => row.dedupe_key.endsWith(":introduction"))!.state).toBe("queued");
+    expect((await roomRows(room)).filter((row) => /:introduction:\d$/.test(row.dedupe_key)).map((row) => row.state)).toEqual(["queued", "queued", "queued"]);
   });
 
   it("tells the host of a stop at most once an hour for one binding", async () => {
@@ -1471,7 +1478,8 @@ describe("the review's low findings", () => {
       results.push(await groupMeetingLinkForTool({ ...roomDeps, enabled: true }, turn.call));
     });
     expect(results).toMatchObject([{ outcome: "replaced" }, { posted: false }]);
-    expect(await texts(room)).toHaveLength(before + 1);
+    // The replacement's introduction, in its three messages, and no link line.
+    expect(await texts(room)).toHaveLength(before + 3);
   });
 
   it("starts a meeting from a message that only gives terms in a room with none, and in a room with one changes only its organizer's own (L2)", async () => {
@@ -1669,9 +1677,9 @@ describe("a meeting with no host (design 12)", () => {
     const newGroup = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
     expect(newGroup).toMatchObject({ duration_minutes: 120, host_account_id: null, participant_limit: oldGroup.participant_limit, purpose: "스터디", range_end: day(4), range_start: day(0) });
     const newToken = openGroupToken([testTokenKey], newGroup);
-    const line = (await texts(room)).at(-1)!;
-    expect(line.startsWith("조건을 바꿔서 새 링크를 만들었어요. 이전 링크는 닫혔어요. 안녕하세요, Thyme(Find Me a Time)이에요.")).toBe(true);
-    expect(line).toContain(`${ORIGIN}/g/${newToken}`);
+    const [opening, link] = (await texts(room)).slice(-3);
+    expect(opening!.startsWith("조건을 바꿔 새 링크를 만들었고, 이전 링크는 닫혔어요. ")).toBe(true);
+    expect(link!.split("\n").at(-1)).toBe(`${ORIGIN}/g/${newToken}`);
     // The same terms again change nothing.
     expect((await callAccount(room, organizer, "Thyme, 2시간 잡아줘", start({ durationMinutes: 120 }))).tool).toMatchObject({ outcome: "bound" });
 
@@ -2181,5 +2189,52 @@ describe("calls after the review of design 13", () => {
     // As context, not as a call: the next call reads it.
     await say(room, member("다음"), "Thyme 잡아줘");
     expect(contextRead.at(-1)).toEqual(expect.arrayContaining([expect.stringContaining("실패: Thyme 잡아줘")]));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The introduction in messages (design 13, "지금 너무 길다")
+
+describe("the introduction as several messages", () => {
+  const introductionRows = (rows: Awaited<ReturnType<typeof roomRows>>) => rows.filter((row) => /:introduction:\d$/.test(row.dedupe_key));
+
+  it("records three rows in one start, in order, each answering the call, and records none twice", async () => {
+    const room = newRoom();
+    const said = await say(room, member("순서"), `Thyme, ${WEEK} 1시간 잡아줘`);
+    const rows = await db<{ id: string; dedupe_key: string; created_at: Date; recipient_ciphertext: string; sealed_key_id: string }[]>`
+      select id, dedupe_key, created_at, recipient_ciphertext, sealed_key_id from app.imessage_outbox
+      where recipient_hash = ${channelSpace(room.roomId)} and kind = 'notice' order by created_at, id
+    `;
+    expect(rows.map((row) => row.dedupe_key.replace(/^group-room:[0-9a-f-]+:/, ""))).toEqual(["introduction:1", "introduction:2", "introduction:3"]);
+    // Strictly later, so a claim that takes the room's rows oldest first takes them in this order.
+    expect(rows[0]!.created_at.getTime()).toBeLessThan(rows[1]!.created_at.getTime());
+    expect(rows[1]!.created_at.getTime()).toBeLessThan(rows[2]!.created_at.getTime());
+    // Each answers the call, for the room check of a room the name rule cannot address.
+    const [receipt] = await db<{ message_id: string }[]>`select message_id from app.imessage_receipts where id = ${said.receiptId}`;
+    const logId = receipt!.message_id.split(":log:")[1];
+    for (const row of rows) {
+      const recipient = JSON.parse(openToken([testTokenKey], { ciphertext: row.recipient_ciphertext, keyId: row.sealed_key_id }, outboxSealContext(row.id))) as { answers?: string };
+      expect(recipient.answers).toBe(logId);
+    }
+    // Recording it again, as a retried start would, adds nothing.
+    const [binding] = rows[0]!.dedupe_key.match(/^group-room:([0-9a-f-]+):/)!.slice(1);
+    const groupId = await groupIdOf(room);
+    await db.begin((tx) => postRoomLine(tx, keys, groupId, `${binding}:introduction`, ["다시 1", "다시 2", "다시 3"], { answers: said.receiptId }));
+    expect(introductionRows(await roomRows(room))).toHaveLength(3);
+    expect((await texts(room))[0]).toMatch(/^안녕하세요, Thyme이에요\. /);
+  });
+
+  it("counts a replacement's introduction as one of the room's limited lines", async () => {
+    const organizer = member("한줄");
+    const room = newRoom();
+    await callAccount(room, organizer, `Thyme, ${WEEK} 1시간 스터디 잡아줘`, start());
+    const replaced = await callAccount(room, organizer, "Thyme, 2시간", start({ durationMinutes: 120 }));
+    expect(replaced.tool).toMatchObject({ outcome: "replaced" });
+    const limited = (await roomRows(room)).filter((row) => row.dedupe_key.startsWith("group-room:limited:") && row.state !== "suppressed");
+    expect(limited.map((row) => row.dedupe_key.replace(/^group-room:limited:[0-9a-f-]+:/, ""))).toEqual(["introduction:1"]);
+    // Two limited lines are left in the ten minutes: two reposts go out, the third is suppressed.
+    for (let index = 0; index < ROOM_LIMITED_LINES; index += 1) await callAccount(room, member(`재촉${index}`), `Thyme, ${WEEK} 1시간 잡아줘`, start());
+    const reposts = (await roomRows(room)).filter((row) => row.dedupe_key.includes(":bound:"));
+    expect(reposts.map((row) => row.state)).toEqual(["queued", "queued", "suppressed"]);
   });
 });
