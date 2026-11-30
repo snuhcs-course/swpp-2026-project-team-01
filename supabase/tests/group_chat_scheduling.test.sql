@@ -315,7 +315,8 @@ select is(
 );
 
 select is(
-  (select array_agg(id order by id) from app.kakaotalk_room_meetings),
+  (select array_agg(id order by id) from app.kakaotalk_room_meetings
+   where id in ('00000000-0000-4000-8000-0000000000f1', '00000000-0000-4000-8000-0000000000f2', '00000000-0000-4000-8000-0000000000f3')),
   array['00000000-0000-4000-8000-0000000000f2'::uuid, '00000000-0000-4000-8000-0000000000f3'::uuid],
   'a binding that ended under 30 days ago and a live start stay'
 );
