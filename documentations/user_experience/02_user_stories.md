@@ -18,7 +18,7 @@ The rules decided on 2026-11-23 are stated once, in the [PRD's core rules](../02
 
 As a prospective host, I want to sign up and complete onboarding that sets up my calendar and booking conditions, so that I get a booking link to share.
 
-- Sign in with Google on the web, or start from a messenger (`/?flow=imessage`, `/?flow=telegram`) or from the agent the host already uses (MCP). A host whose setup is incomplete links iMessage or Telegram first and finishes setup in that conversation.
+- Sign in with Google on the web, or start from a messenger (`/?flow=imessage`, `/?flow=telegram`, `/?flow=sms`) or from the agent the host already uses (MCP). A host whose setup is incomplete links iMessage, Telegram or SMS first and finishes setup in that conversation.
 - Decided to build (#328): after the host changes calendars, Thyme proposes new hours from the new analysis; a calendar-note review that fails twice offers a way to skip it and continue.
 - Baseline: [H01](../technical_specification/12_testing_baseline.md#h01-host-sign-up-and-onboarding). Whether MCP alone can finish calendar choice is **to verify**.
 

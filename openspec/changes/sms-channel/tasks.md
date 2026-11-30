@@ -57,7 +57,7 @@
 
 ## 6. Documents
 
-- [ ] 6.1 Update the owning documents and regenerate their `ko/` mirrors (verify: `npm run lint` and the documentation check pass, and each document names SMS where it lists channels):
+- [x] 6.1 Update the owning documents and regenerate their `ko/` mirrors (verify: `npm run lint` and the documentation check pass, and each document names SMS where it lists channels):
   - provider setup's SMS Gate section, env vars and the phone's operating routine;
   - `.env.example`, fixing the malformed `TELEGRAM_API_URL` line too;
   - the PRD channel lists and FR-37;

@@ -912,6 +912,22 @@ Dohyeon Park이 2026-11-25에 Photon의 10DLC 캠페인 등록을 시작한 뒤 
 | — | SMS가 옵트인 메시징 채널로 다시 범위에 들어옵니다. 이는 "Photon을 통한 SMS 또는 RCS"를 거부한 2026-11-02 제품 결정([9단계](#9단계--host-whatsapp-channel))과 이슈 #90을 계획 없음으로 닫은 것을 뒤집습니다. 동의는 선택 사항이며 체크되지 않은 SMS 체크박스([이슈 #488](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/488))로, SMS 연결 코드를 제어하며 SMS에는 번호를 입력하지 않습니다([`sms-channel`](../../openspec/changes/sms-channel/proposal.md) D6). 누구를 대상으로 하는지, 무엇을 담는지, 미국 외 번호, 비용과 한도는 그 OpenSpec 변경에 맡깁니다 | SMS를 범위 밖에 두고 Android는 WhatsApp과 Telegram에 의존(2026-11-04의 입장); RCS | PRD 1과 3절; 이슈 #488, #489 | PRD 먼저, 그다음 SMS 채널의 OpenSpec 변경 |
 | — | (사용자, 2026-11-26.) SMS는 종단 간 암호화를 쓰는 클라우드 모드에서 SMS Gate(capcom6/android-sms-gateway)를 실행하는 한국 SIM의 Android 폰을 거칩니다. 서비스는 HELP, START, STOP에 직접 답합니다. iPhone, iPad, Mac은 iMessage를, 그 밖의 모든 기기는 SMS를 받습니다. 채널은 어떤 국가 코드든 다른 채팅과 같은 내용으로 호스트와 게스트를 모두 지원합니다([`sms-channel`](../../openspec/changes/sms-channel/proposal.md) D1, D2, D7, D8, D11) | Photon SMS(미국 번호만, 10DLC 캠페인이 승인될 때까지 막혀 있으며, [스파이크](03_provider_setup.md#photon-sms)에서 `+82` 발송이 거부됨); 한국 SMS API(수신 문자 없음); TextBee; httpSMS | `sms-channel` 제안서와 설계; PRD 1절 | PRD 먼저, 그다음 `sms-channel` |
 
+## `sms-channel`
+
+[제안서](../../openspec/changes/sms-channel/proposal.md#decisions)와 [설계](../../openspec/changes/sms-channel/design.md)는 변경을 작성한 세션에서 2026-11-26에 내린 D1~D16을 기록하며, 사용자가 D1, D2, D7, D8, D11을 확정했습니다. 아직 팀원 검토를 받은 것은 없습니다(작업 1.1). 아래 행은 각 선택이 코드의 어디에 있는지 알려 주며, 전체 문구와 거절된 선택지는 제안서에 있습니다.
+
+| # | 선택 | 대안 | 기록된 위치 | 바꾸는 방법 |
+|---|---|---|---|---|
+| D1 | 한국 SIM이 있는 Android 폰 한 대에서 클라우드 모드로 실행하는 SMS Gate; 전송은 아웃박스 행 ID를 싣고 전달 보고서를 요청하며, `npm run sms:webhooks`가 일곱 이벤트를 등록함 | Photon SMS; 한국 SMS API; TextBee; httpSMS; SMS Gate의 로컬 모드 | 제안서; 설계 1 | `lib/server/sms-gate.ts`, `scripts/sms-webhooks.mjs` |
+| D3 | `POST /sms/webhook`은 원본 본문에 대한 `X-Signature`와 300초 안의 `X-Timestamp`를 확인하며, 수신 문자(`sms:received`, `mms:downloaded`)는 `200`을 보내기 전에 `sms:<event id>` 키의 수신 기록으로 저장됨 | 두 MMS 이벤트에서 서로 다른 `payload.messageId`를 키로 쓰는 것 | 제안서; 설계 2 | `lib/server/sms-receiver.ts`, `agent/channels/sms.ts` |
+| D4 | 발신자는 E.164로 정규화하고(국내 번호는 한국 번호로 해석) `sms:<E.164>`로 해시하며, 다른 SIM의 이벤트는 버림 | 같은 숫자에 대해 iMessage 해시를 공유하는 것 | 제안서; 설계 3 | `lib/server/sms-gate.ts`의 `normalizeSmsNumber` |
+| D6, D15 | 동의 체크박스가 **Get my code**를 열어 줌; 시도에는 `SMS_CONSENT_VERSION`(동의 문구 SHA-256의 앞 12개 16진수)이 필요하고 시각과 함께 기록하며, `app.sms_consents`는 발신자 해시, 역할, 버전, 시각, 종료 사유를 바인딩이 끝난 뒤 4년간 보관함 | 번호 입력 폼; 서비스가 보내는 대체 코드; 30일짜리 연결 시도에만 동의를 보관하는 것 | 제안서; 설계 4와 5 | `lib/contracts/sms-consent.ts`, `supabase/schemas/app/tables/sms_consents.sql` |
+| D8 | iPhone, iPad, Mac에는 iMessage를 먼저 제공하고, 그 밖의 모든 기기에는 SMS가 구성되었고 게이트웨이가 정상인 동안 SMS를 먼저 제공함 | 이전 규칙(WhatsApp, 그다음 Android의 Telegram) | 제안서; 설계 6 | `lib/contracts/messaging-channel.ts` |
+| D9 | 서비스는 `STOP`, `STOPALL`, `UNSUBSCRIBE`, `CANCEL`, `END`, `QUIT`, `unlink`, `중지`, `수신거부`, `해지`(그 번호의 모든 SMS 바인딩을 끝냄), `HELP`/`도움말`, `START`에 명령이나 모델 턴보다 먼저, 발신자와 키워드당 하루에 한 번 답함 | 키워드를 공급자에게 맡기는 것(SMS Gate는 답하지 않음) | 제안서; 설계 7 | `lib/server/sms-keywords.ts` |
+| D10, D12, D16 | 일반 텍스트만; 수신자 상한은 하루 `SMS_DAILY_LIMIT`(40)이며 제한 안내는 한 번, 폰 상한은 시간당 `SMS_PHONE_HOURLY_LIMIT`(100); 게이트웨이가 정체되었거나, 폰 상한에 도달했거나, SMS Gate가 `429`로 답하면 전송은 시도를 소모하지 않고 보류되어 기다림 | 폰이 꺼진 동안 시도를 소모하는 것(한 시간 뒤 메시지를 잃음) | 제안서; 설계 8, 9, 11 | `lib/server/sms.ts`, `lib/server/imessage-outbox.ts`의 SMS 부분 |
+| D11 | 구현(2026-11-30): 종단 간 암호화는 D11이 말하는 기기 키가 아니라 스파이크의 설정인 `SMSGATE_ENCRYPTION_PASSPHRASE`와 SMS Gate의 암호문 모드를 사용함; 선택 사항이며 실제 폰에서는 아직 확인되지 않음(작업 7.2) | 서버가 키를 배포하는 기기 키 암호화 | `lib/server/sms-gate.ts` | 아카이브 전에 제안서의 D11을 갱신 |
+| D14 | SMS로 하는 결정은 텍스트에 정확한 현재 참조 번호가 있을 때만 효력을 가짐; 캘린더 연결 해제, 접수 일시 중지, 캘린더 역할은 SMS로 거부됨 | 다른 채널처럼 말로 하는 동작; 결정마다 일회용 PIN | 제안서; 설계 10 | `lib/server/channel-selection.ts`의 `smsReferenceProblem`과 호스트 도구의 호출부 |
+
 ## `host-kakaotalk-channel`
 
 [제안서](../../openspec/changes/host-kakaotalk-channel/proposal.md#decisions)가 이 선택들을 기록합니다. 이는 eve에 연결된 KakaoTalk 호스트 채널을 원한 사용자의 요청에 따라 변경을 작성한 세션에서 2026-11-26에 제안되었습니다. **보류 중**입니다. 팀원의 풀 리퀘스트 승인이 열린 질문 Q1~Q5와 함께 이를 결정합니다. 그때까지 [PRD](../02_product_requirements.md#outside-the-initial-release)는 KakaoTalk을 범위 밖으로 둡니다.
