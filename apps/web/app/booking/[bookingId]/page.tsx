@@ -100,7 +100,7 @@ function Unavailable() {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-6 px-4 py-16">
       <section aria-labelledby="unavailable-title" className="flex flex-col gap-2">
-        <h1 className="font-display text-[clamp(36px,5vw,52px)] leading-[1.05]" id="unavailable-title">
+        <h1 className="font-display text-[clamp(32px,4vw,44px)] leading-[1.05]" id="unavailable-title">
           This booking link is not available
         </h1>
         <p>Use the private request link from your email. If you lost it, we can send it again.</p>
@@ -132,7 +132,7 @@ function Closed({
     <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-4 px-4 py-16">
       <div className="flex flex-col gap-2">
         <p className="font-medium text-muted-foreground text-sm">Meeting request with {hostName}</p>
-        <h1 className="font-display text-[clamp(36px,5vw,52px)] leading-[1.05]">{receipt ? "Your meeting is booked" : "This request is closed"}</h1>
+        <h1 className="font-display text-[clamp(32px,4vw,44px)] leading-[1.05]">{receipt ? "Your meeting is booked" : "This request is closed"}</h1>
         <p role="status">
           {receipt
             ? "It is in the calendar. Google Calendar sends the invitation."

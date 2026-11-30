@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Manrope } from "next/font/google";
 import type { ReactNode } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { analyticsConfig } from "@/lib/analytics";
@@ -32,6 +32,11 @@ const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
 });
 
+const manrope = Manrope({
+  subsets: ["latin"],
+  variable: "--font-manrope",
+});
+
 export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
   title,
@@ -56,7 +61,7 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
   const analytics = analyticsConfig();
 
   return (
-    <html className={`${geistSans.variable} ${geistMono.variable}`} lang="en" suppressHydrationWarning>
+    <html className={`${geistSans.variable} ${geistMono.variable} ${manrope.variable}`} lang="en" suppressHydrationWarning>
       <body className="antialiased">
         <TooltipProvider>{children}</TooltipProvider>
         {analytics ? <Analytics config={analytics} /> : null}

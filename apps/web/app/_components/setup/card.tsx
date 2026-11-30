@@ -100,7 +100,7 @@ export function SetupCard({
   );
 }
 
-export const HEADING_CLASS = "font-display text-[26px] leading-[1.15] text-foreground outline-none";
+export const HEADING_CLASS = "font-display text-[24px] leading-[1.15] text-foreground outline-none";
 
 // How far along setup this card is, as a hairline across its top edge. The
 // step label carries the same information as text.
