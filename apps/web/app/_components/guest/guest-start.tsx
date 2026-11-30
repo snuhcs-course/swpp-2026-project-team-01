@@ -145,20 +145,19 @@ function BookingLanding({
         <header className="top site-header">
           <Brand />
         </header>
-        <main className="handoff">
-          <p className="lede small">Booking link</p>
-          <h1>{host.displayName}</h1>
+        <main className="handoff booking-landing">
+          <h1>
+            {visitor?.ownLink ? "Your booking page" : <>Book a meeting with <em>{host.displayName}</em></>}
+          </h1>
           <p className="lede">
-            Book a meeting with {host.displayName} (@{host.handle}).{" "}
             {visitor?.ownLink
-              ? null
+              ? "Guests use this page to book a meeting with you."
               : visitor
-                ? `You're signed in as ${visitor.name}, so you can book with the same account.`
-                : "You need no account."}
+                ? `You're signed in as ${visitor.name}. Continue with the same account.`
+                : "No account needed. Choose web or your own AI agent."}
           </p>
           {visitor?.ownLink ? (
             <p className="lede small" role="note">
-              This is your own booking link; guests see this page.{" "}
               <a className="underline underline-offset-4" href="/app">
                 Back to your workspace
               </a>
@@ -173,31 +172,27 @@ function BookingLanding({
             <button className={visitor?.openRequestPath ? "secondary-btn" : "primary-btn"} onClick={onWeb} type="button">
               {visitor?.openRequestPath ? "Start a new request" : "Continue with web"}
             </button>
-            <button aria-expanded={agent} className="secondary-btn" onClick={() => setAgent((open) => !open)} type="button">
-              Start with agent
+            <button aria-controls={agent ? "agent-start-details" : undefined} aria-expanded={agent} className="secondary-btn" onClick={() => setAgent((open) => !open)} type="button">
+              {agent ? "Hide agent instructions" : "Start with your AI agent"}
             </button>
           </div>
-          <section aria-labelledby="agent-section-heading" className="agent-start">
-            <p className="or" id="agent-section-heading">
-              For AI agents
-            </p>
-            {agent ? (
+          {agent ? (
+            <section aria-label="AI agent instructions" className="agent-start" id="agent-start-details">
               <div className="prompt">
                 <div className="prompt-head">
-                  <span className="prompt-label">prompt</span>
+                  <span className="prompt-label">Copy and send</span>
                   <CopyButton className="prompt-copy" fallbackTarget={prompt} labels={COPY.en.copy} text={agentText} />
                 </div>
                 <pre aria-label="Prompt for your AI agent" className="prompt-body" ref={prompt} tabIndex={0}>
                   {agentText}
                 </pre>
               </div>
-            ) : null}
-            <p className="agent-note">
-              {agent ? "Paste it into the AI agent you use. " : null}Plain-text instructions for agents are at{" "}
-              <a href={`/${host.handle}/SKILL.md`}>/{host.handle}/SKILL.md</a>; reading them installs no tools and grants no access. A
-              personal agent connects through the MCP server at /{host.handle}/mcp once you allow it.
-            </p>
-          </section>
+              <p className="agent-note">
+                Paste this into your AI agent. Reading <a href={`/${host.handle}/SKILL.md`}>/{host.handle}/SKILL.md</a> installs no
+                tools or grants access. Connecting to /{host.handle}/mcp requires your approval.
+              </p>
+            </section>
+          ) : null}
           <div className="alt">
             <details>
               <summary className="link-btn faint">Already made a request?</summary>
