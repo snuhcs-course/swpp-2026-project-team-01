@@ -62,6 +62,26 @@ export async function consentAs(account: GoogleAccount) {
   if (!consent.ok) throw new Error(`Setting the fake consent failed with ${consent.status}.`);
 }
 
+type RoomEvent = { readonly start: string; readonly end: string; readonly title: string };
+
+// Replaces a member's calendars: the first is the primary one, named for the account.
+export async function calendarsOf(account: GoogleAccount, calendars: readonly { readonly name: string; readonly events: readonly RoomEvent[] }[]) {
+  const ids = calendars.map((_, index) => (index === 0 ? account.email : `cal-${index}-${randomUUID().slice(0, 8)}@group.calendar.test`));
+  const fixture = await fetch(`${FAKE_GOOGLE_ORIGIN}/__fixture/${encodeURIComponent(account.refreshToken)}`, {
+    body: JSON.stringify({
+      calendars: calendars.map((calendar, index) => ({ accessRole: "owner", id: ids[index], primary: index === 0, summary: calendar.name, timeZone: "Asia/Seoul" })),
+      events: Object.fromEntries(
+        calendars.map((calendar, index) => [
+          ids[index],
+          calendar.events.map((event) => ({ end: { dateTime: event.end }, id: `ev${randomUUID().replaceAll("-", "")}`, start: { dateTime: event.start }, status: "confirmed", summary: event.title })),
+        ]),
+      ),
+    }),
+    method: "POST",
+  });
+  if (!fixture.ok) throw new Error(`Posting the fake Google fixture failed with ${fixture.status}.`);
+}
+
 // Replaces what a member's calendar holds.
 export async function calendarOf(refreshToken: string, email: string, events: readonly { readonly start: string; readonly end: string; readonly title: string }[]) {
   const fixture = await fetch(`${FAKE_GOOGLE_ORIGIN}/__fixture/${encodeURIComponent(refreshToken)}`, {

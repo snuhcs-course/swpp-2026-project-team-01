@@ -10,7 +10,7 @@ import { deploymentEnvironment } from "./deployment";
 import { GOOGLE_OAUTH_TOKEN_URL } from "./google-calendar";
 import { createGrantedScopesFetcher, type FetchGrantedScopes, GOOGLE_TOKEN_INFO_URL } from "./google-token-info";
 import { internalSigningKey } from "./internal-bearer";
-import { lockOpenRequest } from "./request-guard";
+import { lockOpenParticipation } from "./request-guard";
 import { groupOfRequest, groupUrl, openGroupToken } from "./group-meetings";
 import { paintedOnThisBrowser, returningRoomParticipant, roomGoogleCookie } from "./group-room-answers";
 import { identifyDraft, openRequestBookingId, settleCalendarStep } from "./request-start";
@@ -166,7 +166,7 @@ export function createGoogleStartHandler(load: () => RequesterGoogleDependencies
 
     const link = await findRequestByBookingId(deps.db, field(form, "bookingId"));
     const [open] = link && !link.expired
-      ? await deps.db<{ host_account_id: string }[]>`
+      ? await deps.db<{ host_account_id: string | null }[]>`
           select host_account_id from app.requests where id = ${link.requestId} and closed_at is null and expires_at > now()
         `
       : [];
@@ -213,7 +213,8 @@ export function createGoogleStartHandler(load: () => RequesterGoogleDependencies
 type ClaimedTransaction = {
   readonly id: string;
   readonly purpose: "intake" | "request";
-  readonly host_account_id: string;
+  // Null for a participant of a group meeting with no host (group-chat-scheduling design 12).
+  readonly host_account_id: string | null;
   readonly intake_id: string | null;
   readonly request_id: string | null;
   readonly draft: { readonly timezone?: string; readonly language?: RequestLanguage } | null;
@@ -283,7 +284,9 @@ async function exchangeCode(
   }
 }
 
-async function handleOf(db: Database, hostAccountId: string) {
+// The host's public handle; none for a meeting with no host.
+async function handleOf(db: Database, hostAccountId: string | null) {
+  if (hostAccountId === null) return null;
   const [row] = await db<{ handle: string }[]>`
     select handle from app.host_handles where host_account_id = ${hostAccountId} and released_at is null
   `;
@@ -317,7 +320,7 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
     `;
 
     if (!claimed) {
-      const [known] = await deps.db<{ host_account_id: string; purpose: string }[]>`
+      const [known] = await deps.db<{ host_account_id: string | null; purpose: string }[]>`
         select host_account_id, purpose from app.requester_oauth_transactions where state_hash = ${sha256(state)}
       `;
       return failurePage(known ? await handleOf(deps.db, known.host_account_id) : null);
@@ -360,10 +363,11 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
 
     // The request, still open with its link unexpired, under its lock: a
     // draft is identified with the Google name and email, an identified request
-    // records the grants.
+    // records the grants. A participant of a meeting with no host has no host
+    // and goes the same way (group-chat-scheduling design 12).
     const recorded = await deps.db
       .begin(async (tx) => {
-        const request = await lockOpenRequest(tx, requestId);
+        const request = await lockOpenParticipation(tx, requestId);
 
         if (request.state === "draft") {
           if (!identity.email) return null;
@@ -401,16 +405,20 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
     // design 4).
     // Either way the browser is marked as a Google member of the room meeting,
     // so its shared link offers it no painting.
-    const member = async (response: Response) => {
-      const marker = await roomGoogleCookie(deps.db, [deps.tokenKey], requestId, origin);
+    // The marker names the member's own link, so the shared link can send this
+    // browser there next time with no Google screen (#552).
+    const member = async (response: Response, bookingId: () => Promise<string | null>) => {
+      const marker = await roomGoogleCookie(deps.db, [deps.tokenKey], requestId, origin, bookingId);
       if (marker) response.headers.append("set-cookie", marker);
       return response;
     };
     if (recorded === "joined") {
       const own = await returningRoomParticipant(deps.db, [deps.tokenKey], requestId, identity);
-      if (own) return member(redirect(`${bookingUrl(origin, own)}?google=returned`, clear));
+      if (own) return member(redirect(`${bookingUrl(origin, own)}?google=returned`, clear), async () => own);
     }
-    if (recorded === "identified" || recorded === "connected") return member(await returnTo(recorded));
+    if (recorded === "identified" || recorded === "connected") {
+      return member(await returnTo(recorded), () => openRequestBookingId(deps.db, [deps.tokenKey], requestId));
+    }
     if (recorded) return returnTo(recorded);
 
     // A group's draft that could not be identified, most often because the

@@ -55,7 +55,7 @@ export async function bindHostConversation(
 const HANDLE_CHARS = "[A-Za-z0-9_-]+";
 
 // The handle a message names: a booking link on the app's origin or
-// findmeatime.com (https://findmeatime.com/dodo, findmeatime.com/@dodo), an
+// findmeatime.com (https://findmeatime.com/dodo, /agent/dodo, or /@dodo), an
 // @handle (also the full-width ＠), or a bare handle. Null when it names none.
 export function handleFromText(text: string, appOrigin: string): string | null {
   const value = text.normalize("NFKC").trim();
@@ -66,7 +66,7 @@ export function handleFromText(text: string, appOrigin: string): string | null {
     // Keep the product domain.
   }
   const hosts = [...new Set([appHost, "findmeatime.com", "www.findmeatime.com"])].map((host) => host.replaceAll(".", "\\."));
-  const link = new RegExp(`(?:https?://)?(?:${hosts.join("|")})/@?(${HANDLE_CHARS})(?=$|[/?#\\s.,!)])`, "i").exec(value);
+  const link = new RegExp(`(?:https?://)?(?:${hosts.join("|")})/(?:agent/)?@?(${HANDLE_CHARS})(?=$|[/?#\\s.,!)])`, "i").exec(value);
   const mention = /(?:^|[^\p{L}\p{N}_@])@([A-Za-z0-9_-]+)/u.exec(value);
   const bare = new RegExp(`^@?(${HANDLE_CHARS})$`).exec(value);
   const candidate = link?.[1] ?? mention?.[1] ?? bare?.[1];

@@ -153,6 +153,7 @@ describe("Markdown negotiation in the proxy", () => {
     expect(rewrittenTo(proxied("/", "text/markdown"))).toBe("/SKILL.md");
     expect(rewrittenTo(proxied("/Ada-Lovelace", "text/markdown, text/html;q=0.5"))).toBe("/ada-lovelace/SKILL.md");
     expect(rewrittenTo(proxied("/ada/", "text/markdown"))).toBe("/ada/SKILL.md");
+    expect(rewrittenTo(proxied("/agent/Ada-Lovelace", "text/markdown"))).toBe("/ada-lovelace/SKILL.md");
     expect(proxied("/", "text/markdown")?.headers.get("set-cookie")).toBeNull();
   });
 

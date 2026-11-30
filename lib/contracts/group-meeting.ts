@@ -46,7 +46,8 @@ export type GroupParticipantView = {
 // What the link's page says about the meeting.
 export type RoomMeetingTerms = {
   readonly purpose: string;
-  readonly hostName: string;
+  // Null for a meeting with no host (group-chat-scheduling design 12).
+  readonly hostName: string | null;
   readonly durationMinutes: number;
   // Local dates in the meeting's time zone, both included.
   readonly rangeStart: string;
@@ -64,8 +65,10 @@ export type RoomProgress = {
 };
 
 // A Google member's answer on their own link. Before they send, busy is what
-// their calendar shows now, with the fingerprint sending names; once done, it
-// is what they sent, and their calendar is not read again (D11).
+// their chosen calendars show now, with the fingerprint sending names, and
+// events holds the same times one event at a time, with no title, so the
+// member can mark a single event as a time they can make; once done, busy is
+// what they sent, events is empty, and their calendar is not read again (D11).
 export type RoomAnswerView = {
   readonly progress: RoomProgress;
   readonly done: boolean;
@@ -73,6 +76,7 @@ export type RoomAnswerView = {
   // so Calendar is asked for again; unavailable: it could not be read now.
   readonly calendar: "read" | "missing" | "unavailable";
   readonly busy: readonly { readonly start: string; readonly end: string }[];
+  readonly events: readonly { readonly start: string; readonly end: string }[];
   // The extra times they painted as ones they cannot make.
   readonly unavailable: readonly { readonly start: string; readonly end: string }[];
   readonly fingerprint: string | null;

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { WeeklyWindow } from "@lib/contracts/setup";
 import { createDashboardCache, dateAt, fetchDashboardRange, monthStart, periodDays, periodRange, shift, shiftPeriod, type View, weekHours, weekStart } from "./host-dashboard-data";
 import { blockLabel, detailNote, detailSource, meetingFacts, meetingRequestPath, receivedFacts, sentState, sourceLabel } from "./host-dashboard-labels";
-import { HostSettingsDialog } from "./host-settings-dialog";
+import { HostHandle } from "./host-handle";
 import { WorkspaceMenu } from "./workspace-menu";
 import { HostWordmark } from "./host-wordmark";
 import "./host-dashboard.css";
@@ -54,7 +54,7 @@ function periodTitle(anchor: Date, view: View) {
 // (#526). Neither is read from the process: the server's is UTC in deployment
 // and the browser's is the visitor's, and a different first render is a
 // hydration error.
-export function HostDashboard({ timeZone, today: firstDay }: { readonly timeZone: string; readonly today: string }) {
+export function HostDashboard({ timeZone, today: firstDay, handle = null, origin = "https://findmeatime.com" }: { readonly timeZone: string; readonly today: string; readonly handle?: string | null; readonly origin?: string }) {
   const router = useRouter();
   const [anchor, setAnchor] = useState(() => dateAt(firstDay));
   const [view, setView] = useState<View>("week");
@@ -141,13 +141,13 @@ export function HostDashboard({ timeZone, today: firstDay }: { readonly timeZone
   function selectEvent(event: DashboardEvent) { setSelectedDay(eventDay(event, zone)); setSelectedId(event.id); }
 
   return <div className="hd">
-    <header className="hd-header">
+    <header className="hd-header site-header">
       <HostWordmark className="min-w-0" />
-      <div className="hd-header-actions"><HostSettingsDialog /><WorkspaceMenu onSelectRequests={() => router.push("/app?view=requests")} /></div>
+      <div className="hd-header-actions"><WorkspaceMenu onSelectRequests={() => router.push("/app?view=requests")} /></div>
     </header>
     <div className="hd-layout">
       <main className="hd-main">
-        <div className="hd-intro"><h2>Your week comes <em>together here.</em></h2><p>See your plans and the meetings Thyme booked for you, side by side.</p></div>
+        <div className="hd-intro"><h2>Your week comes <em>together here.</em></h2><p>See your plans and the meetings Thyme booked for you, side by side.</p><HostHandle handle={handle} origin={origin} /></div>
         <section className="hd-calendar" aria-label="Calendar">
           <div className="hd-calendar-head"><div className="hd-toolbar" ref={toolbarRef}><div className="hd-period"><h3 aria-live="polite">{periodTitle(anchor, view)}</h3><button aria-label="Previous period" onClick={() => navigate(-1)} type="button"><ChevronLeftIcon /></button><button aria-label="Next period" onClick={() => navigate(1)} type="button"><ChevronRightIcon /></button><button className="hd-today" onClick={goToday} type="button">Today</button></div><div className="hd-view" role="group" aria-label="Calendar view"><button aria-pressed={view === "week"} onClick={() => setView("week")} type="button">Week</button><button aria-pressed={view === "month"} onClick={() => setView("month")} type="button">Month</button></div></div>
           <div className="hd-filters"><span>Show</span><label><input checked={showGoogle} onChange={(event) => setShowGoogle(event.target.checked)} type="checkbox" /><i className="hd-key hd-google" />Google Calendar</label><label><input checked={showThyme} onChange={(event) => setShowThyme(event.target.checked)} type="checkbox" /><i className="hd-key hd-thyme" />Find Me a Time meetings</label><label><input checked={showSent} onChange={(event) => setShowSent(event.target.checked)} type="checkbox" /><i className="hd-key hd-sent" />Sent requests</label><label><input checked={showReceived} onChange={(event) => setShowReceived(event.target.checked)} type="checkbox" /><i className="hd-key hd-received" />Requests to decide</label><small>{zone.replaceAll("_", " ")}</small></div>

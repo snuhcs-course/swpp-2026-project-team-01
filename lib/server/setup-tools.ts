@@ -25,7 +25,7 @@ import { checkHandle } from "./handles";
 import { weeklyNoteListForModel } from "./note-weekly-store";
 import { chatOnboardingForModel } from "./onboarding-note-step";
 import { settingsRef } from "./request-ref";
-import { draftedEntry, missingFields, withStatedAnswers, readSetupState, type ProposedFields, type SetupDependencies, type SetupLinks, type SetupStateView } from "./setup";
+import { agentShareLinks, draftedEntry, missingFields, withStatedAnswers, readSetupState, type ProposedFields, type SetupDependencies, type SetupLinks, type SetupStateView } from "./setup";
 import { saveReadyHostChange, type SavedChangeOutcome } from "./setup-saved-change";
 
 // The setup assistant's two tools (design decision 10), behind the agent's
@@ -442,6 +442,7 @@ export async function readSetupStateForTool(deps: SetupDependencies, call: Setup
     ? { kind: "place", covers: ["area", "online", "travel"], text: placeQuestion(await hostConversationLanguage(deps.db, actor.id)) } : null;
   return {
     nextQuestion, ...projection,
+    links: projection.links && state.readiness.handle ? agentShareLinks(deps.appOrigin, state.readiness.handle) : projection.links,
     intake: await readHostIntake(deps.db, actor.id),
     chatOnboarding,
     weeklyNoteList: await weeklyNoteListForModel(deps.db, actor.id),

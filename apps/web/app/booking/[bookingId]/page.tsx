@@ -6,6 +6,7 @@ import { openGuestSession } from "@lib/server/guest-conversations";
 import { roomOfRequest } from "@lib/server/group-room-answers";
 import { signedInGuestAccount } from "@lib/server/guest-account-session";
 import { readRequesterView, requesterRouteDependenciesFromEnvironment } from "@lib/server/requester-routes";
+import { tokenKeyFromEnvironment } from "@lib/server/token-encryption";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
@@ -81,8 +82,8 @@ async function Booking({ params }: { readonly params: Params }) {
 
   // A room meeting's member answers on its grid, with no conversation
   // (group-chat-scheduling design 4).
-  const room = await roomOfRequest(db, link.requestId);
-  if (room) return <RoomAnswer bookingId={bookingId.toLowerCase()} done={room.done} progress={room.progress} terms={room.terms} />;
+  const room = await roomOfRequest(db, link.requestId, [tokenKeyFromEnvironment()]);
+  if (room) return <RoomAnswer bookingId={bookingId.toLowerCase()} done={room.done} otherAccountPath={room.otherAccountPath} progress={room.progress} terms={room.terms} />;
 
   // Opens the request session if a request from before D13 has none yet (and
   // delivers its intake summary); the page still renders when the agent is

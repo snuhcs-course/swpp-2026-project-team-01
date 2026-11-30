@@ -32,7 +32,10 @@ describe("the group chat fragment", () => {
     process.env.KAKAOTALK_ROOM_MEETINGS = "1";
     const content = resolve(group)?.content ?? "";
     expect(content).toContain("start_group_meeting");
-    expect(content).toContain("타임래빗 맞아");
+    expect(content).toContain("타임래빗 마감");
+    // Since meetings start with no host (design 12): no question back, and no claim.
+    expect(content).toContain("never ask for a term it leaves out");
+    expect(content).not.toContain("맞아");
     expect(content).not.toContain("You have no tools here.");
   });
 

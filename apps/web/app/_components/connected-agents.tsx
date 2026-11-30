@@ -54,6 +54,26 @@ export function ConnectedAgentsDialog({
   readonly returnFocus: RefObject<HTMLElement | null>;
   readonly source: GrantSource;
 }) {
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent
+        className={appsMode ? "max-h-[85dvh] overflow-y-auto sm:max-w-2xl" : undefined}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus.current?.focus();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{appsMode ? "Connected apps" : "Connected agents"}</DialogTitle>
+          <DialogDescription>{appsMode ? "Review your Google Calendar, messaging app and connected agents." : "Agents you allowed to work with Find Me a Time. Revoking one stops it at its next request."}</DialogDescription>
+        </DialogHeader>
+        <ConnectedAgentsContent appsMode={appsMode} open={open} source={source} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ConnectedAgentsContent({ appsMode = false, open, source }: { readonly appsMode?: boolean; readonly open: boolean; readonly source: GrantSource }) {
   const [grants, setGrants] = useState<readonly AgentGrantView[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -110,24 +130,9 @@ export function ConnectedAgentsDialog({
   }
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent
-        className={appsMode ? "max-h-[85dvh] overflow-y-auto sm:max-w-2xl" : undefined}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          returnFocus.current?.focus();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>{appsMode ? "Connected apps" : "Connected agents"}</DialogTitle>
-          <DialogDescription>
-            {appsMode
-              ? "Review your Google Calendar, messaging app and connected agents."
-              : "Agents you allowed to work with Find Me a Time. Revoking one stops it at its next request."}
-          </DialogDescription>
-        </DialogHeader>
+    <div className="space-y-4">
         {appsMode ? (
-          <section aria-labelledby="messaging-apps-heading" className="space-y-3">
+          <section aria-labelledby="messaging-apps-heading" className="space-y-3 rounded-2xl bg-card p-4 sm:p-5">
             <div>
               <h3 className="text-sm font-semibold" id="messaging-apps-heading">Messaging app</h3>
             </div>
@@ -154,9 +159,8 @@ export function ConnectedAgentsDialog({
             {manageMessaging ? <ImessageCard expandedInitially /> : null}
           </section>
         ) : null}
-        {appsMode ? <div className="h-px bg-border" /> : null}
-        {appsMode ? <><ConnectedGoogleCalendar /><div className="h-px bg-border" /></> : null}
-        <section aria-labelledby="connected-agents-heading" className="space-y-3">
+        {appsMode ? <div className="rounded-2xl bg-card p-4 sm:p-5"><ConnectedGoogleCalendar /></div> : null}
+        <section aria-labelledby="connected-agents-heading" className={`space-y-3 ${appsMode ? "rounded-2xl bg-card p-4 sm:p-5" : ""}`}>
           <div>
             <h3 className="text-sm font-semibold" id="connected-agents-heading">Connected agents</h3>
             <p className="text-muted-foreground mt-1 text-sm">Agents you allowed to work with Find Me a Time. Revoking one stops it at its next request.</p>
@@ -212,8 +216,7 @@ export function ConnectedAgentsDialog({
           </div>
         ) : null}
         </section>
-      </DialogContent>
-    </Dialog>
+    </div>
   );
 }
 

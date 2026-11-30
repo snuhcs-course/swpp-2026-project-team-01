@@ -33,4 +33,11 @@ describe("HostDashboard", () => {
     expect(firstRender("Asia/Seoul")).toBe(server);
     expect(firstRender("America/Los_Angeles")).toBe(server);
   });
+  it("shows the host's handle as their public link with an icon button that edits it", () => {
+    const markup = renderToStaticMarkup(<HostDashboard handle="dohyeon" origin="https://findmeatime.com" timeZone="Asia/Seoul" today="2026-11-30" />);
+    expect(markup).toContain("YOUR BOOKING LINK");
+    expect(markup).toContain("https://findmeatime.com/dohyeon");
+    expect(markup).toContain('aria-label="Copy booking link"');
+    expect(markup).toContain('aria-label="Edit handle"');
+  });
 });

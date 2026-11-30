@@ -11,7 +11,7 @@ import { hostRequestsForModel, openProposalVersions } from "./host-review-tools"
 import { completedTutorialForTurn, chooseTutorialCommand, TUTORIAL_TEXT, tutorialChoiceInput } from "./host-tutorial";
 import { listHostRequests, readHostTimezone } from "./host-requests";
 import { settingsRef } from "./request-ref";
-import { computeSetupProposal, differsFromConfirmed, readSetupState, missingFields, setupDependenciesFromEnvironment, withStatedAnswers, type SetupDependencies } from "./setup";
+import { agentShareLinks, computeSetupProposal, differsFromConfirmed, readSetupState, missingFields, setupDependenciesFromEnvironment, withStatedAnswers, type SetupDependencies } from "./setup";
 import { confirmSettingsCommand } from "./setup-commands";
 import { saveReadyHostChange } from "./setup-saved-change";
 import { authorizeSetupTool, type SetupToolCall } from "./setup-tools";
@@ -185,9 +185,10 @@ export async function confirmSettingsForTool(deps: SetupDependencies, call: Setu
     // Older Confirm settings buttons on Telegram stop working, as after `confirm <ref>`.
     await deps.db.begin((tx) => enqueueSettingsButtonRetirement(tx, actor.id, retryKey));
     const language = await hostConversationLanguage(deps.db, actor.id);
+    const links = agentShareLinks(deps.appOrigin, outcome.result.handle);
     return {
-      reply: setupConfirmationReply(language, outcome.result.links.booking, outcome.result.tutorialOffered ? TUTORIAL_TEXT[language].offer : null, outcome.result.tutorialOffered),
-      links: outcome.result.links,
+      reply: setupConfirmationReply(language, links.booking, outcome.result.tutorialOffered ? TUTORIAL_TEXT[language].offer : null, outcome.result.tutorialOffered),
+      links,
       // The first save ends setup (issue #368); a later one only saves changes.
       message: outcome.result.tutorialOffered
         ? "Saved, and setup is done. Send reply.text verbatim; it includes the booking link and optional tutorial question."

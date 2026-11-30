@@ -6,11 +6,9 @@ import type { RequestState } from "@lib/contracts/request";
 import type { WorkspaceRequestItem } from "@lib/contracts/workspace-request";
 import { displayTime } from "@lib/contracts/timezone";
 import { AlertCircleIcon, ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GuestCard, GuestCardActions } from "@/app/_components/guest/guest-card";
 import { WorkspaceMenu } from "@/app/_components/workspace-menu";
-import { HostSettingsDialog } from "@/app/_components/host-settings-dialog";
 import { SentRequestConversation } from "./sent-request-conversation";
 import { Button } from "@/components/ui/button";
 import { postHostCommand, readHostRequest, readWorkspaceRequests } from "@/lib/chat/host-requests";
@@ -76,15 +74,13 @@ function ErrorNotice({ message, onDismiss }: { readonly message: string; readonl
 }
 
 export function HostRequests({ onOpenDashboard, request }: { readonly onOpenDashboard?: () => void; readonly request: string | null }) {
-  const router = useRouter();
   const [notice, setNotice] = useState<string | null>(null);
-  const openInbox = useCallback(() => router.push("/app?view=requests"), [router]);
 
   return (
     <div className="flex h-dvh min-h-0 flex-col bg-background text-foreground">
-      <header className="flex shrink-0 items-center justify-between gap-3 px-5 py-3 sm:px-8">
+      <header className="site-header flex shrink-0 items-center justify-between gap-3 px-5 py-3 sm:px-8">
         <HostWordmark className="min-w-0" />
-        <div className="flex items-center"><HostSettingsDialog /><WorkspaceMenu onSelectDashboard={onOpenDashboard} onSelectRequests={openInbox} /></div>
+        <WorkspaceMenu onSelectDashboard={onOpenDashboard} />
       </header>
       {notice ? <ErrorNotice message={notice} onDismiss={() => setNotice(null)} /> : null}
       <Inbox initialRequest={request} onNotice={setNotice} />
@@ -135,8 +131,8 @@ function Inbox({ initialRequest, onNotice }: { readonly initialRequest: string |
 
   return (
     <main aria-labelledby="inbox-heading" className="min-h-0 flex-1 overflow-y-auto">
-      <div className={`mx-auto flex w-full max-w-2xl flex-col px-4 pb-8 sm:px-6${openId ? " lg:max-w-6xl" : ""}`}>
-        <h2 className="pt-4 text-[clamp(32px,3vw,42px)] leading-[1.12] font-[650] tracking-[-0.03em]" id="inbox-heading">
+      <div className={`mx-auto flex w-full max-w-2xl flex-col px-4 pt-8 pb-8 sm:px-6 sm:pt-10${openId ? " lg:max-w-6xl" : ""}`}>
+        <h2 className="text-[clamp(32px,3vw,42px)] leading-[1.12] font-[650] tracking-[-0.03em]" id="inbox-heading">
           Requests
         </h2>
         <p className="mt-3 mb-7 text-[15px] text-muted-foreground">Every meeting request you sent or received, in one place. Open, booked and closed requests stay here while your account exists.</p>

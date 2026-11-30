@@ -27,6 +27,17 @@ describe("the room meeting's link", () => {
     expect(html).not.toContain('role="grid"');
   });
 
+  it("names no host for a meeting with no host, and says only the times that work for everyone reach the room", () => {
+    const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 0, open: true, participants: 7 }} terms={{ ...terms, hostName: null }} token={TOKEN} />);
+    expect(html).toContain("12월 7일(월)–12월 11일(금) 중 2시간 모일 시간을 정하고 있어요.");
+    expect(html).toContain("일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요");
+    expect(html).not.toContain("누가 언제 되는지는");
+    expect(html).not.toMatch(/님이|님에게|null/);
+    const closed = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 7, open: false, participants: 7 }} terms={{ ...terms, hostName: null }} token={TOKEN} />);
+    expect(closed).toContain("정해진 시간은 단톡방에 올라와요");
+    expect(closed).not.toContain("null");
+  });
+
   it("says a closed meeting takes no answers", () => {
     const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 6, open: false, participants: 6 }} terms={terms} token={TOKEN} />);
     expect(html).toContain("마감된 모임이에요");
@@ -62,6 +73,35 @@ describe("the room meeting's link", () => {
     expect(html).toContain('aria-label="12월 7일 월요일 08:00–08:30, 돼요" aria-selected="false"');
     // One tab stop for the whole grid.
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
+  });
+
+  it("lets a calendar event be marked free where the page allows it, and names each state", () => {
+    const busy = "2026-12-07T10:00:00.000Z";
+    const freed = "2026-12-07T11:00:00.000Z";
+    const html = renderToStaticMarkup(
+      <RoomGrid
+        freed={new Set([freed])}
+        labels={ROOM_COPY.ko}
+        locked={new Set([busy])}
+        mode="busy"
+        onChange={() => {}}
+        onToggleEvent={() => {}}
+        painted={new Set()}
+        rangeEnd={terms.rangeEnd}
+        rangeStart={terms.rangeStart}
+        timeZone={terms.timezone}
+      />,
+    );
+    // A busy event is no longer disabled: its name says a press frees it.
+    expect(html).toContain('aria-label="12월 7일 월요일 19:00–19:30, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요" aria-selected="false" class="rg-cell rg-locked rg-toggle"');
+    expect(html).toContain('aria-label="12월 7일 월요일 20:00–20:30, 캘린더 일정이지만 되는 시간으로 바꿨어요, 누르면 되돌려요" aria-selected="false" class="rg-cell rg-freed rg-toggle"');
+    expect(html).not.toContain('aria-disabled="true"');
+    // A disabled grid toggles nothing.
+    const off = renderToStaticMarkup(
+      <RoomGrid disabled labels={ROOM_COPY.ko} locked={new Set([busy])} mode="busy" onChange={() => {}} onToggleEvent={() => {}} painted={new Set()} rangeEnd={terms.rangeEnd} rangeStart={terms.rangeStart} timeZone={terms.timezone} />,
+    );
+    expect(off).not.toContain("rg-toggle");
+    expect(off).not.toContain("누르면 되는 시간으로 바꿔요");
   });
 
   it("keeps the answer grid out of session replay and autocapture", () => {

@@ -28,10 +28,11 @@
 -- painted answer (group-chat-scheduling design 4, D15): a participant request
 -- of a group meeting with a typed name, no email and no grant, whose
 -- device-bound edit token is stored only as its SHA-256; one token holds one
--- painted answer.
+-- painted answer. host_account_id is null only for a participant of a group
+-- meeting with no host (group-chat-scheduling design 12, requests_host_or_group).
 CREATE TABLE "app"."requests" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  "host_account_id" uuid NOT NULL REFERENCES "app"."host_accounts" ("id") ON DELETE CASCADE,
+  "host_account_id" uuid REFERENCES "app"."host_accounts" ("id") ON DELETE CASCADE,
   "state" text NOT NULL DEFAULT 'gathering' CHECK (
     "state" IN (
       'draft', 'gathering', 'negotiating', 'awaiting_host_approval', 'booking', 'booked', 'declined', 'withdrawn', 'expired',
@@ -63,6 +64,7 @@ CREATE TABLE "app"."requests" (
   CONSTRAINT "requests_painted" CHECK (
     "edit_token_hash" IS NULL OR ("group_meeting_id" IS NOT NULL AND "contact_email" IS NULL AND NOT "is_sample")
   ),
+  CONSTRAINT "requests_host_or_group" CHECK ("host_account_id" IS NOT NULL OR ("group_meeting_id" IS NOT NULL AND NOT "is_sample")),
   CONSTRAINT "requests_sample_no_contact" CHECK (NOT "is_sample" OR ("contact_email" IS NULL AND "contact_confirmed_email" IS NULL)),
   CONSTRAINT "requests_confirmed_contact" CHECK (
     "contact_confirmed_email" IS NULL OR "contact_confirmed_email" = "contact_email"

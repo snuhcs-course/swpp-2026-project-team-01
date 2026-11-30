@@ -391,7 +391,7 @@ export function IdentityStep() {
             spellCheck={false}
             value={handle}
           />
-          <FieldDescription aria-live="polite" id={`${hintId}-handle`}>
+          <FieldDescription aria-live="polite" className={current === "taken" || current === "reserved" ? "text-destructive" : undefined} id={`${hintId}-handle`} role={current === "taken" || current === "reserved" ? "alert" : undefined}>
             {handleText ?? (
               <>
                 Your link: <span className="break-all text-foreground">{`${origin}/${candidate}`}</span>

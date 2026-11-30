@@ -20,13 +20,20 @@ import { browserLanguage, useGuestTimezone } from "./timezone";
 // painted way stays on the shared link (RoomMeeting), where the device's own
 // answer comes back while it holds the edit token cookie. Every screen shows
 // the done count and nothing about who is done.
+//
+// On the Google member's grid, before the first send (#552): a browser the
+// shared link sent straight here is told its calendar is already connected;
+// one collapsed control chooses which calendars are read, the primary one
+// until then, so the path stays two taps; and a tap on a calendar event's
+// block marks that event as a time the member can make, and another tap
+// turns it back. No event's title is shown or sent.
 
 function RoomFrame({ children, progress, terms }: { readonly children: ReactNode; readonly progress: RoomProgress; readonly terms: RoomMeetingTerms }) {
   const copy = ROOM_COPY[terms.language];
   return (
     <InkStage locale={terms.language}>
       <div className="inner" data-screen="room-meeting">
-        <header className="top">
+        <header className="top site-header">
           <Brand />
         </header>
         <main className="room">
@@ -43,7 +50,7 @@ function RoomFrame({ children, progress, terms }: { readonly children: ReactNode
   );
 }
 
-function Legend({ copy, mode }: { readonly copy: RoomCopy; readonly mode: "busy" | "free" }) {
+function Legend({ copy, freed = false, mode }: { readonly copy: RoomCopy; readonly freed?: boolean; readonly mode: "busy" | "free" }) {
   const words = mode === "busy" ? copy.answer : copy.painted;
   return (
     <ul className="rg-legend">
@@ -51,6 +58,12 @@ function Legend({ copy, mode }: { readonly copy: RoomCopy; readonly mode: "busy"
         <li>
           <span aria-hidden className="rg-swatch locked" />
           {copy.answer.legendLocked}
+        </li>
+      ) : null}
+      {freed ? (
+        <li>
+          <span aria-hidden className="rg-swatch freed" />
+          {copy.answer.legendFreed}
         </li>
       ) : null}
       <li>
@@ -348,13 +361,125 @@ function PaintAnswer({
 // ---------------------------------------------------------------------------
 // A Google member's own link, /booking/{bookingId}
 
+// One calendar event on the grid, named by its start and end.
+function eventKey(event: RoomSpan) {
+  return `${event.start}|${event.end}`;
+}
+
+type CalendarOption = { readonly id: string; readonly summary: string; readonly primary: boolean; readonly selected: boolean };
+
+// Which calendars are read for busy times, collapsed until asked for so the
+// grid stays the one thing on the page: the primary calendar alone until the
+// member saves a choice (calendar.select, the requester's own command), after
+// which the grid is filled in again from the chosen ones.
+function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly bookingId: string; readonly copy: RoomCopy; readonly disabled: boolean; readonly onSaved: () => void }) {
+  const id = useId();
+  const words = copy.answer.calendars;
+  const [open, setOpen] = useState(false);
+  const [calendars, setCalendars] = useState<readonly CalendarOption[] | null>(null);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  async function show() {
+    setOpen(true);
+    setCalendars(null);
+    setError(null);
+    try {
+      const response = await fetch(`/api/requests/${encodeURIComponent(bookingId)}/calendars`, { cache: "no-store" });
+      if (!response.ok) throw new Error(String(response.status));
+      const body = (await response.json()) as { calendars: CalendarOption[] };
+      setCalendars(body.calendars);
+      setChosen(new Set(body.calendars.filter((calendar) => calendar.selected).map((calendar) => calendar.id)));
+    } catch {
+      setError(words.unavailable);
+    }
+  }
+
+  async function save() {
+    if (chosen.size === 0) return setError(words.none);
+    setSaving(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/requests/${encodeURIComponent(bookingId)}/commands`, {
+        body: JSON.stringify({ expectedRevision: null, input: { calendarIds: [...chosen] }, operation: "calendar.select", retryKey: crypto.randomUUID() }),
+        headers: { "content-type": "application/json" },
+        method: "POST",
+      });
+      const body = (await response.json().catch(() => null)) as { ok?: boolean } | null;
+      if (!response.ok || !body?.ok) throw new Error(String(response.status));
+      // The panel goes away with the focused button: focus returns to the control.
+      toggle.current?.focus();
+      setOpen(false);
+      onSaved();
+    } catch {
+      setError(words.failed);
+    }
+    setSaving(false);
+  }
+
+  return (
+    <div className="room-calendars">
+      <button aria-controls={open ? `${id}-panel` : undefined} aria-expanded={open} className="link-btn" disabled={disabled} ref={toggle} onClick={() => (open ? setOpen(false) : void show())} type="button">
+        {words.open}
+      </button>
+      {open ? (
+        <fieldset className="room-calendars-panel" id={`${id}-panel`}>
+          <legend>{words.title}</legend>
+          <p className="fine">{words.help}</p>
+          {calendars ? (
+            <>
+              <ul>
+                {calendars.map((calendar) => (
+                  <li key={calendar.id}>
+                    <label>
+                      <input
+                        checked={chosen.has(calendar.id)}
+                        disabled={saving}
+                        onChange={(event) => {
+                          const next = new Set(chosen);
+                          if (event.target.checked) next.add(calendar.id);
+                          else next.delete(calendar.id);
+                          setChosen(next);
+                          setError(null);
+                        }}
+                        type="checkbox"
+                      />
+                      <span className="room-calendar-name">{calendar.summary}</span>
+                      {calendar.primary ? <span className="room-calendar-tag">{words.primary}</span> : null}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <button className="secondary-btn" disabled={saving || disabled} onClick={() => void save()} type="button">
+                {saving ? words.saving : words.save}
+              </button>
+            </>
+          ) : error ? null : (
+            <p className="fine" role="status">
+              {words.loading}
+            </p>
+          )}
+          <p aria-live="polite" className="room-status error" role="status">
+            {error ?? ""}
+          </p>
+        </fieldset>
+      ) : null}
+    </div>
+  );
+}
+
 export function RoomAnswer({
   bookingId,
   done: sentBefore,
+  otherAccountPath,
   progress: initialProgress,
   terms,
 }: {
   readonly bookingId: string;
+  // The shared link, for someone else at a browser it sent here.
+  readonly otherAccountPath?: string;
   // Whether the member had already sent, so the heading is right before the grid loads.
   readonly done: boolean;
   readonly progress: RoomProgress;
@@ -370,38 +495,88 @@ export function RoomAnswer({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ readonly error: boolean; readonly text: string } | null>(null);
   const { dirty, paint, painted, setDirty, setPainted } = usePaint(() => new Set<string>());
+  // The calendar events marked as times the member can make, each by its key.
+  const [freed, setFreed] = useState<ReadonlySet<string>>(() => new Set());
   // Until the first answer arrives the grid is drawn whole and empty, so the
   // busy times only change its colours.
   const progress = view?.progress ?? initialProgress;
 
-  const load = useCallback(async (after?: { readonly error: boolean; readonly text: string }) => {
+  const load = useCallback(async (after?: { readonly error: boolean; readonly text: string } | "already") => {
     setLoading(true);
     try {
       const response = await fetch(`/api/requests/${encodeURIComponent(bookingId)}/room-answer`, { cache: "no-store" });
       if (!response.ok) throw new Error(String(response.status));
       const next = (await response.json()) as RoomAnswerView;
       setView(next);
-      setPainted(covered(slots, next.unavailable));
-      setDirty(false);
-      setStatus(after ?? (next.calendar === "read" && !next.done ? { error: false, text: words.loaded(next.busy.length) } : null));
+      // Before the first send the painted times are the page's own: a reload
+      // (new calendars, a changed calendar) keeps them, less any slot an event
+      // now covers. After it, they are what was sent.
+      const taken = covered(slots, next.events);
+      setPainted((before) => (next.done ? covered(slots, next.unavailable) : new Set([...before].filter((slot) => !taken.has(slot)))));
+      // An event marked free stays so while the calendar still shows it.
+      const shown = new Set(next.events.map(eventKey));
+      setFreed((before) => new Set([...before].filter((key) => shown.has(key))));
+      if (next.done) setDirty(false);
+      // The shared link sent this browser here with no Google screen.
+      const already = after === "already" && next.calendar === "read" ? { error: false, text: next.done ? words.alreadyDone : words.alreadyConnected } : null;
+      const told = after === "already" ? already : after;
+      setStatus(told ?? (next.calendar === "read" && !next.done ? { error: false, text: words.loaded(next.busy.length) } : null));
     } catch {
       setStatus({ error: true, text: words.calendarUnavailable });
     }
     setLoading(false);
   }, [bookingId, setDirty, setPainted, slots, words]);
 
+  // Whether the shared link sent this browser here, read once from the query
+  // before it is cleared, so a second run of the effect still knows.
+  const skipped = useRef<boolean | null>(null);
+  const [arrived, setArrived] = useState(false);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("google")) window.history.replaceState(null, "", window.location.pathname);
-    void load();
+    const google = new URLSearchParams(window.location.search).get("google");
+    if (skipped.current === null) skipped.current = google === "already";
+    setArrived(skipped.current);
+    if (google) window.history.replaceState(null, "", window.location.pathname);
+    void load(skipped.current ? "already" : undefined);
   }, [load]);
 
-  const locked = useMemo(() => covered(slots, view?.busy ?? []), [slots, view]);
+  // Before the first send every calendar event is its own block: a slot is
+  // locked while any event that covers it still counts as busy, and freed once
+  // all of them are marked free. After it, the grid shows what was sent.
+  const events = useMemo(() => (view && !view.done ? view.events.map((event) => ({ key: eventKey(event), span: msSpans([event]) })) : []), [view]);
+  const locked = useMemo(
+    () => covered(slots, view && !view.done ? view.events.filter((event) => !freed.has(eventKey(event))) : (view?.busy ?? [])),
+    [freed, slots, view],
+  );
+  const freedSlots = useMemo(() => {
+    const all = covered(slots, view && !view.done ? view.events : []);
+    return new Set([...all].filter((slot) => !locked.has(slot)));
+  }, [locked, slots, view]);
+
+  // Flips one event that covers a slot, the shortest first, so a meeting
+  // inside an all-day event is freed alone: the shortest one still busy
+  // becomes free, and once all are free the shortest turns back to busy.
+  function toggleEvent(slot: string) {
+    const length = (event: (typeof events)[number]) => (event.span[0] ? event.span[0].end - event.span[0].start : 0);
+    const over = events.filter((event) => slotOverlaps(slot, event.span)).sort((a, b) => length(a) - length(b));
+    const busyOne = over.find((event) => !freed.has(event.key));
+    const target = busyOne ?? over[0];
+    if (!target) return;
+    const next = new Set(freed);
+    if (busyOne) next.add(target.key);
+    else next.delete(target.key);
+    setFreed(next);
+    setStatus({ error: false, text: busyOne ? words.eventFreed : words.eventBusy });
+  }
 
   async function post(current: RoomAnswerView) {
     const response = await fetch(`/api/requests/${encodeURIComponent(bookingId)}/commands`, {
       body: JSON.stringify({
         expectedRevision: null,
-        input: { fingerprint: current.done ? null : current.fingerprint, unavailable: spansOfSlots([...painted].filter((slot) => !locked.has(slot))) },
+        input: {
+          fingerprint: current.done ? null : current.fingerprint,
+          unavailable: spansOfSlots([...painted].filter((slot) => !locked.has(slot) && !freedSlots.has(slot))),
+          ...(current.done ? {} : { free: current.events.filter((event) => freed.has(eventKey(event))) }),
+        },
         operation: "request.group.room_answer",
         retryKey: crypto.randomUUID(),
       }),
@@ -426,7 +601,9 @@ export function RoomAnswer({
         ({ body, response } = await post(view));
       }
       if (body?.ok && body.result) {
-        setView({ ...view, done: true, fingerprint: null, progress: body.result.progress });
+        // What was sent is now the answer: the events left as busy.
+        setView({ ...view, busy: view.done ? view.busy : view.events.filter((event) => !freed.has(eventKey(event))), done: true, events: [], fingerprint: null, progress: body.result.progress });
+        setFreed(new Set());
         setDirty(false);
         setStatus({ error: false, text: words.sent });
       } else if (body?.error?.category === "stale_revision") {
@@ -452,24 +629,31 @@ export function RoomAnswer({
 
   const done = view?.done ?? sentBefore;
   const ready = Boolean(view && view.calendar === "read");
+  const toggles = ready && !done && locked.size + freedSlots.size > 0;
 
   return (
     <RoomFrame progress={progress} terms={terms}>
       <section aria-busy={loading} aria-labelledby={`${id}-title`} className="room-card">
         <h2 id={`${id}-title`}>{done ? words.doneTitle : words.title}</h2>
         <p className="lede">{done ? words.doneLede(terms.hostName) : words.lede}</p>
-        <Legend copy={copy} mode="busy" />
+        {view && !view.done && view.calendar !== "missing" ? (
+          <CalendarChoice bookingId={bookingId} copy={copy} disabled={busy} onSaved={() => void load({ error: false, text: words.calendars.saved })} />
+        ) : null}
+        <Legend copy={copy} freed={toggles} mode="busy" />
         <p className="fine" id={`${id}-hint`}>
-          {copy.gridHint} {copy.zone(zoneLabel(terms.timezone))}
+          {copy.gridHint} {toggles ? `${words.eventHint} ` : ""}
+          {copy.zone(zoneLabel(terms.timezone))}
         </p>
         <div className="rg-board ph-no-capture">
           <RoomGrid
             describedBy={`${id}-hint`}
-            disabled={!ready || busy}
+            disabled={!ready || busy || loading}
+            freed={freedSlots}
             labels={copy}
             locked={locked}
             mode="busy"
             onChange={paint}
+            onToggleEvent={toggles ? toggleEvent : undefined}
             painted={painted}
             rangeEnd={terms.rangeEnd}
             rangeStart={terms.rangeStart}
@@ -506,6 +690,11 @@ export function RoomAnswer({
                   ? words.calendarUnavailable
                   : (status?.text ?? "")}
           </p>
+          {arrived && otherAccountPath ? (
+            <a className="link-btn faint" href={otherAccountPath}>
+              {words.otherAccount}
+            </a>
+          ) : null}
         </div>
       </section>
     </RoomFrame>

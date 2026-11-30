@@ -142,7 +142,7 @@ function BookingLanding({
   return (
     <InkStage locale="en">
       <div className="inner" data-screen="booking-landing">
-        <header className="top">
+        <header className="top site-header">
           <Brand />
         </header>
         <main className="handoff">
@@ -574,7 +574,7 @@ export function GroupStart({ group }: { readonly group: GroupStartView }) {
     return (
       <InkStage locale="en">
         <div className="inner" data-screen="group-closed">
-          <header className="top">
+          <header className="top site-header">
             <Brand />
           </header>
           <main className="handoff">

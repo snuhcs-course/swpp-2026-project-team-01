@@ -8,8 +8,10 @@
 -- windows and agent protocol attempts after 30 days; exhausted jobs and model
 -- reservations after 90 days; operator audit rows after a year; account emails
 -- 30 days after they reached a final state; KakaoTalk room bindings 30 days
--- after they ended (group-chat-scheduling design 8). Returns the
--- number of rows deleted per rule.
+-- after they ended (group-chat-scheduling design 8); group meetings with no
+-- host, with their participants' requests and everything under them, 30 days
+-- after their date range ended, whatever their state (design 12), since no
+-- account deletion removes them. Returns the number of rows deleted per rule.
 CREATE FUNCTION "app"."cleanup_retained_records"("row_limit" integer)
 RETURNS TABLE ("rule" text, "deleted" integer)
 LANGUAGE plpgsql
@@ -138,5 +140,23 @@ BEGIN
   );
   GET DIAGNOSTICS removed = ROW_COUNT;
   rule := 'kakaotalk_room_bindings'; deleted := removed; RETURN NEXT;
+
+  -- A meeting with no host: its requests first, with everything under them
+  -- (at most 100 a run, as for closed requests), then the meetings left with
+  -- none, which takes their options and room binding with them.
+  PERFORM app.delete_request_records(array(
+    SELECT r.id FROM app.requests r JOIN app.group_meetings g ON g.id = r.group_meeting_id
+    WHERE g.host_account_id IS NULL AND g.range_end < (now() - interval '30 days')::date
+    ORDER BY g.range_end, r.id
+    LIMIT least(row_limit, 100)
+  ));
+  DELETE FROM app.group_meetings WHERE id IN (
+    SELECT g.id FROM app.group_meetings g
+    WHERE g.host_account_id IS NULL AND g.range_end < (now() - interval '30 days')::date
+      AND NOT EXISTS (SELECT 1 FROM app.requests r WHERE r.group_meeting_id = g.id)
+    LIMIT row_limit
+  );
+  GET DIAGNOSTICS removed = ROW_COUNT;
+  rule := 'hostless_group_meetings'; deleted := removed; RETURN NEXT;
 END;
 $$;

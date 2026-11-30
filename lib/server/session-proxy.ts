@@ -33,7 +33,7 @@ export async function updateSession(request: NextRequest, config: SupabaseAuthCo
 }
 
 // Markdown negotiation for the public pages (public-agent-entry: discoverable from
-// plain URLs). A GET of `/` or of a single segment that could be a handle, whose
+// plain URLs). A GET of `/`, a handle, or an agent-shared handle link, whose
 // Accept header prefers text/markdown, is rewritten to the matching SKILL.md
 // document. The proxy returns this before updateSession, so the Markdown response
 // never refreshes or sets a cookie. Null leaves the request to the HTML page.
@@ -46,7 +46,7 @@ export function markdownRewrite(request: NextRequest) {
 
   if (pathname === "/") return NextResponse.rewrite(new URL("/SKILL.md", request.url));
 
-  const segment = /^\/([^/]+)\/?$/.exec(pathname)?.[1];
+  const segment = /^\/agent\/([^/]+)\/?$/.exec(pathname)?.[1] ?? /^\/([^/]+)\/?$/.exec(pathname)?.[1];
   const handle = segment ? normalizeHandle(segment) : null;
 
   return handle && !handleProblem(handle) ? NextResponse.rewrite(new URL(`/${handle}/SKILL.md`, request.url)) : null;

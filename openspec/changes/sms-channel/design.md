@@ -6,7 +6,7 @@ See [proposal.md](proposal.md) for why. Three host channels and three guest chan
 
 [SMS Gate](https://docs.sms-gate.app/) (capcom6/android-sms-gateway, Apache-2.0) turns an Android phone into an SMS gateway. In cloud mode:
 - **Sends.** The service posts to `https://api.sms-gate.app/3rdparty/v1/message` with Basic or JWT credentials. The cloud pushes the message to the phone, which sends it from its own SIM. Long texts are split into parts automatically.
-- **Events.** The phone posts events to our webhook: `sms:received`, `sms:sent`, `sms:delivered` (once per part), `sms:failed`, `system:ping`, `app:started`, and others.
+- **Events.** The phone posts events to our webhook: `sms:received`, `mms:received`, `mms:downloaded`, `sms:sent`, `sms:delivered` (once per part), `sms:failed`, `system:ping`, `app:started`, and others. Korean phones send a text over 70 characters as LMS, which travels as MMS, so a long reply arrives as `mms:downloaded` rather than `sms:received` (spike, 2026-11-30).
 - **Signing.** Each event carries `X-Signature` (hex HMAC-SHA256 of the raw body followed by `X-Timestamp`), under a key set in the app.
 - **Retries.** A failed delivery is retried with backoff from 10 seconds, 14 times by default (about two days). Our route must answer `2xx` within 30 seconds.
 - **The `sms:received` payload.** `{ event, id, webhookId, deviceId, payload: { messageId, message, sender, recipient, simNumber, receivedAt } }`. `sender` is not guaranteed to be E.164, and `receivedAt` carries the phone's local offset.
@@ -34,7 +34,7 @@ Read on 2026-11-26 from SMS Gate's README, API and webhook docs. The docs say no
 
 A thin `fetch` client in `lib/server/sms-gate.ts`, behind the same transport seam as `photonTransport` (`photon.ts:156-198`, `579-585`). It posts `{ id: <outbox row id>, textMessage: { text }, phoneNumbers: [<E.164>], withDeliveryReport: true }`, encrypted in end-to-end mode. Whether a repeated ID is rejected or deduplicated is not documented. The spike checks it. Until then the outbox's existing rule carries idempotency: a send whose answer was lost is uncertain and never resent.
 
-In cloud mode webhooks are registered through the API (`POST /3rdparty/v1/webhooks`, one event per registration), not in the app. `npm run sms:webhooks` registers `sms:received`, `sms:sent`, `sms:delivered`, `sms:failed`, `system:ping` and `app:started` against `/sms/webhook` and lists the result. End-to-end encryption needs the device ID and its public key, so `SMSGATE_DEVICE_ID` is set and the key fetched for it is pinned at setup. Tests point `SMSGATE_API_URL` at a loopback stand-in.
+In cloud mode webhooks are registered through the API (`POST /3rdparty/v1/webhooks`, one event per registration), not in the app. `npm run sms:webhooks` registers `sms:received`, `mms:downloaded`, `sms:sent`, `sms:delivered`, `sms:failed`, `system:ping` and `app:started` against `/sms/webhook` and lists the result. The phone loads registrations only when its service starts, so the script ends by telling the operator to stop and start the service. End-to-end encryption needs the device ID and its public key, so `SMSGATE_DEVICE_ID` is set and the key fetched for it is pinned at setup. Tests point `SMSGATE_API_URL` at a loopback stand-in.
 - **Rejected: Photon SMS.** It is US-only, blocked until a 10DLC campaign is approved, and refused `+82` in the spike.
 - **Rejected: Korean SMS APIs (Solapi, NHN Cloud).** Sending works after sender-number registration, but none offers inbound texts by webhook, and the channel is conversational.
 - **Rejected: TextBee.** Its webhook security is the cleanest (timestamped signature, idempotency key), but it is AGPL and has no end-to-end encryption, so its relay would read every message.
@@ -44,7 +44,10 @@ In cloud mode webhooks are registered through the API (`POST /3rdparty/v1/webhoo
 ### 2. Webhook
 
 `POST /sms/webhook` in `agent/channels/sms.ts`. It verifies `X-Signature` over the raw body and `X-Timestamp` in constant time, rejecting timestamps more than 300 seconds old, then dispatches by `event`:
-- **`sms:received`:** store a receipt (message ID `sms:<id>`, webhook ID `"sms-gate"`) through `storeReceipt`, then answer `200`.
+- **`sms:received`:** store a receipt (message ID `sms:<id>`, webhook ID `"sms-gate"`) through `storeReceipt`, then answer `200`. The text is `payload.message`.
+- **`mms:downloaded`:** the same, with the text from `payload.body`. This is how a long text sent as LMS arrives. The subject (Samsung fills in `제목없음`) and any attachments are ignored; with no body the event is acknowledged and dropped. `mms:received` carries no text and is not registered.
+
+The receipt is keyed by the event's top-level `id`. `payload.messageId` is not used for receipts, because it differs between the two MMS events and is a local row number on the phone.
 - **`sms:sent`, `sms:delivered`, `sms:failed`:** update the outbox row named by `payload.messageId` (our row ID) and answer `200`. These events never resend anything.
 - **`system:ping`, `app:started`:** update gateway health (section 11).
 - **Anything else:** `200`, ignored.
@@ -60,11 +63,12 @@ A webhook ID or signing key that is not configured gives `404`, as on `/photon/w
 - **Channel checks.** `sms` joins the `channel` checks in `imessage_receipts`, `imessage_links`, `imessage_bindings`, `requester_imessage_bindings`, `imessage_outbox` and `channel_usage_days`, and the array in `channel_usage`.
 - **Consent on attempts.** `imessage_links` gains `sms_consent_version text` and `sms_consent_at timestamptz`, with a check that both are set when `channel = 'sms'`.
 - **`sms_consents`.** Link attempts are deleted 30 days after they end (`cleanup_imessage_records.sql:54-56`), so proof of opt-in lives in this new table:
-  - columns: sender hash, `role` (host or guest), binding ID, consent version and time, `ended_at`, and `ended_reason` (`unlinked`, `opted_out`, `replaced`, `failed`);
-  - a row is written in the binding's transaction and closed when the binding ends;
+  - columns: sender hash, `role` (host or guest), binding ID, consent version and time, `ended_at`, and `ended_reason` (`unlinked`, `opted_out`, `replaced`, `failed`, `ended`);
+  - a row is written in the binding's transaction and closed when the binding ends. Code that knows the reason (`opted_out`, `replaced`, `failed`) closes it first; triggers on both binding tables close any row still open when its binding ends or is deleted, with `unlinked`, `replaced` for a moved guest binding, or `ended`;
   - the cleanup job deletes it four years after `ended_at`;
   - it holds no number, only the hash.
-- **Delivery events.** If the existing outbox columns cannot hold them, `imessage_outbox` gains `delivered_at` and `delivery_failure`.
+- **Delivery events.** `imessage_outbox` gains `delivered_at` and `delivery_failure`, set only on an accepted or uncertain SMS row; a report that arrives while the row is still dispatching is dropped.
+- **Plain text.** A check keeps schedule pictures, contact cards, signals, templates, buttons and relay rows off SMS. A settings preview stays an `image` row, so its `review_hash` still gates `confirm_settings`, and the SMS transport sends only its text.
 - **Gateway health.** A one-row `sms_gateway_health` table holds `last_seen_at` and `device_id`.
 
 All of this goes through pg-delta in one migration.
@@ -101,7 +105,7 @@ Each reply is sent at most once a day per sender, also to senders with no bindin
 ### 8. Delivery outcomes
 
 The mapping in D10 goes in `sms-gate.ts` beside `whatsAppSendFailure` (`whatsapp.ts:202`). The send call decides the outcome. Later events only annotate an accepted row:
-- **`sms:delivered`:** sets `delivered_at` (once per part; the first one wins).
+- **`sms:delivered`:** sets `delivered_at` (once per part; the first one wins). On LG U+ none arrived in the spike, so an accepted row usually stays without `delivered_at`; nothing waits for it.
 - **`sms:failed`:** sets `delivery_failure` with the reason.
 
 A failure reported by event never resends, because the text may have partly gone out. A failure that says the number cannot receive SMS ends the binding with reason `failed`. The spike records which reasons those are.
@@ -159,3 +163,4 @@ When pings resume, the queue drains under the caps. Messages the cloud already a
 
 - SMS Gate's handling of a repeated message `id`, and its cloud `ttl` while the phone is off. The spike records both, and neither changes the design.
 - The exact `sms:failed` reasons Korean carriers produce. The spike records them for the D10 mapping.
+- A text from a number other than the gateway's own, and a send to a US number. The 2026-11-30 spike sent every text to the gateway's own number.

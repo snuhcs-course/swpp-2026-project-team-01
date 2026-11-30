@@ -43,9 +43,9 @@ export const metadata: Metadata = {
   description,
   applicationName: title,
   icons: {
-    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
-    shortcut: ["/icon.svg"],
-    apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
+    icon: [{ url: "/thyme/blue-128.png", sizes: "128x128", type: "image/png" }],
+    shortcut: ["/thyme/blue-128.png"],
+    apple: [{ url: "/thyme/blue-128.png", sizes: "128x128", type: "image/png" }],
   },
   openGraph: {
     title,

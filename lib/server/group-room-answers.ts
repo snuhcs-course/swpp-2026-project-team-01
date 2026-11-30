@@ -3,6 +3,7 @@ import { parseCookieHeader } from "@supabase/ssr";
 import { z } from "zod";
 import { GROUP_OPEN_EXPIRY, type RoomAnswerView, type RoomMeetingTerms, type RoomPaintedAnswer, type RoomProgress } from "../contracts/group-meeting";
 import { bandWindows, complementSpans, MAX_ROOM_SPANS, mergeSpans, type MsSpan, ROOM_SLOT_MS } from "../contracts/room-grid";
+import { findRequestByBookingId } from "./booking-links";
 import { linkLike, roomText } from "./channel-texts";
 import { type CommandDefinition, CommandError } from "./commands";
 import { REQUESTER_HEADERS, requesterJson } from "./confirmation-routes";
@@ -23,8 +24,8 @@ import { roomMemberFinished } from "./kakaotalk-room-progress";
 import { fingerprintOf, groupRange, type GroupReviewDependencies, type ListedTime, listTimes, readParticipant } from "./group-participants";
 import { captureServerEvent } from "./product-analytics";
 import { admitCreation, insertDraftRequest, NETWORK_CREATION_LIMITS, openRequestBookingId } from "./request-start";
-import { assertIdentified, hostAcceptsRequests, lockOpenRequest } from "./request-guard";
-import type { RequesterGoogleIdentity } from "./requester-grants";
+import { assertIdentified, hostAcceptsRequests, lockOpenParticipation } from "./request-guard";
+import { type RequesterGoogleIdentity, revokeRequestGrants } from "./requester-grants";
 import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin } from "./same-origin";
 import { sourceHash } from "./signup-limits";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -41,10 +42,15 @@ export { roomBound };
 // busy times filled in. One send (request.group.room_answer) stores those
 // times, read again and matched by fingerprint as the review's confirmation
 // is, with any extra times the member painted as stated ones, and makes them
-// done; there is no question and no messenger step. Until the meeting closes
-// they can change the times they painted; the calendar is not read again
-// (group-scheduling D11). A member who continues with Google again on the
-// shared link is taken back to their own answer.
+// done; there is no question and no messenger step. Before that send the
+// member may choose which of their calendars are read (calendar.select, the
+// requester's own command; the primary calendar until they do) and mark
+// single events as times they can make, which the send then leaves out
+// (#552). Until the meeting closes they can change the times they painted;
+// the calendar is not read again (group-scheduling D11). A member who
+// continues with Google again on the shared link is taken back to their own
+// answer, and a browser that already did so skips Google: the shared link
+// sends it straight there (roomMemberLink).
 //
 // **구글 없이 직접 칠하기** paints the times the member can make, with a typed
 // name and no sign-in. The answer is a participant request with no grant and
@@ -69,8 +75,13 @@ export { roomBound };
 
 export const PAINT_COOKIE = "fmat_paint";
 // Set on a browser that answered a room meeting with Google, on the link's
-// path, so the same browser is not offered painting there too.
+// path, so the same browser is not offered painting there too. Its value is
+// the member's own booking identifier, which the shared link reads to send
+// the browser to its own answer with no second Google screen.
 export const ROOM_GOOGLE_COOKIE = "fmat_room_google";
+// The most single events a send may mark as free: far above what a 31-day
+// range holds, and small enough to check before any lock.
+export const MAX_FREED_EVENTS = 1000;
 // Set on a browser that painted an answer, on the Google consent's path, so
 // the same browser's Google return does not add a second answer.
 const PAINTED_COOKIE_PREFIX = "fmat_painted_";
@@ -79,7 +90,9 @@ export const ROOM_ANSWER_OPERATION = "request.group.room_answer";
 export const ROOM_PAINT_OPERATION = "group.room_paint";
 // New painted answers from one network for one host in a day: three meetings
 // of the largest size. Loose, since people on one campus or office network
-// share an address (NETWORK_CREATION_LIMITS, 2026-11-23).
+// share an address (NETWORK_CREATION_LIMITS, 2026-11-23). A meeting with no
+// host (group-chat-scheduling design 12) counts them for its organizer
+// instead, whose three live meetings are the same three meetings.
 export const PAINTED_PER_SOURCE_HOST_DAY = 3 * MAX_GROUP_PARTICIPANTS;
 export const EDIT_INTERVAL_SECONDS = 2;
 const LOCK_WAIT = "2s";
@@ -125,12 +138,15 @@ async function assertNotChangedRecently(q: Queryable, requestId: string) {
 }
 
 export async function roomTerms(q: Queryable, group: GroupRow): Promise<RoomMeetingTerms> {
-  const [host] = await q<{ display_name: string | null }[]>`
-    select settings ->> 'displayName' as display_name from app.host_settings where host_account_id = ${group.host_account_id}
-  `;
+  // A meeting with no host names none (group-chat-scheduling design 12).
+  const [host] = group.host_account_id
+    ? await q<{ display_name: string | null }[]>`
+        select settings ->> 'displayName' as display_name from app.host_settings where host_account_id = ${group.host_account_id}
+      `
+    : [];
   return {
     durationMinutes: group.duration_minutes,
-    hostName: host?.display_name ?? (group.language === "ko" ? "주최자" : "Your host"),
+    hostName: group.host_account_id === null ? null : (host?.display_name ?? (group.language === "ko" ? "주최자" : "Your host")),
     language: group.language,
     purpose: group.purpose,
     rangeEnd: group.range_end,
@@ -216,6 +232,19 @@ function calendarSpans(times: readonly ListedTime[]) {
   return isoSpans(mergeSpans(times.map((time) => ({ end: time.endAt, start: time.startAt }))));
 }
 
+const spanKey = (start: number, end: number) => `${start}:${end}`;
+
+// The calendar's busy times one event at a time, as the grid toggles them:
+// only a start and an end, never a title or a place. Events with the same
+// start and end are one entry.
+function eventSpans(times: readonly ListedTime[]) {
+  const seen = new Map<string, MsSpan>();
+  for (const time of times) {
+    if (time.source === "calendar") seen.set(spanKey(time.startAt, time.endAt), { end: time.endAt, start: time.startAt });
+  }
+  return isoSpans([...seen.values()]);
+}
+
 // The grid of a room meeting's Google member, or null for any other request.
 // Before they send, it reads their calendar with this request's own grant;
 // once done, it shows what they sent and reads nothing.
@@ -227,14 +256,14 @@ export async function readRoomAnswerView(q: Queryable, deps: GroupReviewDependen
 
   if (participant.done_at) {
     const stored = await storedTimes(q, requestId);
-    return { busy: isoSpans(mergeSpans(stored.calendar)), calendar: "read", done: true, fingerprint: null, progress, unavailable: isoSpans(stored.stated) };
+    return { busy: isoSpans(mergeSpans(stored.calendar)), calendar: "read", done: true, events: [], fingerprint: null, progress, unavailable: isoSpans(stored.stated) };
   }
   try {
     const times = await listTimes(q, deps, group, participant);
-    return { busy: calendarSpans(times), calendar: "read", done: false, fingerprint: fingerprintOf(times), progress, unavailable: [] };
+    return { busy: calendarSpans(times), calendar: "read", done: false, events: eventSpans(times), fingerprint: fingerprintOf(times), progress, unavailable: [] };
   } catch (error) {
     const missing = error instanceof CommandError && error.reason === "calendar_required";
-    return { busy: [], calendar: missing ? "missing" : "unavailable", done: false, fingerprint: null, progress, unavailable: [] };
+    return { busy: [], calendar: missing ? "missing" : "unavailable", done: false, events: [], fingerprint: null, progress, unavailable: [] };
   }
 }
 
@@ -245,14 +274,19 @@ export const roomAnswerInput = z
     fingerprint: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
     // The extra times painted as ones the member cannot make.
     unavailable: roomSpansInput,
+    // The calendar events shown that the member marked as times they can
+    // make, each by its start and end; only the first send takes any.
+    free: z.array(spanInput).max(MAX_FREED_EVENTS).optional(),
   })
   .strict();
 
 // request.group.room_answer: **이대로 보내기** on the grid, and every later
 // change until the close. The first send reads the calendar again, before any
-// row is locked, and must find the busy times shown (their fingerprint); a
-// later one changes only the painted times, at most once every
-// EDIT_INTERVAL_SECONDS. The last place taken closes the meeting, as the
+// row is locked, and must find the busy times shown (their fingerprint); it
+// stores them less the events the member marked as free, each of which must
+// be one of the events shown. A later one changes only the painted times, at
+// most once every EDIT_INTERVAL_SECONDS, and frees nothing: the calendar is
+// not read again, so there is no event left to name. The last place taken closes the meeting, as the
 // review's confirmation does.
 export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinition<z.infer<typeof roomAnswerInput>, { readonly done: true; readonly closed: boolean; readonly progress: RoomProgress }> {
   return {
@@ -268,19 +302,27 @@ export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinit
       // Everything slow happens before a lock: the painted spans, the
       // calendar read on the first send, and the refusal of a change too soon.
       const painted = checkedSpans(context.input.unavailable, seen);
+      const freed = new Set((context.input.free ?? []).map((span) => spanKey(Date.parse(span.start), Date.parse(span.end))));
       let times: ListedTime[] | null = null;
       if (!answering.done_at) {
         if (!context.input.fingerprint) throw new CommandError("stale_revision", { reason: "group_review_changed" });
-        times = await listTimes(tx, deps, seen, answering);
-        if (fingerprintOf(times) !== context.input.fingerprint) throw new CommandError("stale_revision", { reason: "group_review_changed" });
+        const listed = await listTimes(tx, deps, seen, answering);
+        if (fingerprintOf(listed) !== context.input.fingerprint) throw new CommandError("stale_revision", { reason: "group_review_changed" });
+        // Every freed event is one of the calendar events shown.
+        const shown = new Set(listed.filter((time) => time.source === "calendar").map((time) => spanKey(time.startAt, time.endAt)));
+        if ([...freed].some((key) => !shown.has(key))) throw new CommandError("invalid_input");
+        times = listed.filter((time) => time.source !== "calendar" || !freed.has(spanKey(time.startAt, time.endAt)));
       } else {
+        // The page that names an event still shows the grid from before the
+        // first send (a lost response, another tab): it reads the answer again.
+        if (freed.size > 0) throw new CommandError("stale_revision", { reason: "group_review_changed" });
         await assertNotChangedRecently(tx, answering.request_id);
       }
 
       return boundedWait(tx, async () => {
         // The group, then the request, then its answers: closeGroup's order.
         const group = await groupOfRequest(tx, context.resourceId, { lock: true });
-        assertIdentified(await lockOpenRequest(tx, context.resourceId));
+        assertIdentified(await lockOpenParticipation(tx, context.resourceId));
         const participant = await readParticipant(tx, context.resourceId, { lock: true });
         if (!group || !participant || group.state !== "collecting") throw new CommandError("request_closed");
 
@@ -290,11 +332,22 @@ export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinit
           if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
           // Each time keeps its own source (a room meeting takes no stated
           // commitments, since its participants are never asked the question).
-          await insertTimes(tx, participant.request_id, times.map((time) => ({ allDay: time.allDay, end: time.endAt, place: time.place, source: time.source, start: time.startAt })));
+          // A meeting with no host keeps no place: it checks no travel and
+          // offers none (group-chat-scheduling design 12).
+          const hostless = group.host_account_id === null;
+          await insertTimes(
+            tx,
+            participant.request_id,
+            times.map((time) => ({ allDay: time.allDay, end: time.endAt, place: hostless ? null : time.place, source: time.source, start: time.startAt })),
+          );
           await tx`
             update app.group_participants set answered_at = coalesce(answered_at, now()), done_at = now(), updated_at = now()
             where request_id = ${participant.request_id}
           `;
+          // Its calendar is read only at this send: nothing reads it again
+          // (changes edit only the stored times, and the close reads none), so
+          // a meeting with no host gives up the calendar grant now.
+          if (hostless) await revokeRequestGrants(tx, participant.request_id, ["calendar"]);
         } else {
           await assertNotChangedRecently(tx, participant.request_id);
           await tx`update app.group_participants set updated_at = now() where request_id = ${participant.request_id}`;
@@ -330,12 +383,22 @@ export async function returningRoomParticipant(q: Queryable, keys: readonly Toke
   return own ? openRequestBookingId(q, keys, own.id) : null;
 }
 
-/** The terms and done count of the room meeting whose participant this request is, and whether they are done; null for any other request. */
-export async function roomOfRequest(q: Queryable, requestId: string) {
+/**
+ * The terms and done count of the room meeting whose participant this request
+ * is, whether they are done, and the shared link's path with the query that
+ * keeps it from sending the browser back here (for someone else at the same
+ * browser); null for any other request.
+ */
+export async function roomOfRequest(q: Queryable, requestId: string, keys: readonly TokenKey[]) {
   const group = await groupOfRequest(q, requestId);
   if (!group || !(await roomBound(q, group.id))) return null;
   const participant = await readParticipant(q, requestId);
-  return { done: Boolean(participant?.done_at), progress: await roomProgress(q, group), terms: await roomTerms(q, group) };
+  return {
+    done: Boolean(participant?.done_at),
+    otherAccountPath: `/g/${openGroupToken(keys, group)}?other=1`,
+    progress: await roomProgress(q, group),
+    terms: await roomTerms(q, group),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -369,11 +432,35 @@ export async function paintedOnThisBrowser(q: Queryable, requestId: string, cook
   return roomBound(q, group.id);
 }
 
-/** The cookie that marks a browser as having answered this request's room meeting with Google, or null for any other request. */
-export async function roomGoogleCookie(q: Queryable, keys: readonly TokenKey[], requestId: string, origin: string) {
+/**
+ * The cookie that marks a browser as having answered this request's room
+ * meeting with Google, or null for any other request. It holds the member's
+ * own booking identifier (the participation that answers, which for a
+ * returning member is not the draft the return started), or "1" when there is
+ * none to name.
+ */
+export async function roomGoogleCookie(q: Queryable, keys: readonly TokenKey[], requestId: string, origin: string, bookingId: () => Promise<string | null> = async () => null) {
   const group = await groupOfRequest(q, requestId);
   if (!group || !(await roomBound(q, group.id))) return null;
-  return cookie(ROOM_GOOGLE_COOKIE, "1", `/g/${openGroupToken(keys, group)}`, origin);
+  return cookie(ROOM_GOOGLE_COOKIE, (await bookingId()) ?? "1", `/g/${openGroupToken(keys, group)}`, origin);
+}
+
+// The own link of the Google member this browser is, by its ROOM_GOOGLE_COOKIE:
+// the booking identifier of an open, identified participation in this very
+// meeting, or null. The shared link sends such a browser straight to its own
+// answer, so a member who already continued with Google is not asked to again
+// (#552). The identifier is the link's credential, looked up by hash as on the
+// booking page; one of another meeting, a closed or withdrawn participation, a
+// painted answer or the old marker "1" names nothing.
+export async function roomMemberLink(q: Queryable, group: Pick<GroupRow, "id">, value: string | undefined) {
+  const link = value ? await findRequestByBookingId(q, value) : null;
+  if (!link || link.expired) return null;
+  const [own] = await q<{ id: string }[]>`
+    select id from app.requests
+    where id = ${link.requestId} and group_meeting_id = ${group.id} and closed_at is null and state <> 'draft'
+      and edit_token_hash is null
+  `;
+  return own ? value!.toLowerCase() : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -428,7 +515,8 @@ type PaintOutcome = { readonly answerId: string; readonly token: string | null; 
 // then, within LOCK_WAIT, the device's own answer, found by its edit token, is
 // changed (at most once every EDIT_INTERVAL_SECONDS), or a device with none
 // adds one with a new token, while the meeting has fewer painted answers than
-// people and the network is under PAINTED_PER_SOURCE_HOST_DAY for this host.
+// people and the network is under PAINTED_PER_SOURCE_HOST_DAY for this host,
+// or for this organizer when the meeting has no host.
 // Naming an answer the device does not hold, or painting from a browser that
 // answered with Google, changes nothing.
 export async function savePaintedAnswer(
@@ -467,7 +555,7 @@ export async function savePaintedAnswer(
     const group = await readGroup(tx, options.group.id, { lock: true });
     if (!group || group.state !== "collecting") throw new CommandError("request_closed");
     if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
-    if (!(await hostAcceptsRequests(tx, group.host_account_id))) throw new CommandError("request_closed");
+    if (group.host_account_id !== null && !(await hostAcceptsRequests(tx, group.host_account_id))) throw new CommandError("request_closed");
 
     if (mine) {
       const [still] = await tx<{ id: string }[]>`select id from app.requests where id = ${mine.id} and closed_at is null for update`;
@@ -485,11 +573,17 @@ export async function savePaintedAnswer(
     `;
     if ((painted?.count ?? 0) >= group.participant_limit) throw new CommandError("request_closed", { reason: "painted_answers_full" });
     await admitCreation(tx, options.source, NETWORK_CREATION_LIMITS);
-    // Under the source's creation lock admitCreation holds.
-    const [fromSource] = await tx<{ count: number }[]>`
-      select count(*)::int as count from app.request_creations
-      where source_hash = ${options.source} and host_account_id = ${group.host_account_id} and created_at > now() - interval '24 hours'
-    `;
+    // Under the source's creation lock admitCreation holds. A meeting with no
+    // host is counted by its organizer, the key its creations carry.
+    const [fromSource] = group.host_account_id
+      ? await tx<{ count: number }[]>`
+          select count(*)::int as count from app.request_creations
+          where source_hash = ${options.source} and host_account_id = ${group.host_account_id} and created_at > now() - interval '24 hours'
+        `
+      : await tx<{ count: number }[]>`
+          select count(*)::int as count from app.request_creations
+          where source_hash = ${options.source} and organizer_hash = ${group.organizer_hash} and created_at > now() - interval '24 hours'
+        `;
     if ((fromSource?.count ?? 0) >= PAINTED_PER_SOURCE_HOST_DAY) throw new CommandError("rate_limited");
 
     const token = randomBytes(32).toString("base64url");
@@ -503,6 +597,7 @@ export async function savePaintedAnswer(
         timezone: group.timezone,
       },
       hostAccountId: group.host_account_id,
+      organizerHash: group.organizer_hash,
       language: group.language,
       sourceHash: options.source,
       timezone: group.timezone,
