@@ -1,0 +1,87 @@
+// The group meeting contract shared by the server and the booking page
+// (group-scheduling). A participant request carries the group's terms in its
+// details like any request; these are what only a group adds.
+
+// The expiry a collecting group's participant requests and booking links
+// carry, so neither expires while the group is open (D14). The close sets both
+// again.
+export const GROUP_OPEN_EXPIRY = new Date("9999-12-31T00:00:00.000Z");
+
+// The participant's steps after identity and Calendar (design 3).
+export const GROUP_STEPS = ["question", "review", "done"] as const;
+export type GroupStep = (typeof GROUP_STEPS)[number];
+
+// One unavailable time on the participant's review: from their calendar or
+// what they said. An all-day time has local dates, end exclusive; a timed one
+// has instants. The place is never shown to anyone else.
+export type GroupUnavailableTime = {
+  readonly source: "calendar" | "stated";
+  readonly start: string;
+  readonly end: string;
+  readonly allDay: boolean;
+};
+
+export type GroupReview = {
+  readonly times: readonly GroupUnavailableTime[];
+  // A hash of the listed times; confirming names it, so what is stored is
+  // what was shown (D11).
+  readonly fingerprint: string;
+};
+
+// What the participant's page knows of the group.
+export type GroupParticipantView = {
+  readonly purpose: string;
+  readonly durationMinutes: number;
+  readonly rangeStart: string;
+  readonly rangeEnd: string;
+  readonly step: GroupStep | null;
+  // The group stopped admitting before this participant was done.
+  readonly full: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// A room meeting's link (group-chat-scheduling design 4): a group meeting
+// started from a KakaoTalk group, bound to its room.
+
+// What the link's page says about the meeting.
+export type RoomMeetingTerms = {
+  readonly purpose: string;
+  readonly hostName: string;
+  readonly durationMinutes: number;
+  // Local dates in the meeting's time zone, both included.
+  readonly rangeStart: string;
+  readonly rangeEnd: string;
+  readonly timezone: string;
+  readonly language: "en" | "ko";
+};
+
+// The done count: every done participant, painted answers included, against
+// the set number; open while the link still admits answers. Never who.
+export type RoomProgress = {
+  readonly done: number;
+  readonly participants: number;
+  readonly open: boolean;
+};
+
+// A Google member's answer on their own link. Before they send, busy is what
+// their calendar shows now, with the fingerprint sending names; once done, it
+// is what they sent, and their calendar is not read again (D11).
+export type RoomAnswerView = {
+  readonly progress: RoomProgress;
+  readonly done: boolean;
+  // read: busy holds the calendar's busy times; missing: no Calendar grant,
+  // so Calendar is asked for again; unavailable: it could not be read now.
+  readonly calendar: "read" | "missing" | "unavailable";
+  readonly busy: readonly { readonly start: string; readonly end: string }[];
+  // The extra times they painted as ones they cannot make.
+  readonly unavailable: readonly { readonly start: string; readonly end: string }[];
+  readonly fingerprint: string | null;
+};
+
+// A painted answer as the device that sent it sees it: the typed name and the
+// times painted as ones they can make. No other device or member sees it.
+export type RoomPaintedAnswer = {
+  readonly answerId: string;
+  readonly name: string;
+  readonly available: readonly { readonly start: string; readonly end: string }[];
+};

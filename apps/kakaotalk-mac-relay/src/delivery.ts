@@ -1,5 +1,6 @@
 import { type KakaoReader, logIdAfter, type Room } from "./kakao-db.ts";
-import { chatListName, chatListPicks, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms } from "./rooms.ts";
+import { expectedRun, matchingWindows, RECENT_MESSAGES, type WindowMessage } from "./room-check.ts";
+import { chatListLabel, chatListName, chatListPicks, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms } from "./rooms.ts";
 
 // Sending and leaving with the wrong-room checks (host-kakaotalk-mac-relay
 // designs 5 and 7). kakaocli opens a chat by name, never by room ID, so:
@@ -10,6 +11,15 @@ import { chatListName, chatListPicks, memberRooms, nameIsUnique, sendableGroupRo
 //   3. after sending, the text must appear from the account in that room.
 // A message that shows up in another room is uncertain with reason
 // wrong_room, which the service records as an alert.
+//
+// A group the name rule cannot address (no title of its own, or a title
+// another room's name contains) goes through the room check instead
+// (group-chat-scheduling design 10, room-check.ts): the helper opens each
+// chat-list row with the room's label, the relay picks the one window that
+// shows what the database holds for this room, and the helper posts or leaves
+// in that window only, after checking that it still shows what was read.
+// Check 3 and the leave's database check apply as before. A leave this way
+// needs the message that asked for it (the claim's answersLogId).
 
 export type Outcome = {
   readonly outcome: "accepted" | "failed" | "uncertain" | "not_started";
@@ -24,6 +34,9 @@ export type SendAttempt =
   | { readonly status: "chat_not_found"; readonly detail: string }
   // Nothing was typed: no window, or no input field in the opened chat.
   | { readonly status: "not_started"; readonly detail: string }
+  // Nothing was typed, and trying again will not help: the helper cannot
+  // read or type in a chat window yet.
+  | { readonly status: "refused"; readonly detail: string }
   // Anything else, a crash or a timeout: the text may have been typed.
   | { readonly status: "error"; readonly detail: string };
 
@@ -34,7 +47,9 @@ export interface Messenger {
 export type LeaveAttempt = {
   // not_found: no single row; no_menu or no_item: nothing pressed; pressed:
   // leave pressed and confirmed in the alert, which may or may not have taken.
-  readonly stage: "not_found" | "no_menu" | "no_item" | "no_confirm" | "pressed";
+  // From the room check: changed, the window no longer shows what the scan
+  // read (nothing pressed); unrecorded, the helper cannot read a chat window yet.
+  readonly stage: "not_found" | "no_menu" | "no_item" | "no_confirm" | "pressed" | "changed" | "unrecorded";
   readonly detail: string;
 };
 
@@ -43,13 +58,34 @@ export type Probe = {
   readonly locked: boolean;
   readonly kakaoRunning: boolean;
   readonly kakaoVersion: string | null;
+  // Whether the helper can read an opened chat window and type in it, which
+  // the room check needs; false until both are recorded on the Mac mini.
+  readonly roomCheck: boolean;
 };
+
+// What the helper read from the rows labeled as asked, one window each, in the
+// chat list's order: the window's messages, oldest first, and its digest of
+// them, which a post or leave in that window must find again.
+export type ScannedWindow = { readonly messages: readonly WindowMessage[]; readonly digest: string };
+
+export type WindowScan =
+  | { readonly status: "scanned"; readonly windows: readonly ScannedWindow[] }
+  // Nothing could be read now (no chat list, a window that did not open): later.
+  | { readonly status: "unavailable"; readonly detail: string }
+  // The helper cannot read a chat window yet: never.
+  | { readonly status: "unrecorded"; readonly detail: string };
 
 export interface Ui {
   probe(): Promise<Probe>;
   // The chat list's name labels, or null when the list cannot be read.
   chatListNames(): Promise<string[] | null>;
   leave(name: string): Promise<LeaveAttempt>;
+  // The room check: opens each row labeled exactly `label` and reads its window.
+  scanRooms(label: string): Promise<WindowScan>;
+  // Reopens the index-th row labeled `label`, and types or leaves only when its
+  // window's digest is still `digest`.
+  postInRoom(label: string, index: number, digest: string, text: string): Promise<SendAttempt>;
+  leaveInRoom(label: string, index: number, digest: string): Promise<LeaveAttempt>;
 }
 
 export type DeliveryDeps = {
@@ -87,16 +123,51 @@ async function checkedName(deps: DeliveryDeps, room: Room, rooms: readonly Room[
   return { name };
 }
 
-export async function sendToRoom(deps: DeliveryDeps, roomId: string, text: string): Promise<Outcome> {
+// The room check: the one window, among the rows with the room's label, that
+// ends with what the database holds for the room. The room's newest message
+// must be the same before and after the scan, so a window read while a new
+// message arrived is never taken for the room's.
+async function checkedWindow(deps: DeliveryDeps, room: Room, answersLogId: string | null): Promise<{ label: string; index: number; digest: string } | Outcome> {
+  const users = await deps.db.users();
+  const label = chatListLabel(room, users);
+  if (!label) return { detail: "no chat-list label", outcome: "failed" };
+  const before = await deps.db.recentMessages(room.chatId, RECENT_MESSAGES);
+  const expected = expectedRun(before, deps.myUserId, (userId) => users.get(userId) ?? [], answersLogId);
+  if ("problem" in expected) return { detail: expected.problem, outcome: "failed" };
+  const scan = await deps.ui.scanRooms(label);
+  if (scan.status !== "scanned") return { detail: scan.detail, outcome: scan.status === "unavailable" ? "not_started" : "failed" };
+  const matches = matchingWindows(
+    scan.windows.map((window) => window.messages),
+    expected.run,
+  );
+  const after = await deps.db.recentMessages(room.chatId, RECENT_MESSAGES);
+  if (after.at(-1)?.logId !== before.at(-1)?.logId) return { detail: "the room changed during the check", outcome: "not_started" };
+  if (matches.length !== 1) {
+    return { detail: matches.length === 0 ? "no window shows the room's messages" : `${matches.length} windows show the room's messages`, outcome: "failed" };
+  }
+  const index = matches[0]!;
+  return { digest: scan.windows[index]!.digest, index, label };
+}
+
+export async function sendToRoom(deps: DeliveryDeps, roomId: string, text: string, answersLogId: string | null = null): Promise<Outcome> {
   const rooms = await deps.db.rooms();
-  const room = [...sendableRooms(rooms), ...sendableGroupRooms(rooms)].find((candidate) => candidate.chatId === roomId);
-  if (!room) return { detail: "room not sendable", outcome: "failed" };
-  const checked = await checkedName(deps, room, rooms);
-  if ("outcome" in checked) return checked;
+  const named = [...sendableRooms(rooms), ...sendableGroupRooms(rooms)].find((candidate) => candidate.chatId === roomId);
+  let send: () => Promise<SendAttempt>;
+  if (named) {
+    const checked = await checkedName(deps, named, rooms);
+    if ("outcome" in checked) return checked;
+    send = () => deps.messenger.send(checked.name, text);
+  } else {
+    const group = memberRooms(rooms).find((candidate) => candidate.chatId === roomId);
+    if (!group || group.openChat) return { detail: "room not sendable", outcome: "failed" };
+    const window = await checkedWindow(deps, group, answersLogId);
+    if ("outcome" in window) return window;
+    send = () => deps.ui.postInRoom(window.label, window.index, window.digest, text);
+  }
 
   const before = await deps.db.maxLogId();
-  const attempt = await deps.messenger.send(checked.name, text);
-  if (attempt.status === "chat_not_found") return { detail: attempt.detail, outcome: "failed" };
+  const attempt = await send();
+  if (attempt.status === "chat_not_found" || attempt.status === "refused") return { detail: attempt.detail, outcome: "failed" };
   if (attempt.status === "not_started") return { detail: attempt.detail, outcome: "not_started" };
 
   // From here the text may have gone out: any error is uncertain, never a retry.
@@ -111,17 +182,28 @@ export async function sendToRoom(deps: DeliveryDeps, roomId: string, text: strin
   return { detail: attempt.status === "sent" ? "not seen in the database" : attempt.detail, outcome: "uncertain" };
 }
 
-export async function leaveRoom(deps: DeliveryDeps, roomId: string): Promise<Outcome> {
+export async function leaveRoom(deps: DeliveryDeps, roomId: string, answersLogId: string | null = null): Promise<Outcome> {
   const rooms = await deps.db.rooms();
   const room = memberRooms(rooms).find((candidate) => candidate.chatId === roomId);
   // Already gone: the account is not in the room, which is what was asked.
   if (!room) return { detail: "not a member", outcome: "accepted" };
-  const checked = await checkedName(deps, room, rooms);
-  if ("outcome" in checked) return checked;
 
   const others = rooms.filter((candidate) => candidate.chatId !== roomId).map((candidate) => candidate.chatId);
-  const attempt = await deps.ui.leave(checked.name);
-  if (attempt.stage !== "pressed" && attempt.stage !== "no_confirm") return { detail: attempt.detail, outcome: attempt.stage === "not_found" ? "failed" : "not_started" };
+  let attempt: LeaveAttempt;
+  if (nameIsUnique(room, rooms)) {
+    const checked = await checkedName(deps, room, rooms);
+    if ("outcome" in checked) return checked;
+    attempt = await deps.ui.leave(checked.name);
+  } else {
+    // Leaving cannot be undone: a room the name rule cannot address is left
+    // only in the window that shows the message that asked for it.
+    if (answersLogId === null || room.openChat) return { detail: "name not unique and no message to check the room by", outcome: "failed" };
+    const window = await checkedWindow(deps, room, answersLogId);
+    if ("outcome" in window) return window;
+    attempt = await deps.ui.leaveInRoom(window.label, window.index, window.digest);
+  }
+  if (attempt.stage === "not_found" || attempt.stage === "unrecorded") return { detail: attempt.detail, outcome: "failed" };
+  if (attempt.stage !== "pressed" && attempt.stage !== "no_confirm") return { detail: attempt.detail, outcome: "not_started" };
 
   const deadline = deps.landingMs ?? 10_000;
   const step = deps.landingStepMs ?? 1_000;

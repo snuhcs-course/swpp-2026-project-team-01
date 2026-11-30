@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import type { DynamicResolveContext } from "eve/tools";
 import { describe, expect, it } from "vitest";
+import hostImessageInstructions from "../../agent/instructions/host-imessage";
 import type { HostRequestItem } from "../contracts/host-request";
 import { matchHostRequests } from "./channel-selection";
 import { approveProposalToolInput, chooseDecisionTarget, declineRequestToolInput, hostRequestsForModel } from "./host-review-tools";
@@ -124,10 +125,14 @@ describe("list_host_requests for the model", () => {
 });
 
 describe("host messenger instructions", () => {
-  it("apply every clear decision in one turn and ask only about unclear ones", () => {
-    const fragment = readFileSync(new URL("../../agent/instructions/host-imessage.ts", import.meta.url), "utf8").replace(/\s+/g, " ");
+  it("apply every clear decision in one turn and ask only about unclear ones", async () => {
+    const current = { attributes: { audience: "host_setup", discussionId: "d", generation: "1" }, principalId: BOUND, principalType: "user" };
+    const context = { channel: {}, messages: [], model: null, session: { auth: { current, initiator: current }, id: "session-1" } } as unknown as DynamicResolveContext;
+    const resolved = (await hostImessageInstructions.events["session.started"]!({}, context)) as { content: string };
+    const fragment = resolved.content.replace(/\s+/g, " ");
     expect(fragment).toMatch(/One message may carry several decisions/);
-    expect(fragment).toMatch(/Never switch the conversation for it, and never ask the host to repeat a decision they already made/);
+    expect(fragment).toMatch(/in one decide_requests call/);
+    expect(fragment).toMatch(/Never ask the host to repeat a decision they already made/);
     expect(fragment).toMatch(/Ask only about a decision that is unclear/);
   });
 });

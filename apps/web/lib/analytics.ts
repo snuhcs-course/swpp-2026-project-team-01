@@ -99,7 +99,7 @@ function analyticsAssetPath(pathname: string) {
 
 // The first segments of the app's paths that carry a credential or a resource ID
 // one segment deeper; text naming such a path is redacted wherever it appears.
-const CREDENTIAL_PATH = /\/(api|auth|booking|connect|connections|imessage|oauth)\/[^\s"'<>()`]+/g;
+const CREDENTIAL_PATH = /\/(api|auth|booking|connect|connections|g|imessage|oauth)\/[^\s"'<>()`]+/g;
 
 // Free text, such as an error message or a stack frame's file, with every address
 // on this origin and every credential path redacted in place.

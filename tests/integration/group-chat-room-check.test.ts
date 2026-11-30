@@ -1,0 +1,463 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { MacRelay } from "../../apps/kakaotalk-mac-relay/src/relay";
+import { FakeKakao, FakeMessenger, FakeUi } from "../../apps/kakaotalk-mac-relay/src/testing";
+import type { RoomAnswerView } from "../../lib/contracts/group-meeting";
+import { createGroupCloseHandler, readOptions } from "../../lib/server/group-close";
+import { GROUP_CLOSE_JOB, openGroupToken, readGroup } from "../../lib/server/group-meetings";
+import { IMESSAGE_SEND_JOB, outboxSealContext } from "../../lib/server/imessage-outbox";
+import { GROUP_NAMES } from "../../lib/server/kakaotalk-groups";
+import { kakaotalkUserHash } from "../../lib/server/kakaotalk-identities";
+import { createRoomChoiceHandler, ROOM_CHOICE_JOB, type RoomCommandDependencies } from "../../lib/server/kakaotalk-room-commands";
+import { claimRoomStart, createClaimableStart, createRoomReadyHandler, type RoomMeetingDependencies } from "../../lib/server/kakaotalk-room-meetings";
+import { answeredLogId } from "../../lib/server/kakaotalk-room-posts";
+import { publishRoomMeetingsReady, ROOM_READY_JOB } from "../../lib/server/kakaotalk-room-ready";
+import { channelHash } from "../../lib/server/photon-receiver";
+import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
+import { openToken } from "../../lib/server/token-encryption";
+import { day, groupMeetingHarness, PEOPLE, type Person } from "./support/group-meetings";
+import { call, ORIGIN } from "./support/guests";
+import { hostWithUser } from "./support/imessage";
+import { kakaotalkRelay, newKakaoTalkRoom, RELAY_INBOUND_SECRET, RELAY_OUTBOX_SECRET, relayRoutes } from "./support/kakaotalk-relay";
+import { makeHostReady } from "./support/ready-host";
+import { jobFor, runJob, testTokenKey } from "./support/requests";
+
+// Leaving and the room check (group-chat-scheduling task 5.1, design 9 and
+// 10) with the Mac relay's stand-in: the daemon's own loop
+// (apps/kakaotalk-mac-relay/src/relay.ts) reads a stand-in KakaoTalk
+// database, posts its events to the real webhook, claims from the real
+// outbox and acts through a stand-in helper whose chat windows show each
+// room's newest messages. Every member message goes through the receipt job,
+// where the room's fixed commands run, as on the Mac mini. A group the name
+// rule cannot address (no title of its own, or a title another room has) is
+// posted in and left only in the window that shows the message being
+// answered, or, for a post that answers none, the room's three newest messages.
+
+const harness = groupMeetingHarness();
+const { closeDeps, db, im, joinWithGoogle, linkedHost } = harness;
+const mac = kakaotalkRelay(db, { KAKAOTALK_ACTIVE_RELAY: "mac" });
+const keys = { tokenKey: testTokenKey, tokenKeys: [testTokenKey] };
+const roomDeps: RoomMeetingDependencies = { db, origin: ORIGIN, ...keys };
+const rooms: RoomCommandDependencies = { ...roomDeps, activeRelay: "mac", enabled: true, names: GROUP_NAMES };
+const saved: Record<string, string | undefined> = {};
+
+beforeAll(() => {
+  // Room meetings are on for this suite (kakaotalk-room-switch.ts).
+  for (const [name, value] of Object.entries({ KAKAOTALK_GROUP_DAILY_REPLIES: "1000000", KAKAOTALK_GROUPS_DAILY_REPLIES: "1000000", KAKAOTALK_ROOM_MEETINGS: "1" })) {
+    saved[name] = process.env[name];
+    process.env[name] = value;
+  }
+});
+
+afterAll(async () => {
+  await mac.quiet();
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
+
+function macRelay() {
+  const kakao = new FakeKakao();
+  const ui = new FakeUi(kakao);
+  const messenger = new FakeMessenger(kakao);
+  const relay = new MacRelay({
+    config: { groupEvents: false, inboundSecret: RELAY_INBOUND_SECRET, outboxSecret: RELAY_OUTBOX_SECRET },
+    db: kakao,
+    landingMs: 50,
+    landingStepMs: 10,
+    messenger,
+    now: Date.now,
+    post: relayRoutes(mac.deps),
+    sleep: async () => {},
+    store: { load: async () => null, save: async () => {} },
+    ui,
+  });
+  return { kakao, messenger, relay, ui };
+}
+
+let current: ReturnType<typeof macRelay>;
+
+beforeEach(async () => {
+  await mac.quiet();
+  current = macRelay();
+  await current.relay.start();
+  expect((await current.relay.beatOnce()).status).toBe(200);
+});
+
+// ---------------------------------------------------------------------------
+// Rooms, members and their messages, in the stand-in KakaoTalk
+
+type Member = { readonly name: string; readonly userId: string; readonly hash: string };
+
+let lastUser = 880_000_000_000 + Math.floor(Math.random() * 1_000_000) * 1000;
+function member(name: string): Member {
+  lastUser += 1;
+  const userId = String(lastUser);
+  current.kakao.users_.set(userId, [name]);
+  return { hash: kakaotalkUserHash(testTokenKey, userId), name, userId };
+}
+
+// A group of these members: titled, or untitled, so its chat-list label lists them.
+function group(title: string, members: readonly Member[]) {
+  const chatId = newKakaoTalkRoom();
+  current.kakao.addRoom({
+    activeMembersCount: members.length + 1,
+    chatId,
+    chatName: title,
+    kind: "group",
+    memberNames: title ? [] : members.map((who) => who.name),
+    memberUserIds: members.map((who) => who.userId),
+  });
+  return chatId;
+}
+
+const space = (roomId: string) => channelHash(testTokenKey, "kakaotalk", "space", roomId);
+
+// A member writes; the relay's watcher posts the event and its receipt job
+// runs. Its outcome, receipt and log ID.
+async function say(roomId: string, who: Member, text: string) {
+  const { logId } = current.kakao.add(roomId, who.userId, text);
+  await current.relay.watchOnce();
+  const [receipt] = await db<{ id: string }[]>`select id from app.imessage_receipts where message_id = ${`kakaotalk:${roomId}:log:${logId}`}`;
+  expect(await im.runReceipt(receipt!.id, { ...im.receiptDeps(), rooms })).toBe("completed");
+  const [after] = await db<{ outcome: string }[]>`select outcome from app.imessage_receipts where id = ${receipt!.id}`;
+  return { logId, outcome: after!.outcome, receiptId: receipt!.id };
+}
+
+// The answered message a room's open row carries for the relay, from its sealed recipient.
+async function answersOf(roomId: string, kind: string) {
+  const [row] = await db<{ id: string; recipient_ciphertext: string; sealed_key_id: string }[]>`
+    select id, recipient_ciphertext, sealed_key_id from app.imessage_outbox
+    where recipient_hash = ${space(roomId)} and kind = ${kind} and state in ('waiting', 'queued') order by created_at desc limit 1
+  `;
+  const recipient = JSON.parse(openToken([testTokenKey], { ciphertext: row!.recipient_ciphertext, keyId: row!.sealed_key_id }, outboxSealContext(row!.id))) as { answers?: string };
+  return recipient.answers ?? null;
+}
+
+// Runs the send jobs that freeze a room's rows, then lets the relay claim until nothing is left.
+async function drain() {
+  const rows = await db<{ id: string }[]>`
+    select o.id from app.imessage_outbox o
+    join app.jobs j on j.kind = ${IMESSAGE_SEND_JOB} and j.dedupe_key = 'outbox:' || o.id::text and j.state = 'pending'
+    where o.channel = 'kakaotalk' and o.state in ('waiting', 'queued')
+    order by o.created_at, o.id
+  `;
+  for (const row of rows) await im.send(row.id);
+  const done: { id: string; outcome: string; detail: string }[] = [];
+  for (;;) {
+    const result = await current.relay.claimOnce();
+    if (result.status !== "done") return done;
+    done.push({ detail: result.outcome.detail, id: result.id, outcome: result.outcome.outcome });
+  }
+}
+
+// What the account wrote in a room of the stand-in, oldest first.
+const posted = (roomId: string) => current.kakao.messages_.filter((message) => message.chatId === roomId && message.authorId === current.kakao.account).map((message) => message.text);
+const stillIn = (roomId: string) => current.kakao.rooms_.some((room) => room.chatId === roomId);
+
+async function outboxRows(roomId: string) {
+  return db<{ id: string; kind: string; state: string; failure_category: string | null; dedupe_key: string }[]>`
+    select id, kind, state, failure_category, dedupe_key from app.imessage_outbox where recipient_hash = ${space(roomId)} order by created_at, id
+  `;
+}
+
+async function groupOf(roomId: string) {
+  const [row] = await db<{ id: string; left: boolean }[]>`select id, left_at is not null as left from app.kakaotalk_groups where room_hash = ${space(roomId)}`;
+  return row!;
+}
+
+async function hostNotices(hostAccountId: string) {
+  const rows = await db<{ id: string; text_ciphertext: string | null; sealed_key_id: string | null }[]>`
+    select id, text_ciphertext, sealed_key_id from app.imessage_outbox
+    where host_account_id = ${hostAccountId} and kind = 'notice' and dedupe_key like 'room-host:%' order by created_at, id
+  `;
+  return rows.map((row) => (row.text_ciphertext ? openToken([testTokenKey], { ciphertext: row.text_ciphertext, keyId: row.sealed_key_id! }, outboxSealContext(row.id)) : null));
+}
+
+// A start the organizer called in the room, claimed on its link by this host: a
+// meeting at once for a ready host, a start that waits for one still setting up.
+async function claimedStart(roomId: string, organizer: Member, hostAccountId: string, participants = 2) {
+  const started = await db.begin((tx) =>
+    createClaimableStart(tx, roomDeps, {
+      groupId: groupIds.get(roomId)!,
+      organizerHash: organizer.hash,
+      organizerName: organizer.name,
+      terms: { durationMinutes: 60, participants, purpose: "스터디", rangeEnd: day(4), rangeStart: day(0) },
+    }),
+  );
+  if ("problem" in started) throw new Error(started.problem);
+  expect((await claimRoomStart(roomDeps, started.claimUrl.split("/").at(-1)!, hostAccountId)).outcome).toBe("claimed");
+}
+
+const groupIds = new Map<string, string>();
+
+// The room's group row, from its first member message.
+async function known(roomId: string, who: Member) {
+  await say(roomId, who, "안녕하세요");
+  groupIds.set(roomId, (await groupOf(roomId)).id);
+}
+
+// A ready host with no linked conversation: nothing can tell them anything.
+async function readyHost(displayName = "박주최") {
+  const { hostAccountId } = await hostWithUser(db);
+  await makeHostReady(db, hostAccountId, { displayName });
+  return hostAccountId;
+}
+
+// A ready host linked from iMessage, who is told in that conversation.
+const toldHost = async () => (await linkedHost()).hostAccountId;
+
+const GOODBYE = "타임래빗이 이 방에서 나갈게요. 다시 부르려면 초대한 뒤 이름을 불러 주세요.";
+
+// ---------------------------------------------------------------------------
+
+describe("/kickout through the Mac relay (design 9)", () => {
+  it("a member's /kickout in a bound room: one goodbye there, the leave, and the host told", async () => {
+    const organizer = member("모임장");
+    const roomId = group("체크방 하나", [organizer, member("회원")]);
+    await known(roomId, organizer);
+    const host = await toldHost();
+    await claimedStart(roomId, organizer, host);
+
+    expect((await say(roomId, member("내보냄"), "/kickout")).outcome).toBe("command");
+    const done = await drain();
+    expect(done.map((entry) => entry.outcome)).toEqual(["accepted", "accepted", "accepted"]);
+    // The claim's line, then the goodbye; then the account left this room alone.
+    expect(posted(roomId).at(-1)).toBe(GOODBYE);
+    expect(current.ui.left).toEqual(["체크방 하나"]);
+    expect(stillIn(roomId)).toBe(false);
+    expect((await groupOf(roomId)).left).toBe(true);
+    expect((await outboxRows(roomId)).find((row) => row.kind === "leave_room")).toMatchObject({ state: "accepted" });
+    expect((await hostNotices(host)).at(-1)).toMatch(/단톡방에서 나가 달라고 해서 나왔어요|asked to leave the KakaoTalk group/);
+  });
+
+  it("a room with no binding: the goodbye and the leave, and no host to tell", async () => {
+    const someone = member("아무개");
+    const roomId = group("체크방 둘", [someone]);
+    await known(roomId, someone);
+    expect((await say(roomId, someone, "/kickout")).outcome).toBe("command");
+    expect(await drain()).toHaveLength(2);
+    expect(posted(roomId)).toEqual([GOODBYE]);
+    expect(stillIn(roomId)).toBe(false);
+    expect((await groupOf(roomId)).left).toBe(true);
+  });
+
+  it("a room with a start that lapses: the start ends, its waiting host is told, and the account leaves", async () => {
+    const organizer = member("부른분");
+    const roomId = group("체크방 셋", [organizer]);
+    await known(roomId, organizer);
+    // A claimer still setting up, linked from iMessage.
+    const { hostAccountId: claimer } = await hostWithUser(db);
+    await im.link(claimer);
+    await claimedStart(roomId, organizer, claimer);
+    expect((await say(roomId, member("다른분"), "/kickout")).outcome).toBe("command");
+    const [start] = await db`select 1 from app.kakaotalk_room_meetings where group_id = ${groupIds.get(roomId)!}`;
+    expect(start).toBeUndefined();
+    expect(await drain()).toHaveLength(3);
+    expect(posted(roomId)).toEqual([expect.stringContaining("주최자가 정해졌어요"), GOODBYE]);
+    expect(stillIn(roomId)).toBe(false);
+    expect((await hostNotices(claimer)).at(-1)).toMatch(/그 모임은 시작하지 않아요|so that meeting will not start/);
+  });
+
+  it("a booked room stays: the confirmation goes out, and the account leaves on its own never", async () => {
+    const organizer = member("확정자");
+    const roomId = group("체크방 넷", [organizer, member("하나"), member("둘")]);
+    await known(roomId, organizer);
+    const host = await linkedHost();
+    await claimedStart(roomId, organizer, host.hostAccountId);
+    const [row] = await db<{ group_meeting_id: string }[]>`select group_meeting_id from app.kakaotalk_room_meetings where group_id = ${groupIds.get(roomId)!}`;
+    const meeting = (await readGroup(db, row!.group_meeting_id))!;
+    const token = openGroupToken([testTokenKey], meeting);
+    await googleMember(token, PEOPLE[3]!);
+    await googleMember(token, PEOPLE[0]!);
+    expect(await runOne(GROUP_CLOSE_JOB, `group:${meeting.id}`, createGroupCloseHandler(() => closeDeps({ origin: ORIGIN })))).toBe("completed");
+    expect((await readOptions(db, meeting.id)).length).toBeGreaterThan(0);
+    const confirmed = await say(roomId, organizer, "1번으로 확정");
+    expect(confirmed.outcome).toBe("command");
+    expect(await runOne(ROOM_CHOICE_JOB, `choice:${confirmed.receiptId}`, createRoomChoiceHandler(() => ({ close: closeDeps({ origin: ORIGIN }), keys, origin: ORIGIN })))).toBe("completed");
+    expect((await readGroup(db, meeting.id))!.state).toBe("booked");
+
+    await drain();
+    expect(posted(roomId).at(-1)).toMatch(/^'스터디' 모임이 정해졌어요: /);
+    expect((await outboxRows(roomId)).filter((entry) => entry.kind === "leave_room")).toEqual([]);
+    expect(current.ui.left).toEqual([]);
+    expect(current.ui.roomLeaves).toEqual([]);
+    expect(stillIn(roomId)).toBe(true);
+    // The room is still read: a later message is kept as context, not dropped as a left room's.
+    expect((await say(roomId, member("셋"), "고마워요")).outcome).toBe("ignored");
+    expect((await groupOf(roomId)).left).toBe(false);
+  });
+});
+
+describe("the room check (design 10)", () => {
+  it("an untitled group: the goodbye and the leave go only to the row, labeled with its members, whose window shows the /kickout", async () => {
+    const kim = member("김민지");
+    const park = member("박서준");
+    // Another untitled group of the same two members, with the same chat-list label, listed first.
+    const twin = group("", [kim, park]);
+    const roomId = group("", [kim, park]);
+    await known(twin, kim);
+    await known(roomId, kim);
+    const kickout = await say(roomId, park, "/kickout");
+    expect(kickout.outcome).toBe("command");
+    // The goodbye and the leave name the /kickout they answer.
+    expect(await answersOf(roomId, "notice")).toBe(kickout.logId);
+    expect(await answersOf(roomId, "leave_room")).toBe(kickout.logId);
+    const done = await drain();
+    expect(done.map((entry) => entry.outcome)).toEqual(["accepted", "accepted"]);
+    expect(current.ui.scanned).toEqual(["김민지, 박서준", "김민지, 박서준"]);
+    expect(current.ui.roomPosts).toEqual([{ chatId: roomId, text: GOODBYE }]);
+    expect(current.ui.roomLeaves).toEqual([roomId]);
+    expect(stillIn(twin)).toBe(true);
+    expect(posted(twin)).toEqual([]);
+    expect((await groupOf(roomId)).left).toBe(true);
+    expect((await groupOf(twin)).left).toBe(false);
+  });
+
+  it("two rooms with the same name: the meeting's lines and the leave reach only the room they belong to", async () => {
+    const organizer = member("모임장");
+    const roomId = group("스터디방", [organizer, member("회원")]);
+    const stranger = member("남");
+    const other = group("스터디방", [stranger, member("남2")]);
+    await known(roomId, organizer);
+    // The other room has as many messages, so only what they say tells the two windows apart.
+    for (const text of ["안녕하세요", "타임래빗 마감", "/kickout", "또 있어요", "그리고요"]) current.kakao.add(other, stranger.userId, text);
+    const host = await readyHost();
+    await claimedStart(roomId, organizer, host);
+    // The organizer closes with nobody done: a line that answers the organizer's message.
+    expect((await say(roomId, organizer, "타임래빗 마감")).outcome).toBe("command");
+    expect((await say(roomId, member("내보냄"), "/kickout")).outcome).toBe("command");
+    const done = await drain();
+    expect(done.map((entry) => entry.outcome)).toEqual(["accepted", "accepted", "accepted", "accepted"]);
+    expect(current.ui.roomPosts.map((entry) => entry.chatId)).toEqual([roomId, roomId, roomId]);
+    expect(current.ui.roomPosts.map((entry) => entry.text)).toEqual([expect.stringContaining("주최자가 정해졌어요"), expect.stringContaining("마감"), GOODBYE]);
+    expect(current.ui.roomLeaves).toEqual([roomId]);
+    expect(posted(other)).toEqual([]);
+    expect(stillIn(other)).toBe(true);
+    // Neither kakaocli nor the name rule touched either room.
+    expect(current.messenger.sent).toEqual([]);
+    expect(current.ui.left).toEqual([]);
+  });
+
+  it("a fixed line for a call's input names that call as the message it answers, and never another room's", async () => {
+    const caller = member("부른분");
+    const roomId = group("이름방", [caller]);
+    const called = await say(roomId, caller, "타임래빗, 안녕");
+    expect(called.outcome).toBe("forwarded");
+    const [input] = await db<{ id: string }[]>`select id from app.conversation_inputs where client_input_id = ${called.receiptId}`;
+    expect(await answeredLogId(db, roomId, { inputId: input!.id })).toBe(called.logId);
+    expect(await answeredLogId(db, roomId, { answers: called.receiptId })).toBe(called.logId);
+    expect(await answeredLogId(db, newKakaoTalkRoom(), { answers: called.receiptId })).toBeNull();
+  });
+
+  it("no matching window: nothing is posted or left, the host is told the leave failed, and a later /kickout leaves", async () => {
+    const organizer = member("모임장");
+    const roomId = group("같은방", [organizer]);
+    group("같은방", [member("남")]);
+    await known(roomId, organizer);
+    const host = await toldHost();
+    await claimedStart(roomId, organizer, host);
+    await drain();
+    const before = posted(roomId);
+    // The room's window shows older messages only, as one scrolled away would.
+    current.ui.shown.set(roomId, [{ sender: "모임장", text: "안녕하세요" }]);
+    const kickout = await say(roomId, member("내보냄"), "/kickout");
+    expect(kickout.outcome).toBe("command");
+    const done = await drain();
+    expect(done.map((entry) => [entry.outcome, entry.detail])).toEqual([
+      ["failed", "no window shows the room's messages"],
+      ["failed", "no window shows the room's messages"],
+    ]);
+    expect(posted(roomId)).toEqual(before);
+    expect(current.ui.roomLeaves).toEqual([]);
+    expect(stillIn(roomId)).toBe(true);
+    const rows = await outboxRows(roomId);
+    expect(rows.find((row) => row.kind === "leave_room")).toMatchObject({ failure_category: "relay_failed", state: "failed" });
+    expect((await hostNotices(host)).at(-1)).toMatch(/나가지 못해서 아직 그 방에 있어요|could not leave the KakaoTalk group/);
+
+    // The window shows the room again: a member's next /kickout queues a new leave, which happens.
+    current.ui.shown.delete(roomId);
+    expect((await say(roomId, member("다시"), "/kickout")).outcome).toBe("command");
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted", "accepted"]);
+    expect(current.ui.roomLeaves).toEqual([roomId]);
+  });
+
+  it("an introduction posted after a host's setup is confirmed answers no message, and goes where the room's three newest messages show", async () => {
+    const organizer = member("부른분");
+    const roomId = group("준비방", [organizer, member("회원")]);
+    // The other room has a member of the organizer's name.
+    const stranger = member("부른분");
+    const other = group("준비방", [stranger]);
+    await known(roomId, organizer);
+    const { hostAccountId: claimer } = await hostWithUser(db);
+    await claimedStart(roomId, organizer, claimer);
+    await drain();
+    // The other room's newest message is the same as this room's newest, from a member of the same name.
+    current.kakao.add(roomId, organizer.userId, "좋아요");
+    current.kakao.add(other, stranger.userId, "좋아요");
+
+    await makeHostReady(db, claimer, { displayName: "새주최" });
+    await db.begin((tx) => publishRoomMeetingsReady(tx, claimer));
+    const [ready] = await db<{ id: string }[]>`select id from app.jobs where kind = ${ROOM_READY_JOB} and payload ->> 'hostAccountId' = ${claimer} and state = 'pending'`;
+    expect(await runJob(db, ready!.id, createRoomReadyHandler(() => roomDeps))).toBe("completed");
+    const introduction = (await outboxRows(roomId)).find((row) => row.dedupe_key.endsWith(":introduction"))!;
+    expect(introduction).toBeDefined();
+    const done = await drain();
+    expect(done).toEqual([{ detail: "landed", id: introduction.id, outcome: "accepted" }]);
+    expect(current.ui.roomPosts.at(-1)).toEqual({ chatId: roomId, text: expect.stringContaining("안녕하세요, 타임래빗(Find Me a Time)이에요. 새주최님이") });
+    expect(posted(other)).toEqual([]);
+  });
+
+  it("while the helper cannot read a chat window, or room meetings are off, such a room's lines wait and its leave fails, telling the host", async () => {
+    const organizer = member("모임장");
+    const roomId = group("대기방", [organizer]);
+    group("대기방", [member("남")]);
+    await known(roomId, organizer);
+    const host = await toldHost();
+    current.ui.probed = { ...current.ui.probed, roomCheck: false };
+    await claimedStart(roomId, organizer, host);
+    // No checkedRooms in the claim, as from a relay built before the room check: the line waits.
+    expect(await drain()).toEqual([]);
+    expect((await outboxRows(roomId)).find((row) => row.dedupe_key.endsWith(":claimed"))).toMatchObject({ state: "queued" });
+
+    // Room meetings switched off: a relay that lists the room gets nothing for it either.
+    current.ui.probed = { ...current.ui.probed, roomCheck: true };
+    delete process.env.KAKAOTALK_ROOM_MEETINGS;
+    try {
+      expect(await drain()).toEqual([]);
+    } finally {
+      process.env.KAKAOTALK_ROOM_MEETINGS = "1";
+    }
+
+    // A leave is handed out by room membership, as before; the helper cannot check the window, so nothing is left.
+    current.ui.probed = { ...current.ui.probed, roomCheck: false };
+    expect((await say(roomId, member("내보냄"), "/kickout")).outcome).toBe("command");
+    // The lines that wait ahead of the leave in the room's queue are cleared, so the leave is its next row.
+    await db`
+      update app.imessage_outbox
+      set state = 'suppressed', failure_category = 'test', recipient_ciphertext = null, text_ciphertext = null, completed_at = now()
+      where recipient_hash = ${space(roomId)} and kind = 'notice' and state = 'queued'
+    `;
+    expect(await drain()).toEqual([expect.objectContaining({ detail: "chat window not recorded", outcome: "failed" })]);
+    expect(stillIn(roomId)).toBe(true);
+    expect((await hostNotices(host)).at(-1)).toMatch(/나가지 못해서 아직 그 방에 있어요|could not leave the KakaoTalk group/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+// A member done on the shared link with Google: consent, then one send.
+async function googleMember(token: string, person: Person) {
+  const joined = await joinWithGoogle(token, person);
+  const view = await call(createRoomAnswerHandler(() => harness.guest), { bookingId: joined.bookingId }, `/api/requests/${joined.bookingId}/room-answer`);
+  const body = (await view.json()) as RoomAnswerView;
+  expect((await harness.command(joined.bookingId, "request.group.room_answer", { fingerprint: body.fingerprint, unavailable: [] })).status).toBe(200);
+  return joined;
+}
+
+async function runOne(kind: string, dedupeKey: string, handler: Parameters<typeof runJob>[2]) {
+  const job = await jobFor(db, kind, dedupeKey);
+  if (!job) throw new Error(`No ${kind} job ${dedupeKey}.`);
+  await db`update app.jobs set run_after = now() where id = ${job.id}`;
+  return runJob(db, job.id, handler);
+}

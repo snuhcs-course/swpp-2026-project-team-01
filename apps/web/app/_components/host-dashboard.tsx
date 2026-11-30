@@ -14,7 +14,6 @@ import { HostWordmark } from "./host-wordmark";
 import "./host-dashboard.css";
 
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
-const localToday = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
 const LOAD_ERROR = "Your calendar could not be loaded. Try again later.";
 
 function zonedDay(iso: string, zone: string) {
@@ -50,11 +49,16 @@ function periodTitle(anchor: Date, view: View) {
     : `${month.format(start)} ${start.getUTCDate()} – ${month.format(end)} ${end.getUTCDate()}, ${end.getUTCFullYear()}`;
 }
 
-export function HostDashboard() {
+// The page hands over the host's saved time zone and today's date in it, so the
+// server and the browser draw the same first week whatever zone each runs in
+// (#526). Neither is read from the process: the server's is UTC in deployment
+// and the browser's is the visitor's, and a different first render is a
+// hydration error.
+export function HostDashboard({ timeZone, today: firstDay }: { readonly timeZone: string; readonly today: string }) {
   const router = useRouter();
-  const [anchor, setAnchor] = useState(() => dateAt(localToday()));
+  const [anchor, setAnchor] = useState(() => dateAt(firstDay));
   const [view, setView] = useState<View>("week");
-  const [selectedDay, setSelectedDay] = useState(localToday);
+  const [selectedDay, setSelectedDay] = useState(firstDay);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showGoogle, setShowGoogle] = useState(true);
   const [showThyme, setShowThyme] = useState(true);
@@ -101,7 +105,7 @@ export function HostDashboard() {
   const data: DashboardData | null = cache.peek(range);
   const error = !data && failed === range ? LOAD_ERROR : null;
   const loading = !data && !error;
-  const zone = data?.timeZone || lastZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const zone = data?.timeZone || lastZone || timeZone;
   const items = useMemo(() => (data?.events ?? []).filter((event) => event.source === "google" ? showGoogle : event.source === "sent" ? showSent : event.source === "received" ? showReceived : showThyme), [data, showGoogle, showReceived, showSent, showThyme]);
   const eventsFor = (key: string) => items.filter((event) => event.allDay ? event.start.slice(0, 10) <= key && key < event.end.slice(0, 10) : eventDay(event, zone) === key);
   const selectedEvents = eventsFor(selectedDay);
@@ -144,10 +148,10 @@ export function HostDashboard() {
               const key = dayKey(date), dayItems = eventsFor(key);
               return <div className={`hd-day-column ${key === selectedDay ? "hd-selected-day" : ""}`} key={key} onClick={() => { setSelectedDay(key); setSelectedId(null); }}>
                 {dayItems.filter((event) => event.allDay).slice(0, 2).map((event) => <button className={`hd-event hd-${event.source} hd-all-day`} key={event.id} onClick={(click) => { click.stopPropagation(); selectEvent(event); }} type="button">{event.title}</button>)}
-                {dayItems.filter((event) => !event.allDay).map((event) => { const start = minutes(event.start, zone), endAt = minutes(event.end, zone), end = endAt >= start ? endAt : 1440; if (end <= gridStart || start >= gridEnd) return null; const top = Math.max(start, gridStart) - gridStart, height = Math.max(Math.min(end, gridEnd) - Math.max(start, gridStart), 28); const compact = height < 45; return <button aria-label={`${sourceLabel(event)}: ${event.title}, ${eventTime(event, zone)}${event.meeting ? `, with ${event.meeting.guest.name}` : ""}${event.source === "sent" ? `, ${sentState(event)}` : ""}${event.source === "received" && event.received ? `, from ${event.received.requesterName}` : ""}`} className={`hd-event hd-${event.source}${compact ? " hd-compact" : ""}`} key={event.id} onClick={(click) => { click.stopPropagation(); selectEvent(event); }} style={{ top: top + 38, height: height - 6 }} type="button"><strong>{eventTime(event, zone)}</strong><span>{compact ? blockLabel(event) : event.title}</span>{compact ? null : <small>{event.source === "sent" ? `Sent · ${sentState(event)}` : event.source === "received" ? `◇ ${blockLabel(event)} · To decide` : event.source === "thyme" ? `✦ ${event.meeting ? `With ${event.meeting.guest.name}` : "Thyme meeting"}` : "▣ Google event"}</small>}</button>; })}
+                {dayItems.filter((event) => !event.allDay).map((event) => { const start = minutes(event.start, zone), endAt = minutes(event.end, zone), end = endAt >= start ? endAt : 1440; if (end <= gridStart || start >= gridEnd) return null; const top = Math.max(start, gridStart) - gridStart, height = Math.max(Math.min(end, gridEnd) - Math.max(start, gridStart), 28); const compact = height < 45; return <button aria-label={`${sourceLabel(event)}: ${event.title}, ${eventTime(event, zone)}${event.meeting ? `, with ${event.meeting.guest.name}` : ""}${event.source === "sent" ? `, ${sentState(event)}` : ""}${event.source === "received" && event.received ? `, from ${event.received.requesterName}` : ""}`} className={`hd-event hd-${event.source}${compact ? " hd-compact" : ""}`} key={event.id} onClick={(click) => { click.stopPropagation(); selectEvent(event); }} style={{ top: top + 38, height: height - 6 }} type="button"><strong>{eventTime(event, zone)}</strong><span>{compact ? blockLabel(event) : event.title}</span>{compact ? null : <small>{event.source === "sent" ? `Sent · ${sentState(event)}` : event.source === "received" ? `◇ ${blockLabel(event)} · To decide` : event.source === "thyme" && event.state === "booking" ? "Approved · Adding to Google Calendar" : event.source === "thyme" ? `✦ ${event.meeting ? `With ${event.meeting.guest.name}` : "Thyme meeting"}` : "▣ Google event"}</small>}</button>; })}
               </div>;
             })}</div></div> :
-            <div className="hd-month">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => <span className="hd-month-head" key={name}>{name}</span>)}{days.map((date) => { const key = dayKey(date), dayItems = eventsFor(key); return <div className={`hd-month-day ${date.getUTCMonth() !== anchor.getUTCMonth() ? "hd-outside" : ""} ${key === selectedDay ? "hd-selected-day" : ""}`} key={key} onClick={() => { setSelectedDay(key); setSelectedId(null); }}><strong>{date.getUTCDate()}</strong>{dayItems.slice(0, 3).map((event) => <button className={`hd-month-event hd-${event.source}`} key={event.id} onClick={(click) => { click.stopPropagation(); selectEvent(event); }} title={event.title} type="button">{event.allDay ? "" : `${eventTime(event, zone).split(" – ")[0]} `}{event.title}</button>)}{dayItems.length > 3 ? <small>+{dayItems.length - 3} more</small> : null}</div>; })}</div>}</div>
+            <div className="hd-month">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((name) => <span className="hd-month-head" key={name}>{name}</span>)}{days.map((date) => { const key = dayKey(date), dayItems = eventsFor(key); return <div className={`hd-month-day ${date.getUTCMonth() !== anchor.getUTCMonth() ? "hd-outside" : ""} ${key === selectedDay ? "hd-selected-day" : ""}`} key={key} onClick={() => { setSelectedDay(key); setSelectedId(null); }}><strong>{date.getUTCDate()}</strong>{dayItems.slice(0, 3).map((event) => <button className={`hd-month-event hd-${event.source}`} key={event.id} onClick={(click) => { click.stopPropagation(); selectEvent(event); }} title={event.title} type="button">{event.allDay ? "" : `${eventTime(event, zone).split(" – ")[0]} `}{event.state === "booking" && event.source === "thyme" ? blockLabel(event) : event.title}</button>)}{dayItems.length > 3 ? <small>+{dayItems.length - 3} more</small> : null}</div>; })}</div>}</div>
         </section>
       </main>
       <aside className="hd-detail" aria-label="Selected day and event details"><span className="hd-kicker">SELECTED DAY</span><h2>{new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" }).format(dateAt(selectedDay))}</h2><p>{selectedEvents.length} {selectedEvents.length === 1 ? "event" : "events"}</p><div className="hd-agenda">{selectedEvents.map((event) => <button aria-pressed={selected?.id === event.id} className={`hd-agenda-item hd-${event.source}`} key={event.id} onClick={() => selectEvent(event)} type="button"><small>{eventTime(event, zone)} · {detailSource(event)}</small><strong>{event.title}</strong></button>)}{selectedEvents.length === 0 ? <span className="hd-empty">No events to show for this day.</span> : null}</div><div className="hd-detail-rule" /><span className="hd-detail-label">EVENT DETAILS</span>{selected ? <><span className={`hd-source hd-${selected.source}`}>{detailSource(selected)}</span><h3>{selected.title}</h3><EventFacts event={selected} zone={zone} /><p className="hd-detail-note">{detailNote(selected)}</p></> : <p className="hd-empty">Select a day or event to see details.</p>}</aside>

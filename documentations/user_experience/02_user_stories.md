@@ -99,6 +99,36 @@ As a host who also needs meetings with other hosts, I want to book with another 
 - Decided to build as written (#334): starting a request from the messenger with a link or `@handle`; identity and host calendars from the account; free text routed by context; guest notices in the same conversation; received and sent requests listed apart; the account MCP `create_request` using the account's name, email and calendars.
 - Baseline: [R01](../technical_specification/12_testing_baseline.md#r01-one-account-as-host-and-guest). Most of its messenger and MCP rows **differ from code** or are **not supported** until built.
 
+## Group meetings
+
+Added on 2026-11-26 with [`group-scheduling`](../../openspec/changes/archive/2026-11-29-group-scheduling/proposal.md) (#486), and GM03 on 2026-11-30. These stories are not in the testing baseline yet; the [group meeting flow](07_group_meeting_flow.md) walks through them.
+
+### GM01 — Find one time with several people
+
+As a host, I want to send one link to several people and get back times that work for all of us, so that I book a group meeting without collecting everyone's free times by hand.
+
+- The host asks in the linked messenger with the purpose, length, dates and number of people; online or in person and the place are decided later, from everyone's times.
+- Participants never show up as separate requests. The host hears once the link is full or when they close it early, and can ask in the meantime who has answered.
+- The host gets up to three options and can ask for more. A place comes from the host's places, then the participants' usual places, then a station between them; online when no place works. Without a time for everyone, the host sees who cannot make each option and may still book it.
+
+### GM02 — Answer a group meeting quickly
+
+As a participant, I want to connect my calendar, answer one question and confirm the times I can't meet, so that I take part without picking a time and get the invitation by email.
+
+- Calendar is required; there is no skip.
+- The participant confirms only the times they cannot meet, from their calendar and what they said, and can correct them in words before confirming. After that the answers are final.
+- The host never sees the participant's events or places; only which times do not work.
+- A meeting started from a KakaoTalk room (GM03) asks less: Google and one tap on a grid already filled from the calendar, or painting the times one can meet without Google, with no question, and the answer can change until the close.
+
+### GM03 — Settle a group meeting in the KakaoTalk group
+
+As a member of a KakaoTalk group, I want to ask the product's account in the room for a meeting and confirm a time there, so that the group finds a time where it already talks, without anyone collecting free times.
+
+- Added on 2026-11-30 with [`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/proposal.md) (#502, FR-45). Built and switched off (`KAKAOTALK_ROOM_MEETINGS`), only on the KakaoTalk for Mac relay and never in an open chat; not in the testing baseline.
+- The member who calls is the organizer. If the service knows their KakaoTalk as a host's, the meeting starts at once; otherwise the room gets a claim link, whoever signs in on it first becomes the host, the room is told that Google account's name, and the organizer sends `타임래빗 맞아` or `타임래빗 취소`.
+- Only the organizer closes, asks for more options, cancels and confirms, by fixed commands; anyone can make the account stop posting about the meeting (`타임래빗 그만`) or leave (`/kickout`). The room sees counts, never names.
+- The [group meeting flow](07_group_meeting_flow.md#meetings-started-from-a-kakaotalk-room) walks through it.
+
 ## Where the earlier stories went
 
 The 2026-10-19 list (US-01 to US-32) is superseded. Its needs are covered as follows, so links from older records still lead somewhere:

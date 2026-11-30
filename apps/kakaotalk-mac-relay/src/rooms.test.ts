@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eventsFor } from "./events.ts";
-import { newRoomMessagesSql, parseMessages, parseRooms, roomKind, roomMessagesSql, type Room } from "./kakao-db.ts";
-import { chatListName, chatListPicks, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms, sortedIds } from "./rooms.ts";
+import { newRoomMessagesSql, parseMessages, parseRooms, recentMessagesSql, roomKind, roomMessagesSql, type Room } from "./kakao-db.ts";
+import { chatListLabel, chatListName, chatListPicks, checkableGroupRooms, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms, sortedIds } from "./rooms.ts";
 import { codeHash } from "./signer.ts";
 import { RECORDED } from "./testing.ts";
 
@@ -14,7 +14,7 @@ const room = (chatId: string) => rooms.find((candidate) => candidate.chatId === 
 const options = { groupEvents: false, inboundSecret: "inbound", myUserId: RECORDED.account };
 
 function direct(chatId: string, name: string, wrote = true): Room {
-  return { activeMembersCount: 2, chatId, chatName: "", directMemberUserId: `9${chatId}`, kind: "direct", lastLogId: "1", memberNames: [name], memberUserIds: [], memberWrote: wrote };
+  return { activeMembersCount: 2, chatId, chatName: "", directMemberUserId: `9${chatId}`, kind: "direct", lastLogId: "1", memberNames: [name], memberUserIds: [], memberWrote: wrote, openChat: false };
 }
 
 describe("recorded rooms", () => {
@@ -25,6 +25,12 @@ describe("recorded rooms", () => {
     // 19-digit log IDs survive as text.
     expect(room(RECORDED.hostRoom).lastLogId).toBe("3982372862361772034");
     expect(messages.find((message) => message.type === 1999)?.sentAt).toBeCloseTo(1795670448.638871);
+  });
+
+  it("marks a room with an open link as an open chat, and no other room", () => {
+    expect(rooms.map((candidate) => candidate.openChat)).toEqual([false, false, false]);
+    const open = parseRooms(RECORDED.rooms().map((row) => (row[0] === RECORDED.group ? [row[0], "12345", ...row.slice(2)] : row)));
+    expect(open.find((candidate) => candidate.chatId === RECORDED.group)).toMatchObject({ kind: "group", openChat: true });
   });
 
   it("treats a room with an open link as a group, and unknown types as other", () => {
@@ -67,6 +73,23 @@ describe("room rules", () => {
     expect(sendableRooms(withNames)).toEqual([]);
     // With its recorded title the group is listed under the title alone, as on the Mac mini.
     expect(sendableRooms(parseRooms(RECORDED.rooms(), users)).map((candidate) => candidate.chatId)).toEqual([RECORDED.hostRoom]);
+  });
+
+  it("labels a group for the room check by its title, or by its members' names, and lists only the groups the name rule cannot address", () => {
+    const users = new Map([[RECORDED.host, ["Test Host"]], ["900000003", ["Kim"]], ["900000004", ["Park"]], ["900000005", ["Lee", "Lee nickname"]]]);
+    const untitled = parseRooms(RECORDED.rooms().map((row) => (row[0] === RECORDED.group ? [...row.slice(0, 3), "", ...row.slice(4)] : row)), users);
+    const group = untitled.find((candidate) => candidate.chatId === RECORDED.group)!;
+    // The recorded group's display members, in the database's order, by their first names.
+    expect(chatListLabel(group, users)).toBe("Kim, Park, Test Host, Lee");
+    expect(chatListLabel(room(RECORDED.group), users)).toBe("테스트 그룹");
+    // A member with no name gives no label to look for.
+    expect(chatListLabel(group, new Map([["900000003", ["Kim"]]]))).toBe("");
+    expect(checkableGroupRooms(untitled, users).map((candidate) => candidate.chatId)).toEqual([RECORDED.group]);
+    // A titled group the name rule addresses is not listed; an open chat never is.
+    expect(checkableGroupRooms(rooms, users)).toEqual([]);
+    expect(checkableGroupRooms(untitled.map((candidate) => ({ ...candidate, openChat: true })), users)).toEqual([]);
+    expect(recentMessagesSql(RECORDED.group, 30)).toContain(`m.chatId = ${RECORDED.group}`);
+    expect(() => recentMessagesSql("1 OR 1=1", 30)).toThrow();
   });
 
   it("caps and filters the listed room IDs", () => {
@@ -134,7 +157,9 @@ describe("events", () => {
     const groupText = messages.find((message) => message.chatId === RECORDED.group && message.type === 1 && message.authorId === RECORDED.host)!;
     const [event] = eventsFor(groupText, room(RECORDED.group), { ...options, groupMessages: true, namesOf: () => ["Test Host"] });
     expect(event).toEqual({
+      activeMembersCount: 5,
       eventId: `${RECORDED.group}:log:${groupText.logId}`,
+      isOpenChat: false,
       kind: "group_message",
       postedAt: new Date(groupText.sentAt * 1000).toISOString(),
       relay: "mac",
@@ -146,6 +171,17 @@ describe("events", () => {
     });
     // A code never leaves as text, only as its hash.
     expect(eventsFor({ ...groupText, text: "FMAT-7K3Q9M2XWA" }, room(RECORDED.group), { ...options, groupMessages: true }).map((e) => e.kind)).toEqual(["void_code"]);
+  });
+
+  it("says each group message's room count and whether it is an open chat, leaving out a count the database lacks (group-chat-scheduling design 2)", () => {
+    const groupText = messages.find((message) => message.chatId === RECORDED.group && message.type === 1 && message.authorId === RECORDED.host)!;
+    const on = { ...options, groupMessages: true };
+    expect(eventsFor(groupText, { ...room(RECORDED.group), activeMembersCount: 8, openChat: true }, on)[0]).toMatchObject({ activeMembersCount: 8, isOpenChat: true, kind: "group_message" });
+    for (const unknown of [0, Number.NaN]) {
+      const [event] = eventsFor(groupText, { ...room(RECORDED.group), activeMembersCount: unknown }, on);
+      expect(event).toMatchObject({ isOpenChat: false, kind: "group_message" });
+      expect(event).not.toHaveProperty("activeMembersCount");
+    }
   });
 
   it("lists a titled group whose title no other room contains as sendable, and never an untitled one", () => {

@@ -1,3 +1,4 @@
+import { readAccountSentAccess } from "./account-requests";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { clarificationQuestion } from "../contracts/clarifications";
@@ -24,6 +25,7 @@ import type { Database, Queryable, Transaction } from "./database";
 import { encodeDisplayName } from "./entry-documents";
 import { guestNotesView } from "./host-notes";
 import { awaitEvaluation } from "./evaluation";
+import { GROUP_TERMS_MESSAGE, groupAnswersInput, type GroupAnswersInput, readParticipant, readParticipantView, recordGroupAnswersCommand } from "./group-participants";
 import { REQUESTER_AUDIENCE } from "./eve-auth";
 import { detailsComplete, readyForTimes, standingBookingOf, withdrawRequestCommand } from "./request-lifecycle";
 import { cancelBookingCommand, changeBookingCommand } from "./booking-cancellation";
@@ -57,7 +59,8 @@ import {
   storedReview,
 } from "./request-reviews";
 import { hostCalendarsCommand, hostCalendarsMessage, readHostCalendarsView } from "./requester-host-profiles";
-import type { SessionPrincipal } from "./setup-tools";
+import { authorizeSetupTool, isHostSetupSession, type SessionPrincipal } from "./setup-tools";
+import { channelOfTurn } from "./channel-selection";
 
 // The requester conversation's tools (design decision 12), behind the agent's
 // dynamic resolver for request discussions: read_request, draft_request_review,
@@ -95,6 +98,7 @@ export class RequestToolDeniedError extends Error {
 }
 
 export type RequestToolCall = {
+  readonly requesterRequestId?: string;
   readonly auth: SessionPrincipal;
   readonly sessionId: string;
   readonly callId: string;
@@ -124,9 +128,17 @@ async function fenced(q: Queryable, id: string, sessionId: string, options: { re
 // The fence. Returns the request the session principal names.
 export async function authorizeRequestTool(
   q: Queryable,
-  call: Pick<RequestToolCall, "auth" | "sessionId">,
+  call: Pick<RequestToolCall, "auth" | "sessionId" | "requesterRequestId">,
   options: { readonly booked?: boolean } = {},
 ) {
+  if (isHostSetupSession(call.auth)) {
+    const actor = await authorizeSetupTool(q, call.auth, call.sessionId);
+    const target = requestId.safeParse(call.requesterRequestId);
+    if (!target.success || !(await channelOfTurn(q, call.sessionId, actor.id))) throw new RequestToolDeniedError();
+    const access = await readAccountSentAccess(q, actor.id, target.data);
+    if (!access || (access.closed && !options.booked)) throw new RequestToolDeniedError();
+    return target.data;
+  }
   const id = requestId.safeParse(call.auth?.principalId.slice("request:".length));
 
   if (!isRequesterSession(call.auth) || !id.success || !(await fenced(q, id.data, call.sessionId, options))) {
@@ -374,7 +386,57 @@ export async function readRequestForTool(db: Database, call: RequestToolCall) {
     booking,
     today: today(timezone),
     now: localNow(timezone, now),
+    // A group meeting's participant (group-scheduling design 3): follow its
+    // steps instead of finding or choosing times.
+    group: await groupForModel(db, id, timezone),
   };
+}
+
+async function groupForModel(db: Database, requestId: string, timezone: string) {
+  const view = await readParticipantView(db, requestId);
+  if (!view) return null;
+  const participant = await readParticipant(db, requestId);
+  return {
+    answers: participant
+      ? {
+          commitments: participant.commitments.map((entry) =>
+            entry.allDay ? `${entry.start} to ${entry.end} (all day)` : window({ end: entry.end, start: entry.start }, timezone),
+          ),
+          preferredHours: participant.preferred_hours,
+          travelMode: participant.travel_mode,
+          usualPlace: participant.usual_place,
+        }
+      : null,
+    durationMinutes: view.durationMinutes,
+    full: view.full,
+    purpose: view.purpose,
+    range: `${view.rangeStart} to ${view.rangeEnd}`,
+    step: view.step,
+  };
+}
+
+// For the tools a group's participant cannot use: they are refused with one
+// fixed message instead of the command's generic answer.
+async function groupRefusal(db: Database, requestId: string) {
+  const [row] = await db<{ grouped: boolean }[]>`select group_meeting_id is not null as grouped from app.requests where id = ${requestId}`;
+  return row?.grouped ? { message: GROUP_TERMS_MESSAGE, recorded: false as const } : null;
+}
+
+// record_group_answers: the participant's answer to the one question, or a
+// correction on their review, in words.
+export const recordGroupAnswersToolInput = groupAnswersInput;
+
+export async function recordGroupAnswersForTool(db: Database, call: RequestToolCall, input: GroupAnswersInput) {
+  const id = await authorizeRequestTool(db, call);
+  const outcome = await runCommand({ authenticate: async () => actorOf(id), db }, recordGroupAnswersCommand, {
+    input,
+    resourceId: id,
+    retryKey: `tool:${call.callId}`,
+  });
+  if (outcome.ok) return { message: "Saved. The review card now lists the times they can't meet; ask them to check it.", recorded: true };
+  if (outcome.error.reason === "group_participant_done") return { message: "Nothing changed: their answers were already sent to the host.", recorded: false };
+  if (outcome.error.reason === "calendar_required") return { message: "They need to connect Google Calendar first, on the card.", recorded: false };
+  return { message: REFUSALS[outcome.error.category] ?? "That did not go through.", recorded: false };
 }
 
 // Today in the requester's timezone, with its year and weekday, so the model
@@ -440,6 +502,7 @@ const PROBLEM_MESSAGES: Readonly<Record<PatchProblem, string>> = {
     "That time no longer works for the host. Say so without giving or guessing a reason, and ask for another time; any other times the guest named can be drafted without it.",
   invalid_contact: "That name or email address is not usable. Ask the requester to give it again.",
   invalid_date: "That date does not exist. Ask for the date again.",
+  group_terms_fixed: GROUP_TERMS_MESSAGE,
   missing_clarification: "A question or unknown draft names at least one clarification category.",
   past_window: "That window has already passed. Ask for a time in the future.",
   patch_on_question: "A question or unknown draft carries no details. Nothing was recorded.",
@@ -501,6 +564,7 @@ export async function draftRequestReviewForTool(
   const row = await requestRow(db, id);
   const timezone = zoneOf(row.details);
   const language = requestLanguage(row.details);
+  if (await groupRefusal(db, id)) return rejected("group_terms_fixed", language);
   let patch: ReviewPatch | null = null;
 
   if (input.details) {
@@ -515,7 +579,8 @@ export async function draftRequestReviewForTool(
   if (declared) return rejected(declared, language);
 
   const fence = async (tx: Transaction, locked: string) => {
-    if (!(await fenced(tx, locked, call.sessionId))) throw new RequestToolDeniedError();
+    const authorized = await authorizeRequestTool(tx, call);
+    if (authorized !== locked) throw new RequestToolDeniedError();
   };
   const draft = async (draftInput: DraftReviewInput, retryKey: string): Promise<DraftReviewResult> => {
     const outcome = await runCommand({ authenticate: async () => actorOf(id), db }, draftReviewCommand(fence), {
@@ -614,6 +679,8 @@ export async function evaluateCandidatesForTool(
   options: { readonly waitMs?: number } = {},
 ) {
   const id = await authorizeRequestTool(db, call);
+  const grouped = await groupRefusal(db, id);
+  if (grouped) return grouped;
   const row = await requestRow(db, id);
   const timezone = zoneOf(row.details);
   const language = requestLanguage(row.details);
@@ -745,6 +812,8 @@ async function decide<Input, Result>(
 
 export async function applyRequestReviewForTool(db: Database, call: RequestToolCall, options: { readonly waitMs?: number } = {}) {
   const id = await authorizeRequestTool(db, call);
+  const grouped = await groupRefusal(db, id);
+  if (grouped) return grouped;
   const [review] = await db<{ id: string }[]>`
     select id from app.request_reviews where request_id = ${id} and state = 'pending'
   `;
@@ -790,6 +859,8 @@ export const chooseTimeToolInput = z.object({
 
 export async function chooseTimeForTool(db: Database, call: RequestToolCall, input: z.infer<typeof chooseTimeToolInput>): Promise<DecisionResult> {
   const id = await authorizeRequestTool(db, call);
+  const grouped = await groupRefusal(db, id);
+  if (grouped) return grouped;
   const evaluation = await readCurrentEvaluation(db, id);
   if (!evaluation) return { message: "There are no current times to choose from: find times first.", recorded: false };
 

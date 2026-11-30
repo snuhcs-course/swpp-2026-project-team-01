@@ -4,7 +4,7 @@ Tracking issue: [#465](https://github.com/snuhcs-course/swpp-2026-project-team-0
 
 ## Why
 
-The guest's Change meeting flow reopens an agreed request but offers no way to abandon the edit and return it to the host's decision queue. Its Find times that work? heading also obscures changes to other meeting details. This extends the existing [request lifecycle](../../specs/meeting-requests/spec.md) and [contextual artifacts](../../specs/chat-workspaces/spec.md) within the [guest journey](../../../documentations/user_experience/06_guest_booking_flow.md).
+The guest's Change meeting flow reopens an agreed request but offers no way to abandon the edit and return it to the host's decision queue. Its Find times that work? heading also obscures changes to other meeting details. This extends the existing [request lifecycle](../../../specs/meeting-requests/spec.md) and [contextual artifacts](../../../specs/chat-workspaces/spec.md) within the [guest journey](../../../../documentations/user_experience/06_guest_booking_flow.md).
 
 ## What Changes
 

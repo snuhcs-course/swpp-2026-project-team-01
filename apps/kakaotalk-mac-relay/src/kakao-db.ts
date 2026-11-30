@@ -21,6 +21,10 @@ export type Room = {
   readonly directMemberUserId: string;
   readonly memberUserIds: readonly string[];
   readonly activeMembersCount: number;
+  // An open chat (오픈채팅): a room with an open link (linkId not 0), which the
+  // relay treats as a group and the service leaves out of room meetings
+  // (group-chat-scheduling design 10).
+  readonly openChat: boolean;
   readonly lastLogId: string;
   // Whether the other member of a 1:1 chat has written in it (design 6).
   readonly memberWrote: boolean;
@@ -81,7 +85,8 @@ export function parseUsers(rows: readonly unknown[][]) {
 export function parseRooms(rows: readonly unknown[][], users: ReadonlyMap<string, readonly string[]> = new Map()): Room[] {
   return rows.map((row) => {
     const [chatId, linkId, type, chatName, displayName, friendNickName, nickName, directMember, membersHex, activeMembers, lastLogId, wrote] = row;
-    const kind = roomKind(number(type), text(linkId) || "0");
+    const link = text(linkId) || "0";
+    const kind = roomKind(number(type), link);
     const memberUserIds = decodeIntegerArray(text(membersHex)) ?? [];
     const names =
       kind === "group"
@@ -100,6 +105,7 @@ export function parseRooms(rows: readonly unknown[][], users: ReadonlyMap<string
       memberNames: [...new Set(names)],
       memberUserIds,
       memberWrote: number(wrote) === 1,
+      openChat: link !== "0",
     };
   });
 }
@@ -120,6 +126,14 @@ export function newRoomMessagesSql(chatId: string, sinceSeconds: number, limit =
   return `SELECT ${MESSAGE_COLUMNS} FROM NTChatMessage m
 WHERE m.chatId = ${decimal(chatId)} AND m.sentAt >= ${Math.floor(sinceSeconds)}
 ORDER BY m.logId LIMIT ${Math.trunc(limit)}`;
+}
+
+// The newest messages of one room, from anyone, newest first: what the room
+// check expects its chat window to show (group-chat-scheduling design 10).
+export function recentMessagesSql(chatId: string, limit: number) {
+  return `SELECT ${MESSAGE_COLUMNS} FROM NTChatMessage m
+WHERE m.chatId = ${decimal(chatId)}
+ORDER BY m.logId DESC LIMIT ${Math.trunc(limit)}`;
 }
 
 // The account's own messages after a log ID in any room, for the landing check (design 5).
@@ -158,6 +172,8 @@ export type KakaoReader = {
   messagesAfter(chatId: string, afterLogId: string): Promise<DbMessage[]>;
   messagesSince(chatId: string, sinceSeconds: number): Promise<DbMessage[]>;
   ownMessagesAfter(myUserId: string, afterLogId: string): Promise<DbMessage[]>;
+  // The room's newest messages from anyone, oldest first.
+  recentMessages(chatId: string, limit: number): Promise<DbMessage[]>;
 };
 
 export class KakaoDatabase implements KakaoReader {
@@ -195,5 +211,9 @@ export class KakaoDatabase implements KakaoReader {
 
   async ownMessagesAfter(myUserId: string, afterLogId: string) {
     return parseMessages(await this.#runner.query(ownMessagesSql(myUserId, afterLogId)));
+  }
+
+  async recentMessages(chatId: string, limit: number) {
+    return parseMessages(await this.#runner.query(recentMessagesSql(chatId, limit))).reverse();
   }
 }

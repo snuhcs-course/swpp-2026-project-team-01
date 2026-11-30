@@ -133,6 +133,13 @@ describe("analyticsText", () => {
     expect(analyticsText(`at ${origin}/_next/static/chunks/main.js:1:2`, origin)).toBe(`at ${origin}/_next/static/chunks/main.js:1:2`);
     expect(analyticsText("Book a meeting", origin)).toBe("Book a meeting");
   });
+
+  it("redacts a bare group or claim link inside free text", () => {
+    const token = "Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6";
+    expect(analyticsText(`GET /g/claim/${token} failed`, origin)).toBe("GET /g/[redacted] failed");
+    expect(analyticsText(`TypeError at /g/${token}:3:9`, origin)).toBe("TypeError at /g/[redacted]");
+    expect(analyticsText(`POST /g/claim/${token}/confirm 403`, origin)).not.toContain(token);
+  });
 });
 
 describe("analyticsReferrer", () => {

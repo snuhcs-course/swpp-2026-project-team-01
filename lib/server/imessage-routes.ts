@@ -2,7 +2,7 @@ import { z } from "zod";
 import { readDefaultRoleCalendars } from "./calendar-roles";
 import { googleCalendarConfigFromEnvironment } from "./google-calendar";
 import { COMMAND_ERROR_MESSAGES, type CommandErrorCategory } from "../contracts/command-errors";
-import { IMESSAGE_OPERATIONS } from "../contracts/imessage";
+import { CLAIMED_IDENTITY_REMOVE_OPERATION, type ClaimedIdentityStatus, IMESSAGE_OPERATIONS } from "../contracts/imessage";
 import { json } from "./chat-routes";
 import { CommandError, runCommand } from "./commands";
 import { database, type Database } from "./database";
@@ -12,6 +12,7 @@ import { readStartStatus, startCookieFor, startImessageLink, startSecretOf } fro
 import { CONTINUATION_SECONDS, continuationCookie, readReceivedContinuation } from "./imessage-continuation";
 import { offeredWhatsappNumber, photonConfig } from "./photon";
 import { kakaotalkAccountIdIfConfigured } from "./kakaotalk";
+import { readClaimedIdentity } from "./kakaotalk-room-meetings";
 import { telegramConfig } from "./telegram";
 import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin, unknownHost } from "./same-origin";
 import { sourceHash } from "./signup-limits";
@@ -22,6 +23,7 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 // and 11):
 //   GET  /api/host/imessage            the card's status
 //   POST /api/host/imessage/commands   a card's command
+//   GET  /api/host/imessage/claimed-identity   the claimed KakaoTalk identity
 // Each authenticates the Supabase session and the host's eligibility itself,
 // answers private, uncached JSON, and never returns a code the service sent.
 // The iMessage start on the public page (D15) needs no session:
@@ -75,8 +77,9 @@ const COMMAND_STATUS: Readonly<Record<CommandErrorCategory, number>> = {
   unavailable_configuration: 503,
 };
 
-// The signed-in host. Unlinking stays available to a suspended host, who keeps
-// the right to end a binding, as with revoking agent connections.
+// The signed-in host. Unlinking, and removing a claimed KakaoTalk identity,
+// stay available to a suspended host, who keeps the right to end a binding, as
+// with revoking agent connections.
 async function hostOf(deps: ImessageRouteDependencies, request: Request, options: { readonly allowSuspended?: boolean } = {}) {
   const userId = await verifiedUserId(request, deps.auth);
   if (!userId) return { refusal: json({ code: "authentication_required", error: "Sign in to continue." }, 401) };
@@ -102,6 +105,23 @@ export function createImessageStatusHandler(load: () => ImessageRouteDependencie
   };
 }
 
+// GET /api/host/imessage/claimed-identity: the account's claimed KakaoTalk
+// identity for Connected apps (group-chat-scheduling task 2.6), which the card's
+// command route removes. Read as the card's status is.
+export function createClaimedIdentityStatusHandler(load: () => ImessageRouteDependencies = imessageRouteDependenciesFromEnvironment) {
+  return async (request: Request) => {
+    const deps = load();
+    const host = await hostOf(deps, request);
+    if (!host.hostAccountId) return host.refusal!;
+
+    return json({ claimed: await readClaimedIdentity(deps.db, deps.tokenKeys, host.hostAccountId) } satisfies ClaimedIdentityStatus);
+  };
+}
+
+// The commands a suspended host keeps: those that end someone's access to the
+// account, as unlinking does.
+const ENDS_ACCESS: ReadonlySet<string> = new Set(["imessage.unlink", CLAIMED_IDENTITY_REMOVE_OPERATION]);
+
 const commandBody = z.object({
   operation: z.enum(IMESSAGE_OPERATIONS),
   retryKey: z.string().min(1).max(200),
@@ -119,7 +139,7 @@ export function createImessageCommandHandler(load: () => ImessageRouteDependenci
       return json({ error: { category: "invalid_input", message: COMMAND_ERROR_MESSAGES.invalid_input } }, 400);
     }
 
-    const host = await hostOf(deps, request, { allowSuspended: body.data.operation === "imessage.unlink" });
+    const host = await hostOf(deps, request, { allowSuspended: ENDS_ACCESS.has(body.data.operation) });
     if (!host.hostAccountId) return host.refusal!;
 
     const hostAccountId = host.hostAccountId;

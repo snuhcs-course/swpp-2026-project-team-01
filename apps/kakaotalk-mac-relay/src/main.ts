@@ -12,9 +12,11 @@ import { fetchPost, MacRelay } from "./relay.ts";
 //   { "origin": "https://findmeatime.com", "inboundSecret": "...", "outboxSecret": "...",
 //     "keyFile": "~/.kc-key.txt", "kakaocli": "/opt/homebrew/bin/kakaocli",
 //     "kakaocliSend": "/path/to/patched/kakaocli", "helper": ".../kakao-ax",
-//     "db": null, "groupEvents": false, "groupMessages": true }
+//     "db": null, "groupEvents": true, "groupMessages": true }
 // kakaocliSend is the build with the chat-list label patch (README); reads may
 // use the released kakaocli, which is faster at opening the database.
+// Membership events (groupEvents) and members' group text (groupMessages) are
+// on unless set false (group-chat-scheduling design 2).
 // Nothing secret is printed.
 
 const support = join(homedir(), "Library", "Application Support", "FindMeATime", "kakaotalk-mac-relay");
@@ -51,7 +53,7 @@ export function loadConfig(path: string): Config {
   };
   return {
     db: typeof raw.db === "string" && raw.db ? expand(raw.db) : null,
-    groupEvents: raw.groupEvents === true,
+    groupEvents: raw.groupEvents !== false,
     groupMessages: raw.groupMessages !== false,
     helper: expand(string("helper", join(support, "kakao-ax"))),
     inboundSecret: string("inboundSecret"),

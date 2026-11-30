@@ -5,19 +5,19 @@
     "codex:01a22521-c1ab-7c20-bb19-67d84e62ad5e": {
       "agent": "codex",
       "client": "Codex Desktop",
-      "agent_ms": 2420511,
+      "agent_ms": 2870578,
       "models": {
         "gpt-6-sol": {
-          "input": 269415,
-          "cache_read": 29703936,
+          "input": 272028,
+          "cache_read": 30504192,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 80560,
-          "reasoning": 28694
+          "output": 82924,
+          "reasoning": 29224
         }
       },
       "first": "2026-11-29T02:29:07.535Z",
-      "last": "2026-11-29T03:20:53.704Z"
+      "last": "2026-11-29T03:22:02.587Z"
     },
     "codex:01a22530-5695-73a2-9394-ed5f5ef10270": {
       "agent": "codex",
@@ -76,16 +76,50 @@
       "agent_ms": 0,
       "models": {
         "codex-auto-review": {
-          "input": 35755,
-          "cache_read": 124800,
+          "input": 39332,
+          "cache_read": 231936,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 465,
-          "reasoning": 145
+          "output": 782,
+          "reasoning": 270
         }
       },
       "first": "2026-11-29T03:19:04.906Z",
-      "last": "2026-11-29T03:21:00.259Z"
+      "last": "2026-11-29T03:21:55.340Z"
+    },
+    "codex:01a22554-e6e8-7e40-a826-c3d88c890373": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6-sol": {
+          "input": 39344,
+          "cache_read": 130176,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 1520,
+          "reasoning": 325
+        }
+      },
+      "first": "2026-11-29T03:24:19.525Z",
+      "last": "2026-11-29T03:24:54.664Z"
+    },
+    "codex:01a22555-4c06-7e70-a264-eb00e376ec57": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 12270,
+          "cache_read": 21632,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 212,
+          "reasoning": 81
+        }
+      },
+      "first": "2026-11-29T03:24:41.094Z",
+      "last": "2026-11-29T03:24:52.434Z"
     }
   }
 }
