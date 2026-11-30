@@ -23,6 +23,7 @@ import { ORIGIN } from "./support/guests";
 import { testTokenKey } from "./support/requests";
 import {
   asRequester,
+  COMPLETE_DETAILS,
   busy,
   evaluationDeps,
   indexRequesterSession,
@@ -343,9 +344,10 @@ describe("draft_request_review with only the guest's days (U21)", () => {
     expect(result).toMatchObject({ recorded: true, review: { canApply: true } });
     const [review] = await db<{ id: string }[]>`select id from app.request_reviews where request_id = ${r.requestId} and state = 'pending'`;
     const [before] = await db<{ revision: number }[]>`select revision from app.requests where id = ${r.requestId}`;
-    expect(await timesOf(r.requestId)).toEqual([]);
+    // The request keeps the times it was created with until the guest applies the card.
+    expect(await timesOf(r.requestId)).toEqual(COMPLETE_DETAILS.times);
     await asRequester(db, r.requestId, applyReviewCommand({ origin: ORIGIN, tokenKey: testTokenKey }), { reviewId: review!.id }, { expectedRevision: before!.revision });
-    expect((await timesOf(r.requestId)).map((rule) => rule.effect)).toEqual(["only", "prefer"]);
+    expect(await timesOf(r.requestId)).toEqual([on(day), on(day, "prefer", { end: "18:00", start: "12:00" })]);
   });
 
   it("applies a changed list of times at once, keeping what the guest did not change", async () => {
