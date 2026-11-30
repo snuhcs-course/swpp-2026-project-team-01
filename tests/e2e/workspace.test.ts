@@ -16,26 +16,26 @@ test("signed out, /app offers Google sign-in and no conversation", async ({ page
   await expect(page.getByRole("textbox")).toHaveCount(0);
 });
 
-test("the menu works by keyboard alone, closes on Escape and returns focus", async ({ baseURL, context, db, page }) => {
+// The header's direct icon controls (site-header: direct host navigation).
+test("the header controls work by keyboard alone, and Settings closes on Escape and returns focus", async ({ baseURL, context, db, page }) => {
   await signedInHost(db, context, baseURL!);
   await page.goto("/app");
-  const trigger = page.getByRole("button", { name: "Open menu" });
-  await expect(trigger).toBeVisible({ timeout: 45_000 });
+  const header = page.getByRole("navigation", { name: "Workspace" });
+  const settings = header.getByRole("button", { name: "Settings" });
+  await expect(settings).toBeVisible({ timeout: 45_000 });
+  await expect(header.getByRole("button", { name: /^Requests/ })).toBeVisible();
 
-  await trigger.focus();
+  await settings.focus();
   await page.keyboard.press("Enter");
-  const menu = page.getByRole("menu");
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
-  await expect(trigger).toBeFocused();
+  await expect(dialog).toBeHidden();
+  await expect(settings).toBeFocused();
 
-  // Open with the keyboard and sign out with the keyboard.
-  await page.keyboard.press("Enter");
-  await expect(menu).toBeVisible();
-  await page.keyboard.press("End");
-  await expect(menu.getByRole("menuitem", { name: "Sign out" })).toBeFocused();
+  // The next control is Sign out, and it signs out with the keyboard.
+  await page.keyboard.press("Tab");
+  await expect(header.getByRole("button", { name: "Sign out" })).toBeFocused();
   await page.keyboard.press("Enter");
   await page.waitForURL((url) => url.pathname === "/");
   await page.goto("/app");
@@ -49,13 +49,13 @@ test("at 200% zoom the workspace has no horizontal scroll and no chat", async ({
   await signedInHost(db, context, baseURL!);
   await page.goto("/app");
 
-  await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole("button", { name: "Settings" })).toBeVisible({ timeout: 45_000 });
   await expect(page.getByRole("textbox", { name: "Message Thyme" })).toHaveCount(0);
-  await expect(page.getByRole("navigation")).toHaveCount(0);
+  // The header's icon controls are the only navigation: no conversation list.
+  await expect(page.getByRole("navigation")).toHaveCount(1);
+  await expect(page.getByRole("navigation", { name: "Workspace" })).toBeVisible();
   expect(await hasNoHorizontalScroll(page)).toBe(true);
-
-  await page.getByRole("button", { name: "Open menu" }).click();
-  await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeInViewport();
   expect(await hasNoHorizontalScroll(page)).toBe(true);
 });
 
@@ -79,6 +79,6 @@ test("the workspace runs under the security headers with no policy violation", a
   expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
   expect(headers["x-content-type-options"]).toBe("nosniff");
 
-  await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole("button", { name: "Settings" })).toBeVisible({ timeout: 45_000 });
   expect(violations).toEqual([]);
 });

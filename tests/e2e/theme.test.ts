@@ -49,7 +49,7 @@ test("keyboard focus shows a 2px outline with a 3px offset", async ({ page }) =>
 test("reduced motion removes transitions and animation", async ({ baseURL, context, db, page }) => {
   await signedInHost(db, context, baseURL!);
   const duration = () =>
-    page.getByRole("button", { name: "Open menu" }).evaluate((button) => getComputedStyle(button).transitionDuration);
+    page.getByRole("button", { name: "Settings" }).evaluate((button) => getComputedStyle(button).transitionDuration);
 
   await page.goto("/app");
   expect(parseFloat(await duration())).toBeGreaterThan(0.1);
@@ -57,9 +57,9 @@ test("reduced motion removes transitions and animation", async ({ baseURL, conte
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
   expect(parseFloat(await duration())).toBeLessThan(0.001);
-  await page.getByRole("button", { name: "Open menu" }).click();
-  const menuAnimation = await page
-    .getByRole("menu")
-    .evaluate((menu) => parseFloat(getComputedStyle(menu).animationDuration));
-  expect(menuAnimation).toBeLessThan(0.001);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialogAnimation = await page
+    .getByRole("dialog", { name: "Settings" })
+    .evaluate((dialog) => parseFloat(getComputedStyle(dialog).animationDuration));
+  expect(dialogAnimation).toBeLessThan(0.001);
 });
