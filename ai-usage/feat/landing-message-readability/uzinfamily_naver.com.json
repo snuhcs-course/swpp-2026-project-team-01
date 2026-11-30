@@ -8,16 +8,16 @@
       "agent_ms": 0,
       "models": {
         "gpt-6-sol": {
-          "input": 189428,
-          "cache_read": 8151552,
+          "input": 191891,
+          "cache_read": 9405824,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 14388,
-          "reasoning": 5771
+          "output": 16034,
+          "reasoning": 6187
         }
       },
       "first": "2026-11-30T02:33:21.473Z",
-      "last": "2026-11-30T02:41:05.930Z"
+      "last": "2026-11-30T02:42:07.950Z"
     },
     "codex:01a22554-e6e8-7e40-a826-c3d88c890373": {
       "agent": "codex",
@@ -25,16 +25,16 @@
       "agent_ms": 1112675,
       "models": {
         "gpt-6-sol": {
-          "input": 285185,
-          "cache_read": 24678016,
+          "input": 287162,
+          "cache_read": 25393792,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 55168,
-          "reasoning": 21225
+          "output": 57747,
+          "reasoning": 23355
         }
       },
       "first": "2026-11-29T03:25:02.328Z",
-      "last": "2026-11-30T02:41:00.197Z"
+      "last": "2026-11-30T02:42:04.045Z"
     },
     "codex:01a22555-4c06-7e70-a264-eb00e376ec57": {
       "agent": "codex",
@@ -42,16 +42,16 @@
       "agent_ms": 0,
       "models": {
         "codex-auto-review": {
-          "input": 178507,
-          "cache_read": 2491136,
+          "input": 181997,
+          "cache_read": 2875136,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 3425,
-          "reasoning": 1083
+          "output": 3657,
+          "reasoning": 1135
         }
       },
       "first": "2026-11-29T03:25:02.213Z",
-      "last": "2026-11-30T02:41:10.791Z"
+      "last": "2026-11-30T02:42:11.210Z"
     },
     "codex:01a22a4b-fa5d-7411-a322-d2f4bbfa4585": {
       "agent": "codex",
@@ -59,16 +59,16 @@
       "agent_ms": 0,
       "models": {
         "codex-auto-review": {
-          "input": 63573,
-          "cache_read": 535808,
+          "input": 71244,
+          "cache_read": 860800,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 1465,
-          "reasoning": 556
+          "output": 2010,
+          "reasoning": 731
         }
       },
       "first": "2026-11-30T02:33:20.728Z",
-      "last": "2026-11-30T02:40:41.836Z"
+      "last": "2026-11-30T02:41:56.445Z"
     },
     "codex:01a22a4c-cf4c-7ac3-8276-c1d919376412": {
       "agent": "codex",
