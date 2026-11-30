@@ -101,6 +101,7 @@ const nextConfig: NextConfig = {
 
     return [
       { headers: securityHeaders, source: "/:path*" },
+      { headers: [{ key: "Access-Control-Allow-Origin", value: "*" }], source: "/fonts/Geist-:weight.ttf" },
       { headers: credentialPath, source: "/booking/:path*" },
       { headers: credentialPath, source: "/api/requests/:path*" },
       { headers: credentialPath, source: "/api/booking-links/:path*" },

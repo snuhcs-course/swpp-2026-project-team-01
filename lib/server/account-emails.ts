@@ -1,5 +1,6 @@
 import type { RequestLanguage } from "../contracts/request";
 import { emailSignatureHtml } from "./email-signature";
+import { EMAIL_FONT_FAMILY, EMAIL_FONT_STYLES } from "./email-typography";
 
 // The account emails of self-service deletion (self-service-account-deletion
 // D5): the host is told when their deletion is scheduled, cancelled by a
@@ -107,8 +108,8 @@ export function renderAccountEmail(
   const copy = copyOf(template, language, parameters);
   const link = copy.action && parameters.appUrl ? { label: copy.action, url: parameters.appUrl } : null;
   const html = [
-    `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>${escapeHtml(copy.subject)}</title></head>`,
-    `<body style="font-family:system-ui,-apple-system,sans-serif;line-height:1.5;color:#111;max-width:560px;margin:0 auto;padding:24px">`,
+    `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>${escapeHtml(copy.subject)}</title>${EMAIL_FONT_STYLES}</head>`,
+    `<body style="font-family:${EMAIL_FONT_FAMILY};font-size:14px;line-height:1.55;color:#111;max-width:560px;margin:0 auto;padding:24px">`,
     ...copy.paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`),
     ...(link
       ? [

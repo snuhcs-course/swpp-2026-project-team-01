@@ -1,5 +1,6 @@
 import type { RequestLanguage } from "../contracts/request";
 import { emailSignatureHtml } from "./email-signature";
+import { EMAIL_FONT_FAMILY, EMAIL_FONT_STYLES } from "./email-typography";
 
 // The booking confirmation and the requester status notifications
 // (host-review-and-booking design 9), rendered with English copy and
@@ -264,8 +265,8 @@ function button(url: string, label: string) {
 
 function page(language: RequestLanguage, title: string, body: readonly string[]) {
   return [
-    `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title></head>`,
-    `<body style="font-family:system-ui,-apple-system,sans-serif;line-height:1.5;color:#111;max-width:560px;margin:0 auto;padding:24px">`,
+    `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title>${EMAIL_FONT_STYLES}</head>`,
+    `<body style="font-family:${EMAIL_FONT_FAMILY};font-size:14px;line-height:1.55;color:#111;max-width:560px;margin:0 auto;padding:24px">`,
     ...body,
     emailSignatureHtml(),
     `</body></html>`,

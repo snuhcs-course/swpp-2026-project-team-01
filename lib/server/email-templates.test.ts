@@ -25,6 +25,13 @@ describe("email templates", () => {
     expect(email.html).toContain("#2C3E63");
   });
 
+  it("uses compact sans typography for the request email", () => {
+    const email = renderEmail("request_creation", "en", {}, { bookingUrl });
+    expect(email.html).toContain("font-family:'Geist'");
+    expect(email.html).toContain("font-size:25px;font-weight:600");
+    expect(email.html).not.toMatch(/Georgia|Times New Roman|,serif/);
+  });
+
   it("leaves out the confirmation link for an address already confirmed", () => {
     const email = renderEmail("request_creation", "en", { hostName: "Ada" }, { bookingUrl });
 
@@ -64,7 +71,7 @@ describe("email templates", () => {
 
     expect(email.subject).toBe("Your request is awaiting host approval");
     expect(email.html).toContain('lang="en"');
-    expect(email.html).toContain('font-size:15px;line-height:24px">Hi Grace,');
+    expect(email.html).toContain('font-size:14px;line-height:22px">Hi Grace,');
     expect(email.text).toContain("Your request was successfully sent to the host and is awaiting approval.");
     expect(email.html).toContain("approval. The booking is not confirmed yet, and we’ll let you know once the host approves it and the booking is confirmed.");
     expect(email.text).toContain("Review the plan");
