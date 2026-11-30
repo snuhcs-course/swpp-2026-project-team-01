@@ -1047,8 +1047,10 @@ export const ROOM_LINES = {
   // The introduction (design 8 and 12): the terms used and how the caller
   // changes them, then the link. A host is named by their confirmed display
   // name (falling back to "주최자"); a meeting with no host (host null) names
-  // none and says nobody is shown the answers. The link and the privacy
-  // address are the service's own.
+  // none, and says that nobody's calendar contents are shown and that only the
+  // times that work for everyone (or the most people) reach the room, which
+  // in a small room can tell members when someone is free. The link and the
+  // privacy address are the service's own.
   introduction: (
     meeting: RoomMeetingTerms & {
       readonly host: string | null;
@@ -1063,7 +1065,7 @@ export const ROOM_LINES = {
       return (
         `안녕하세요, 타임래빗(Find Me a Time)이에요. ${termsUsed(meeting)} ${changeHint(meeting.caller)} ` +
         `아래 링크를 열고 구글로 계속하기만 누르면 끝이에요. 캘린더에서 바쁜 시간만 읽어요. 구글이 없으면 같은 링크에서 직접 칠해도 돼요: ${meeting.link} ` +
-        `누가 언제 되는지는 아무에게도 보여 주지 않고, 모두 되는 시간을 찾아 이 방에 올릴게요. ${stop}` +
+        `각자의 일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 이 방에 올릴게요. ${stop}` +
         `개인정보 안내: ${meeting.privacyUrl}`
       );
     }

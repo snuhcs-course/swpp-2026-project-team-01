@@ -4,7 +4,9 @@ import type { RoomMeetingTerms, RoomProgress } from "@lib/contracts/group-meetin
 // meeting's language. The button names are the design's: 구글로 계속하기,
 // 이대로 보내기 and 구글 없이 직접 칠하기. Nothing here names another member.
 // A meeting with no host (design 12) has a null host: its words name none,
-// say that nobody is shown the answers, and promise no invitation.
+// say that nobody is shown anyone's calendar contents and that only the times
+// that work for everyone (or the most people) reach the room, and promise no
+// invitation.
 
 type Host = string | null;
 
@@ -47,7 +49,7 @@ const ko = {
   googleNote: (host: Host) =>
     host
       ? `캘린더에서 바쁜 시간만 읽고, 답은 ${host}님에게만 가요. 계정 만들기도, 다른 질문도 없어요.`
-      : "캘린더에서 바쁜 시간만 읽어요. 누가 언제 되는지는 아무에게도 보여 주지 않아요. 계정 만들기도, 다른 질문도 없어요.",
+      : "캘린더에서 바쁜 시간만 읽어요. 일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요. 계정 만들기도, 다른 질문도 없어요.",
   grid: "시간표",
   gridHint: "칸을 누르면 칠해지고, 다시 누르면 지워져요. 길게 누른 채로(마우스는 누른 채로) 끌면 여러 칸을 한 번에 칠해요. 키보드는 화살표로 옮기고 스페이스로 칠해요.",
   kicker: "모임 시간 정하기",
@@ -160,7 +162,7 @@ const en: RoomCopy = {
   googleNote: (host) =>
     host
       ? `Only your calendar's busy times are read, and your answer goes to ${host} alone. No account and no questions.`
-      : "Only your calendar's busy times are read, and nobody is shown who can make which time. No account and no questions.",
+      : "Only your calendar's busy times are read. Nobody is shown what is in anyone's calendar; only the times that work for everyone (or for the most people, when none does) are posted in the group chat. No account and no questions.",
   grid: "Times",
   gridHint: "Tap a slot to paint it and tap again to clear it. Press and hold (or hold the mouse button), then drag to paint several. With a keyboard, move with the arrow keys and paint with Space.",
   kicker: "Finding a time",
