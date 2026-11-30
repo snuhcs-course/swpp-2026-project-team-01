@@ -1,0 +1,40 @@
+{
+  "branch": "fix/dashboard-handle-settings-style",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:25eb5cfb-020e-408a-9aed-ae2c58ea885f": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-fable-5-2": {
+          "input": 12,
+          "cache_read": 1663323,
+          "cache_write_5m": 0,
+          "cache_write_1h": 12240,
+          "output": 4557,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:52:24.051Z",
+      "last": "2026-11-30T04:53:34.160Z"
+    },
+    "claude:9efc7ea8-c31b-4923-9ecf-193f899c1381": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 14,
+          "cache_read": 1525172,
+          "cache_write_5m": 0,
+          "cache_write_1h": 17767,
+          "output": 6924,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:52:18.621Z",
+      "last": "2026-11-30T04:54:31.014Z"
+    }
+  }
+}
