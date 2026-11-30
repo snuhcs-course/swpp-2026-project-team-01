@@ -2,22 +2,39 @@
   "branch": "feat/landing-message-readability",
   "user": "uzinfamily@naver.com",
   "sessions": {
-    "codex:01a22554-e6e8-7e40-a826-c3d88c890373": {
+    "codex:01a22521-c1ab-7c20-bb19-67d84e62ad5e": {
       "agent": "codex",
       "client": "Codex Desktop",
       "agent_ms": 0,
       "models": {
         "gpt-6-sol": {
-          "input": 77364,
-          "cache_read": 9463552,
+          "input": 189428,
+          "cache_read": 8151552,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 24883,
-          "reasoning": 7077
+          "output": 14388,
+          "reasoning": 5771
+        }
+      },
+      "first": "2026-11-30T02:33:21.473Z",
+      "last": "2026-11-30T02:41:05.930Z"
+    },
+    "codex:01a22554-e6e8-7e40-a826-c3d88c890373": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 1112675,
+      "models": {
+        "gpt-6-sol": {
+          "input": 285185,
+          "cache_read": 24678016,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 55168,
+          "reasoning": 21225
         }
       },
       "first": "2026-11-29T03:25:02.328Z",
-      "last": "2026-11-29T03:35:42.490Z"
+      "last": "2026-11-30T02:41:00.197Z"
     },
     "codex:01a22555-4c06-7e70-a264-eb00e376ec57": {
       "agent": "codex",
@@ -25,16 +42,50 @@
       "agent_ms": 0,
       "models": {
         "codex-auto-review": {
-          "input": 54380,
-          "cache_read": 756480,
+          "input": 178507,
+          "cache_read": 2491136,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 1820,
-          "reasoning": 622
+          "output": 3425,
+          "reasoning": 1083
         }
       },
       "first": "2026-11-29T03:25:02.213Z",
-      "last": "2026-11-29T03:35:57.530Z"
+      "last": "2026-11-30T02:41:10.791Z"
+    },
+    "codex:01a22a4b-fa5d-7411-a322-d2f4bbfa4585": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 63573,
+          "cache_read": 535808,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 1465,
+          "reasoning": 556
+        }
+      },
+      "first": "2026-11-30T02:33:20.728Z",
+      "last": "2026-11-30T02:40:41.836Z"
+    },
+    "codex:01a22a4c-cf4c-7ac3-8276-c1d919376412": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 27349,
+      "models": {
+        "gpt-6-sol": {
+          "input": 189537,
+          "cache_read": 215040,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 592,
+          "reasoning": 441
+        }
+      },
+      "first": "2026-11-30T02:33:48.233Z",
+      "last": "2026-11-30T02:34:09.232Z"
     }
   }
 }

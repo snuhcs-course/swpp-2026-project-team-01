@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALENDAR_PRIVACY_REPLY, NO_MATCH_MESSAGE, nearestTimesMessage, noMatchMessage } from "./feasibility";
+import { CALENDAR_PRIVACY_REPLY, NO_MATCH_MESSAGE, nearestTimesMessage, noMatchMessage, TIMES_SHOWN, timesPage } from "./feasibility";
 
 describe("the no-match message", () => {
   it("keeps the window message when the request names no place", () => {
@@ -41,5 +41,27 @@ describe("the calendar privacy reply (#311)", () => {
     for (const reply of Object.values(CALENDAR_PRIVACY_REPLY)) {
       expect(reply).not.toMatch(/listed|shown|among|중에서|busy|travel|commitment|바쁘|이동/i);
     }
+  });
+});
+
+describe("the times shown at once (#496)", () => {
+  const nine = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+
+  it("shows three times, the first three of the given order", () => {
+    expect(TIMES_SHOWN).toBe(3);
+    expect(timesPage(nine, 0)).toEqual({ more: true, shown: ["a", "b", "c"] });
+  });
+
+  it("pages through the rest in threes and says when none are left", () => {
+    expect(timesPage(nine, 1)).toEqual({ more: true, shown: ["d", "e", "f"] });
+    expect(timesPage(nine, 2)).toEqual({ more: false, shown: ["g", "h", "i"] });
+    expect(timesPage(["a", "b", "c", "d"], 1)).toEqual({ more: false, shown: ["d"] });
+    expect(timesPage(["a", "b", "c"], 0)).toEqual({ more: false, shown: ["a", "b", "c"] });
+  });
+
+  it("falls back to the first three for a page past the end, and shows nothing for no times", () => {
+    expect(timesPage(nine, 3)).toEqual({ more: true, shown: ["a", "b", "c"] });
+    expect(timesPage(nine, -1).shown).toEqual(["a", "b", "c"]);
+    expect(timesPage([], 0)).toEqual({ more: false, shown: [] });
   });
 });

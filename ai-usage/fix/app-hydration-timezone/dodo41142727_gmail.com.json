@@ -1,0 +1,23 @@
+{
+  "branch": "fix/app-hydration-timezone",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:b18ee3bf-6a06-467e-acce-e9eeafdb23d6": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-fable-5-2": {
+          "input": 84,
+          "cache_read": 7324345,
+          "cache_write_5m": 0,
+          "cache_write_1h": 62132,
+          "output": 23167,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-29T17:02:54.476Z",
+      "last": "2026-11-29T17:11:56.129Z"
+    }
+  }
+}

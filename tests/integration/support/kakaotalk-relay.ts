@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { signedHeaders } from "../../../apps/kakaotalk-mac-relay/src/signer";
 import type { Database } from "../../../lib/server/database";
 import { kakaotalkCodeHash, kakaotalkConfig, relayHeaders } from "../../../lib/server/kakaotalk";
 import { type KakaoTalkOutboxDependencies, receiveKakaoTalkClaim, receiveKakaoTalkHeartbeat, receiveKakaoTalkResult } from "../../../lib/server/kakaotalk-outbox";
@@ -33,6 +34,27 @@ export type ClaimAnswer = {
   readonly displayName: string | null;
   readonly text: string;
 };
+
+// The routes as the deployed service answers them, for the Mac relay daemon's
+// own signed POSTs (apps/kakaotalk-mac-relay/src/relay.ts).
+export function relayRoutes(deps: () => KakaoTalkOutboxDependencies) {
+  return async (path: string, body: string, secret: string) => {
+    const request = new Request(`${ORIGIN}${path}`, { body, headers: signedHeaders(secret, path, body, Date.now()), method: "POST" });
+    const result = /^\/kakaotalk\/outbox\/([^/]+)\/result$/.exec(path);
+    const response =
+      path === "/kakaotalk/webhook"
+        ? await receiveKakaoTalkWebhook(request, deps)
+        : path === "/kakaotalk/outbox/claim"
+          ? await receiveKakaoTalkClaim(request, deps)
+          : path === "/kakaotalk/heartbeat"
+            ? await receiveKakaoTalkHeartbeat(request, deps)
+            : result
+              ? await receiveKakaoTalkResult(request, decodeURIComponent(result[1]!), deps)
+              : new Response(null, { status: 404 });
+    const text = await response.text();
+    return { body: text ? (JSON.parse(text) as unknown) : null, status: response.status };
+  };
+}
 
 export function kakaotalkRelay(db: Database, env: Record<string, string | undefined> = {}) {
   const deps = (): KakaoTalkOutboxDependencies => ({

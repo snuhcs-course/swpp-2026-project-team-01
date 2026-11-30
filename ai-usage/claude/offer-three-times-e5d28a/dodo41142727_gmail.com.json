@@ -1,0 +1,40 @@
+{
+  "branch": "claude/offer-three-times-e5d28a",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:a0e7aec8-4d56-40d3-9a83-9f110fd6e128": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-fable-5-2": {
+          "input": 66,
+          "cache_read": 5618951,
+          "cache_write_5m": 0,
+          "cache_write_1h": 168134,
+          "output": 27350,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-29T17:01:46.396Z",
+      "last": "2026-11-29T17:10:31.985Z"
+    },
+    "claude:a0e7aec8-4d56-40d3-9a83-9f110fd6e128/agent-af9398cea8ce3b417": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 10,
+          "cache_read": 384450,
+          "cache_write_5m": 101302,
+          "cache_write_1h": 0,
+          "output": 1447,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-29T17:05:16.812Z",
+      "last": "2026-11-29T17:05:28.185Z"
+    }
+  }
+}

@@ -2,6 +2,7 @@ import { type DynamicResolveContext, serializeModelInputSchema } from "eve/tools
 import { describe, expect, it } from "vitest";
 import hostSetupInstructions from "../../agent/instructions/host-setup";
 import hostImessageInstructions from "../../agent/instructions/host-imessage";
+import groupTools from "../../agent/tools/group";
 import requestTools from "../../agent/tools/request";
 import setupTools from "../../agent/tools/setup";
 import { STARTER_DEFAULTS } from "../contracts/setup";
@@ -25,10 +26,30 @@ function resolveContext(current: SessionPrincipal): DynamicResolveContext {
 const hostSetup = principal({ audience: "host_setup", discussionId: "d", generation: "1" });
 
 describe("setup capabilities resolve per audience", () => {
-  it("gives a host setup session the setup tools and switching in words", async () => {
+  it("gives the account session one complete host and sent-request tool set without switching", async () => {
     const tools = await setupTools.events["session.started"]!({}, resolveContext(hostSetup));
 
-    expect(Object.keys(tools ?? {}).sort()).toEqual(["choose_note_items", "choose_request_tutorial", "confirm_note_items", "confirm_settings", "disconnect_google_calendar", "draft_settings", "list_host_requests", "preview_next_week", "read_schedule", "read_setup_state", "save_assistant_notes", "send_schedule_image", "set_calendar_roles", "start_request", "switch_conversation"]);
+    expect(Object.keys(tools ?? {}).sort()).toEqual(["agree_to_sent_proposal", "allow_host_trip", "apply_sent_review", "ask_guest", "cancel_sent_booking", "change_booking", "change_sent_agreement", "change_sent_booking", "check_sent_booking", "choose_note_items", "choose_request_tutorial", "choose_sent_time", "confirm_note_items", "confirm_settings", "decide_requests", "disconnect_google_calendar", "dismiss_changes", "draft_sent_request", "draft_settings", "evaluate_candidates", "find_sent_times", "finish_sample_tutorial", "get_sent_request", "list_host_requests", "preview_next_week", "propose_shared_changes", "read_booking_status", "read_request", "read_schedule", "read_settings", "read_setup_state", "resend_sent_booking_link", "save_assistant_notes", "send_schedule_image", "set_calendar_roles", "share_changes", "start_request", "use_sent_host_calendars", "waive_weekly_limit", "withdraw_sent_request"]);
+    // Rare actions stay out of the model's tool list; the host setup fragment names them.
+    const deferred = Object.entries((tools ?? {}) as Record<string, { deferred?: boolean }>).filter(([, tool]) => tool.deferred === true).map(([name]) => name).sort();
+    expect(deferred).toEqual(["agree_to_sent_proposal", "allow_host_trip", "apply_sent_review", "cancel_sent_booking", "change_sent_agreement", "change_sent_booking", "check_sent_booking", "choose_note_items", "choose_request_tutorial", "choose_sent_time", "confirm_note_items", "disconnect_google_calendar", "draft_sent_request", "find_sent_times", "finish_sample_tutorial", "resend_sent_booking_link", "set_calendar_roles", "use_sent_host_calendars", "waive_weekly_limit", "withdraw_sent_request"]);
+    const instructions = (await hostSetupInstructions.events["session.started"]!({}, resolveContext(hostSetup))) as { content: string };
+    for (const name of deferred) expect(instructions.content.slice(instructions.content.indexOf("## Deferred tools"))).toContain(name);
+  });
+
+  it("defers every group meeting tool and names each one, with the account messenger rules, in the instructions", async () => {
+    const tools = (await groupTools.events["session.started"]!({}, resolveContext(hostSetup))) as Record<string, { deferred?: boolean }>;
+    expect(Object.keys(tools).sort()).toEqual(["choose_group_option", "close_group_meeting", "create_group_meeting", "group_meeting_progress", "join_group_meeting", "more_group_options"]);
+    expect(Object.values(tools).every((tool) => tool.deferred === true)).toBe(true);
+    const setup = (await hostSetupInstructions.events["session.started"]!({}, resolveContext(hostSetup))) as { content: string };
+    const messenger = (await hostImessageInstructions.events["session.started"]!({}, resolveContext(hostSetup))) as { content: string };
+    for (const name of Object.keys(tools)) {
+      expect(setup.content.slice(setup.content.indexOf("## Deferred tools"))).toContain(name);
+      expect(messenger.content).toContain(name);
+    }
+    // The account session has no per-request conversation to move to.
+    expect(messenger.content).not.toContain("the conversation is about that request");
+    expect(await groupTools.events["session.started"]!({}, resolveContext(principal({ audience: "requester" })))).toEqual({});
   });
 
   it("leaves the tools absent for any other audience or no principal", async () => {
@@ -48,6 +69,17 @@ describe("setup capabilities resolve per audience", () => {
 
     expect(instructions).toMatchObject({ content: expect.stringContaining("Confirm and save proposed settings") });
     expect(isHostSetupSession(hostSetup)).toBe(true);
+  });
+
+  it("names no retired tool or request conversation in the account session's fragments", async () => {
+    const setup = (await hostSetupInstructions.events["session.started"]!({}, resolveContext(hostSetup))) as { content: string };
+    const linked = (await hostImessageInstructions.events["session.started"]!({}, resolveContext(hostSetup))) as { content: string };
+    const tools = Object.keys((await setupTools.events["session.started"]!({}, resolveContext(hostSetup))) ?? {});
+    for (const name of ["approve_proposal", "decline_request", "cancel_booking", "change_settings", "switch_conversation"]) {
+      expect(tools).not.toContain(name);
+      expect(`${setup.content}\n${linked.content}`).not.toContain(name);
+    }
+    expect(`${setup.content}\n${linked.content}`).not.toMatch(/request's conversation|request discussion|switch the conversation/);
   });
 
   it("offers new hours after a calendar change even when the host already answered (testing baseline H01 M-2.1, H02 M-5)", async () => {
@@ -183,6 +215,26 @@ describe("modelProjection", () => {
       savedAt: "2026-10-19T00:00:00.000Z",
     },
   };
+
+  it("advances linked setup after stated answers while web cards still require acceptance", () => {
+    const fields = buildFieldViews({
+      meetingMode: { accepted: false, source: "stated", value: "online" },
+      timezone: { accepted: false, source: "stated", value: "Asia/Seoul" },
+      weeklyWindows: { accepted: false, source: "stated", value: STARTER_DEFAULTS.weeklyWindows },
+      durationMinutes: { accepted: false, source: "stated", value: 60 },
+      bufferBeforeMinutes: { accepted: false, source: "stated", value: 10 },
+      bufferAfterMinutes: { accepted: false, source: "stated", value: 10 },
+      displayName: { accepted: false, source: "stated", value: "Host" },
+      handle: { accepted: false, source: "stated", value: "host-test" },
+    }, null, {});
+    const review = { ...state, fields };
+    expect(modelProjection(review).missingFields).toContain("meetingMode");
+    const linked = modelProjection(review, true);
+    expect(linked.missingFields).toEqual([]);
+    expect(linked.nextAction).toBe("confirm_settings");
+    expect(linked.ready).toBe(false);
+    expect(fields.meetingMode.draft?.accepted).toBe(false);
+  });
 
   it("quotes malicious place candidates without changing the draft", () => {
     const projected = modelProjection(state);

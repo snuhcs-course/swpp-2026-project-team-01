@@ -222,13 +222,13 @@ Every Mac body (webhook, claim, result and heartbeat) carries `"relay": "mac"`. 
 
 - `roomId` is `NTChatRoom.chatId`, the same number as the phone's room ID for the same chat.
 - `eventId` is `<roomId>:log:<logId>`, accepted only with `"relay": "mac"`. `logId` has up to 20 digits and is a string.
-- `senderUserId` is `NTChatMessage.authorId`, the sender's Kakao user ID, as a decimal string. The service checks its form and stores nothing new for it.
+- `senderUserId` is `NTChatMessage.authorId`, the sender's Kakao user ID, as a decimal string. The service checks its form and keeps only a keyed hash of it: in a room bound to a host, it becomes the host's linked identity ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 2).
 - `nonText: true` and `"text": ""` mark anything but plain text.
 
 ### Group events from the Mac
 
 - `void_code` is as above, with `"relay": "mac"` and `eventId` `void:<roomId>:log:<logId>:<k>`.
-- `room_members`, sent only when the relay runs with membership events on, carries no names and no text. The service answers `200` and stores nothing:
+- `room_members`, sent for a group's feed message (an invitation, a member leaving) unless the relay's config turns membership events off, carries no names and no text. The service answers `200` and keeps only `activeMembersCount`, which counts the account, on the group's row, if a member's message made that group known ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 2):
 
 ```json
 { "relay": "mac", "kind": "room_members", "eventId": "486083613488751:members:3982014812382740481", "roomId": "486083613488751", "memberUserIds": ["93652019"], "activeMembersCount": 5 }
@@ -237,27 +237,51 @@ Every Mac body (webhook, claim, result and heartbeat) carries `"relay": "mac"`. 
 - `group_message` ([`kakaotalk-group-conversations`](../../openspec/changes/kakaotalk-group-conversations/design.md)) is one member's text in a group or open chat. It is never sent for the account's own messages, non-text messages, or a message with a link code (that one goes as `void_code` only):
 
 ```json
-{ "relay": "mac", "kind": "group_message", "eventId": "486083613488751:log:3982014858587193345", "roomId": "486083613488751", "roomName": "카톡테스트용", "senderUserId": "93652019", "senderName": "Test Host", "text": "이브, 화요일 저녁 괜찮을까?", "postedAt": "2026-11-26T03:00:00.000Z" }
+{ "relay": "mac", "kind": "group_message", "eventId": "486083613488751:log:3982014858587193345", "roomId": "486083613488751", "roomName": "카톡테스트용", "senderUserId": "93652019", "senderName": "Test Host", "text": "이브, 화요일 저녁 괜찮을까?", "postedAt": "2026-11-26T03:00:00.000Z", "activeMembersCount": 5, "isOpenChat": false }
 ```
+
+- `activeMembersCount` (`NTChatRoom.activeMembersCount`, left out when the database gives none) and `isOpenChat` (`linkId` not 0) are optional ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 2 and 10). The service keeps the latest of each on the group's row, before the message's receipt, and treats a missing or unusable value as unknown, never as a reason to refuse the message, so a relay build without them keeps working. Neither is part of the payload a stored event ID is compared by.
 
 ### Claim from the Mac
 
 ```json
-{ "relay": "mac", "locked": false, "postedRooms": [], "replyableRooms": ["486083133936417"], "groupRooms": ["486083613488751"], "memberRooms": ["486083613488751"] }
+{ "relay": "mac", "locked": false, "postedRooms": [], "replyableRooms": ["486083133936417"], "groupRooms": ["486083613488751"], "memberRooms": ["486083613488751"], "checkedRooms": ["486083613488752"] }
 ```
 
 - `replyableRooms`: the 1:1 rooms the relay may send to: the other person has written, and no other room's name contains the room's name.
 - `groupRooms`: the titled group rooms whose title no other room's name contains. A group's reply is handed out only for one of these.
 - `memberRooms`: the group rooms the account is in.
+- `checkedRooms` (optional, [`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 10): the groups, not open chats, that only the room check below can reach, because they have no title of their own or a title another room's name contains. The relay lists it only while its helper says it can read an opened chat window (`kakao-ax probe` gives `"roomCheck": true`); a relay that cannot, or one built before the room check, sends no `checkedRooms`. A room meeting's fixed line (an outbox notice whose dedupe key starts with `group-room:`) is handed out for a room in `groupRooms` or, while the service has `KAKAOTALK_ROOM_MEETINGS=1`, in `checkedRooms`; a group's reply still only for one in `groupRooms`.
 - The service hands the Mac relay no nudge, and nothing while its last heartbeat says `locked`.
 
 A leave claim:
 
 ```json
-{ "id": "m3", "leaseToken": "opaque", "mode": "leave", "roomId": "486083613488751", "text": "" }
+{ "id": "m3", "leaseToken": "opaque", "mode": "leave", "roomId": "486083613488751", "text": "", "answersLogId": "3982014858587193345" }
 ```
 
 It is handed out only for a room in `memberRooms`. The phone never receives one. The relay reports `accepted` once the room is gone from the database, and `not_started` when it could not press leave or the room is still there.
+
+`answersLogId` (optional, Mac relay only) is on a room meeting's line or a leave that answers a member's message in that room: the call, the command or the `/kickout`. It is the `logId` of that message's `group_message` event, which the service keeps sealed with the outbox row. A line that answers no message, such as the introduction after a host's setup is confirmed or the options when the last member finishes, carries none, and neither does any other claim.
+
+### The room check
+
+A room in `groupRooms` is posted in and left by its title, as above. For any other group the relay never uses the name: it computes the room's chat-list label (an untitled group's members' names, in the database's order, joined by `", "`, or the title), has the helper open each chat-list row with exactly that label, one at a time, and read the messages its window shows, and acts only in the one window that ends with what its own database holds for the room:
+
+- with `answersLogId`: that message of this room, the two text messages before it and every text message after it;
+- without it: the room's three newest text messages.
+
+A message matches by its text and its sender: the account's own show no sender, a member's sender label is one of that member's `NTUser` names. The room's newest message must be the same before and after the scan. The helper then reopens that row, checks that its window still shows exactly what the scan read (a SHA-256 digest of it), and types the line or leaves through the window's menu. The landing check after a post and the database check after a leave apply as for a room addressed by name. A leave of a room outside `groupRooms` needs `answersLogId`. The outcomes:
+
+| Outcome | When |
+|---|---|
+| `failed` | No window, or more than one, shows the room's messages; the answered message is not among the room's 30 newest; a leave without `answersLogId`; an open chat; the helper cannot read a chat window (`unrecorded`). Nothing was posted or left |
+| `not_started` | The chat list or a window could not be read now, a message arrived in the room during the check, or the window changed between the scan and the post or leave. Nothing was posted or left; the service tries again up to three times |
+| `uncertain`, `accepted` | As for a post or leave by name |
+
+When a leave ends `failed` or `uncertain`, runs out of retries, or its lease runs out, the service tells the host of the room's meeting that is not over, in their linked conversation, that the account is still in the room; a member's next `/kickout` queues a new leave.
+
+**Compatibility.** Both fields are optional in both directions. A relay built before the room check sends no `checkedRooms` and ignores `answersLogId`: the service hands it room lines only for `groupRooms`, as before, and its leave of a room outside the name rule fails by its name check, as before. A relay with the room check against a service without it gets no `answersLogId` and no line for a room outside `groupRooms` (the service ignores `checkedRooms`), and refuses such a room's leave as `failed`, as the old relay does.
 
 ### Result from the Mac
 
@@ -265,4 +289,4 @@ It is handed out only for a room in `memberRooms`. The phone never receives one.
 
 ### Heartbeat from the Mac
 
-The fields are the phone's, with these meanings: `listenerEnabled` is a database read within two minutes, `accessibilityEnabled` is the helper's `AXIsProcessTrusted`, `locked` is the console session's screen lock, and `replyableRooms` is as in the claim. `postedRooms` is always empty.
+The fields are the phone's, with these meanings: `listenerEnabled` is a database read within two minutes, `accessibilityEnabled` is the helper's `AXIsProcessTrusted`, `locked` is the console session's screen lock, and `replyableRooms` is as in the claim. `postedRooms` is always empty. The heartbeat carries no `checkedRooms`.

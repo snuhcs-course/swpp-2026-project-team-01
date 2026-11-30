@@ -101,14 +101,14 @@ describe("the host's messenger summary of several times", () => {
     expect(summary).toMatch(/^1\. .+\n   online\.$/m);
     expect(summary).toMatch(/^2\. .+\n   in person at Cafe Mori\.$/m);
     expect(summary).toMatch(/^3\. /m);
-    expect(summary).toContain('"book time 2"');
+    expect(summary).toContain("To book one, name its number and this request or its requester.");
   });
 
   it("keeps a proposal of one time as it was", () => {
     const summary = requestSummary(hostView());
     expect(summary).toMatch(/^Proposed meeting\nWhen: .+\nLength: 30 minutes\nWhere: online\.$/m);
     expect(summary).not.toContain("Proposal 2");
-    expect(summary).toContain('"book it"');
+    expect(summary).toContain("To approve or decline, name this request or its requester.");
   });
 
   it("offers one button per time, within WhatsApp's three", () => {

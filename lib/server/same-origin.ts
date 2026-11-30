@@ -80,6 +80,19 @@ export function crossSiteRefusal(
   return null;
 }
 
+// Whether a GET navigation came from a page of `origin` itself: the browser's
+// fetch metadata says same-origin, or, from a browser that sends none, the
+// referrer is on `origin` (pages that link to such a GET send it under their
+// same-origin referrer policy). A link on another site, a typed or bookmarked
+// URL and a redirect through another site are not.
+export function sameOriginNavigation(request: Request, origin: string) {
+  const site = request.headers.get("sec-fetch-site");
+  if (site !== null) return site === "same-origin";
+  const referrer = request.headers.get("referer");
+  if (!referrer || !URL.canParse(referrer)) return false;
+  return new URL(referrer).origin === origin;
+}
+
 export function appOriginsFromEnvironment(env: Readonly<Record<string, string | undefined>> = process.env): AppOrigins {
   const appOrigin = env.APP_ORIGIN;
 

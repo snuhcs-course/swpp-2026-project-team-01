@@ -79,7 +79,7 @@ describe("decision buttons", () => {
     ["d", "en", "You declined the sample request."],
     ["stop", "en", "You ended the tutorial."],
     ["a", "ko", "샘플 요청을 승인했어요."],
-  ])("keeps the sample selected and finishes it for %s (%s) without touching real requests", async (action, language, confirmation) => {
+  ])("finishes the sample by its button for %s (%s) without touching real requests", async (action, language, confirmation) => {
     let bound: Awaited<ReturnType<typeof tg.bind>> | undefined;
     const real = await agreedRequest(db, google, {
       beforeAgree: async ({ hostAccountId }) => { bound = await tg.bind(hostAccountId); },
@@ -104,11 +104,11 @@ describe("decision buttons", () => {
         [{ text: "Show details" }],
       ],
     });
-    expect(await im.bindingOf(hostAccountId)).toMatchObject({ selected_request_id: requestId });
+    expect(await im.bindingOf(hostAccountId)).not.toHaveProperty("selected_request_id");
 
     await tg.runNotices(real.requestId);
     await tg.flush(userId);
-    expect(await im.bindingOf(hostAccountId)).toMatchObject({ selected_request_id: requestId });
+    expect(await im.bindingOf(hostAccountId)).not.toHaveProperty("selected_request_id");
 
     if (language === "ko") {
       expect((await tg.deliver(telegramMessage({ text: "이 요청에 대해 알려주세요.", userId }))).outcome).toBe("forwarded");
@@ -122,8 +122,8 @@ describe("decision buttons", () => {
     const [reply] = sentTexts(await tg.flush(userId));
     expect(reply).toContain(confirmation);
     expect(reply).toContain(language === "ko"
-      ? "실제 일정은 만들어지지 않았고, 게스트에게도 알림이 가지 않았어요."
-      : "No calendar event was created and no guest was notified.");
+      ? "튜토리얼이 끝났어요. 캘린더 일정이나 게스트 알림은 생성되지 않았어요."
+      : "Tutorial complete. No calendar event or guest notification was created.");
     expect(await tg.runRetirement(requestId)).toBe(1);
     expect((await listHostRequests(db, hostAccountId)).map((item) => item.requestId)).toEqual([real.requestId]);
     expect(await im.bindingOf(hostAccountId)).toMatchObject({ state: "active" });

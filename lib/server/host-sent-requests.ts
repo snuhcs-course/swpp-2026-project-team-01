@@ -8,6 +8,7 @@ import { linkedMessagingTurn } from "./channel-selection";
 import { CommandError } from "./commands";
 import type { Database, Queryable } from "./database";
 import { emailSourceHash } from "./email-receipts";
+import { groupTokenFromText } from "./group-account-join";
 import { encodeDisplayName } from "./entry-documents";
 import { HOST_REVIEW_AUDIENCE, HOST_SETUP_AUDIENCE } from "./eve-auth";
 import { bindHostConversation, handleFromText } from "./host-conversation-bindings";
@@ -48,7 +49,7 @@ export type SentRequestItem = {
 // The account's sent requests, linked by a verified identity or session, never
 // by a contact address; newest first. It reads only the other host's public
 // display name.
-export async function listSentRequests(q: Queryable, hostAccountId: string, limit = 50): Promise<SentRequestItem[]> {
+export async function listSentRequests(q: Queryable, hostAccountId: string, limit: number | null = 50): Promise<SentRequestItem[]> {
   const rows = await q<{
     id: string;
     state: RequestState;
@@ -69,7 +70,9 @@ export async function listSentRequests(q: Queryable, hostAccountId: string, limi
     left join lateral (
       select start_at from app.bookings where request_id = r.id and state = 'confirmed' order by updated_at desc limit 1
     ) b on true
-    where m.host_account_id = ${hostAccountId} and r.state <> 'draft'
+    -- A group participation is not a sent request: its terms are the group
+    -- host's and none of the sent actions apply to it (group-scheduling).
+    where m.host_account_id = ${hostAccountId} and r.state <> 'draft' and r.group_meeting_id is null
     order by r.updated_at desc, r.id desc
     limit ${limit}
   `;
@@ -94,7 +97,7 @@ export const startRequestToolInput = z
       .trim()
       .min(1)
       .max(300)
-      .describe("The other host's booking link (findmeatime.com/dodo) or @handle, as the host wrote it."),
+      .describe("The other host's booking link or @handle, as written."),
     another: z
       .boolean()
       .default(false)
@@ -117,7 +120,7 @@ export function startRequestDependenciesFromEnvironment(db: Database): StartRequ
 }
 
 export const START_REQUEST_DESCRIPTION =
-  "Start a meeting request to another host for this host, as their account, when they send that host's booking link or @handle in their linked iMessage, WhatsApp or Telegram, or ask to meet them (\"findmeatime.com/dodo\", \"Book a meeting with @dodo next week\"). Pass the link or handle as written. Their account's name, Google address, timezone and host calendars are used; ask nothing about them. An open request with that host continues; pass another true only when they ask for another, separate meeting. From their next message the conversation is about that request. Their own link starts nothing (own): say it is their booking link and offer to share it. Never treat a link as a change to their own settings, and never send them to the web page to start.";
+  "Start a meeting request to another host as this host's account when they send that host's booking link or @handle, or ask to meet them; the account's own details are used, so ask nothing about them. An open request with that host continues. Their own link starts nothing (own).";
 
 type Started =
   | {
@@ -148,6 +151,9 @@ export async function startRequestForTool(deps: StartRequestDependencies, call: 
     return { problem: "Starting a request in words works only from the host's linked iMessage, WhatsApp or Telegram. On the web, the host opens the other host's booking link.", started: false };
   }
 
+  if (groupTokenFromText(input.to)) {
+    return { problem: "That is a group meeting link, not a booking link: call join_group_meeting with it instead.", started: false };
+  }
   const handle = handleFromText(input.to, deps.appOrigin);
   if (!handle) return { problem: "That is not a booking link or @handle. Ask the host which host they want to meet.", started: false };
 
@@ -182,6 +188,7 @@ export async function startRequestForTool(deps: StartRequestDependencies, call: 
           join app.requests r on r.id = p.request_id
           join app.booking_links l on l.request_id = r.id and l.expires_at > now()
           where p.host_account_id = ${me} and r.host_account_id = ${target.hostAccountId}
+            and r.group_meeting_id is null
             and r.state::text = any(${[...ACTIONABLE_REQUEST_STATES]}::text[])
           order by r.updated_at desc limit 1
         `;
@@ -237,7 +244,7 @@ export async function startRequestForTool(deps: StartRequestDependencies, call: 
         outcome.continued
           ? `The host already has an open request with ${name}; it continues. Say so.`
           : `A request to ${name} was started for the host as their account; the private link was emailed to their account address.`,
-        `Tell the host: "Now talking about your request with ${name}." From their next message, this conversation is about this request; say "setup" or name another request to switch.`,
+        `Tell the host which request with ${name} was started or continued, then use get_sent_request with its ref. Stay in the account session; do not switch roles or sessions.`,
         account.calendars.length === 0
           ? "No host calendars count for this request."
           : account.calendarReadable

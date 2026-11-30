@@ -7,7 +7,8 @@
 -- that account exists (guest-account-history D1); completed jobs, command outcomes, link-resend records, admission
 -- windows and agent protocol attempts after 30 days; exhausted jobs and model
 -- reservations after 90 days; operator audit rows after a year; account emails
--- 30 days after they reached a final state. Returns the
+-- 30 days after they reached a final state; KakaoTalk room bindings 30 days
+-- after they ended (group-chat-scheduling design 8). Returns the
 -- number of rows deleted per rule.
 CREATE FUNCTION "app"."cleanup_retained_records"("row_limit" integer)
 RETURNS TABLE ("rule" text, "deleted" integer)
@@ -20,6 +21,26 @@ BEGIN
   IF row_limit IS NULL OR row_limit < 1 THEN
     RAISE EXCEPTION 'row limit must be positive' USING ERRCODE = '22023';
   END IF;
+
+  -- Expire private content in bounded batches, retaining a content-free
+  -- tombstone so replaying an earlier capture cannot recreate it.
+  UPDATE app.host_assistant_context SET content = '{}'::jsonb,
+    forgotten_at = now(), confirmed = false, revision = revision + 1, updated_at = now()
+  WHERE (host_account_id, scope_key, kind, entry_key) IN (
+    SELECT host_account_id, scope_key, kind, entry_key FROM app.host_assistant_context
+    WHERE (expires_at <= now() OR (NOT confirmed AND kind <> 'capture' AND created_at < now() - interval '1 day'))
+      AND forgotten_at IS NULL
+    ORDER BY expires_at LIMIT row_limit
+  );
+  GET DIAGNOSTICS removed = ROW_COUNT;
+  rule := 'host_assistant_context'; deleted := removed; RETURN NEXT;
+
+  DELETE FROM app.host_assistant_context WHERE (host_account_id, scope_key, kind, entry_key) IN (
+    SELECT host_account_id, scope_key, kind, entry_key FROM app.host_assistant_context
+    WHERE kind = 'capture' AND created_at < now() - interval '30 days' LIMIT row_limit
+  );
+  GET DIAGNOSTICS removed = ROW_COUNT;
+  rule := 'host_assistant_captures'; deleted := removed; RETURN NEXT;
 
   rule := 'closed_requests';
   deleted := app.delete_request_records(array(
@@ -111,5 +132,11 @@ BEGIN
   );
   GET DIAGNOSTICS removed = ROW_COUNT;
   rule := 'account_emails'; deleted := removed; RETURN NEXT;
+
+  DELETE FROM app.kakaotalk_room_meetings WHERE id IN (
+    SELECT m.id FROM app.kakaotalk_room_meetings m WHERE m.ended_at < now() - interval '30 days' LIMIT row_limit
+  );
+  GET DIAGNOSTICS removed = ROW_COUNT;
+  rule := 'kakaotalk_room_bindings'; deleted := removed; RETURN NEXT;
 END;
 $$;

@@ -1,6 +1,7 @@
 import { createHmac, randomInt } from "node:crypto";
 import { z } from "zod";
 import {
+  CLAIMED_IDENTITY_REMOVE_OPERATION,
   displaySender,
   maskedSender,
   type ImessageDeliveryState,
@@ -43,7 +44,9 @@ import { openToken, sealToken, type TokenKey } from "./token-encryption";
 //   - imessage.link.send_code and imessage.link.verify_code are the fallback: a
 //     six-digit code the line sends to an entered number, typed back here;
 //   - imessage.unlink ends the binding in the database only, so it works while
-//     Photon is unreachable; imessage.contact_card.share queues one contact card.
+//     Photon is unreachable; imessage.contact_card.share queues one contact card;
+//   - kakaotalk.claimed_identity.remove deletes the account's claimed KakaoTalk
+//     identity, never a linked one (group-chat-scheduling task 2.6).
 // A host has one open attempt and one active binding; a sender belongs to one
 // host. Lock order: the account share lock, then the host's advisory link lock,
 // then the line's fallback lock.
@@ -277,14 +280,13 @@ type ActiveBinding = {
   readonly sender_name_ciphertext: string | null;
   readonly space_ciphertext: string | null;
   readonly sealed_key_id: string;
-  readonly selected_request_id: string | null;
   readonly linked_at: Date;
 };
 
 export async function activeBindingOfHost(q: Queryable, hostAccountId: string) {
   const [row] = await q<ActiveBinding[]>`
     select id, channel, host_account_id, sender_hash, sender_ciphertext, sender_name_ciphertext, space_ciphertext, sealed_key_id,
-           selected_request_id, linked_at
+           linked_at
     from app.imessage_bindings where host_account_id = ${hostAccountId} and state = 'active'
   `;
   return row ?? null;
@@ -293,7 +295,7 @@ export async function activeBindingOfHost(q: Queryable, hostAccountId: string) {
 export async function activeBindingOfSender(q: Queryable, senderHash: string) {
   const [row] = await q<ActiveBinding[]>`
     select id, channel, host_account_id, sender_hash, sender_ciphertext, sender_name_ciphertext, space_ciphertext, sealed_key_id,
-           selected_request_id, linked_at
+           linked_at
     from app.imessage_bindings where sender_hash = ${senderHash} and state = 'active'
   `;
   return row ?? null;
@@ -304,7 +306,7 @@ export async function activeBindingOfSender(q: Queryable, senderHash: string) {
 export async function lockActiveBindingOfSender(tx: Transaction, senderHash: string) {
   const [row] = await tx<ActiveBinding[]>`
     select id, channel, host_account_id, sender_hash, sender_ciphertext, sender_name_ciphertext, space_ciphertext, sealed_key_id,
-           selected_request_id, linked_at
+           linked_at
     from app.imessage_bindings where sender_hash = ${senderHash} and state = 'active'
     for update
   `;
@@ -717,6 +719,24 @@ export const unlinkImessageCommand: CommandDefinition<Record<string, never>, { u
   },
 };
 
+// Removes the account's claimed KakaoTalk identity (group-chat-scheduling task
+// 2.6, design 3a), the way Unlink ends a binding: a wrong claim is undone from
+// Connected apps without the caller's cancel in the room. A linked identity is
+// never touched (it ends with its binding), and nothing else changes: starts
+// and meetings already made stay, and that member's next call in a room gets
+// a claim link again.
+export const removeClaimedIdentityCommand: CommandDefinition<Record<string, never>, { removed: boolean }> = {
+  input: noInput,
+  operation: CLAIMED_IDENTITY_REMOVE_OPERATION,
+  async run(tx, context) {
+    const hostAccountId = assertSelf(context);
+    await tx`set local lock_timeout = '5s'`;
+    await tx`select pg_advisory_xact_lock(hashtextextended(${`app.imessage_link:${hostAccountId}`}, 0))`;
+    const removed = await tx`delete from app.kakaotalk_identities where host_account_id = ${hostAccountId} and kind = 'claimed' returning 1`;
+    return { removed: removed.length > 0 };
+  },
+};
+
 export function shareContactCardCommand(options: LinkOptions): CommandDefinition<Record<string, never>, { outboxId: string }> {
   return {
     input: noInput,
@@ -756,6 +776,7 @@ export function imessageCommands(options: LinkOptions & { readonly lineDayLimit?
     "imessage.link.send_code": sendImessageCodeCommand(options),
     "imessage.link.verify_code": verifyImessageCodeCommand(options),
     "imessage.unlink": unlinkImessageCommand,
+    [CLAIMED_IDENTITY_REMOVE_OPERATION]: removeClaimedIdentityCommand,
   } as unknown as Readonly<Record<string, CommandDefinition<unknown, unknown>>>;
 }
 

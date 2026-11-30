@@ -125,21 +125,32 @@ async function imageSentAfterReview(channel: Channel, options: { deliver?: boole
   return { call, host, sender, image: image!, proposal, beforeLink, whileWaiting };
 }
 
+// The service's hours question went out on linking (never delivered by this
+// stand-in) and the host has since stated hours, so it no longer waits.
+const hoursQuestion = {
+  current: true,
+  delivery: "sending",
+  source: "service",
+  suggestion: { sampleSize: 1, source: "starter_default", weekdays: { end: "20:00", start: "10:00" }, weekend: [] },
+  timezone: "Asia/Seoul",
+  waitingForAnswer: false,
+};
+
 describe.each<Channel>(["imessage", "whatsapp"])("on %s, after 확인 sent the slot image (issue #216)", (channel) => {
   it("read_setup_state tells the agent the note step is over and the image for the current reviewRef went out", async () => {
     const { call, host, beforeLink, whileWaiting, proposal } = await imageSentAfterReview(channel, { deliver: false });
     const ref = settingsRef(proposal.proposalHash);
-    expect(beforeLink.chatOnboarding).toEqual({ noteReview: null, slotPreview: null });
-    expect(whileWaiting.chatOnboarding).toEqual({ noteReview: "waiting", slotPreview: null });
+    expect(beforeLink.chatOnboarding).toEqual({ hoursQuestion, noteReview: null, slotPreview: null });
+    expect(whileWaiting.chatOnboarding).toEqual({ hoursQuestion, noteReview: "waiting", slotPreview: null });
 
     // Recorded by the job, not yet delivered.
     const sending = await readSetupStateForTool(deps, { ...call, callId: randomUUID() });
-    expect(sending.chatOnboarding).toEqual({ noteReview: "done", slotPreview: { current: true, delivery: "sending", reviewRef: ref } });
+    expect(sending.chatOnboarding).toEqual({ hoursQuestion, noteReview: "done", slotPreview: { current: true, delivery: "sending", reviewRef: ref } });
 
     const [image] = await images(host.hostAccountId);
     await deliver(image!.id);
     const delivered = await readSetupStateForTool(deps, { ...call, callId: randomUUID() });
-    expect(delivered.chatOnboarding).toEqual({ noteReview: "done", slotPreview: { current: true, delivery: "delivered", reviewRef: ref } });
+    expect(delivered.chatOnboarding).toEqual({ hoursQuestion, noteReview: "done", slotPreview: { current: true, delivery: "delivered", reviewRef: ref } });
     expect(delivered.reviewRef).toBe(ref);
     // Model-facing only: no titles or calendar text.
     expect(JSON.stringify(delivered.chatOnboarding)).not.toContain("생일");
@@ -164,7 +175,7 @@ describe.each<Channel>(["imessage", "whatsapp"])("on %s, after 확인 sent the s
     const changed = (await computeSetupProposal(db, host.hostAccountId))!;
     expect(changed.proposalHash).not.toBe(image.review_hash);
     expect((await readSetupStateForTool(deps, { ...change, callId: randomUUID() })).chatOnboarding)
-      .toEqual({ noteReview: "done", slotPreview: { current: false, delivery: "delivered", reviewRef: settingsRef(image.review_hash) } });
+      .toEqual({ hoursQuestion, noteReview: "done", slotPreview: { current: false, delivery: "delivered", reviewRef: settingsRef(image.review_hash) } });
 
     expect(await previewNextWeekForTool(deps, { ...change, callId: randomUUID() })).toMatchObject({ queued: true, reviewRef: settingsRef(changed.proposalHash) });
     const [, second] = await images(host.hostAccountId);

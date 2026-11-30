@@ -172,6 +172,10 @@ export type CreatedEvent = {
   readonly joinUrl: string | null;
   readonly organizerEmail: string | null;
   readonly organizerName: string | null;
+  // The event's start instant as Google holds it, when it is a timed event.
+  // A write that found an existing event compares it with what it meant to
+  // write (group-close.ts).
+  readonly startAt?: string | null;
 };
 
 export type EventWriteOutcome =
@@ -210,6 +214,7 @@ type RawWrittenEvent = {
   hangoutLink?: string;
   conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] };
   organizer?: { email?: string; displayName?: string };
+  start?: { dateTime?: string };
 };
 
 function toCreatedEvent(raw: RawWrittenEvent, fallbackId: string): CreatedEvent {
@@ -222,6 +227,7 @@ function toCreatedEvent(raw: RawWrittenEvent, fallbackId: string): CreatedEvent 
     joinUrl: raw.hangoutLink ?? video ?? null,
     organizerEmail: raw.organizer?.email ?? null,
     organizerName: raw.organizer?.displayName ?? null,
+    startAt: raw.start?.dateTime ?? null,
     status: raw.status ?? "confirmed",
   };
 }

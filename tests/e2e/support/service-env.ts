@@ -87,6 +87,8 @@ export function serviceEnv(stack: LocalStack, ports: StandInPorts): Record<strin
     // relay stand-in (tests/integration/support/kakaotalk-relay.ts) plays the relay phone. The relay secrets
     // stay unset: the browser tests drive the webhook in-process with the stand-in's own configuration.
     KAKAOTALK_ACCOUNT_ID: "findmeatime_test",
+    // Room meetings (group-chat-scheduling) are off by default; the claim page's room lines need them on.
+    KAKAOTALK_ROOM_MEETINGS: "1",
     // The product inbox Continue by email names; nothing reaches AgentMail.
     AGENTMAIL_INBOX_ID: "findmeatime@agentmail.test",
     // One key per run, shared with the tests so they can seal a Calendar grant.

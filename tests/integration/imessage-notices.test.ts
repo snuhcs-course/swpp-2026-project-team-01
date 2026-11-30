@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { approveCommand, BOOKING_PENDING_JOB, createBookingPendingHandler } from "../../lib/server/bookings";
-import { reviewRef } from "../../lib/server/imessage-commands";
+import { requestRef, reviewRef } from "../../lib/server/imessage-commands";
 import { createImessageNoticeHandler } from "../../lib/server/imessage-notice-job";
 import { enqueueHostNotice, IMESSAGE_NOTICE_JOB } from "../../lib/server/imessage-notices";
 import { publishJob } from "../../lib/server/jobs";
@@ -72,10 +72,10 @@ describe("host summaries", () => {
     expect(text).toMatch(/^❓ Your approval is needed\n\n/);
     // Deciding works in words, so the summary says so, names no command and
     // selects the request (D23; channel-actions-in-words D3).
-    expect(text).toContain('Reply "book it" to approve, or tell me to decline.');
+    expect(text).toContain(`To decide by message, include its ref: "approve ${requestRef(request.requestId)}"`);
     expect(text).not.toContain(`approve ${reviewRef(request.requestId, 1)}`);
     expect(text).not.toContain(`decline ${reviewRef(request.requestId, 1)}`);
-    expect(await im.bindingOf(request.hostAccountId)).toMatchObject({ selected_request_id: request.requestId });
+    expect(await im.bindingOf(request.hostAccountId)).not.toHaveProperty("selected_request_id");
 
     await db.begin((tx) => enqueueHostNotice(tx, request.requestId, { kind: "awaiting_approval", version: 1 }));
     expect(await noticesSent(request.hostAccountId, request.requestId)).toEqual([]);

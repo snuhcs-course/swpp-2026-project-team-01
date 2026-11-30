@@ -5,8 +5,10 @@ import { codeHash, linkCodes } from "./signer.ts";
 // Each event carries "relay": "mac", which the signature covers.
 //   1:1 message from the other person: a message event with the room ID, the
 //     log-form event ID, the sender's user ID and name, and the text.
-//   Group or open-chat message: no text; each link code in it becomes a
-//     void_code event with only the code's HMAC.
+//   Group or open-chat message: each link code in it becomes a void_code
+//     event with only the code's HMAC; other member text, with group messages
+//     on, a group_message event that also says the room's active member count
+//     and whether it is an open chat (group-chat-scheduling design 2 and 10).
 //   Group feed (type 0) with membership events on: the room's member IDs.
 // Messages the account wrote, and messages in other rooms (카카오계정), give nothing.
 
@@ -66,6 +68,9 @@ export function eventsFor(message: DbMessage, room: Room | undefined, options: E
         senderName: options.namesOf?.(message.authorId)[0] ?? "",
         senderUserId: message.authorId,
         text: message.text,
+        // A count the database does not give is left out, never sent as 0.
+        ...(Number.isInteger(room.activeMembersCount) && room.activeMembersCount > 0 ? { activeMembersCount: room.activeMembersCount } : {}),
+        isOpenChat: room.openChat,
       });
     }
     if (message.type === FEED_TYPE && options.groupEvents) {
