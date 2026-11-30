@@ -206,7 +206,7 @@ Nothing in this capability SHALL apply to an open chat (오픈채팅). A call in
 - **THEN** nothing is started and no meeting post is made
 
 ### Requirement: Two-tap participant flow
-For a meeting bound to a room, the shared link SHALL let a member be done in two taps: Google sign-in with identity and read-only Calendar on one consent screen, then one send on a grid of the date range with their busy times already filled in and no event titles. Name and email SHALL come from the Google account. No account setup, profile, handle or question SHALL come before availability is collected, and `group-scheduling`'s question and messenger step SHALL be left out. The member MAY paint extra unavailable times before sending, and the sent grid SHALL be stored as their confirmed unavailable times. The link SHALL keep working: a member who opens it again SHALL see their own answer and the done count, and SHALL be able to change their stored answer until the meeting closes, without the calendar being read again. The page SHALL NOT show who else is done or what anyone answered. No message in the room SHALL record availability or any answer for a member.
+For a meeting bound to a room, the shared link SHALL let a member be done in two taps: Google sign-in with identity and read-only Calendar on one consent screen, then one send on a grid of the date range with their busy times already filled in and no event titles. Name and email SHALL come from the Google account. No account setup, profile, handle or question SHALL come before availability is collected, and `group-scheduling`'s question and messenger step SHALL be left out. The member MAY paint extra unavailable times before sending, and the sent grid SHALL be stored as their confirmed unavailable times. Before the first send the grid SHALL offer two optional changes that add no step to the two taps: a choice of which of the member's calendars are read for busy times, the primary calendar alone until they save one, after which the grid SHALL be filled in again from the chosen calendars; and a way to mark a single calendar event as a time they can make and to turn it back, each event shown by its time only. One press SHALL change one event, so an event inside a longer one can be freed alone. An event marked free SHALL NOT be stored as an unavailable time, and a send that names as free anything but a calendar event just read for the grid SHALL be refused. The link SHALL keep working: a member who opens it again SHALL see their own answer and the done count, and SHALL be able to change their stored answer until the meeting closes, without the calendar being read again. A browser that already continued with Google for the meeting SHALL be taken from the shared link straight to that member's own answer, with no Google screen, and SHALL be told that the Google step was skipped because the calendar is already connected or the answer already sent; that page SHALL offer a way back to the shared link's choices for someone else at the same browser. Any other browser SHALL reach the same answer by continuing with the same Google account. The page SHALL NOT show who else is done or what anyone answered. No message in the room SHALL record availability or any answer for a member.
 
 #### Scenario: Member done in two taps
 - **WHEN** a member opens the link from the room, taps **구글로 계속하기**, approves the consent screen and taps **이대로 보내기**
@@ -215,6 +215,22 @@ For a meeting bound to a room, the shared link SHALL let a member be done in two
 #### Scenario: Member returns
 - **WHEN** a done member opens the link again before the meeting closes
 - **THEN** they see their own grid and the done count, and can change it, and their calendar is not read again
+
+#### Scenario: Already connected in this browser
+- **WHEN** a member who continued with Google opens the shared link again in the same browser
+- **THEN** they are on their own grid with no Google screen, and the page says the step was skipped and offers answering with another Google account
+
+#### Scenario: Member chooses calendars
+- **WHEN** a member who has not sent opens the calendar choice, adds their class timetable calendar and saves
+- **THEN** the grid is filled in again with the busy times of both calendars, and the send stores those
+
+#### Scenario: Member marks an event free
+- **WHEN** a member taps a calendar event's block on the grid and sends
+- **THEN** that event's whole block shows as a time they can make, and it is not among their stored unavailable times
+
+#### Scenario: Event that was not shown
+- **WHEN** a send names as free a time that is not one of the member's calendar events, or names one after the first send
+- **THEN** it is refused and nothing changes
 
 #### Scenario: Numbers in the room
 - **WHEN** a member writes "1 3" in a bound room

@@ -11,7 +11,8 @@ import type { RoomMeetingTerms, RoomProgress } from "@lib/contracts/group-meetin
 type Host = string | null;
 
 type Language = RoomMeetingTerms["language"];
-export type CellState = "locked" | "painted" | "free";
+// freed: a calendar event the member marked as a time they can make.
+export type CellState = "locked" | "painted" | "free" | "freed";
 
 function dateParts(day: string, language: Language) {
   const date = new Date(`${day}T00:00:00Z`);
@@ -37,9 +38,12 @@ function rangeText(terms: Pick<RoomMeetingTerms, "rangeStart" | "rangeEnd" | "la
 const ko = {
   back: "뒤로",
   cell: {
-    busy: { free: "돼요", locked: "캘린더 일정이 있어요", painted: "안 되는 시간으로 칠했어요" },
-    free: { free: "칠하지 않았어요, 안 되는 시간", locked: "칠할 수 없어요", painted: "되는 시간으로 칠했어요" },
+    busy: { free: "돼요", freed: "캘린더 일정이지만 되는 시간으로 바꿨어요", locked: "캘린더 일정이 있어요", painted: "안 되는 시간으로 칠했어요" },
+    free: { free: "칠하지 않았어요, 안 되는 시간", freed: "칠하지 않았어요, 안 되는 시간", locked: "칠할 수 없어요", painted: "되는 시간으로 칠했어요" },
   } satisfies Record<string, Record<CellState, string>>,
+  // Added to a calendar event's slot while the event can be marked free.
+  cellToggle: "누르면 되는 시간으로 바꿔요",
+  cellUndo: "누르면 되돌려요",
   closed: (host: Host) => (host ? `답을 더 받지 않아요. ${host}님이 시간을 고르고 있거나, 모임이 마감됐어요.` : "답을 더 받지 않아요. 모임이 마감됐어요. 정해진 시간은 단톡방에 올라와요."),
   closedTitle: "마감된 모임이에요",
   count: (progress: RoomProgress) =>
@@ -71,6 +75,22 @@ const ko = {
   time: "시간",
   zone: (zone: string) => `시간은 모두 ${zone} 기준이에요.`,
   answer: {
+    alreadyConnected: "이미 구글 캘린더가 연동되어 있어서 연동 단계는 건너뛰었어요.",
+    alreadyDone: "이미 구글로 답하셨어요. 연동 단계는 건너뛰고 보낸 답을 열었어요.",
+    otherAccount: "내 답이 아니라면 다른 구글 계정으로 답하기",
+    calendars: {
+      failed: "캘린더를 바꾸지 못했어요. 다시 해 주세요.",
+      help: "고른 캘린더의 일정만 바쁜 시간으로 채워요. 고르지 않으면 기본 캘린더만 확인해요.",
+      loading: "캘린더 목록을 불러오는 중…",
+      none: "캘린더를 하나 이상 골라 주세요.",
+      open: "확인할 캘린더 고르기",
+      primary: "기본",
+      save: "이 캘린더로 다시 채우기",
+      saved: "고른 캘린더로 다시 채웠어요.",
+      saving: "채우는 중…",
+      title: "바쁜 시간을 확인할 캘린더",
+      unavailable: "캘린더 목록을 지금 읽을 수 없어요. 잠시 뒤에 다시 해 주세요.",
+    },
     calendarConnect: "캘린더 연결하기",
     calendarMissing: "캘린더를 읽을 권한이 없어요. 바쁜 시간을 채우려면 구글에서 캘린더 권한을 켜 주세요.",
     busy: "지금 답이 몰려 있어요. 잠시 뒤에 다시 보내 주세요.",
@@ -80,8 +100,12 @@ const ko = {
     doneLede: (host: Host) =>
       `${host ? `${host}님에게 ` : ""}보냈어요. 마감 전까지 이 링크에서 칠한 시간을 바꿀 수 있어요. 캘린더는 다시 읽지 않아요.`,
     doneTitle: "보냈어요",
+    eventBusy: "그 일정을 다시 안 되는 시간으로 돌렸어요.",
+    eventFreed: "그 일정을 되는 시간으로 바꿨어요. 다시 누르면 되돌려요.",
+    eventHint: "줄무늬 칸(캘린더 일정)을 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.",
     failed: "보내지 못했어요. 다시 해 주세요.",
     legendFree: "되는 시간",
+    legendFreed: "되는 시간으로 바꾼 캘린더 일정",
     legendLocked: "캘린더 일정",
     legendPainted: "내가 칠한 안 되는 시간",
     lede: "캘린더의 바쁜 시간을 채웠어요. 더 안 되는 시간이 있으면 칠한 뒤 보내 주세요.",
@@ -126,6 +150,22 @@ export type RoomCopy = typeof ko;
 
 const en: RoomCopy = {
   answer: {
+    alreadyConnected: "Your Google Calendar is already connected, so that step was skipped.",
+    alreadyDone: "You already answered with Google, so that step was skipped and your answer is open.",
+    otherAccount: "Not your answer? Answer with another Google account",
+    calendars: {
+      failed: "The calendars couldn't be changed. Try again.",
+      help: "Only events in the calendars you choose are filled in as busy. Until you choose, only your primary calendar is checked.",
+      loading: "Loading your calendars…",
+      none: "Choose at least one calendar.",
+      open: "Choose calendars to check",
+      primary: "Primary",
+      save: "Fill in from these calendars",
+      saved: "Filled in again from the calendars you chose.",
+      saving: "Filling in…",
+      title: "Calendars checked for busy times",
+      unavailable: "Your calendar list can't be read right now. Try again in a moment.",
+    },
     calendarConnect: "Connect Calendar",
     calendarMissing: "Calendar access is off. Turn it on with Google to fill in your busy times.",
     busy: "Many answers are arriving at once. Send again in a moment.",
@@ -134,8 +174,12 @@ const en: RoomCopy = {
       host ? `Answers are closed. When ${host} picks a time, Google Calendar emails you the invitation.` : "Answers are closed. The chosen time is posted in the group chat; no invitation is sent.",
     doneLede: (host) => `Sent${host ? ` to ${host}` : ""}. Until answers close you can change the times you painted on this link. Your calendar isn't read again.`,
     doneTitle: "Sent",
+    eventBusy: "That event counts as busy again.",
+    eventFreed: "That event now counts as a time you can make. Press it again to undo.",
+    eventHint: "Press a striped slot (a calendar event) to mark that event as a time you can make, and press again to undo.",
     failed: "That didn't go through. Try again.",
     legendFree: "Free",
+    legendFreed: "A calendar event marked as free",
     legendLocked: "In your calendar",
     legendPainted: "Painted as a time you can't make",
     lede: "Your calendar's busy times are filled in. Paint any other time you can't make, then send.",
@@ -151,9 +195,11 @@ const en: RoomCopy = {
   },
   back: "Back",
   cell: {
-    busy: { free: "free", locked: "busy in your calendar", painted: "painted as a time you can't make" },
-    free: { free: "not painted, a time you can't make", locked: "can't be painted", painted: "painted as a time you can make" },
+    busy: { free: "free", freed: "a calendar event marked as free", locked: "busy in your calendar", painted: "painted as a time you can't make" },
+    free: { free: "not painted, a time you can't make", freed: "not painted, a time you can't make", locked: "can't be painted", painted: "painted as a time you can make" },
   },
+  cellToggle: "press to mark it as free",
+  cellUndo: "press to undo",
   closed: (host) => (host ? `This meeting takes no more answers: ${host} is choosing a time, or it has closed.` : "This meeting takes no more answers. The chosen time is posted in the group chat."),
   closedTitle: "This meeting is closed",
   count: (progress) => (progress.done > progress.participants ? `${progress.done} done` : `${progress.done} of ${progress.participants} done`),
