@@ -7,7 +7,7 @@ import { turnReplyText } from "./email-replies";
 import { turnCat } from "./thyme-cat-turns";
 import { SAMPLE_NOTICE_PREFIX } from "./imessage-notices";
 import { internalSigningKey, signInternalBearer } from "./internal-bearer";
-import { type JobHandler, publishJob } from "./jobs";
+import { JobDeferredError, type JobHandler, publishJob } from "./jobs";
 import { assertMessagingAdmitted } from "./messaging";
 import { WEEKLY_LIST_PREFIX, WEEKLY_NOTE_TEMPLATE } from "./note-weekly-store";
 import {
@@ -194,6 +194,12 @@ export type RecordOutbound = {
   // Holds the send this long. Rows of one transaction have no order of their
   // own, so a message that must follow another waits (the card after linking).
   readonly delaySeconds?: number;
+  // The row's place among rows for one recipient recorded in one transaction:
+  // its creation time moves this many milliseconds past the transaction's, so
+  // a claim that takes a chat's rows oldest first (KakaoTalk) hands them out in
+  // this order (a room meeting's introduction in parts, group-chat-scheduling
+  // design 13).
+  readonly sequence?: number;
   // A KakaoTalk room line's answered message: the Mac relay's log ID of the
   // room message it answers, sealed with the recipient and handed out with the
   // claim for the room check (group-chat-scheduling design 10).
@@ -235,14 +241,14 @@ export async function recordOutbound(tx: Transaction, message: RecordOutbound): 
   const [created] = await tx<{ id: string }[]>`
     insert into app.imessage_outbox
       (id, channel, kind, review_hash, template_name, buttons, dedupe_key, host_account_id, binding_id, requester_binding_id, link_id, request_id, input_id,
-       recipient_hash, recipient_ciphertext, text_ciphertext, sealed_key_id, state, failure_category, completed_at)
+       recipient_hash, recipient_ciphertext, text_ciphertext, sealed_key_id, state, failure_category, completed_at, created_at)
     values
       (${id}, ${channel}, ${message.kind}, ${message.reviewHash ?? null}, ${message.templateName ?? null}, ${keyboardJson}, ${message.dedupeKey}, ${message.hostAccountId ?? null},
        ${message.bindingId ?? null}, ${message.requesterBindingId ?? null}, ${message.linkId ?? null}, ${message.requestId ?? null},
        ${message.inputId ?? null}, ${message.recipientHash},
        ${recipient?.ciphertext ?? null}, ${text?.ciphertext ?? null}, ${message.tokenKey.id},
        ${suppressed ? "suppressed" : turn ? "waiting" : "queued"}, ${suppressed},
-       ${suppressed ? new Date() : null})
+       ${suppressed ? new Date() : null}, now() + make_interval(secs => ${message.sequence ?? 0}::int / 1000.0))
     on conflict (kind, dedupe_key) do nothing
     returning id
   `;
@@ -420,10 +426,11 @@ function open(deps: ImessageSendDependencies, row: OutboxRow, ciphertext: string
   }
 }
 
-// The turn is not over yet: the attempt fails and the job tries again later.
-export class TurnNotEndedError extends Error {
+// The turn is not over yet: the job tries again later, and the attempt is
+// reported as deferred rather than failed (#583).
+export class TurnNotEndedError extends JobDeferredError {
   constructor() {
-    super("The turn that serves this message has not ended.");
+    super("turn_not_ended", "The turn that serves this message has not ended.");
     this.name = "TurnNotEndedError";
   }
 }

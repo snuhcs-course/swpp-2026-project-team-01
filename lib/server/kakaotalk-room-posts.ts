@@ -88,12 +88,22 @@ export async function roomBudgetLeft(q: Queryable, groupId: string, now?: () => 
 // that call. answers is the receipt of the room message the line answers (a
 // command's); a line for a call's input answers that call. now is the clock
 // the limited budget is counted by.
+//
+// A line given as several texts (a meeting's introduction, design 13) is one
+// line sent as that many messages: each is its own row, keyed `<key>:<n>` from
+// 1, recorded in this transaction in order (sequence), so the relay, which
+// takes a room's rows oldest first and one at a time, posts them in order and
+// a retry records none twice. All carry the same answered message: after the
+// first lands, the room check of the next one expects the account's own
+// messages after it, as the window shows them. Toward the room's limited
+// budget the line counts once: it is checked once, only the first message is
+// marked limited, and over the budget every message is recorded suppressed.
 export async function postRoomLine(
   tx: Transaction,
   keys: RoomPostKeys,
   groupId: string,
   key: string,
-  text: string,
+  text: string | readonly string[],
   options: {
     readonly inputId?: string | null;
     readonly answers?: string | null;
@@ -108,19 +118,24 @@ export async function postRoomLine(
   if (!room) return false;
   let suppressedAs = options.suppressedAs;
   if (options.limited && !suppressedAs && (await limitedLinesSent(tx, room.roomHash, options.now)) >= ROOM_LIMITED_LINES) suppressedAs = "room_budget";
-  await recordOutbound(tx, {
-    answersLogId: suppressedAs ? null : await answeredLogId(tx, room.roomId, options),
-    channel: "kakaotalk",
-    dedupeKey: `${ROOM_LINE_KEY}${options.limited ? LIMITED_KEY : ""}${key}`,
-    ...(options.inputId ? { inputId: options.inputId } : {}),
-    // Recorded and never sent: it still counts as the line it stands for.
-    ...(suppressedAs ? { suppressedAs } : {}),
-    kind: "notice",
-    recipient: { address: room.roomId, spaceId: room.roomId },
-    recipientHash: room.roomHash,
-    text,
-    tokenKey: keys.tokenKey,
-  });
+  const answersLogId = suppressedAs ? null : await answeredLogId(tx, room.roomId, options);
+  const parts = typeof text === "string" ? [{ key, text }] : text.map((part, index) => ({ key: `${key}:${index + 1}`, text: part }));
+  for (const [index, part] of parts.entries()) {
+    await recordOutbound(tx, {
+      answersLogId,
+      channel: "kakaotalk",
+      dedupeKey: `${ROOM_LINE_KEY}${options.limited && index === 0 ? LIMITED_KEY : ""}${part.key}`,
+      ...(options.inputId ? { inputId: options.inputId } : {}),
+      // Recorded and never sent: it still counts as the line it stands for.
+      ...(suppressedAs ? { suppressedAs } : {}),
+      kind: "notice",
+      recipient: { address: room.roomId, spaceId: room.roomId },
+      recipientHash: room.roomHash,
+      sequence: index,
+      text: part.text,
+      tokenKey: keys.tokenKey,
+    });
+  }
   return !suppressedAs;
 }
 

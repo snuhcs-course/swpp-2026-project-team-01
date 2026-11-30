@@ -36,7 +36,24 @@ export type JobHandler = {
   messagingEndpoint?: () => string;
 };
 
-export type JobResult = "completed" | "duplicate" | "fenced" | "failed" | "exhausted";
+// "deferred" is a failed attempt that was not a failure: the handler threw a
+// JobDeferredError because the job is not ready yet, and it runs again after the
+// same backoff as any failed attempt.
+export type JobResult = "completed" | "duplicate" | "fenced" | "deferred" | "failed" | "exhausted";
+
+// Thrown by a handler whose job cannot run yet, such as a reply whose turn has
+// not ended. The attempt is recorded and retried exactly as a failure, under
+// the error's category, but reported as deferred, so waiting is not counted as
+// failing (#583). Spent attempts still exhaust the job.
+export class JobDeferredError extends Error {
+  constructor(
+    readonly category: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "JobDeferredError";
+  }
+}
 
 export const MAX_CLAIM_BATCH = 25;
 export const DEFAULT_LEASE_SECONDS = 120;
@@ -123,6 +140,7 @@ export async function processJob(db: Database, job: ClaimedJob, handler: JobHand
       return "completed";
     })) as JobResult;
   } catch (error) {
+    if (error instanceof JobDeferredError) return failJob(db, job, error.category, handler.onExhausted, "deferred");
     return failJob(db, job, error instanceof CommandError ? error.category : "internal", handler.onExhausted);
   }
 }
@@ -138,6 +156,7 @@ async function failJob(
   job: ClaimedJob,
   category: string,
   onExhausted?: JobHandler["onExhausted"],
+  retried: "deferred" | "failed" = "failed",
 ): Promise<JobResult> {
   return (await db.begin(async (tx) => {
     const [row] = await tx<{ state: string }[]>`
@@ -155,7 +174,7 @@ async function failJob(
     }
 
     if (row.state !== "exhausted") {
-      return "failed";
+      return retried;
     }
 
     await onExhausted?.(tx, job);

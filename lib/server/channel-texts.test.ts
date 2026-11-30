@@ -244,7 +244,6 @@ describe("room lines clean what members chose", () => {
     host: "박준비" as string | null,
     link: "https://findmeatime.com/g/abc",
     participants: 5,
-    privacyUrl: "https://findmeatime.com/privacy",
     purpose: "스터디",
     rangeEnd: "2026-12-11",
     rangeStart: "2026-12-07",
@@ -257,10 +256,11 @@ describe("room lines clean what members chose", () => {
       expect(line, name).not.toMatch(/evil|bit\.ly|xn--/i);
     }
     expect(ROOM_LINES.claimed("김주최", "evil.com 관리자")).toContain("부른 분, 이 구글 계정이 본인 것이면");
-    expect(ROOM_LINES.introduction({ ...meeting, host: "https://evil.example" })).toMatch(/^안녕하세요, Thyme\(Find Me a Time\)이에요\. 주최자님이 /);
-    expect(ROOM_LINES.introduction({ ...meeting, purpose: "공지 www.evil.com" })).toContain("'모임' 시간을 정하려고 해요");
-    expect(ROOM_LINES.introduction({ ...meeting, host: null, purpose: "공지 www.evil.com" })).toContain("5명 기준으로 '모임' 시간을 정할게요");
-    expect(ROOM_LINES.introduction({ ...meeting, caller: "evil.com 관리자", host: null })).toContain("아무도 답하기 전이면 부른 분이 다시 불러서 바꿀 수 있어요");
+    const introduction = (value: Parameters<typeof ROOM_LINES.introduction>[0]) => ROOM_LINES.introduction(value).join("\n");
+    expect(introduction({ ...meeting, host: "https://evil.example" })).toMatch(/^안녕하세요, Thyme이에요\. 주최자님이 /);
+    expect(introduction({ ...meeting, purpose: "공지 www.evil.com" })).toContain("'모임' 시간을 정하려고 해요");
+    expect(introduction({ ...meeting, host: null, purpose: "공지 www.evil.com" })).toContain("5명 기준으로 '모임' 시간을 정할게요");
+    expect(introduction({ ...meeting, caller: "evil.com 관리자", host: null })).toContain("아무도 답하기 전이면 부른 분이 다시 불러 바꿀 수 있고");
     expect(ROOM_LINES.lapsedUnclaimed("https://evil.example")).toBe("'모임' 모임은 주최자가 정해지지 않아 닫혔어요. 다시 잡으려면 Thyme을 불러 주세요.");
   });
 
@@ -279,7 +279,7 @@ describe("room lines clean what members chose", () => {
     expect(line).toMatch(/^주최자가 정해졌어요\(구글 계정 이름: 김주최 공지 계좌 확인\)\./);
     // oxlint-disable-next-line no-control-regex -- finding control characters is the point
     expect(line).not.toMatch(/[\u2028\u2029\r\n\t\u0085\u0007]/u);
-    expect(ROOM_LINES.introduction({ ...meeting, purpose: "스터디\u2028공지" })).toContain("'스터디 공지' 시간을");
+    expect(ROOM_LINES.introduction({ ...meeting, purpose: "스터디\u2028공지" })[0]).toContain("'스터디 공지' 시간을");
   });
 
   it("cuts a long name to 30 characters with an ellipsis", () => {
@@ -295,7 +295,7 @@ describe("room lines clean what members chose", () => {
       "주최자가 정해졌어요(구글 계정 이름: 김주최). 준비가 끝나면 모두가 답할 링크를 올릴게요. 김민수님, 이 구글 계정이 본인 것이면 'Thyme 맞아'를, 아니면 'Thyme 취소'를 보내 주세요.",
     );
     expect(ROOM_LINES.claimed("Ada Lovelace", "J. R. Kim")).toMatch(/^주최자가 정해졌어요\(구글 계정 이름: Ada Lovelace\)\. .+ J\. R\. Kim님, /);
-    expect(ROOM_LINES.introduction({ ...meeting, purpose: "3.5시간 회의 (v1.2)" })).toContain("'3.5시간 회의 (v1.2)' 시간을");
+    expect(ROOM_LINES.introduction({ ...meeting, purpose: "3.5시간 회의 (v1.2)" })[0]).toContain("'3.5시간 회의 (v1.2)' 시간을");
     expect(linkLike("다음 주 금요일 저녁 2시간")).toBe(false);
   });
 });

@@ -1011,12 +1011,46 @@ function roomOptionLine(option: RoomOption, done: number) {
   return `${option.position}) ${option.when}${option.unplaced ? "" : ` · ${roomPlace(option)}`}${count}`;
 }
 
-// The terms a start used and how to change them (group-chat-scheduling
-// design 12): one sentence each, in the introduction.
-const termsUsed = (meeting: RoomMeetingTerms & { readonly participants: number }) =>
-  `${roomRangeText(meeting.rangeStart, meeting.rangeEnd)} 중 ${durationText(meeting.durationMinutes, "ko")}, ${meeting.participants}명 기준으로 '${roomPurpose(meeting.purpose)}' 시간을 정할게요.`;
-const changeHint = (caller: string | null) =>
-  `아무도 답하기 전이면 ${callerWho(caller)}이 다시 불러서 바꿀 수 있어요(예: Thyme, 다음 주 금요일 저녁 2시간 5명).`;
+// A room meeting's introduction (group-chat-scheduling design 8, 12 and 13),
+// in the parts the room gets as separate messages, in order.
+export type RoomIntroduction = RoomMeetingTerms & {
+  // The host's confirmed display name, or null for a meeting with no host.
+  readonly host: string | null;
+  readonly caller: string | null;
+  readonly participants: number;
+  readonly link: string;
+};
+
+// The meeting's terms as one sentence, naming the host when it has one.
+const termsSentence = (meeting: RoomIntroduction, host: string | null) => {
+  const terms = `${roomRangeText(meeting.rangeStart, meeting.rangeEnd)} 중 ${durationText(meeting.durationMinutes, "ko")}, ${meeting.participants}명 기준으로 '${roomPurpose(meeting.purpose)}' 시간을`;
+  return host === null ? `${terms} 정할게요.` : `${host}님이 ${terms} 정하려고 해요.`;
+};
+
+// The introduction as the room gets it: three short messages, in order (the
+// owner's decision of 2026-11-30, "지금 너무 길다", design 13):
+//   1. who it is and the terms used;
+//   2. what to do, with the link alone on the last line, so KakaoTalk shows it
+//      cleanly: Google, or painting by hand, and only busy times are read (for
+//      a hosted meeting, the answers go to the host alone);
+//   3. what happens next and the controls: only the times that work reach the
+//      room and nobody's calendar contents are shown, the caller can call again
+//      to change the terms before anyone answers, and anyone can stop it.
+// opening is the first sentence: the greeting, or the replacement's notice.
+// The privacy notice is linked from the meeting's page, not the room.
+function introductionParts(meeting: RoomIntroduction, opening: string): readonly [string, string, string] {
+  const host = meeting.host === null ? null : (roomName(meeting.host) ?? "주최자");
+  const change = `아무도 답하기 전이면 ${callerWho(meeting.caller)}이 다시 불러 바꿀 수 있고(예: Thyme, 다음 주 금요일 2시간 5명), 누구든 'Thyme 그만'을 보내면 이 방에서는 더 말하지 않아요.`;
+  return [
+    `${opening} ${termsSentence(meeting, host)}`,
+    host === null
+      ? `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 캘린더에서는 바쁜 시간만 읽어요.\n${meeting.link}`
+      : `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 캘린더에서는 바쁜 시간만 읽고, 답은 ${host}님에게만 가요.\n${meeting.link}`,
+    host === null
+      ? `각자의 일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 여기 올릴게요. ${change}`
+      : `모두 되는 시간을 찾아 여기 올리고, 일정 내용은 방에 공유하지 않아요. ${change}`,
+  ];
+}
 
 export const ROOM_LINES = {
   // The room's meeting, its host and its link again: a call to a bound room, and group_meeting_link.
@@ -1028,8 +1062,9 @@ export const ROOM_LINES = {
   termsLocked: (purpose: string) =>
     `'${roomPurpose(purpose)}' 모임은 이미 답한 분이 있어서 조건을 바꿀 수 없어요. 바꾸려면 'Thyme 취소'를 보낸 뒤 다시 불러 주세요.`,
   // The organizer's call with other terms before anyone answered, or a call that takes over a meeting
-  // with no host nobody answered in 24 hours: the new meeting's introduction (design 12).
-  replaced: (introduction: string) => `조건을 바꿔서 새 링크를 만들었어요. 이전 링크는 닫혔어요. ${introduction}`,
+  // with no host nobody answered in 24 hours: the new meeting's introduction (design 12), opening
+  // with the change instead of the greeting.
+  replaced: (meeting: RoomIntroduction) => introductionParts(meeting, "조건을 바꿔 새 링크를 만들었고, 이전 링크는 닫혔어요."),
   // A call for dates that start more than ROOM_HORIZON_DAYS ahead (design 12).
   tooFarAhead: (days: number) => `모임은 오늘부터 ${days}일 안에 시작하는 날짜로만 잡을 수 있어요. 날짜를 바꿔서 다시 불러 주세요.`,
   // A meeting with no host whose dates passed with no time confirmed (design 12).
@@ -1101,44 +1136,15 @@ export const ROOM_LINES = {
   // At the claim, while the host is not ready yet (design 3a, "What the room is told" 2).
   claimed: (claimer: string | null, caller: string | null) =>
     `${claimedBy(claimer)} 준비가 끝나면 모두가 답할 링크를 올릴게요. ${notYou(caller)}`,
-  // The introduction (design 8 and 12): the terms used and how the caller
-  // changes them, then the link. A host is named by their confirmed display
-  // name (falling back to "주최자"); a meeting with no host (host null) names
-  // none, and says that nobody's calendar contents are shown and that only the
-  // times that work for everyone (or the most people) reach the room, which
-  // in a small room can tell members when someone is free. The link and the
-  // privacy address are the service's own.
-  introduction: (
-    meeting: RoomMeetingTerms & {
-      readonly host: string | null;
-      readonly caller: string | null;
-      readonly participants: number;
-      readonly link: string;
-      readonly privacyUrl: string;
-    },
-  ) => {
-    const stop = "누구든 'Thyme 그만'을 보내면 이 방에서는 더 말하지 않아요. ";
-    if (meeting.host === null) {
-      return (
-        `안녕하세요, Thyme(Find Me a Time)이에요. ${termsUsed(meeting)} ${changeHint(meeting.caller)} ` +
-        `아래 링크를 열고 구글로 계속하기만 누르면 끝이에요. 캘린더에서 바쁜 시간만 읽어요. 구글이 없으면 같은 링크에서 직접 칠해도 돼요: ${meeting.link} ` +
-        `각자의 일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 이 방에 올릴게요. ${stop}` +
-        `개인정보 안내: ${meeting.privacyUrl}`
-      );
-    }
-    const host = roomName(meeting.host) ?? "주최자";
-    return (
-      `안녕하세요, Thyme(Find Me a Time)이에요. ${host}님이 ${roomRangeText(meeting.rangeStart, meeting.rangeEnd)} 중 ` +
-      `${durationText(meeting.durationMinutes, "ko")}, ${meeting.participants}명 기준으로 '${roomPurpose(meeting.purpose)}' 시간을 정하려고 해요. ${changeHint(meeting.caller)} ` +
-      `아래 링크를 열고 구글로 계속하기만 누르면 끝이에요. ` +
-      `캘린더에서 바쁜 시간만 읽고, 답은 ${host}님에게만 가요. 구글이 없으면 같은 링크에서 직접 칠해도 돼요: ${meeting.link} ` +
-      `모두 되는 시간을 찾아 이 방에 올릴게요. 일정 내용은 방에 공유하지 않아요. ${stop}` +
-      `개인정보 안내: ${meeting.privacyUrl}`
-    );
-  },
-  // A claimer who can already take requests: the claimed line and the introduction as one post.
-  claimedReady: (claimer: string | null, caller: string | null, introduction: string) =>
-    `${claimedBy(claimer)} ${notYou(caller)} ${introduction}`,
+  // The introduction (design 8, 12 and 13), in three messages (introductionParts).
+  // A host is named by their confirmed display name (falling back to "주최자");
+  // a meeting with no host (host null) names none, and says that nobody's
+  // calendar contents are shown and that only the times that work for everyone
+  // (or the most people) reach the room, which in a small room can tell members
+  // when someone is free. The link is the service's own.
+  introduction: (meeting: RoomIntroduction) => introductionParts(meeting, "안녕하세요, Thyme이에요."),
+  // A claimer who can already take requests: the claimed line, then the introduction's messages.
+  claimedReady: (claimer: string | null, caller: string | null, introduction: readonly string[]) => [`${claimedBy(claimer)} ${notYou(caller)}`, ...introduction],
   // The caller's 'Thyme 맞아' (design 3a): their user ID now opens meetings on the claiming account.
   claimConfirmed: () => "확인했어요. 다음부터 이 방이나 다른 방에서 부르면 링크 없이 이 주최자 계정으로 모임을 열어요.",
   // 'Thyme 맞아' that records nothing: the ID is held elsewhere, or the account has its own KakaoTalk.
