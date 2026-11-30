@@ -18,21 +18,21 @@ export const SETUP_STEP_NAMES: Readonly<Record<SetupProgressLanguage, Readonly<R
 // The one line that says what setup covers and how long it takes, sent once
 // when setup starts in the chat.
 export const SETUP_OVERVIEW: Readonly<Record<SetupProgressLanguage, string>> = {
-  en: "Setup takes 4 quick steps here, about 2 minutes: calendar, meeting hours, where you meet, then your open times.",
-  ko: "설정은 여기서 4단계, 2분쯤이면 끝나요: 캘린더, 미팅 시간, 미팅 장소, 그리고 열어둘 시간.",
+  en: "4 quick steps, about 2 minutes: calendar, meeting hours, where you meet and open times.",
+  ko: "4단계, 약 2분이면 끝나요: 캘린더, 미팅 시간, 미팅 장소, 열어둘 시간.",
 };
 
 // Where a question stands, as the first line of its message: "2/4 · Meeting hours".
-export function setupStepLine(language: SetupProgressLanguage, step: ChatSetupStep) {
-  return `${CHAT_SETUP_STEPS.indexOf(step) + 1}/${CHAT_SETUP_STEPS.length} · ${SETUP_STEP_NAMES[language][step]}`;
+export function setupStepLine(language: SetupProgressLanguage, step: ChatSetupStep, marker: "❓" | "🔔" = "❓") {
+  return `${marker} ${CHAT_SETUP_STEPS.indexOf(step) + 1}/${CHAT_SETUP_STEPS.length} · ${SETUP_STEP_NAMES[language][step]}`;
 }
 
 // A message that answers or asks one step, under its progress line.
-export function withSetupStep(language: SetupProgressLanguage, step: ChatSetupStep, text: string) {
-  return `${setupStepLine(language, step)}\n${text}`;
+export function withSetupStep(language: SetupProgressLanguage, step: ChatSetupStep, text: string, marker: "❓" | "🔔" = "❓") {
+  return `${setupStepLine(language, step, marker)}\n${text.replace(/^[❓🔔] /u, "")}`;
 }
 
-const STEP_LINE = new RegExp(`^\\d/${CHAT_SETUP_STEPS.length} · [^\\n]+\\n`);
+const STEP_LINE = new RegExp(`^(?:❓ |🔔 )?\\d/${CHAT_SETUP_STEPS.length} · [^\\n]+\\n`);
 
 // The same message without its progress line, for a host who saved settings
 // before (their readiness can lapse, but setup is not starting over).

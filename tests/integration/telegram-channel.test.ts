@@ -210,7 +210,7 @@ describe("setup over Telegram", () => {
 
     expect((await tg.deliver(telegramCallback({ data: `c:${ref}`, userId: host.userId }))).outcome).toBe("command");
     const calls = await tg.flush(host.userId);
-    expect(sentTexts(calls)[0]).toMatch(/^Setup is done\. Your booking link: /);
+    expect(sentTexts(calls)[0]).toMatch(/^✅ Setup is done\.\nBooking link: /);
     expect(sentTexts(calls)[0]).toContain(TUTORIAL_TEXT.en.offer);
     expect(calls.filter((call) => call.method === "answerCallbackQuery")).toHaveLength(1);
     expect(await db`select 1 from app.host_settings where host_account_id = ${host.hostAccountId}`).toHaveLength(1);

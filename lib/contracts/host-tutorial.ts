@@ -32,12 +32,12 @@ export const TUTORIAL_FEEDBACK = {
 // English offer beside Try it and Skip; linked chats send the host's language.
 export const TUTORIAL_TEXT = {
   en: {
-    offer: "A pretend guest sends you a sample request, and you try approving or changing it. Nobody real gets a message. Want to try?",
+    offer: "❓ Practice a sample request: approve or change a pretend guest's booking. No real guest gets a message. Try it?",
     sample: "Sample request",
     guide: "You can approve or decline this request. Ask me for more details or if you want to change anything.",
   },
   ko: {
-    offer: "가상의 게스트가 샘플 요청을 보내면 승인하거나 바꿔 볼 수 있어요. 실제로는 아무에게도 메시지가 가지 않아요. 해보실래요?",
+    offer: "❓ 샘플 요청으로 예약을 연습해요. 가상 게스트의 요청을 승인하거나 바꿀 수 있어요. 실제 게스트에게는 메시지가 가지 않아요. 해볼까요?",
     sample: "샘플 요청",
     guide: "위 요청에 대해서 승인하거나, 거절하실 수 있어요. 자세한 정보를 원하시거나 조정이 필요하시면 저에게 말해주세요.",
   },

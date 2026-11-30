@@ -124,19 +124,6 @@ export function rangeText(range: LocalRange, language: ChannelLanguage) {
     : `${clockText(range.start, "en")}–${clockText(range.end, "en")}`;
 }
 
-// A Korean clock as it is said aloud, with the part of the day: "9시", "오후 5시", "저녁 10시".
-function spokenKo(clock: string) {
-  const [hour, minute] = clock.split(":").map(Number);
-  const rest = minute === 0 ? "" : minute === 30 ? " 반" : ` ${minute}분`;
-  if (hour % 24 === 0) return minute === 0 ? "자정" : `밤 12시${rest}`;
-  if (hour < 6) return `새벽 ${hour}시${rest}`;
-  if (hour < 12) return `${hour}시${rest}`;
-  if (hour === 12) return `낮 12시${rest}`;
-  if (hour < 18) return `오후 ${hour - 12}시${rest}`;
-  if (hour < 23) return `저녁 ${hour - 12}시${rest}`;
-  return `밤 ${hour - 12}시${rest}`;
-}
-
 // The Korean particle after a word: 으로 or 로, 을 or 를, by its last syllable.
 function finalConsonant(word: string) {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
@@ -408,8 +395,7 @@ function hoursQuestionEn(hours: HoursSuggestion) {
   if (hours.source === "starter_default") {
     return `Your recent and upcoming calendar is fairly quiet, so I started from ${proposed}. Shall I keep that as your meeting hours, or do you have other times in mind?`;
   }
-  const seen = listEn(groups.map((group) => `from ${clockText(group.range.start, "en")} to ${clockText(group.range.end, "en")} on ${group.label}`));
-  return `Looking at your recent and upcoming calendar, your appointments usually run ${seen}. Shall I set your meeting hours to ${proposed}?`;
+  return `Your calendar suggests ${proposed} for meetings. Use these hours?`;
 }
 
 function hoursQuestionKo(hours: HoursSuggestion) {
@@ -418,8 +404,7 @@ function hoursQuestionKo(hours: HoursSuggestion) {
   if (hours.source === "starter_default") {
     return `캘린더에 일정이 많지 않아서 기본 시간인 ${eul(proposed)} 넣어봤어요. 미팅 가능 시간을 이대로 잡아둘까요, 아니면 원하시는 시간이 있으세요?`;
   }
-  const seen = groups.map((group) => `${group.label}엔 ${spokenKo(group.range.start)}부터 ${spokenKo(group.range.end)}까지`).join(", ");
-  return `캘린더를 보니 ${seen} 보통 약속이 있으시네요. 미팅 가능 시간을 ${ro(proposed)} 잡아둘까요?`;
+  return `캘린더를 바탕으로 미팅 시간을 ${ro(proposed)} 제안해요. 이대로 할까요?`;
 }
 
 export function meetingHeatmap(times: AnalysisEvidence["preferredTimes"] | null | undefined, language: ChannelLanguage) {
@@ -488,11 +473,12 @@ export const CHANNEL_REPLIES = {
         withSetupStep(
           "en",
           "calendar",
-          `I'll check your primary calendar (${calendar}) for busy times and put bookings there. ${
+          `Checking ${calendar} for busy times; bookings go there too. ${
             others.length
-              ? `You also have ${calendarListText(others, "en")}. Should I check ${others.length === 1 ? "it" : "them"} for busy times too? If not, no need to reply.`
-              : "If another calendar should count too, just tell me."
-          } I'm looking over your calendar now; meeting hours come next.\n${PERMISSION_REASONS.en.calendarRoles}`,
+              ? `Also check ${calendarListText(others, "en")} for busy times? No reply keeps only ${calendar}.`
+              : "Tell me if another calendar should count too."
+          }\n\n${PERMISSION_REASONS.en.calendarRoles}`,
+          others.length ? "❓" : "🔔",
         ),
       rolesNeeded: withSetupStep("en", "calendar", `Which calendars should I check for busy times, and which one should bookings go into? Just tell me their names.\n${PERMISSION_REASONS.en.calendarRoles}`),
       hoursQuestion: (hours: HoursSuggestion, pattern?: AnalysisEvidence["preferredTimes"] | null) =>
@@ -500,13 +486,13 @@ export const CHANNEL_REPLIES = {
       // The note review link (calendar-note-review design 8), between the place
       // answer and the slot image.
       noteReviewLink: (count: number, url: string) =>
-        `${count === 1 ? "One entry looks" : `${count} entries look`} like just a note. Check the ones that can be free, and I'll send your open times after that: ${url}\n${PERMISSION_REASONS.en.noteReview}`,
+        `❓ ${count === 1 ? "One entry looks" : `${count} entries look`} like just a note. Check which can be free:\n${url}\n\n${PERMISSION_REASONS.en.noteReview}`,
       // Under the image sent after a day without the review (design 8).
-      noteReviewLater: (url: string) => `I kept the entries that look like notes busy for now. You can still choose which ones can be free here: ${url}`,
+      noteReviewLater: (url: string) => `🔔 Entries that look like notes are still busy. You can review them later:\n${url}`,
       slotSummary: (preview: SlotPreview) =>
         hasOpenTime(preview)
-          ? `${preview.fallbackFromThisWeek ? "I found fewer than three meeting times left this week, so I checked next week. " : ""}${preview.week === "this_week" ? "This week's" : "Next week's"} open times (${weekText(preview.weekStart, "en")}): ${openSummary(preview, "en")} (${meetingDetails(preview, "en")}).\nMy suggestions from your open calendar time:\n${recommendedText(preview, "en")}\nThe shaded ranges are all available; the numbered times are my picks. ${preview.saved ? "Guests can book available times now." : preview.informational ? "This is a preview only." : "Shall I open these settings for booking?"}`
-          : `${preview.week === "this_week" ? "This week" : "Next week"} (${weekText(preview.weekStart, "en")}) has no open time with these settings (${meetingDetails(preview, "en")}). Want to change your meeting hours?`,
+          ? `${preview.saved || preview.informational ? "🔔" : "❓"} ${preview.week === "this_week" ? "This week's" : "Next week's"} open times · ${weekText(preview.weekStart, "en")}\n${preview.fallbackFromThisWeek ? "Fewer than three meeting times remain this week, so I checked next week.\n" : ""}${openSummary(preview, "en")}\n${meetingDetails(preview, "en")}\n\nMy suggestions from your open calendar time:\n${recommendedText(preview, "en")}\nThe shaded ranges are all available; the numbered times are my picks.\n\n${preview.saved ? "Guests can book available times now." : preview.informational ? "Preview only." : "Open these settings for booking?"}`
+          : `❓ ${preview.week === "this_week" ? "This week" : "Next week"} · ${weekText(preview.weekStart, "en")}\nNo open times with these settings.\n${meetingDetails(preview, "en")}\n\nChange your meeting hours?`,
     },
     notes: {
       weeklyList: (entries: readonly WeeklyListEntry[], total: number, timeZone: string, url: string) =>
@@ -579,7 +565,7 @@ export const CHANNEL_REPLIES = {
     calendarUnreadable: (origin: string) => `Google Calendar couldn't be read. Reconnect it at ${origin}/app, then try again.`,
     saved: (link: string) => `Saved. Your booking link is ${link}`,
     // The first save ends setup (issue #368): said plainly, with the link.
-    setupDone: (link: string) => `Setup is done. Your booking link: ${link}`,
+    setupDone: (link: string) => `✅ Setup is done.\nBooking link: ${link}`,
     destinationGone: (origin: string) => `Bookings can't be added to that calendar any more. Choose another at ${origin}/app.`,
     settingsMoved: "Your settings changed meanwhile. Ask me to show the current ones.",
     couldNotSave: (origin: string) => `I couldn't save that here. Open ${origin}/app.`,
@@ -681,22 +667,23 @@ export const CHANNEL_REPLIES = {
         withSetupStep(
           "ko",
           "calendar",
-          `기본 캘린더(${calendar})로 일정을 확인하고 예약도 여기에 넣을게요. ${
+          `${calendar}에서 바쁜 시간을 확인하고 예약도 여기에 넣을게요. ${
             others.length
-              ? `${calendarListText(others, "ko")} 캘린더도 있는데, 같이 확인할까요? 필요 없으면 답하지 않으셔도 돼요.`
-              : "다른 캘린더도 같이 봐야 하면 말씀해 주세요."
-          } 지금 캘린더를 살펴보고 있어요. 다음은 미팅 시간이에요.\n${PERMISSION_REASONS.ko.calendarRoles}`,
+              ? `${calendarListText(others, "ko")}도 바쁜 시간 확인에 쓸까요? 답하지 않으면 ${calendar}만 확인해요.`
+              : "다른 캘린더도 확인해야 하면 말씀해 주세요."
+          }\n\n${PERMISSION_REASONS.ko.calendarRoles}`,
+          others.length ? "❓" : "🔔",
         ),
       rolesNeeded: withSetupStep("ko", "calendar", `어떤 캘린더로 일정을 확인하고, 예약은 어느 캘린더에 넣을까요? 캘린더 이름으로 말씀해 주세요.\n${PERMISSION_REASONS.ko.calendarRoles}`),
       hoursQuestion: (hours: HoursSuggestion, pattern?: AnalysisEvidence["preferredTimes"] | null) =>
         withSetupStep("ko", "hours", [meetingHeatmap(pattern, "ko"), hoursQuestionKo(hours)].filter(Boolean).join("\n\n")),
       noteReviewLink: (count: number, url: string) =>
-        `메모처럼 보이는 일정이 ${count}개 있어요. 비워도 되는 일정을 골라주세요. 고르시면 가능한 시간을 보내드릴게요: ${url}\n${PERMISSION_REASONS.ko.noteReview}`,
-      noteReviewLater: (url: string) => `메모처럼 보이는 일정은 일단 바쁨으로 두었어요. 비워도 되는 일정은 나중에 여기서 고를 수 있어요: ${url}`,
+        `❓ 메모처럼 보이는 일정 ${count}개가 있어요. 비워도 되는 일정을 골라 주세요:\n${url}\n\n${PERMISSION_REASONS.ko.noteReview}`,
+      noteReviewLater: (url: string) => `🔔 메모처럼 보이는 일정은 바쁨으로 두었어요. 나중에 여기서 확인할 수 있어요:\n${url}`,
       slotSummary: (preview: SlotPreview) =>
         hasOpenTime(preview)
-          ? `${preview.fallbackFromThisWeek ? "이번 주엔 미팅 시간 세 개가 남지 않아 다음 주를 살펴봤어요. " : ""}${preview.week === "this_week" ? "이번 주" : "다음 주"}(${weekText(preview.weekStart, "ko")}) 가능한 시간: ${openSummary(preview, "ko")} (${meetingDetails(preview, "ko")}).\n캘린더의 빈 시간을 바탕으로 고른 추천이에요:\n${recommendedText(preview, "ko")}\n옅게 표시한 곳은 모두 가능한 시간이고, 번호를 붙인 곳이 추천이에요. ${preview.saved ? "지금 게스트가 가능한 시간으로 예약할 수 있어요." : preview.informational ? "이번 주 미리보기예요." : "이 설정으로 예약을 열까요?"}`
-          : `${preview.week === "this_week" ? "이번 주" : "다음 주"}(${weekText(preview.weekStart, "ko")})에는 이 설정으로 비어 있는 시간이 없어요 (${meetingDetails(preview, "ko")}). 미팅 가능 시간을 바꿔볼까요?`,
+          ? `${preview.saved || preview.informational ? "🔔" : "❓"} ${preview.week === "this_week" ? "이번 주" : "다음 주"} 열어둘 시간 · ${weekText(preview.weekStart, "ko")}\n${preview.fallbackFromThisWeek ? "이번 주엔 미팅 시간 세 개가 남지 않아 다음 주를 살펴봤어요.\n" : ""}${openSummary(preview, "ko")}\n${meetingDetails(preview, "ko")}\n\n캘린더의 빈 시간을 바탕으로 고른 추천이에요:\n${recommendedText(preview, "ko")}\n옅게 표시한 곳은 모두 가능한 시간이고, 번호를 붙인 곳이 추천이에요.\n\n${preview.saved ? "지금 게스트가 가능한 시간으로 예약할 수 있어요." : preview.informational ? "이번 주 미리보기예요." : "이 설정으로 예약을 열까요?"}`
+          : `❓ ${preview.week === "this_week" ? "이번 주" : "다음 주"} · ${weekText(preview.weekStart, "ko")}\n이 설정으로 비어 있는 시간이 없어요.\n${meetingDetails(preview, "ko")}\n\n미팅 가능 시간을 바꿔볼까요?`,
     },
     notes: {
       weeklyList: (entries: readonly WeeklyListEntry[], total: number, timeZone: string, url: string) =>
@@ -766,7 +753,7 @@ export const CHANNEL_REPLIES = {
     reviewNotCurrent: (current: string) => `그 검토는 더 이상 현재 검토가 아니에요. 현재 검토는 ${current}이에요. 보여 달라고 말씀해 주세요.`,
     calendarUnreadable: (origin: string) => `Google Calendar를 읽지 못했어요. ${origin}/app 에서 다시 연결한 뒤 다시 시도해 주세요.`,
     saved: (link: string) => `저장했어요. 예약 링크는 ${link} 이에요.`,
-    setupDone: (link: string) => `설정이 끝났어요. 예약 링크: ${link}`,
+    setupDone: (link: string) => `✅ 설정이 끝났어요.\n예약 링크: ${link}`,
     destinationGone: (origin: string) => `그 캘린더에는 더 이상 예약을 추가할 수 없어요. ${origin}/app 에서 다른 캘린더를 골라 주세요.`,
     settingsMoved: "그사이 설정이 바뀌었어요. 현재 설정을 보여 달라고 말씀해 주세요.",
     couldNotSave: (origin: string) => `여기서는 저장하지 못했어요. ${origin}/app 을 열어 주세요.`,
