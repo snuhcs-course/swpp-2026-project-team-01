@@ -25,7 +25,7 @@ describe("permission reasons in the linked chats", () => {
       const lines = LINK_TEXTS.welcomeCalendar(url, cause).split("\n");
       expect(lines.at(-2)).toBe(CALENDAR_ASK_CAUSES[cause]);
       expect(lines.at(-1)).toBe(PERMISSION_REASONS.en.googleSignIn);
-      expect(lines.at(-3)).toBe(`First, connect Google Calendar: ${url}`);
+      expect(lines.at(-3)).toBe(`Connect Google Calendar: ${url}`);
     }
   });
 

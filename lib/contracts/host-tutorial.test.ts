@@ -5,8 +5,8 @@ import { TUTORIAL_FEEDBACK, TUTORIAL_TEXT } from "./host-tutorial";
 // that no real person is messaged, and the Korean says the same as the English.
 describe("tutorial offer", () => {
   it("explains the sample request before the question", () => {
-    expect(TUTORIAL_TEXT.en.offer).toMatch(/^A pretend guest sends you a sample request[^?]*\. Nobody real gets a message\. Want to try\?$/);
-    expect(TUTORIAL_TEXT.ko.offer).toMatch(/^가상의 게스트가 샘플 요청을[^?]*실제로는 아무에게도 메시지가 가지 않아요\. 해보실래요\?$/);
+    expect(TUTORIAL_TEXT.en.offer).toMatch(/^❓ Practice a sample request:[^?]*No real guest gets a message\. Try it\?$/);
+    expect(TUTORIAL_TEXT.ko.offer).toMatch(/^❓ 샘플 요청으로 예약을 연습해요\.[^?]*실제 게스트에게는 메시지가 가지 않아요\. 해볼까요\?$/);
   });
 
   it("calls the sample a sample request in Korean too, as the English does", () => {

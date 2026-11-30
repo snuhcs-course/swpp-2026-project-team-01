@@ -41,7 +41,7 @@ export function scheduleReply(schedule: Schedule, requests: Requests, language: 
 }
 
 export function setupConfirmationReply(language: ChannelLanguage, bookingLink: string, tutorialOffer: string | null, firstSave: boolean) {
-  const status = language === "ko" ? firstSave ? "설정이 끝났어요." : "설정을 저장했어요." : firstSave ? "Setup is done." : "Settings saved.";
+  const status = language === "ko" ? firstSave ? "✅ 설정이 끝났어요." : "✅ 설정을 저장했어요." : firstSave ? "✅ Setup is done." : "✅ Settings saved.";
   const parts = [{ kind: "status", text: status }, { kind: "booking_link", text: bookingLink }, ...(tutorialOffer ? [{ kind: "tutorial_offer", text: tutorialOffer }] : [])];
   return { kind: "setup_saved", parts, text: parts.map(part => part.text).join("\n\n") };
 }

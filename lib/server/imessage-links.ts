@@ -172,7 +172,7 @@ export const LINK_TEXTS = {
   // With the reason Calendar is still not usable when the host has a Google
   // grant (#407); a host with none is simply asked.
   welcomeCalendar: (url: string, cause: CalendarAskCause | null = null) =>
-    `You're connected! I'm Thyme, and we can set up your meetings right here. ${SETUP_OVERVIEW.en}\n${withSetupStep("en", "calendar", `First, connect Google Calendar: ${url}`)}\n${cause ? `${CALENDAR_ASK_CAUSES[cause]}\n` : ""}${PERMISSION_REASONS.en.googleSignIn}`,
+    `❓ You're connected to Find Me a Time. ${SETUP_OVERVIEW.en}\n\n${withSetupStep("en", "calendar", `Connect Google Calendar: ${url}`)}\n${cause ? `${CALENDAR_ASK_CAUSES[cause]}\n` : ""}${PERMISSION_REASONS.en.googleSignIn}`,
   backFromGoogle: "You're back from Google. Let's keep going here: tell me your meeting preferences, or send setup to see what's next.",
   fallbackCode: (code: string, minutes: number) => `Your Find Me a Time code is ${code}. It expires in ${minutes} minutes.`,
 } as const;

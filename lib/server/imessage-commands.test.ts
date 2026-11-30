@@ -83,8 +83,8 @@ describe("references", () => {
 // The reply to a settings save (issue #368): the first save ends setup.
 describe("savedSettingsText", () => {
   it("says setup is done on the first save, then offers the tutorial", () => {
-    expect(savedSettingsText("en", "https://findmeatime.com/ada", true)).toBe(`Setup is done. Your booking link: https://findmeatime.com/ada\n\n${TUTORIAL_TEXT.en.offer}`);
-    expect(savedSettingsText("ko", "https://findmeatime.com/ada", true)).toBe(`설정이 끝났어요. 예약 링크: https://findmeatime.com/ada\n\n${TUTORIAL_TEXT.ko.offer}`);
+    expect(savedSettingsText("en", "https://findmeatime.com/ada", true)).toBe(`✅ Setup is done.\nBooking link: https://findmeatime.com/ada\n\n${TUTORIAL_TEXT.en.offer}`);
+    expect(savedSettingsText("ko", "https://findmeatime.com/ada", true)).toBe(`✅ 설정이 끝났어요.\n예약 링크: https://findmeatime.com/ada\n\n${TUTORIAL_TEXT.ko.offer}`);
   });
 
   it("only says saved for a later save", () => {

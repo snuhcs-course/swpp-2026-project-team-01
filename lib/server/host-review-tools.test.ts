@@ -94,5 +94,5 @@ it("keeps account request reads bounded while alternative discovery retains its 
 });
 
 it("makes sample completion explicit without claiming a real booking or guest notice", () => {
-  expect(tutorialCompletionText("ko", { sample: true, action: "approve" })).toContain("튜토리얼이 끝났어요. 캘린더 일정이나 게스트 알림은 생성되지 않았어요.");
+  expect(tutorialCompletionText("ko", { sample: true, action: "approve" })).toBe("✅ 튜토리얼이 끝났어요.\n샘플 요청을 승인했어요.\n캘린더 일정이나 게스트 알림은 생성되지 않았어요.");
 });

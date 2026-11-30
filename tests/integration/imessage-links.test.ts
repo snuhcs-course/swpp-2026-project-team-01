@@ -119,7 +119,7 @@ describe("linking by a host-sent code", () => {
     const { sent } = await im.send(linked!.id);
     expect(sent[0]!.recipient).toEqual({ address: sender, spaceId: `any;-;${sender}` });
     expect(textOf(sent)).toEqual([
-      `You're connected! I'm Thyme, and we can set up your meetings right here. Setup takes 4 quick steps here, about 2 minutes: calendar, meeting hours, where you meet, then your open times.\n1/4 · Calendar\nFirst, connect Google Calendar: ${calendarConnectUrl("http://localhost:3000")}\n${PERMISSION_REASONS.en.googleSignIn}`,
+      `❓ You're connected to Find Me a Time. 4 quick steps, about 2 minutes: calendar, meeting hours, where you meet and open times.\n\n❓ 1/4 · Calendar\nConnect Google Calendar: ${calendarConnectUrl("http://localhost:3000")}\n${PERMISSION_REASONS.en.googleSignIn}`,
     ]);
   });
 

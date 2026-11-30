@@ -427,7 +427,7 @@ export async function previewNextWeekForTool(deps: SetupDependencies, call: Setu
   // The model's summary leads the image's text, which stands in for the turn
   // reply, so it drops a copied channel marker too (#410).
   const change = input.changeSummary && stripChannelMarkers(redactCredentials(input.changeSummary, { bareUuids: true })).trim();
-  const text = change ? `${change} ${times}` : times;
+  const text = change ? `${change}\n${times.replace(/^[❓🔔] /u, "")}` : times;
   // Before the first save this is setup's last step (issue #368).
   const summary = !informational && proposal.records.confirmed === null ? withSetupStep(language, "openTimes", text) : text;
   const outcome = await runCommand({ authenticate: async () => actor, db: deps.db }, {
@@ -493,7 +493,7 @@ export function createOnboardingSlotImageHandler(load: () => SetupDependencies =
     // 확인 and the wait share this key, so one image goes out whichever comes first.
     const words = channelReplies(language).onboarding;
     const times = words.slotSummary(composed.preview);
-    const text = job.payload.waited === true ? `${words.noteReviewLater(`${deps.appOrigin}/app/notes`)}\n${times}` : times;
+    const text = job.payload.waited === true ? `${words.noteReviewLater(`${deps.appOrigin}/app/notes`)}\n\n${times.replace(/^[❓🔔] /u, "")}` : times;
     const summary = proposal.records.confirmed === null ? withSetupStep(language, "openTimes", text) : text;
     await recordOutbound(tx, {
       kind: "image", image: { preview: composed.preview, language, summary }, reviewHash: proposal.proposalHash,
