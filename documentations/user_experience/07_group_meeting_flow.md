@@ -114,7 +114,7 @@ The organizer is known only by the KakaoTalk user ID the relay reports, never by
 
 ### What the room sees
 
-The introduction, with the terms used and the host's display name when there is a host, a done count such as `4/6명 완료했어요` at most every 30 minutes, the line that everyone has answered, the numbered options with, once at least three are done, how many can make each (`5명 중 4명 가능`), the confirmation with its time, its place or Google Meet link and a calendar file, and the answers to the commands; for links from before, the claim link and the claimed line with the claiming account's Google name. It never sees who is done, who cannot make an option, or anyone's events, places, emails, the host's rules or their other meetings; the host's own notice names who cannot make each option.
+The introduction, sent as three short messages (the terms used and the host's display name when there is a host; what to do, with the link alone on its last line; what happens next, how the caller changes the terms and how to stop it), with no privacy line since 2026-11-30 (the meeting's page links the privacy notice), a done count such as `4/6명 완료했어요` at most every 30 minutes, the line that everyone has answered, the numbered options with, once at least three are done, how many can make each (`5명 중 4명 가능`), the confirmation with its time, its place or Google Meet link and a calendar file, and the answers to the commands; for links from before, the claim link and the claimed line with the claiming account's Google name. It never sees who is done, who cannot make an option, or anyone's events, places, emails, the host's rules or their other meetings; the host's own notice names who cannot make each option.
 
 ### Leaving
 
