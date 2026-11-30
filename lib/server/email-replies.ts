@@ -15,7 +15,7 @@ import { database, type Database, type Transaction } from "./database";
 import { type EmailKind, noticeStillCurrent } from "./email-delivery";
 import { type EmailParameters, type EmailSecrets, isEmailTemplate, renderEmail } from "./email-templates";
 import { signInternalBearer, internalSigningKey } from "./internal-bearer";
-import { type JobHandler, publishJob } from "./jobs";
+import { JobDeferredError, type JobHandler, publishJob } from "./jobs";
 import { assertMessagingAdmitted } from "./messaging";
 import { redactCredentials } from "./redaction";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -291,10 +291,11 @@ async function bindNotifiedThread(
   if (bound) await tx`update app.email_replies set binding_id = ${bound.id} where id = ${reply.id}`;
 }
 
-// The turn is not over yet: the attempt fails and the job tries again later.
-export class TurnNotEndedError extends Error {
+// The turn is not over yet: the job tries again later, and the attempt is
+// reported as deferred rather than failed (#583).
+export class TurnNotEndedError extends JobDeferredError {
   constructor() {
-    super("The turn that serves this message has not ended.");
+    super("turn_not_ended", "The turn that serves this message has not ended.");
     this.name = "TurnNotEndedError";
   }
 }

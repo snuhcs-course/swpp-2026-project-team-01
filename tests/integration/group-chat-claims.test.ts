@@ -290,11 +290,12 @@ describe("claiming a room start (task 2.4)", () => {
     const [meeting] = await meetingsOf(hostAccountId!);
     expect(meeting).toMatchObject({ organizer_hash: caller.hash, state: "collecting" });
     expect(await startRow(start.startId)).toMatchObject({ expires_at: null, group_meeting_id: meeting!.id, host_account_id: hostAccountId });
+    // The claimed line, then the introduction in its three messages (design 13).
     const lines = await roomLines(room);
-    expect(lines).toHaveLength(2);
-    const introduction = lines[1]!.text;
-    expect(introduction).toMatch(new RegExp(`^안녕하세요, Thyme\\(Find Me a Time\\)이에요. 김주최님이 .+ 중 2시간, \\d+명 기준으로 '스터디 모임' 시간을 정하려고 해요.`));
-    expect(introduction).toContain(`${origin}/g/`);
+    expect(lines).toHaveLength(4);
+    expect(lines[1]!.text).toMatch(new RegExp(`^안녕하세요, Thyme이에요\\. 김주최님이 .+ 중 2시간, \\d+명 기준으로 '스터디 모임' 시간을 정하려고 해요\\.$`));
+    const introduction = lines.slice(1).map((line) => line.text).join("\n");
+    expect(lines[2]!.text).toContain(`\n${origin}/g/`);
     expect(introduction).not.toContain(start.token);
     const view = await readClaimPage(start.token, signedIn.cookie, routeDeps);
     expect(view).toMatchObject({ meetingState: "collecting", purpose: "스터디 모임", state: "meeting" });
@@ -322,20 +323,20 @@ describe("claiming a room start (task 2.4)", () => {
     expect(response.headers.get("location")).toBe(`${origin}/g/claim/${start.token}`);
     const [meeting] = await meetingsOf(host.hostAccountId);
     expect(meeting).toMatchObject({ organizer_hash: caller.hash, state: "collecting" });
+    // The claimed line, then the introduction's three messages, recorded in one go.
     const lines = await roomLines(room);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]!.text).toMatch(
-      /^주최자가 정해졌어요\(구글 계정 이름: 박준비\)\. 김민수님, 이 구글 계정이 본인 것이면 'Thyme 맞아'를, 아니면 'Thyme 취소'를 보내 주세요\. 안녕하세요, Thyme/,
-    );
+    expect(lines).toHaveLength(4);
+    expect(lines[0]!.text).toBe("주최자가 정해졌어요(구글 계정 이름: 박준비). 김민수님, 이 구글 계정이 본인 것이면 'Thyme 맞아'를, 아니면 'Thyme 취소'를 보내 주세요.");
+    expect(lines[1]!.text).toMatch(/^안녕하세요, Thyme이에요\. 박준비님이 /);
     expect(await identityOf(caller)).toBeNull();
-    expect(lines[0]!.text).toContain(`${origin}/g/`);
+    expect(lines[2]!.text).toContain(`\n${origin}/g/`);
     // No lapse is scheduled for a start that became its meeting.
     expect(await lapseJob(start.startId, "claimed")).toBeNull();
     expect(await readClaimPage(start.token, host.cookie, routeDeps)).toMatchObject({ state: "meeting" });
     // A second tap changes nothing.
     expect((await tap(start.token, host.cookie)).status).toBe(303);
     expect(await meetingsOf(host.hostAccountId)).toHaveLength(1);
-    expect(await roomLines(room)).toHaveLength(1);
+    expect(await roomLines(room)).toHaveLength(4);
   });
 
   it("claims nothing when a signed-in person only opens the link", async () => {

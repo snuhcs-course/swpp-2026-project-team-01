@@ -117,10 +117,11 @@ test("a signed-in host taps once, the meeting opens, and the spent link names no
   const shared = await page.getByRole("link", { name: "모임 링크 열기" }).getAttribute("href");
   expect(shared).toMatch(new RegExp(`^${baseURL}/g/[A-Za-z0-9_-]{43}$`));
   expect(await startOf(db, start.startId)).toMatchObject({ host_account_id: host.hostAccountId, group_meeting_id: expect.any(String) });
+  // The claimed line, then the introduction's three messages, the link alone on the second's last line.
   const lines = await roomLines(db, start.roomHash);
-  expect(lines).toHaveLength(1);
+  expect(lines).toHaveLength(4);
   expect(lines[0]).toContain("주최자가 정해졌어요(구글 계정 이름: 박준비).");
-  expect(lines[0]).toContain(shared!);
+  expect(lines[2]!.split("\n").at(-1)).toBe(shared!);
 
   const stranger = await browser.newContext();
   const other = await stranger.newPage();
