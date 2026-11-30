@@ -54,6 +54,26 @@ export function ConnectedAgentsDialog({
   readonly returnFocus: RefObject<HTMLElement | null>;
   readonly source: GrantSource;
 }) {
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent
+        className={appsMode ? "max-h-[85dvh] overflow-y-auto sm:max-w-2xl" : undefined}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus.current?.focus();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{appsMode ? "Connected apps" : "Connected agents"}</DialogTitle>
+          <DialogDescription>{appsMode ? "Review your Google Calendar, messaging app and connected agents." : "Agents you allowed to work with Find Me a Time. Revoking one stops it at its next request."}</DialogDescription>
+        </DialogHeader>
+        <ConnectedAgentsContent appsMode={appsMode} open={open} source={source} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ConnectedAgentsContent({ appsMode = false, open, source }: { readonly appsMode?: boolean; readonly open: boolean; readonly source: GrantSource }) {
   const [grants, setGrants] = useState<readonly AgentGrantView[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -110,22 +130,7 @@ export function ConnectedAgentsDialog({
   }
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent
-        className={appsMode ? "max-h-[85dvh] overflow-y-auto sm:max-w-2xl" : undefined}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          returnFocus.current?.focus();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>{appsMode ? "Connected apps" : "Connected agents"}</DialogTitle>
-          <DialogDescription>
-            {appsMode
-              ? "Review your Google Calendar, messaging app and connected agents."
-              : "Agents you allowed to work with Find Me a Time. Revoking one stops it at its next request."}
-          </DialogDescription>
-        </DialogHeader>
+    <div className="space-y-4">
         {appsMode ? (
           <section aria-labelledby="messaging-apps-heading" className="space-y-3">
             <div>
@@ -212,8 +217,7 @@ export function ConnectedAgentsDialog({
           </div>
         ) : null}
         </section>
-      </DialogContent>
-    </Dialog>
+    </div>
   );
 }
 

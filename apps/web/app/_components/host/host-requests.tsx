@@ -6,11 +6,9 @@ import type { RequestState } from "@lib/contracts/request";
 import type { WorkspaceRequestItem } from "@lib/contracts/workspace-request";
 import { displayTime } from "@lib/contracts/timezone";
 import { AlertCircleIcon, ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GuestCard, GuestCardActions } from "@/app/_components/guest/guest-card";
 import { WorkspaceMenu } from "@/app/_components/workspace-menu";
-import { HostSettingsDialog } from "@/app/_components/host-settings-dialog";
 import { SentRequestConversation } from "./sent-request-conversation";
 import { Button } from "@/components/ui/button";
 import { postHostCommand, readHostRequest, readWorkspaceRequests } from "@/lib/chat/host-requests";
@@ -76,15 +74,13 @@ function ErrorNotice({ message, onDismiss }: { readonly message: string; readonl
 }
 
 export function HostRequests({ onOpenDashboard, request }: { readonly onOpenDashboard?: () => void; readonly request: string | null }) {
-  const router = useRouter();
   const [notice, setNotice] = useState<string | null>(null);
-  const openInbox = useCallback(() => router.push("/app?view=requests"), [router]);
 
   return (
     <div className="flex h-dvh min-h-0 flex-col bg-background text-foreground">
-      <header className="flex shrink-0 items-center justify-between gap-3 px-5 py-3 sm:px-8">
+      <header className="site-header flex shrink-0 items-center justify-between gap-3 px-5 py-3 sm:px-8">
         <HostWordmark className="min-w-0" />
-        <div className="flex items-center"><HostSettingsDialog /><WorkspaceMenu onSelectDashboard={onOpenDashboard} onSelectRequests={openInbox} /></div>
+        <WorkspaceMenu onSelectDashboard={onOpenDashboard} />
       </header>
       {notice ? <ErrorNotice message={notice} onDismiss={() => setNotice(null)} /> : null}
       <Inbox initialRequest={request} onNotice={setNotice} />

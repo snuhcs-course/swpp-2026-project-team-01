@@ -1,5 +1,5 @@
 import type { MessagingChannel } from "@lib/contracts/messaging-channel";
-import { InkStage } from "./chrome";
+import { Brand, InkStage } from "./chrome";
 import { COPY, type Locale } from "./copy";
 import { ImessageStart, ImessageStartBlock } from "./imessage-start";
 import { Features } from "./landing-features";
@@ -17,6 +17,10 @@ export function Landing({ flow, locale }: { readonly flow: MessagingChannel | nu
   const start = flow ? <ImessageStartBlock locale={locale} /> : <GoogleStart locale={locale} />;
   const page = (
     <div className="ld" data-screen="landing">
+      <header className="ld-top ld-site-header site-header">
+        <Brand />
+        <div className="ld-actions"><a className="ld-signin" href="/auth/sign-in">{t.signIn}</a></div>
+      </header>
       <FloatHero locale={locale} start={start} />
 
       <Features locale={locale} />

@@ -12,7 +12,7 @@
   container-type: inline-size;
   position: relative;
   min-height: 100dvh;
-  overflow-x: hidden;
+  overflow-x: clip;
   background: var(--canvas);
   color: var(--ink);
   font-family: var(--font-body);
@@ -34,6 +34,8 @@
 
 /* header */
 .ink .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.ink .inner > .top.site-header { margin: -24px calc(-1 * var(--gutter)) 0; padding: 12px var(--gutter); }
+@container (max-width: 600px) { .ink .inner > .top.site-header { margin-top: -14px; } }
 .ink .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--primary); text-decoration: none; }
 .ink .mark { display: block; flex: none; width: 36px; height: 36px;
   background: url(/thyme/blue-128.png) center / contain no-repeat; }
@@ -276,7 +278,7 @@
    and cards take the app's shadcn roles from :root and fill the viewport under the same top bar as the other
    ink screens. */
 .ink .chat-frame { position: relative; display: flex; flex-direction: column; height: 100dvh; min-height: 0; }
-.ink .chat-frame > .top { flex: none; width: 100%; max-width: 1120px; margin-inline: auto; box-sizing: border-box; padding: 20px clamp(20px, 5cqi, 56px) 8px; }
+.ink .chat-frame > .top { flex: none; width: 100%; box-sizing: border-box; padding: 12px clamp(20px, 5cqi, 56px); }
 /* The first attached tab meets the composer flush at the left edge. */
 .ink .chat-frame :has(> [data-guest-meeting-actions]) [data-chat-composer] { border-top-left-radius: 0; }
 .ink .meeting-action-tab { position: relative; height: 44px; min-width: 0; padding: 8px 12px 0; border-radius: 0; color: var(--ink); background: transparent; box-shadow: none; font-size: 12px; font-weight: 600; white-space: nowrap; }

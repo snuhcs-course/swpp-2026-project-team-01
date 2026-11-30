@@ -180,7 +180,7 @@ export function ImessageStart({
     const n = channelCopy(COPY[locale], flow).number;
     return (
       <div className="inner" data-screen="imessage-number">
-        <header className="top">
+        <header className="top site-header">
           <Brand />
         </header>
         <main className="handoff">
@@ -210,7 +210,7 @@ export function ImessageStart({
     const expired = pending ? Date.parse(pending.expiresAt) <= now : false;
     return (
       <div className="inner" data-screen={takeover === "received" ? "imessage-received" : "imessage-waiting"}>
-        <header className="top">
+        <header className="top site-header">
           <Brand />
         </header>
         <main className="handoff verify">
