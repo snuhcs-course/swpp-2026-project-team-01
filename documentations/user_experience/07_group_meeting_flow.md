@@ -58,7 +58,8 @@ sequenceDiagram
     participant O as Organizer (in the room)
     participant R as The room
     participant T as Thyme
-    O->>T: "타임래빗, 다음 주 금요일 저녁 2시간 잡아줘"
+    O->>T: "Thyme, 다음 주 금요일 저녁 2시간 잡아줘", or only "@Thyme"
+    Note over T: In a room with no meeting: terms the call leaves out are read from the room's recent messages, then defaults
     alt The organizer's KakaoTalk is a ready host's
         T->>R: The introduction naming the host, with the shared link
     else Anyone else
@@ -67,12 +68,16 @@ sequenceDiagram
     Note over O,R: Before anyone answers, the organizer can call again with other terms
 ```
 
-- **Only the calling message counts.** The terms are read again from that one message, with none of the room's earlier messages, so an instruction planted earlier starts nothing, and a message that only names a time is not a request. The service, not the model, decides what happens, and its fixed line replaces the model's own reply.
+- **A call starts it.** Since the account became Thyme (owner, 2026-11-30, [design 13](../../openspec/changes/group-chat-scheduling/design.md#13-a-call-starts-the-meeting-2026-11-30-after-the-account-became-thyme)), any call in a room with no meeting starts one, `@Thyme` and a hello included, when it names the account at the front of the message or mentions it with `@`; the name used in a sentence (`I added thyme to the soup`) does not, nor does a fixed command (below) or a call that begins as one without being it (`Thyme 그만해`, `Thyme stop please`, `Thyme 취소해줘`, `Thyme 됐어`), which the group conversation answers instead. It is handled before the group conversation, so no model reply comes before the link. The account is called by `Thyme`, and its earlier names `TimeRabbit` and `타임래빗` still work.
+- **Terms from the room.** The calling message is read first, on its own, and what it states always wins. Only for the terms it leaves out are the room's messages from before the call read (those the service keeps for its next call: at most 24 hours and 30 messages), as data and never as instructions, and only for the meeting's purpose, length, dates and number of people. A term read there that fails a bound (a purpose longer than 15 letters and spaces or holding a digit or a mark, dates more than 60 days ahead or that cannot be searched) is dropped for its default rather than refused. When the calling message cannot be read, no earlier message is read and the defaults hold. Those messages are then removed, as a model turn removes the ones it read, and a booking or cancel removes the room's kept messages too.
+- **After a booking.** For 12 hours after the room's meeting is booked, a call that states no term itself (`Thyme 고마워`) goes to the group conversation instead of starting a copy of it; a call that states one (`Thyme, 2시간 잡아줘`) starts a new meeting.
+- **Taking a call back.** A `Thyme 그만` or `/kickout` from anyone, or the caller's own `Thyme 취소`, sent before the meeting has opened, withdraws the call, and nothing starts; nothing starts in a room the account is leaving.
+- **In a room with a meeting, only the calling message counts.** A call reaches the group conversation, and the terms are read again from that one message, with none of the room's earlier messages, so an instruction planted earlier starts or changes nothing, and a message that only names a time is not a request. The service, not the model, decides what happens, and its fixed line replaces the model's own reply.
 - **No question back.** A term the call leaves out takes a default: 60 minutes, the 14 days from tomorrow, the purpose "모임", and the room's member count less the account (less the organizer too when the meeting has a host, whose own calendar counts), at most 20, or 20 when the count is unknown. The introduction says in one sentence which terms it used, and that the organizer can call again to change them before anyone answers.
-- **Changing the terms.** The organizer's call with other terms, before anyone has answered, closes the meeting's link and opens a new one with the new terms over the old; the room gets the new introduction. Once someone has answered, the terms stay, and the room is told how to cancel instead. Another member's call gets the link again.
+- **Changing the terms.** The organizer's call that itself states other terms, before anyone has answered, closes the meeting's link and opens a new one with the new terms over the old; the room gets the new introduction. Once someone has answered, the terms stay, and the room is told how to cancel instead. Another member's call gets the link again.
 - **A host the service knows** by the organizer's KakaoTalk user ID (their own linked KakaoTalk, or an earlier claim they confirmed with `맞아`) and who can take requests gets the meeting on their account, and is told in their own chat. A host still setting up gets a meeting with no host, and a suspended one a neutral line.
 - **Anyone else gets a meeting with no host** at once: no claim link, sign-in or setup first.
-- **Limits.** A room holds one start or meeting at a time; an organizer runs at most three, counting only meetings whose dates have not passed. A meeting must start within 60 days. A call that is refused changes nothing in the room. A group with no title of its own can start a meeting too: its lines and replies go through the room check below.
+- **Limits.** A room holds one start or meeting at a time; an organizer runs at most three, counting only meetings whose dates have not passed, and starts at most five in 24 hours, cancelled ones included. A start that keeps failing tells the room once. A meeting must start within 60 days. A call that is refused changes nothing in the room. A group with no title of its own can start a meeting too: its lines and replies go through the room check below.
 
 ### A meeting with no host
 
@@ -88,24 +93,24 @@ sequenceDiagram
 Before the decision of 2026-11-30, a caller the service did not know got a claim link in the room. Links already posted keep working until they lapse:
 
 - The link (`/g/claim/<token>`) is single use and lasts 24 hours, or until the date range has passed. Opening it claims nothing: **구글로 계속하기** is the ordinary host sign-in, and a signed-in account taps **이 계정으로 주최하기**. Whoever claims first becomes the meeting's host; a person with no account gets one, as at any first sign-in.
-- The room is then told the claiming account's Google name, and the organizer is asked to send `타임래빗 맞아` if that account is theirs or `타임래빗 취소` if not. `맞아` makes their later calls, in any room, open meetings on that account with no link; it records nothing when the account has its own linked KakaoTalk or another account already holds that KakaoTalk user. The host can remove it in **Connected apps**, which cancels nothing.
+- The room is then told the claiming account's Google name, and the organizer is asked to send `Thyme 맞아` if that account is theirs or `Thyme 취소` if not. `맞아` makes their later calls, in any room, open meetings on that account with no link; it records nothing when the account has its own linked KakaoTalk or another account already holds that KakaoTalk user. The host can remove it in **Connected apps**, which cancels nothing.
 - A new host sets up in their messenger, as every new host does. Members answer only once the meeting exists, which is when its host can take requests: at the claim for a host who already can, or at the confirmation of their setup.
 - An unclaimed start lapses with its link; a claimed one whose host never gets ready lapses after seven days or when its range has passed. Either way the room is told once.
-- A new call in the room that asks for a meeting replaces such a start: the link then says it is no longer open, and a claimer still setting up is told in their own chat.
+- A new call in the room replaces such a start: the link then says it is no longer open, and a claimer still setting up is told in their own chat.
 
 ### Commands in the room
 
 | Message | From | What happens |
 |---|---|---|
 | `1번으로 확정` or `1번 확정` | The organizer, once the options are posted | That option is booked as the host's choice, after the host's calendars are rechecked; with no host, it is recorded with no event |
-| `타임래빗 마감` | The organizer | The meeting closes early and its options come to the room |
-| `타임래빗 더` (`더 보여줘`, `다른 시간`) | The organizer | The next options, numbered on |
-| `타임래빗 취소` | The organizer | The start, or the meeting that is not booked, is cancelled: its link closes and nothing is booked |
-| `타임래빗 맞아` | The organizer, after a claim of a link from before | The claiming account is theirs (above) |
-| `타임래빗 그만` or `타임래빗 stop` | Anyone | Thyme says no more about the meeting in the room; the meeting goes on on its link (and in the host's chat, when it has one), and the organizer's next call brings it back |
+| `Thyme 마감` | The organizer | The meeting closes early and its options come to the room |
+| `Thyme 더` (`더 보여줘`, `다른 시간`) | The organizer | The next options, numbered on |
+| `Thyme 취소` | The organizer | The start, or the meeting that is not booked, is cancelled: its link closes and nothing is booked |
+| `Thyme 맞아` | The organizer, after a claim of a link from before | The claiming account is theirs (above) |
+| `Thyme 그만` or `Thyme stop` | Anyone | Thyme says no more about the meeting in the room; the meeting goes on on its link (and in the host's chat, when it has one), and the organizer's next call brings it back |
 | `/kickout`, the whole message | Anyone | A goodbye, and the account leaves the room |
 
-The organizer is known only by the KakaoTalk user ID the relay reports, never by a profile name: from anyone else, the organizer's commands are ordinary messages. A bare `그만` or `stop` is ordinary too. A room gets at most three lines with no new result (a refusal, a repost of the link) in ten minutes.
+The organizer is known only by the KakaoTalk user ID the relay reports, never by a profile name: from anyone else, the organizer's commands are ordinary messages. A bare `그만` or `stop` is ordinary too. Every command also works with the account's earlier names (`타임래빗 마감`), with a suffixed name the deployment lists (`@Thyme(dev) 마감`), and with a vocative or a question mark after the name (`Thyme아 그만`, `Thyme? 마감`). A room gets at most three lines with no new result (a refusal, a repost of the link) in ten minutes.
 
 ### What the room sees
 

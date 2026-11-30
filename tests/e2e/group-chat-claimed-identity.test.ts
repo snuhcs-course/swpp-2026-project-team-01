@@ -11,7 +11,7 @@ import { E2E_TOKEN_ENCRYPTION_KEY } from "./support/token-key";
 
 // The KakaoTalk member a claim tied to the host's account, in Connected apps (group-chat-scheduling task 2.6,
 // design 3a), against the real web service and the local stack. The test makes the start and its claim the
-// way the claim page does, sealed under the web service's key, and the member's '타임래빗 맞아' in the room
+// way the claim page does, sealed under the web service's key, and the member's 'Thyme 맞아' in the room
 // the way the receipt job handles it, which alone records the identity. The host sees the member by the name the claim page showed, asks to remove them, keeps them
 // once, then removes them; the start stays as it was.
 

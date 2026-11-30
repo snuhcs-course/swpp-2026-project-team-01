@@ -146,7 +146,7 @@ The host SHALL be able to close an open group in words from the linked conversat
 - **THEN** the group closes and the host gets the options for themselves and those two
 
 #### Scenario: Organizer closes in the room
-- **WHEN** two of four participants of a room meeting are done and its organizer sends "타임래빗 마감" in the room
+- **WHEN** two of four participants of a room meeting are done and its organizer sends "Thyme 마감" in the room
 - **THEN** the group closes, and the host and the room get the options for the host and those two
 
 ### Requirement: Host's choice books one group event
