@@ -1,12 +1,11 @@
 # Tasks
 
-## 1. Commands
+## 1. Decisions in words
 
-- [x] 1.1 Parse a bare decision word and a request ref without a version, in English and Korean
-- [x] 1.2 Resolve the target: the one waiting request, or the named request's current proposal; list and decide nothing when several wait
-- [x] 1.3 Reword the awaiting-approval notice in English and Korean
+- [x] 1.1 Let the account decision command act on an untargeted decision word for the one waiting request (an open sample counts), never on a bare yes
+- [x] 1.2 Tell Thyme in its instructions and the `decide_requests` description
+- [x] 1.3 Reword the awaiting-approval notice in English and Korean, naming no command
 
 ## 2. Tests
 
-- [x] 2.1 Unit tests for the parser
-- [x] 2.2 Integration tests: one waiting request approved by "approve", none waiting, two waiting listed, ref alone approved
+- [x] 2.1 Integration: "aprove" approves the one waiting request, "거절" declines it, "yes" and two waiting requests decide nothing, the sample case still decides only the sample

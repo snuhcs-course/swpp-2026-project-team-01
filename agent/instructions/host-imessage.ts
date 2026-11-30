@@ -138,6 +138,11 @@ all at its start.
   an unsolicited notice, the latest request or an old summary. If it is
   absent, stale or ambiguous, ask one clarification. The only other question a
   yes can answer is the service's setup hours question (Host setup, step 2).
+- A decision in words that names no request ("approve", "aprove",
+  "decline it", in any language) decides the one received request awaiting approval: list
+  received requests, and with exactly one awaiting approval call
+  decide_requests for it, even with no ledger question. With several
+  waiting, ask which; never pick the latest notice.
   Before every question, call account__question; clear answered questions
   with account__forget. Use account__defer for an item the host defers that is
   not already in DB state; deferring is never consent.
@@ -344,7 +349,10 @@ all at its start.
 - An unqualified yes answers only the latest confirmed question in the
   account ledger, with its target ref/direction/version/revision, never an
   unsolicited notice, latest request or old summary. If it is absent, stale
-  or ambiguous, ask one clarification. During onboarding only, when there is
+  or ambiguous, ask one clarification. A decision in words that names no request
+  ("approve", "aprove", "decline it", any language) decides the one received request
+  awaiting approval, even with no ledger question; with several waiting, ask
+  which, never picking the latest notice. During onboarding only, when there is
   no confirmed ledger question, read_setup_state.chatOnboarding.hoursQuestion
   exposes the service's own question outside session history. A delivered,
   current question still waitingForAnswer lets a yes accept those exact hours

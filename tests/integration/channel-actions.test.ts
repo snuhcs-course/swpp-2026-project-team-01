@@ -132,6 +132,39 @@ async function suggestionState(id: string) {
   return row!.state;
 }
 
+// A decision in words that names no request decides the one received request
+// awaiting approval, with no ledger question (bare-approve-decline); a bare yes
+// and two waiting requests decide nothing.
+describe("an untargeted decision word", () => {
+  it("approves the one waiting request, typo and all", async () => {
+    const { account, ref, request } = await reviewerWrote("aprove");
+    expect(await decide(account, ref, "approve", 1, request.requestId)).toMatchObject({ ok: true });
+    expect(await stateOf(request.requestId)).not.toBe("awaiting_host_approval");
+  });
+
+  it("declines the one waiting request on 거절", async () => {
+    const { account, ref, request } = await reviewerWrote("[KakaoTalk] 거절");
+    expect(await decide(account, ref, "decline", 1, request.requestId)).toMatchObject({ ok: true });
+    expect(await stateOf(request.requestId)).toBe("declined");
+  });
+
+  it("decides nothing on a bare yes", async () => {
+    const { account, ref, request } = await reviewerWrote("yes");
+    expect(await decide(account, ref, "approve", 1, request.requestId)).not.toMatchObject({ ok: true });
+    expect(await stateOf(request.requestId)).toBe("awaiting_host_approval");
+  });
+
+  it("decides nothing while two requests wait", async () => {
+    const first = await agreedRequest(db, google);
+    const second = await agreedRequest(db, google, { requesterName: "Minji Kim", sameHostAs: first });
+    const { sender } = await im.link(first.hostAccountId);
+    expect((await im.deliver({ sender, text: "approve" })).outcome).toBe("forwarded");
+    const session = await sessionFor(first.hostAccountId, "host_setup", null);
+    expect(await decide(session.call, requestRef(second.requestId), "approve", 1, second.requestId)).not.toMatchObject({ ok: true });
+    expect(await stateOf(second.requestId)).toBe("awaiting_host_approval");
+  });
+});
+
 describe("declining in words", () => {
   it("declines the request for a message from iMessage, once", async () => {
     const { account, ref, request } = await reviewerWrote("I can't take {ref}, decline it");

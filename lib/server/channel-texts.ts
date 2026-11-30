@@ -472,11 +472,9 @@ export const CHANNEL_REPLIES = {
     savePrompt: "Save these settings?",
     // An undirected "yes" answers only the pending question, so the notice
     // says how to decide this request by message (account-assistant-session).
-    // A bare "approve" decides the one request waiting (bare-approve-decline).
-    decideByRef: (ref: string) => `Reply "approve" or "decline". If another request is waiting too, add its ref: "approve ${ref}".`,
-    nothingToDecide: "No request is waiting for your approval.",
-    waitingRequests: "These requests are waiting for your approval:",
-    whichToDecide: 'Add the ref of the one you mean, such as "approve ABC123".',
+    // Words, not a command (channel-actions-in-words D3): a decision word alone
+    // decides the one request waiting (bare-approve-decline).
+    decideByRef: (ref: string) => `To decide by message, just say "approve" or "decline". If another request is waiting too, add its ref ${ref} or the requester's name.`,
     decideTimeByRef: (ref: string) => `To choose by message, say "book time 2 for ${ref}", or "decline ${ref}".`,
     selectedSetup: "We're now talking about your setup.",
     onboarding: {
@@ -685,10 +683,7 @@ export const CHANNEL_REPLIES = {
     buttons: { approve: "승인", confirm: "설정 저장", decline: "거절", details: "자세히 보기" },
     approveTime: (option: number) => `${option}번 시간 예약`,
     savePrompt: "이 설정을 저장할까요?",
-    decideByRef: (ref: string) => `"승인" 또는 "거절"이라고 답해 주세요. 다른 요청도 기다리고 있으면 요청 번호를 함께 보내 주세요: "${ref} 승인".`,
-    nothingToDecide: "승인을 기다리는 요청이 없어요.",
-    waitingRequests: "승인을 기다리는 요청:",
-    whichToDecide: '결정할 요청 번호를 함께 보내 주세요. 예: "ABC123 승인".',
+    decideByRef: (ref: string) => `메시지로 "승인" 또는 "거절"이라고만 말씀해 주세요. 다른 요청도 기다리고 있으면 요청 번호 ${ref}나 상대방 이름을 함께 말해 주세요.`,
     decideTimeByRef: (ref: string) => `시간을 고르려면 "${ref} 2번 시간 예약"처럼 말해 주세요. 거절하려면 "${ref} 거절"이라고 말해 주세요.`,
     selectedSetup: "이제 설정에 대해 이야기해요.",
     onboarding: {

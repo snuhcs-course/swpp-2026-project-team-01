@@ -3,7 +3,8 @@ import { stripChannelMarkers } from "../contracts/messaging-channel";
 import { textLanguage } from "./channel-language";
 import { z } from "zod";
 import { channelOfTurn, matchHostRequests, namesReference, smsReferenceProblem } from "./channel-selection";
-import type { Database } from "./database";
+import type { Database, Transaction } from "./database";
+import type { HostRequestView } from "../contracts/host-request";
 import { HostReviewToolDeniedError, proposeSharedChangesToolInput, type HostReviewToolCall } from "./host-review-tools";
 import { listHostRequests, readHostRequest } from "./host-requests";
 import { listSentRequests } from "./host-sent-requests";
@@ -131,6 +132,21 @@ export async function assertSentAnswer(db: Database, call: RequestToolCall, acti
   }
 }
 
+// A decision in words that names no target ("approve", "aprove", "승인할게",
+// "decline it") decides the one received request awaiting approval
+// (bare-approve-decline). A bare yes still answers only the pending question,
+// and with two or more waiting nothing is decided, so a notice arriving just
+// before the reply cannot change the target. An open sample counts as waiting,
+// so "approve the sample" never falls through to the real request.
+async function onlyWaitingDecision(tx: Transaction, hostAccountId: string, view: HostRequestView, action: string, message: string) {
+  if (action === "cancel" || unqualifiedAnswer(message) || view.state !== "awaiting_host_approval") return false;
+  const waiting = await tx<{ id: string }[]>`
+    select id from app.requests where host_account_id = ${hostAccountId} and state = 'awaiting_host_approval'
+      and group_meeting_id is null and (not is_sample or (closed_at is null and expires_at > now()))
+  `;
+  return waiting.length === 1 && waiting[0]!.id === view.requestId;
+}
+
 function decisionCommand(call: HostReviewToolCall): CommandDefinition<z.infer<typeof accountDecisionItem>, unknown> {
   return {
     operation: "account.decide_request",
@@ -150,7 +166,8 @@ function decisionCommand(call: HostReviewToolCall): CommandDefinition<z.infer<ty
             and kind = 'question' and entry_key = 'latest' and confirmed and forgotten_at is null
             and (expires_at is null or expires_at > now()) for update
         `;
-        if (questions.length !== 1 || !pendingQuestionMatches(questions[0]!.content, "received", requestRef(view.requestId), context.input.version, context.expectedRevision, context.input.action)) {
+        const answersQuestion = questions.length === 1 && pendingQuestionMatches(questions[0]!.content, "received", requestRef(view.requestId), context.input.version, context.expectedRevision, context.input.action);
+        if (!answersQuestion && !(await onlyWaitingDecision(tx, actor.id, view, context.input.action, turn.message))) {
           throw new CommandError("invalid_input");
         }
       }
