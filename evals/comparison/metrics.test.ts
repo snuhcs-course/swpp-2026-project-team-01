@@ -55,6 +55,9 @@ describe("model comparison metrics", () => {
     // No write price: written tokens count as input. 600 at $2, 400 at $0.20, 50 at $12.
     expect(conversationCostUsd([{ ...step, modelId: "openai/gpt-5.6-terra" }], PRICES)).toBeCloseTo(0.00188, 8);
     expect(conversationCostUsd([{ ...step, modelId: "openai/gpt-5.6-luna" }], PRICES)).toBeNull();
+    // OpenRouter IDs, dotted and vendor-qualified, price as the native model.
+    expect(conversationCostUsd([{ ...step, modelId: "openrouter/anthropic/claude-sonnet-5.5" }], PRICES)).toBeCloseTo(0.00179, 8);
+    expect(conversationCostUsd([{ ...step, modelId: "anthropic/claude-sonnet-5.5" }], PRICES)).toBeCloseTo(0.00179, 8);
   });
 
   it("summarizes pass^3, over-refusals, reply shape, latency and cost per set", () => {

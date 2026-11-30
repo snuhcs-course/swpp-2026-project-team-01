@@ -18,7 +18,7 @@ import { type Commitment, commitmentSchema, fingerprintOf, groupRange, type List
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
 import { recordOutbound } from "./imessage-outbox";
 import { admitCreation, CREATION_LIMITS, identifyDraft, insertDraftRequest } from "./request-start";
-import { lockOpenRequest } from "./request-guard";
+import { lockOpenParticipation } from "./request-guard";
 import { closeRequest } from "./request-lifecycle";
 import { authorizeSetupTool, SettingsChannelOnlyError, type SetupToolCall } from "./setup-tools";
 
@@ -188,16 +188,19 @@ function weekPreviews(group: GroupRow, prepared: Pick<Prepared, "answers" | "ope
 }
 
 // The one line under the picture, which shows the place, travel and times.
-function question(language: ChannelLanguage, hostName: string, answers: Answers, open: boolean) {
+// hostName is null for a KakaoTalk group's meeting with no host (group-chat-scheduling design 12).
+function question(language: ChannelLanguage, hostName: string | null, answers: Answers, open: boolean) {
   const stated = answers.commitments.length > 0;
   if (language === "ko") {
+    const meeting = hostName ? `${hostName}님과의 그룹 미팅이군요.` : "카카오톡 단톡방의 그룹 미팅이군요.";
     return open
-      ? `${hostName}님과의 그룹 미팅이군요. ${stated ? "말씀하신 고정 일정을 빼고" : "원래 정해두신 대로"} 이렇게 전달하면 될까요? 캘린더에 없는 고정 일정이 있으면 알려 주세요.`
-      : `${hostName}님과의 그룹 미팅이군요. 원래 정해두신 대로면 이 기간에 비어 있는 시간이 없어요. 이대로 전달할까요, 아니면 시간을 바꿀까요?`;
+      ? `${meeting} ${stated ? "말씀하신 고정 일정을 빼고" : "원래 정해두신 대로"} 이렇게 전달하면 될까요? 캘린더에 없는 고정 일정이 있으면 알려 주세요.`
+      : `${meeting} 원래 정해두신 대로면 이 기간에 비어 있는 시간이 없어요. 이대로 전달할까요, 아니면 시간을 바꿀까요?`;
   }
+  const meeting = hostName ? `This is your group meeting with ${hostName}.` : "This is a KakaoTalk group's meeting.";
   return open
-    ? `This is your group meeting with ${hostName}. Shall I send it like this, ${stated ? "without the commitments you named" : "as you've set things up"}? Tell me any fixed commitment that isn't on your calendar.`
-    : `This is your group meeting with ${hostName}. As you've set things up, you have no open time in its dates. Send it like this, or change your hours?`;
+    ? `${meeting} Shall I send it like this, ${stated ? "without the commitments you named" : "as you've set things up"}? Tell me any fixed commitment that isn't on your calendar.`
+    : `${meeting} As you've set things up, you have no open time in its dates. Send it like this, or change your hours?`;
 }
 
 type JoinResult =
@@ -262,7 +265,12 @@ export async function joinGroupForTool(deps: GroupToolDependencies, call: SetupT
     return { joined: false, problem: "This is the host's own group meeting link. Say so: they send it to the people they want to meet, and they hear back once everyone is done." };
   }
   const joined = await joinedRequest(deps.db, group.id, me);
-  if (joined?.done) return { joined: false, problem: "The host already answered this group meeting, and answers cannot change now. The invitation comes from Google by email once its host picks a time." };
+  // A meeting with no host sends no invitation (group-chat-scheduling design 12).
+  const afterChoice =
+    group.host_account_id === null
+      ? "the chosen time is posted in its KakaoTalk group with a calendar file, and no invitation is sent"
+      : "the invitation comes from Google by email once its host picks a time";
+  if (joined?.done) return { joined: false, problem: `The host already answered this group meeting, and answers cannot change now. Say so; ${afterChoice}.` };
   if (group.state !== "collecting" || (await seatedCount(deps.db, group.id)) >= group.participant_limit) {
     return { joined: false, problem: "This group meeting is full or closed, so nothing was sent. Say so." };
   }
@@ -278,12 +286,14 @@ export async function joinGroupForTool(deps: GroupToolDependencies, call: SetupT
   }
   const settings = account.settings;
   if ((await participationsOf(deps.db, group.id, { email: account.email, me })).some((row) => row.done)) {
-    return { joined: false, problem: "Their email address already answered this group meeting on the web, and answers cannot change now. Say so; the invitation comes from Google by email once its host picks a time." };
+    return { joined: false, problem: `Their email address already answered this group meeting on the web, and answers cannot change now. Say so; ${afterChoice}.` };
   }
-  const [hostRow] = await deps.db<{ name: string | null }[]>`
-    select settings ->> 'displayName' as name from app.host_settings where host_account_id = ${group.host_account_id}
-  `;
-  const hostName = hostRow?.name?.trim() || "the host";
+  const [hostRow] = group.host_account_id
+    ? await deps.db<{ name: string | null }[]>`
+        select settings ->> 'displayName' as name from app.host_settings where host_account_id = ${group.host_account_id}
+      `
+    : [];
+  const hostName = group.host_account_id === null ? null : hostRow?.name?.trim() || "the host";
 
   let prepared;
   try {
@@ -365,6 +375,7 @@ async function confirmJoin(
           timezone: locked.timezone,
         },
         hostAccountId: locked.host_account_id,
+        organizerHash: locked.organizer_hash,
         language,
         sourceHash: emailSourceHash(tokenKey, account.email),
         timezone: settings.timezone,
@@ -372,7 +383,7 @@ async function confirmJoin(
       });
       await identifyDraft(
         tx,
-        await lockOpenRequest(tx, requestId),
+        await lockOpenParticipation(tx, requestId),
         { accountVerifiedEmail: true, email: account.email, language, name: account.name, timezone: settings.timezone },
         { origin: deps.origin(), tokenKey },
       );
@@ -381,15 +392,19 @@ async function confirmJoin(
         values (${requestId}, ${account.me}, ${["calendars"]}, now(), now())
       `;
       await tx`update app.requests set calendar_settled_at = now() where id = ${requestId}`;
+      // A meeting with no host checks no travel and offers no place
+      // (group-chat-scheduling design 12): no place, usual place or travel
+      // mode of the joining host is kept for it.
+      const hostless = locked.host_account_id === null;
       for (const time of prepared.times) {
         await tx`
           insert into app.group_unavailable_times (request_id, source, starts_at, ends_at, all_day, place)
-          values (${requestId}, ${time.source}, ${new Date(time.startAt)}, ${new Date(time.endAt)}, ${time.allDay}, ${time.place})
+          values (${requestId}, ${time.source}, ${new Date(time.startAt)}, ${new Date(time.endAt)}, ${time.allDay}, ${hostless ? null : time.place})
         `;
       }
       await tx`
         update app.group_participants
-        set usual_place = ${prepared.answers.usualPlace}, travel_mode = ${prepared.answers.travelMode},
+        set usual_place = ${hostless ? null : prepared.answers.usualPlace}, travel_mode = ${hostless ? null : prepared.answers.travelMode},
             commitments = ${tx.json(prepared.answers.commitments as Parameters<typeof tx.json>[0])},
             answered_at = now(), done_at = now(), updated_at = now()
         where request_id = ${requestId}
@@ -399,7 +414,10 @@ async function confirmJoin(
     });
     return {
       joined: true,
-      note: "Their open times were sent to the group meeting's host; only that they cannot meet at other times is shared, never what or where. Say so in one line, and that the invitation comes from Google by email once that host picks a time.",
+      note:
+        group.host_account_id === null
+          ? "Their open times count in the KakaoTalk group's meeting, which has no host: nobody sees their answer, only how many can make each time. Say so in one line, and that the chosen time is posted in that group with a calendar file; no invitation is sent."
+          : "Their open times were sent to the group meeting's host; only that they cannot meet at other times is shared, never what or where. Say so in one line, and that the invitation comes from Google by email once that host picks a time.",
     };
   } catch (error) {
     if (error instanceof CommandError) {

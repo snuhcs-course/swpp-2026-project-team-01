@@ -46,7 +46,8 @@ export type GroupParticipantView = {
 // What the link's page says about the meeting.
 export type RoomMeetingTerms = {
   readonly purpose: string;
-  readonly hostName: string;
+  // Null for a meeting with no host (group-chat-scheduling design 12).
+  readonly hostName: string | null;
   readonly durationMinutes: number;
   // Local dates in the meeting's time zone, both included.
   readonly rangeStart: string;

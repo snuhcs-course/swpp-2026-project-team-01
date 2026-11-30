@@ -49,7 +49,7 @@ The host never sees a participant's events or places. A participant's confirmed 
 
 ## Meetings started from a KakaoTalk room
 
-A member of a KakaoTalk group that the product's account is in can start a group meeting for the room by calling the account, and the organizer, the member who called, settles it there ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/proposal.md), #502). Every room meeting is an ordinary group meeting of one host account, with everything above, booked in that host's calendar with that host's settings; only the participant's steps are shorter. This section says how it works once it is on. **It is built and switched off:** the service runs none of it unless `KAKAOTALK_ROOM_MEETINGS=1`, which no environment sets; it needs the KakaoTalk for Mac relay to be the active relay, and the Mac mini's relay build does not yet say which rooms are open chats, so until it is redeployed every room counts as one and nothing starts. It never applies to an open chat (오픈채팅).
+A member of a KakaoTalk group that the product's account is in can start a group meeting for the room by calling the account, and the organizer, the member who called, settles it there ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/proposal.md), #502). Since the owner's decision of 2026-11-30 ([design 12](../../openspec/changes/group-chat-scheduling/design.md#12-starting-with-no-host-2026-11-30)) the call opens the meeting at once: a caller the service knows as a host who can take requests gets an ordinary group meeting on their account, with everything above, booked in their calendar with their settings; anyone else gets a meeting with **no host**, whose options come only from the members' answers and which books no calendar event. Either way the participant's steps are shorter. This section says how it works once it is on. **It is on in Production since 2026-11-30** (`KAKAOTALK_ROOM_MEETINGS=1`, the owner's switch); it needs the KakaoTalk for Mac relay to be the active relay, and a room the relay has not said is not an open chat counts as one. The room check below is on as well, so a group with no title of its own is answered too. It never applies to an open chat (오픈채팅).
 
 ### Starting from the room
 
@@ -58,50 +58,58 @@ sequenceDiagram
     participant O as Organizer (in the room)
     participant R as The room
     participant T as Thyme
-    participant C as Whoever claims (web)
     O->>T: "타임래빗, 다음 주 금요일 저녁 2시간 잡아줘"
-    alt The organizer's KakaoTalk is known as a host's
-        T->>R: The introduction with the shared link
-    else Not known
-        T->>R: A claim link addressed to the organizer
-        C->>T: Opens it and signs in with Google
-        T->>R: "주최자가 정해졌어요(구글 계정 이름: …)", and 맞아 or 취소 to send
-        O->>T: "타임래빗 맞아" (or "타임래빗 취소")
-        Note over C,T: A new host sets up in their messenger
-        T->>R: The introduction, once the host's setup is confirmed
+    alt The organizer's KakaoTalk is a ready host's
+        T->>R: The introduction naming the host, with the shared link
+    else Anyone else
+        T->>R: The introduction with no host, with the shared link
     end
+    Note over O,R: Before anyone answers, the organizer can call again with other terms
 ```
 
 - **Only the calling message counts.** The terms are read again from that one message, with none of the room's earlier messages, so an instruction planted earlier starts nothing, and a message that only names a time is not a request. The service, not the model, decides what happens, and its fixed line replaces the model's own reply.
-- **The terms.** The purpose defaults to the room's title, the number of people to the room's member count less the account and the organizer. A missing length, date range or number is asked for once; only the organizer's next call fills it, within an hour.
-- **A host the service knows** by the organizer's KakaoTalk user ID (their own linked KakaoTalk, or an earlier claim they confirmed with `맞아`) gets the meeting at once, and the room gets the introduction; a host still setting up gets it when their setup is confirmed, and a suspended one a neutral line.
-- **Anyone else gets a claim link** in the room, addressed to them by their KakaoTalk name.
-- **Limits.** A room holds one start or meeting at a time; an organizer runs at most three. A group with no title of its own can start a meeting too: its lines and replies go through the room check below.
+- **No question back.** A term the call leaves out takes a default: 60 minutes, the 14 days from tomorrow, the purpose "모임", and the room's member count less the account (less the organizer too when the meeting has a host, whose own calendar counts), at most 20, or 20 when the count is unknown. The introduction says in one sentence which terms it used, and that the organizer can call again to change them before anyone answers.
+- **Changing the terms.** The organizer's call with other terms, before anyone has answered, closes the meeting's link and opens a new one with the new terms over the old; the room gets the new introduction. Once someone has answered, the terms stay, and the room is told how to cancel instead. Another member's call gets the link again.
+- **A host the service knows** by the organizer's KakaoTalk user ID (their own linked KakaoTalk, or an earlier claim they confirmed with `맞아`) and who can take requests gets the meeting on their account, and is told in their own chat. A host still setting up gets a meeting with no host, and a suspended one a neutral line.
+- **Anyone else gets a meeting with no host** at once: no claim link, sign-in or setup first.
+- **Limits.** A room holds one start or meeting at a time; an organizer runs at most three, counting only meetings whose dates have not passed. A meeting must start within 60 days. A call that is refused changes nothing in the room. A group with no title of its own can start a meeting too: its lines and replies go through the room check below.
 
-### The claim
+### A meeting with no host
+
+- Nobody is its host, and no account stands in for one. Nobody is shown anyone's name, answer or calendar contents: the room gets only the counts and the options, the times that work for everyone or, when none does, for the most people. In a small room those times can still tell members when someone is free, which the introduction and the page say plainly.
+- A Google member's calendar is read once, when they send; their calendar grant is then given up, and no place of theirs is kept. Members get no email from the service: no confirmation, no expiry notice, no resent link.
+- If nobody answers for a day, anyone's call in the room replaces it with a new meeting of their own, so one member cannot hold the room. If its dates pass before a time is confirmed, it closes and the room is told once.
+- When it closes (full with signed-in members, or the organizer's `마감`), its options are the times that the most members left free inside the grid's 08:00 to midnight, starting on the half hour, with no place; they go only to the room.
+- The organizer's `1번으로 확정` records the time with no calendar event and no invitation. The room's confirmation gives the time and the calendar file, and says each person adds it themself.
+- It is deleted, with everyone's answers, 30 days after its dates end.
+
+### Links from before
+
+Before the decision of 2026-11-30, a caller the service did not know got a claim link in the room. Links already posted keep working until they lapse:
 
 - The link (`/g/claim/<token>`) is single use and lasts 24 hours, or until the date range has passed. Opening it claims nothing: **구글로 계속하기** is the ordinary host sign-in, and a signed-in account taps **이 계정으로 주최하기**. Whoever claims first becomes the meeting's host; a person with no account gets one, as at any first sign-in.
 - The room is then told the claiming account's Google name, and the organizer is asked to send `타임래빗 맞아` if that account is theirs or `타임래빗 취소` if not. `맞아` makes their later calls, in any room, open meetings on that account with no link; it records nothing when the account has its own linked KakaoTalk or another account already holds that KakaoTalk user. The host can remove it in **Connected apps**, which cancels nothing.
 - A new host sets up in their messenger, as every new host does. Members answer only once the meeting exists, which is when its host can take requests: at the claim for a host who already can, or at the confirmation of their setup.
 - An unclaimed start lapses with its link; a claimed one whose host never gets ready lapses after seven days or when its range has passed. Either way the room is told once.
+- A new call in the room that asks for a meeting replaces such a start: the link then says it is no longer open, and a claimer still setting up is told in their own chat.
 
 ### Commands in the room
 
 | Message | From | What happens |
 |---|---|---|
-| `1번으로 확정` or `1번 확정` | The organizer, once the options are posted | That option is booked as the host's choice, after the host's calendars are rechecked |
+| `1번으로 확정` or `1번 확정` | The organizer, once the options are posted | That option is booked as the host's choice, after the host's calendars are rechecked; with no host, it is recorded with no event |
 | `타임래빗 마감` | The organizer | The meeting closes early and its options come to the room |
 | `타임래빗 더` (`더 보여줘`, `다른 시간`) | The organizer | The next options, numbered on |
 | `타임래빗 취소` | The organizer | The start, or the meeting that is not booked, is cancelled: its link closes and nothing is booked |
-| `타임래빗 맞아` | The organizer, after a claim | The claiming account is theirs (above) |
-| `타임래빗 그만` or `타임래빗 stop` | Anyone | Thyme says no more about the meeting in the room; the meeting goes on on its link and in the host's chat, and the organizer's next call brings it back |
+| `타임래빗 맞아` | The organizer, after a claim of a link from before | The claiming account is theirs (above) |
+| `타임래빗 그만` or `타임래빗 stop` | Anyone | Thyme says no more about the meeting in the room; the meeting goes on on its link (and in the host's chat, when it has one), and the organizer's next call brings it back |
 | `/kickout`, the whole message | Anyone | A goodbye, and the account leaves the room |
 
 The organizer is known only by the KakaoTalk user ID the relay reports, never by a profile name: from anyone else, the organizer's commands are ordinary messages. A bare `그만` or `stop` is ordinary too. A room gets at most three lines with no new result (a refusal, a repost of the link) in ten minutes.
 
 ### What the room sees
 
-The claim link, the claimed line with the claiming account's Google name, the introduction with the host's display name, a done count such as `4/6명 완료했어요` at most every 30 minutes, the line that everyone has answered, the numbered options with, once at least three are done, how many can make each (`5명 중 4명 가능`), the confirmation with its time, its place or Google Meet link and a calendar file, and the answers to the commands. It never sees who is done, who cannot make an option, or anyone's events, places, emails, the host's rules or their other meetings; the host's own notice names who cannot make each option.
+The introduction, with the terms used and the host's display name when there is a host, a done count such as `4/6명 완료했어요` at most every 30 minutes, the line that everyone has answered, the numbered options with, once at least three are done, how many can make each (`5명 중 4명 가능`), the confirmation with its time, its place or Google Meet link and a calendar file, and the answers to the commands; for links from before, the claim link and the claimed line with the claiming account's Google name. It never sees who is done, who cannot make an option, or anyone's events, places, emails, the host's rules or their other meetings; the host's own notice names who cannot make each option.
 
 ### Leaving
 
@@ -134,7 +142,8 @@ sequenceDiagram
   - **Which calendars are checked.** Only the primary calendar is read until the member opens **확인할 캘린더 고르기** above the grid, ticks the calendars to check and taps **이 캘린더로 다시 채우기**; the grid is then filled in again from those.
   - **One event, free or busy.** A tap on a striped block (a click, or Space on the keyboard) marks that whole event as a time they can make, drawn as the free colour in a slate ring; another tap turns it back. One tap changes one event, the shortest under the finger, so a meeting inside an all-day event is freed alone. An event marked free is not sent. No title is shown, so an event is known by its time. Events before 08:00 are not on the grid and stay busy. Once sent, the calendar is not read again and events no longer toggle; a time freed by mistake is painted back.
 - **Already connected.** A browser that continued with Google for this meeting is not asked again: the shared link opens the member's own grid at once, which says "이미 구글 캘린더가 연동되어 있어서 연동 단계는 건너뛰었어요", or, after they sent, that their answer was opened. For someone else at the same browser, that page links back to the shared link's choices (**내 답이 아니라면 다른 구글 계정으로 답하기**).
-- **Painting without Google** stores a participant with a typed name and no email: every unpainted time of the range, including the hours before 08:00, counts as one they cannot make. The device keeps a random edit token in an HttpOnly cookie for this link; only its hash is stored. Opening the link again on that device shows that answer to change; a change that names an answer the device does not hold is refused. Another device starts a new answer, but a browser that answered with Google is not offered painting, and one that painted adds no Google answer. A meeting takes at most as many painted answers as it has people. The typed name may not be a link, and the host sees it marked as painted and not signed in.
+- **The page of a meeting with no host** names no host, says that nobody's calendar contents are shown and that only the times that work for everyone (or the most people) reach the room, and promises no invitation. A member who answers with Google gets no email about it, and comes back by opening the shared link in the browser they answered in, or by continuing with Google on it in any other.
+- **Painting without Google** stores a participant with a typed name and no email: every unpainted time of the range, including the hours before 08:00, counts as one they cannot make. The device keeps a random edit token in an HttpOnly cookie for this link; only its hash is stored. Opening the link again on that device shows that answer to change; a change that names an answer the device does not hold is refused. Another device starts a new answer, but a browser that answered with Google is not offered painting, and one that painted adds no Google answer. A meeting takes at most as many painted answers as it has people. The typed name may not be a link, and the host, when there is one, sees it marked as painted and not signed in. One network adds at most 60 painted answers a day for one host, or, for meetings with no host, for one organizer.
 - **Changing an answer** works until the meeting closes, at most once every two seconds (the page waits and sends again). A Google member opens the shared link in the browser they answered in, continues with Google again in any other, or opens the link they were emailed, and comes back to their own grid; their calendar is not read again, and only the times they painted change.
 - **The done count** on every page counts painted answers too. Painted answers never close the meeting: only signed-in members take the set number of places, so the organizer or the host closes it. They are in the options, and the booked event invites only the members with an email.
 - **No page shows who is done** or what anyone answered; a painted name is shown only to the device that sent it and to the host, who sees the names of done participants as for any group.

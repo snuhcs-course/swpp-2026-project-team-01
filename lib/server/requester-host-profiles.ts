@@ -27,7 +27,7 @@ export async function recordHostProfileMatch(tx: Transaction, requestId: string,
     from app.requests r
     join app.google_identities g on g.google_subject = ${googleSubject}
     join app.host_accounts a on a.id = g.host_account_id and a.status = 'active'
-    where r.id = ${requestId} and g.host_account_id <> r.host_account_id
+    where r.id = ${requestId} and g.host_account_id is distinct from r.host_account_id
     on conflict (request_id) do nothing
   `;
 }
@@ -42,7 +42,7 @@ export async function recordHostSessionMatch(tx: Transaction, requestId: string,
     from app.requests r
     join app.google_identities g on g.auth_user_id = ${authUserId}
     join app.host_accounts a on a.id = g.host_account_id and a.status = 'active'
-    where r.id = ${requestId} and r.state <> 'draft' and g.host_account_id <> r.host_account_id
+    where r.id = ${requestId} and r.state <> 'draft' and g.host_account_id is distinct from r.host_account_id
     on conflict (request_id) do nothing
   `;
 }

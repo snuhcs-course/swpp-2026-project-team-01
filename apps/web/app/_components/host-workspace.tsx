@@ -9,7 +9,6 @@ import { SetupCards } from "@/app/_components/setup/setup-cards";
 import { SetupProvider, useSetupController } from "@/app/_components/setup/setup-context";
 import { focusCard } from "@/app/_components/setup/card";
 import { WorkspaceMenu } from "@/app/_components/workspace-menu";
-import { HostSettingsDialog } from "@/app/_components/host-settings-dialog";
 import { Button } from "@/components/ui/button";
 import { HostWordmark } from "@/app/_components/host-wordmark";
 
@@ -35,7 +34,7 @@ export function HostWorkspace({ dashboardAvailable = false }: { readonly dashboa
   const openDashboard = useCallback(() => router.push("/app?view=dashboard"), [router]);
 
   if (inbox) {
-    return <HostRequests onOpenDashboard={dashboardAvailable ? openDashboard : undefined} request={request} />;
+    return <HostRequests onOpenDashboard={openDashboard} request={request} />;
   }
 
   return <SetupWorkspace initialImessageOpen={params.get("view") === "imessage"} onOpenDashboard={dashboardAvailable ? openDashboard : undefined} onOpenRequests={openRequests} />;
@@ -67,9 +66,9 @@ function SetupWorkspace({ initialImessageOpen, onOpenDashboard, onOpenRequests }
 
   return (
     <div className="flex h-dvh min-h-0 flex-col bg-background text-foreground">
-      <header className="flex shrink-0 items-center justify-between gap-3 px-5 py-3 sm:px-8">
+      <header className="site-header flex shrink-0 items-center justify-between gap-3 px-5 py-3 sm:px-8">
         <HostWordmark className="min-w-0" />
-        <div className="flex items-center"><HostSettingsDialog /><WorkspaceMenu onSelectDashboard={onOpenDashboard} onSelectRequests={onOpenRequests} /></div>
+        <WorkspaceMenu onSelectDashboard={onOpenDashboard} onSelectRequests={onOpenRequests} />
       </header>
 
       <main aria-label="Workspace" className="min-h-0 flex-1 overflow-y-auto">

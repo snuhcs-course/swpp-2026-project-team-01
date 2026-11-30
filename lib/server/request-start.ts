@@ -8,7 +8,7 @@ import { type CommandDefinition, CommandError } from "./commands";
 import { issueContactConfirmation } from "./contact-confirmation";
 import type { Queryable, Transaction } from "./database";
 import { addDays, startOfLocalDay } from "./feasibility";
-import { hostAcceptsRequests, hostCanContinueRequests, type LockedRequest, lockOpenRequest } from "./request-guard";
+import { hostAcceptsRequests, hostCanContinueRequests, type LockedParticipation, type LockedRequest, lockOpenRequest } from "./request-guard";
 import { requestExpiresAt } from "./request-lifecycle";
 import { recordRequesterGrants, type RequesterGoogleIdentity } from "./requester-grants";
 import type { TokenKey } from "./token-encryption";
@@ -140,7 +140,11 @@ export function startRequestCommand(options: {
 export async function insertDraftRequest(
   tx: Transaction,
   draft: {
-    readonly hostAccountId: string;
+    // Null only for a participant of a group meeting with no host
+    // (group-chat-scheduling design 12), whose creation counts toward its
+    // organizer (organizerHash) instead.
+    readonly hostAccountId: string | null;
+    readonly organizerHash?: string | null;
     readonly language: RequestLanguage;
     readonly timezone: string;
     readonly sourceHash: string;
@@ -211,8 +215,8 @@ export async function insertDraftRequest(
     values ('requester_request', ${requestId}, 'requester')
   `;
   await tx`
-    insert into app.request_creations (source_hash, host_account_id)
-    values (${draft.sourceHash}, ${draft.hostAccountId})
+    insert into app.request_creations (source_hash, host_account_id, organizer_hash)
+    values (${draft.sourceHash}, ${draft.hostAccountId}, ${draft.hostAccountId ? null : (draft.organizerHash ?? null)})
   `;
 
   return requestId;
@@ -246,7 +250,7 @@ export type IdentifyOptions = {
 // and the creation email then carries no confirmation link.
 export async function identifyDraft(
   tx: Transaction,
-  request: LockedRequest,
+  request: LockedRequest | LockedParticipation,
   identity: {
     readonly name: string;
     readonly email: string;
@@ -260,7 +264,9 @@ export async function identifyDraft(
   options: IdentifyOptions,
 ): Promise<IdentifyResult> {
   if (request.state !== "draft") throw new CommandError("invalid_input");
-  if (!(await hostCanContinueRequests(tx, request.host_account_id))) throw new CommandError("forbidden");
+  // A participant of a meeting with no host has no host to check; the group's
+  // own state, below, admits them (group-chat-scheduling design 12).
+  if (request.host_account_id !== null && !(await hostCanContinueRequests(tx, request.host_account_id))) throw new CommandError("forbidden");
   // A group's participant identifies only while the group collects, and then
   // does not expire until it closes (group-scheduling design 2).
   // The group row is locked so that two tabs with one address identify one
@@ -311,7 +317,10 @@ export async function identifyDraft(
 
   if (identity.google) await recordRequesterGrants(tx, options.tokenKey, request.id, identity.google);
 
-  await issueContactConfirmation(tx, { origin: options.origin, requestId: request.id, tokenKey: options.tokenKey });
+  // The creation email invites the guest to "meet with" a host: a participant
+  // of a meeting with no host gets none, and comes back by continuing with
+  // Google on the shared link (group-chat-scheduling design 12).
+  if (request.host_account_id !== null) await issueContactConfirmation(tx, { origin: options.origin, requestId: request.id, tokenKey: options.tokenKey });
   // No host notice yet: the host hears once the guest has picked and agreed to a
   // time, from the awaiting-approval summary (#122).
 

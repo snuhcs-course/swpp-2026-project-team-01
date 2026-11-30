@@ -2,10 +2,12 @@
 -- order the host is shown them (position 1 first). An option is a time with a
 -- place (in_person) or without one (online). missing_request_ids names the done
 -- participants who cannot make it; it is empty when the option fits everyone.
+-- A meeting with no host (group-chat-scheduling design 12) has options with a
+-- time and neither a place nor a link: mode unplaced.
 CREATE TABLE "app"."group_meeting_options" (
   "group_meeting_id" uuid NOT NULL REFERENCES "app"."group_meetings" ("id") ON DELETE CASCADE,
   "position" integer NOT NULL CHECK ("position" >= 1),
-  "mode" text NOT NULL CHECK ("mode" IN ('in_person', 'online')),
+  "mode" text NOT NULL CHECK ("mode" IN ('in_person', 'online', 'unplaced')),
   "place" text CHECK (char_length("place") BETWEEN 1 AND 500),
   "starts_at" timestamptz NOT NULL,
   "ends_at" timestamptz NOT NULL,

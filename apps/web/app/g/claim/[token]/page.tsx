@@ -42,7 +42,7 @@ async function Claim({ params }: { readonly params: Params }) {
   return (
     <InkStage locale="ko">
       <div className="inner" data-screen={`room-claim-${view.state}`}>
-        <header className="top">
+        <header className="top site-header">
           <Brand />
         </header>
         <main className="handoff">

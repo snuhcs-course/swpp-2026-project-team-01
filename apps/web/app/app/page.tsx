@@ -1,5 +1,6 @@
 import { localDate } from "@lib/contracts/timezone";
 import { database } from "@lib/server/database";
+import { currentHandle } from "@lib/server/handles";
 import { hostTimeZone } from "@lib/server/host-schedule";
 import { hostAnalyticsTraits } from "@lib/server/product-analytics";
 import { tutorialOffered } from "@lib/server/host-tutorial";
@@ -53,13 +54,17 @@ async function Workspace({ searchParams }: { readonly searchParams: SearchParams
 
   if (!standing.eligible) {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-4 px-4">
-        <div className="flex items-center justify-between">
-          <HostWordmark />
-          <WorkspaceMenu />
-        </div>
-        <p>This host account is suspended, so the workspace is unavailable. Contact support to restore it.</p>
-      </main>
+      <div>
+        <header className="site-header flex items-center px-4">
+          <div className="mx-auto flex w-full max-w-md items-center justify-between">
+            <HostWordmark />
+            <WorkspaceMenu />
+          </div>
+        </header>
+        <main className="mx-auto flex min-h-[calc(100dvh-76px)] w-full max-w-md flex-col justify-center gap-4 px-4">
+          <p>This host account is suspended, so the workspace is unavailable. Contact support to restore it.</p>
+        </main>
+      </div>
     );
   }
 
@@ -78,11 +83,14 @@ async function Workspace({ searchParams }: { readonly searchParams: SearchParams
   if (!params.request && (params.view === "dashboard" || (atDefaultPage && !offerTutorial))) {
     // The Dashboard's first week is drawn from the host's saved time zone on
     // both sides, never from the server's or the browser's own zone (#526).
-    const timeZone = standing.hostAccountId ? await hostTimeZone(database(), standing.hostAccountId) : "UTC";
+    const [timeZone, handle] = standing.hostAccountId
+      ? await Promise.all([hostTimeZone(database(), standing.hostAccountId), currentHandle(database(), standing.hostAccountId)])
+      : ["UTC", null];
+    const origin = process.env.APP_ORIGIN?.trim() || "https://findmeatime.com";
     return (
       <>
         {identity}
-        <HostDashboard timeZone={timeZone} today={localDate(new Date(), timeZone)} />
+        <HostDashboard handle={handle} origin={origin} timeZone={timeZone} today={localDate(new Date(), timeZone)} />
       </>
     );
   }

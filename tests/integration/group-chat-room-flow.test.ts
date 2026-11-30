@@ -4,7 +4,7 @@ import type { RoomAnswerView } from "../../lib/contracts/group-meeting";
 import { MAX_ROOM_SPANS } from "../../lib/contracts/room-grid";
 import { createGroupCloseHandler, readOptions } from "../../lib/server/group-close";
 import { chooseGroupOptionForTool, closeGroupForTool, groupProgressForTool } from "../../lib/server/group-host-tools";
-import { doneCount, GROUP_CLOSE_JOB, readGroup, seatedCount } from "../../lib/server/group-meetings";
+import { createGroupMeetingWithNoHost, doneCount, GROUP_CLOSE_JOB, readGroup, seatedCount } from "../../lib/server/group-meetings";
 import {
   createRoomPaintHandler,
   EDIT_INTERVAL_SECONDS,
@@ -18,13 +18,16 @@ import {
 import { anonymousAnalyticsId, setAnalyticsSinkForTests } from "../../lib/server/product-analytics";
 import { openRequestBookingId } from "../../lib/server/request-start";
 import { createGoogleCallbackHandler, createGoogleStartHandler } from "../../lib/server/requester-google";
+import { createRequestExpiryHandler } from "../../lib/server/request-lifecycle";
+import { addressHash, createLinkResendHandler, createLinkResendRouteHandler, LINK_RESEND_JOB } from "../../lib/server/link-resend";
+import { readRequesterView } from "../../lib/server/requester-routes";
 import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
 import { sourceHash } from "../../lib/server/signup-limits";
 import type { FakeConsent, FakeEvent, FakeGoogle } from "./support/fake-google";
 import { ALL_SCOPES, at, day, groupMeetingHarness, type Joined, PEOPLE, type Person } from "./support/group-meetings";
 import { call, ORIGIN } from "./support/guests";
 import { textOf } from "./support/imessage";
-import { jobFor, runJob, testTokenKey } from "./support/requests";
+import { jobFor, runJob, testNotices, testTokenKey } from "./support/requests";
 import { bindRoom } from "./support/room-meetings";
 
 // A room meeting's link (group-chat-scheduling task 2.5; design 4, D4, D15):
@@ -82,6 +85,22 @@ async function roomGroup(participants: number) {
   const group = await newGroup(host, participants, "스터디");
   await bindRoom(db, group.groupId);
   return { ...group, host };
+}
+
+// A room meeting with no host (design 12), as a call opens one for a caller
+// who is not a recognized host.
+async function hostlessGroup(participants: number) {
+  const created = await db.begin((tx) =>
+    createGroupMeetingWithNoHost(tx, {
+      organizerHash: randomBytes(32).toString("hex"),
+      terms: { durationMinutes: 60, participants, purpose: "스터디", rangeEnd: day(4), rangeStart: day(0) },
+      tokenKey: testTokenKey,
+    }),
+  );
+  if ("problem" in created) throw new Error(created.problem);
+  await bindRoom(db, created.id);
+  const [row] = await db<{ organizer_hash: string }[]>`select organizer_hash from app.group_meetings where id = ${created.id}`;
+  return { groupId: created.id, organizerHash: row!.organizer_hash, token: created.token };
 }
 
 // Google consent, then one send of the grid as it is.
@@ -744,6 +763,84 @@ describe("the paint route", () => {
       for (const secret of ["박서연", cookieOf(first).split("=")[1]!, groupId, answerId]) expect(sent).not.toContain(secret);
     } finally {
       setAnalyticsSinkForTests(undefined);
+    }
+  });
+});
+
+describe("a room meeting with no host (design 12)", () => {
+  it("lets members answer in two taps or by painting with no host to check, sends no creation email, and closes when the places are taken", async () => {
+    const { groupId, token } = await hostlessGroup(2);
+    const joined = await googleMember(token, PEOPLE[3]!);
+    const [request] = await db<{ host_account_id: string | null; state: string }[]>`select host_account_id, state from app.requests where id = ${joined.requestId}`;
+    expect(request).toEqual({ host_account_id: null, state: "gathering" });
+    expect(await db`select 1 from app.email_deliveries where request_id = ${joined.requestId}`).toHaveLength(0);
+    // The consent round trip had no host either.
+    const [consent] = await db<{ host_account_id: string | null }[]>`
+      select host_account_id from app.requester_oauth_transactions where request_id = ${joined.requestId} order by created_at desc limit 1
+    `;
+    expect(consent!.host_account_id).toBeNull();
+    const { body } = await roomView(joined.bookingId);
+    expect(body.done).toBe(true);
+    // Its calendar was read once, at the send: the calendar grant is gone, and no place is kept.
+    expect(await db`select 1 from app.requester_grants where request_id = ${joined.requestId} and kind = 'calendar' and revoked_at is null`).toHaveLength(0);
+    expect(await db`select 1 from app.requester_grants where request_id = ${joined.requestId} and kind = 'calendar' and revoked_at is not null`).toHaveLength(1);
+    expect(await db`select 1 from app.group_unavailable_times where request_id = ${joined.requestId} and place is not null`).toHaveLength(0);
+    expect(await db`select 1 from app.group_unavailable_times where request_id = ${joined.requestId} and source = 'calendar'`).not.toHaveLength(0);
+    // It still changes the times it painted, with no calendar read.
+    await settle(joined.requestId);
+    expect((await send(joined.bookingId, null, [{ end: at(1, "21:00"), start: at(1, "20:00") }])).status).toBe(200);
+    // A lost link is not emailed again: the way back is Google on the room's link.
+    const retryKey = randomUUID();
+    const asked = await createLinkResendRouteHandler(() => ({ appOrigin: ORIGIN, db, tokenKey: () => testTokenKey }))(
+      new Request(`${ORIGIN}/api/booking-links/resend`, { body: JSON.stringify({ email: joined.email, retryKey }), headers: { "content-type": "application/json", origin: ORIGIN }, method: "POST" }),
+    );
+    expect(asked.status).toBeLessThan(300);
+    const [attempt] = await db<{ id: string }[]>`
+      select id from app.link_resend_attempts where address_hash = ${addressHash(testTokenKey, joined.email)} and retry_key = ${retryKey}
+    `;
+    const resendJob = await jobFor(db, LINK_RESEND_JOB, `attempt:${attempt!.id}`);
+    expect(await runJob(db, resendJob!.id, createLinkResendHandler(() => ({ origin: ORIGIN, tokenKey: testTokenKey, tokenKeys: [testTokenKey] })))).toBe("completed");
+    expect(await db`select 1 from app.email_deliveries where request_id = ${joined.requestId} and kind = 'link_resend'`).toHaveLength(0);
+    // Its own pages speak of the group, never of a host.
+    expect((await readRequesterView(db, joined.requestId))!.host.displayName).toBe("your KakaoTalk group");
+    // A requester command that needs a host refuses a participation with none (lockOpenRequest).
+    expect((await command(joined.bookingId, "request.withdraw", {})).status).not.toBe(200);
+    expect(await db`select state from app.requests where id = ${joined.requestId}`).toEqual([{ state: "gathering" }]);
+
+    expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" })).status).toBe(200);
+    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    const second = await googleMember(token, PEOPLE[4]!);
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+    expect(await doneCount(db, groupId)).toBe(3);
+
+    // Nobody confirms: a done member's request expires as after any close, and they get no email of it.
+    await db`update app.requests set expires_at = now() - interval '1 minute' where id = ${second.requestId}`;
+    await db.begin((tx) => createRequestExpiryHandler(() => testNotices)(tx, { attempts: 1, fence: 1, id: randomUUID(), kind: "request_expiry", maxAttempts: 1, payload: {} }));
+    expect(await db`select state from app.requests where id = ${second.requestId}`).toEqual([{ state: "expired" }]);
+    expect(await db`select 1 from app.email_deliveries where request_id = ${second.requestId}`).toHaveLength(0);
+  });
+
+  it("counts painted answers of a meeting with no host per organizer, the bound a host would key", async () => {
+    const { organizerHash, token } = await hostlessGroup(3);
+    const address = "203.0.113.78";
+    const source = sourceHash(testTokenKey, new Request(ORIGIN, { headers: { "x-forwarded-for": address } }));
+    await db`
+      insert into app.request_creations (source_hash, host_account_id, organizer_hash)
+      select ${source}, null, ${organizerHash} from generate_series(1, ${PAINTED_PER_SOURCE_HOST_DAY - 1})
+    `;
+    try {
+      expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" }, undefined, address)).status).toBe(200);
+      const [counted] = await db<{ count: number }[]>`
+        select count(*)::int as count from app.request_creations where source_hash = ${source} and organizer_hash = ${organizerHash} and host_account_id is null
+      `;
+      expect(counted!.count).toBe(PAINTED_PER_SOURCE_HOST_DAY);
+      const past = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "최우진" }, undefined, address);
+      expect(past.status).toBe(429);
+      // Another organizer's meeting from the same network still paints.
+      const other = await hostlessGroup(3);
+      expect((await paint(other.token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "최우진" }, undefined, address)).status).toBe(200);
+    } finally {
+      await db`delete from app.request_creations where source_hash = ${source}`;
     }
   });
 });

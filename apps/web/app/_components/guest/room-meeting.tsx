@@ -33,7 +33,7 @@ function RoomFrame({ children, progress, terms }: { readonly children: ReactNode
   return (
     <InkStage locale={terms.language}>
       <div className="inner" data-screen="room-meeting">
-        <header className="top">
+        <header className="top site-header">
           <Brand />
         </header>
         <main className="room">

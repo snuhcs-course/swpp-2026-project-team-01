@@ -26,9 +26,17 @@
 -- the room start (kakaotalk_room_meetings), the only sender whose room
 -- commands close, cancel or confirm it. It is null for a meeting created in
 -- the host's own conversation.
+-- A meeting with no host (group-chat-scheduling design 12) is started from a
+-- KakaoTalk group by a caller who is not a recognized host who can take
+-- requests: host_account_id is null and organizer_hash is required
+-- (group_meetings_hostless_organizer). Its options come from its
+-- participants' answers alone, and its organizer's confirmation books it with
+-- no calendar event (group_meetings_hostless_event), so booked_at alone marks
+-- it booked (group_meetings_booked). app.cleanup_retained_records deletes it
+-- 30 days after its range ends, since no account deletion removes it.
 CREATE TABLE "app"."group_meetings" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  "host_account_id" uuid NOT NULL REFERENCES "app"."host_accounts" ("id") ON DELETE CASCADE,
+  "host_account_id" uuid REFERENCES "app"."host_accounts" ("id") ON DELETE CASCADE,
   "state" text NOT NULL DEFAULT 'collecting' CHECK ("state" IN ('collecting', 'closed', 'booking', 'booked', 'cancelled')),
   "purpose" text NOT NULL CHECK (char_length("purpose") BETWEEN 1 AND 200),
   "duration_minutes" integer NOT NULL CHECK ("duration_minutes" BETWEEN 5 AND 480),
@@ -56,7 +64,12 @@ CREATE TABLE "app"."group_meetings" (
   CONSTRAINT "group_meetings_range" CHECK ("range_start" <= "range_end" AND "range_end" - "range_start" <= 30),
   CONSTRAINT "group_meetings_closed" CHECK (("state" = 'collecting') = ("closed_at" IS NULL)),
   CONSTRAINT "group_meetings_chosen" CHECK (("state" IN ('booking', 'booked')) = ("chosen_position" IS NOT NULL)),
-  CONSTRAINT "group_meetings_booked" CHECK (("state" = 'booked') = ("booked_at" IS NOT NULL AND "event_id" IS NOT NULL))
+  CONSTRAINT "group_meetings_booked" CHECK (("state" = 'booked') = ("booked_at" IS NOT NULL AND ("event_id" IS NOT NULL OR "host_account_id" IS NULL))),
+  CONSTRAINT "group_meetings_hostless_organizer" CHECK ("host_account_id" IS NOT NULL OR "organizer_hash" IS NOT NULL),
+  CONSTRAINT "group_meetings_hostless_event" CHECK (
+    "host_account_id" IS NOT NULL
+    OR ("calendar_id" IS NULL AND "event_id" IS NULL AND "event_evidence" IS NULL AND "choice_attempt" IS NULL AND "choice_started_at" IS NULL)
+  )
 );
 
 CREATE INDEX "group_meetings_host_idx" ON "app"."group_meetings" ("host_account_id", "created_at" DESC);
