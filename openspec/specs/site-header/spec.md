@@ -7,7 +7,7 @@ Define persistent site chrome, direct host navigation, the settings modal's sect
 
 ### Requirement: Persistent site header
 
-Every web page that displays the Find Me a Time site header SHALL keep that header visible at the top while its own content scrolls. The header SHALL use the opaque canvas colour and a subtle bottom boundary. Page titles SHALL have clear spacing below it, and sticky subnavigation SHALL remain readable below it on narrow and wide screens.
+Every web page that displays the Find Me a Time site header SHALL keep that header visible at the top while its own content scrolls. The header SHALL use an opaque white surface and a subtle bottom boundary. Page titles SHALL have clear spacing below it, and sticky subnavigation SHALL remain readable below it on narrow and wide screens.
 
 #### Scenario: Scroll a document page
 
