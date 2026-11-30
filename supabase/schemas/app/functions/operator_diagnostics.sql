@@ -80,7 +80,11 @@ BEGIN
         $s$SELECT down_cause AS id, down_since AS at FROM app.kakaotalk_relay_heartbeats WHERE down_since IS NOT NULL$s$, n),
       -- A KakaoTalk message the Mac relay found in another room (host-kakaotalk-mac-relay design 5).
       app.diagnostics_category('kakaotalk_wrong_room',
-        $s$SELECT id::text AS id, completed_at AS at FROM app.imessage_outbox WHERE failure_category = 'relay_wrong_room'$s$, n)
+        $s$SELECT id::text AS id, completed_at AS at FROM app.imessage_outbox WHERE failure_category = 'relay_wrong_room'$s$, n),
+      -- The SMS gateway phone silent past the default staleness threshold (sms-channel D16):
+      -- SMS is not offered and its sends wait until a heartbeat arrives.
+      app.diagnostics_category('sms_gateway_stale',
+        $s$SELECT gateway AS id, last_seen_at AS at FROM app.sms_gateway_health WHERE last_seen_at < now() - interval '30 minutes'$s$, n)
     ),
     'notMeasured', jsonb_build_array(
       'authorization_denials: see diagnostics rejections (best effort, application commands only)',

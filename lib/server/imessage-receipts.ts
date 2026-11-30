@@ -49,6 +49,7 @@ import { recordLinkedIdentity } from "./kakaotalk-identities";
 import { openTelegramText, parseCallbackData, type TelegramDetails, THANKS_REACTION } from "./telegram";
 import { startTypingRepeats } from "./telegram-jobs";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { handleSmsKeyword, smsKeyword } from "./sms-keywords";
 
 // The imessage_receipt job (host-imessage-channel design 7): what one stored
 // Photon receipt may do. It checks messaging admission first, then opens the
@@ -822,6 +823,10 @@ export async function processReceipt(
     const linking = await telegramLinking(tx, deps, receipt);
     if (linking) return linking;
   }
+
+  // SMS keywords come before everything, for every sender (sms-channel D9).
+  const keyword = receipt.channel === "sms" ? smsKeyword(receipt.text) : null;
+  if (keyword) return handleSmsKeyword(tx, deps.tokenKey, receipt, keyword);
 
   // A code is linking wherever it appears: from a group conversation it voids
   // the attempt it names, with no reply into the group.

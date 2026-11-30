@@ -30,9 +30,18 @@ import {
 import { runJob, testNotices, testTokenKey } from "./requests";
 import { receiveTelegramWebhook } from "../../../lib/server/telegram-receiver";
 import { telegramDelivery, TEST_TELEGRAM_SECRET } from "./telegram";
+import type { LinkChannels } from "../../../lib/contracts/imessage";
+import { receiveSmsWebhook } from "../../../lib/server/sms-receiver";
+import { signedSmsGateRequest } from "./fake-sms-gate";
+import { TEST_SMS_NUMBER, TEST_SMS_WEBHOOK_KEY, testSmsConfig } from "./sms";
+import { SMS_CONSENT_VERSION } from "../../../lib/contracts/sms-consent";
+import { smsGateEvents } from "./fake-sms-gate";
+
 
 // The Telegram bot's username the harness links to (host-telegram-channel design 6).
 export const TEST_TELEGRAM_BOT = "findmeatime_test_bot";
+// The channels a deployment with SMS links to, as the card reads them.
+export const SMS_CHANNELS: LinkChannels = { imessage: TEST_LINE, sms: TEST_SMS_NUMBER, telegram: TEST_TELEGRAM_BOT, whatsapp: TEST_WHATSAPP_NUMBER };
 
 // The iMessage suites' shared harness: delivers a message the way Photon would
 // (signed to the receiver, then the receipt job run), runs the card's commands
@@ -80,10 +89,20 @@ export function imessageHarness(
     },
   };
   const admissionKey = `test:${randomUUID()}`;
+  // SMS rows go to a recording transport that accepts every send (sms-channel task 3.4).
+  const smsSends: { readonly recipient: string; readonly text: string }[] = [];
   const sendDeps = (): ImessageSendDependencies => ({
     config: config(),
     db,
-    env: {},
+    env: { SMS_PHONE_HOURLY_LIMIT: "100000" },
+    sms: testSmsConfig("http://127.0.0.1:9"),
+    smsTransport: {
+      endpoint: "http://127.0.0.1:9",
+      send: async (request) => {
+        smsSends.push({ recipient: request.recipient.address, text: request.content.kind === "text" ? request.content.text : "" });
+        return { messageId: request.idempotencyKey, spaceId: null, status: "accepted" };
+      },
+    },
     origin: "http://localhost:3000",
     runtime,
     signingKey: SIGNING_KEY,
@@ -98,12 +117,14 @@ export function imessageHarness(
       registrar,
       tokenKey: testTokenKey,
       telegramUsername: TEST_TELEGRAM_BOT,
+      smsNumber: TEST_SMS_NUMBER,
       tokenKeys: [testTokenKey],
       whatsappNumber: TEST_WHATSAPP_NUMBER,
     });
 
   return {
     config,
+    smsSends,
     registrar,
     receiptDeps,
     runtime,
@@ -206,8 +227,23 @@ export function imessageHarness(
         { input, resourceId: hostAccountId, retryKey },
       );
     },
-    status(hostAccountId: string) {
-      return readImessageStatus(db, [testTokenKey], hostAccountId, { imessage: TEST_LINE, telegram: TEST_TELEGRAM_BOT, whatsapp: TEST_WHATSAPP_NUMBER });
+    status(hostAccountId: string, channels: LinkChannels = { imessage: TEST_LINE, telegram: TEST_TELEGRAM_BOT, whatsapp: TEST_WHATSAPP_NUMBER }) {
+      return readImessageStatus(db, [testTokenKey], hostAccountId, channels);
+    },
+    // Delivers an SMS Gate event (from fake-sms-gate's smsGateEvents) to /sms/webhook
+    // and runs its receipt job once; null when nothing was stored.
+    async deliverSms(event: { readonly id: string }, deps: ImessageReceiptDependencies = receiptDeps()) {
+      const response = await receiveSmsWebhook(signedSmsGateRequest("http://127.0.0.1/sms/webhook", TEST_SMS_WEBHOOK_KEY, event), () => ({
+        config: testSmsConfig("http://127.0.0.1:9"),
+        db,
+        tokenKey: testTokenKey,
+      }));
+      if (response.status !== 200) throw new Error(`The SMS webhook answered ${response.status}.`);
+      const [receipt] = await db<{ id: string }[]>`select id from app.imessage_receipts where message_id = ${`sms:${event.id}`}`;
+      if (!receipt) return null;
+      const result = await this.runReceipt(receipt.id, deps);
+      const [after] = await db<{ outcome: string | null }[]>`select outcome from app.imessage_receipts where id = ${receipt.id}`;
+      return { outcome: after!.outcome, receiptId: receipt.id, result };
     },
     async outbox(where: { readonly hostAccountId?: string; readonly kind?: string; readonly recipientHash?: string } = {}) {
       return db<{ id: string; kind: string; state: string; binding_id: string | null; request_id: string | null; created_at: Date }[]>`
@@ -244,6 +280,16 @@ export function imessageHarness(
       const linked = await this.status(hostAccountId);
       if (linked.state !== "linked") throw new Error(`Expected a linked sender, got ${linked.state}.`);
       return { hostAccountId, message: linkMessage(pending.code), sender };
+    },
+    // Links an SMS sender to the host: ticks the consent box, gets the code and
+    // texts it from the number (sms-channel task 4.1). The gateway must be healthy.
+    async linkSms(hostAccountId: string, number: string) {
+      const created = await this.command(hostAccountId, "imessage.link.create", { channel: "sms", consentVersion: SMS_CONSENT_VERSION });
+      if (!created.ok) throw new Error(`The SMS attempt was refused: ${created.error.category}.`);
+      const pending = await this.status(hostAccountId, SMS_CHANNELS);
+      if (pending.state !== "pending") throw new Error(`Expected a pending code, got ${pending.state}.`);
+      const delivered = await this.deliverSms(smsGateEvents.received({ message: pending.message, sender: number }));
+      return { message: pending.message, outcome: delivered?.outcome ?? null };
     },
     async bindingOf(hostAccountId: string) {
       const [row] = await db<

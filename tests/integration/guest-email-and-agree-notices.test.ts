@@ -18,6 +18,9 @@ import { newSender, TEST_LINE, TEST_WHATSAPP_NUMBER } from "./support/photon";
 import { makeHostReady } from "./support/ready-host";
 import { createTestRequest, runJob, testTokenKey, uniqueEmail } from "./support/requests";
 import { asRequester, revisionOf } from "./support/scheduling";
+import { SMS_CONSENT_VERSION } from "../../lib/contracts/sms-consent";
+import { smsGateEvents } from "./support/fake-sms-gate";
+import { newSmsNumber, setGatewaySeen, smsSenderHash, TEST_SMS_NUMBER } from "./support/sms";
 
 // guest-email-and-agree-notices (issues #332 and #179) against the local stack:
 // a guest whose booking link bounced changes the address and the new one gets
@@ -235,11 +238,40 @@ describe("the agreement notice in the guest's linked chat (#179)", () => {
     const request = await agreedRequest(db, google, { beforeAgree: (seeded) => linkGuest(seeded.requestId) });
     const sent = await agreementNotices(request.requestId);
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.text).toMatch(/^You sent this to .+:\n- People: /);
+    expect(sent[0]!.text).toMatch(/^🔔 You sent this to .+:\n- People: /);
     expect(sent[0]!.text).toContain("is not booked yet");
     expect(sent[0]!.text).not.toContain("/booking/");
     // The job again sends nothing more.
     expect(await agreementNotices(request.requestId)).toHaveLength(1);
+  });
+
+  // meeting-requests "Guest linked by SMS agrees" (sms-channel task 4.6).
+  it("sends the same notice by SMS as plain text, without the booking link", async () => {
+    await setGatewaySeen(db, 0);
+    const number = newSmsNumber();
+    const request = await agreedRequest(db, google, {
+      beforeAgree: async (seeded) => {
+        const create = createRequesterImessageLinkCommand({ ...linkOptions, smsNumber: TEST_SMS_NUMBER });
+        expect((await asGuest(seeded.requestId, create as CommandDefinition<unknown, unknown>, { channel: "sms", consentVersion: SMS_CONSENT_VERSION })).ok).toBe(true);
+        const pending = await readRequesterImessageStatus(db, [testTokenKey], seeded.requestId, TEST_LINE, TEST_WHATSAPP_NUMBER, "", TEST_SMS_NUMBER);
+        if (pending.state !== "pending") throw new Error(`Expected a pending code, got ${pending.state}.`);
+        await im.deliverSms(smsGateEvents.received({ message: pending.message, sender: number }));
+      },
+    });
+    const jobs = await db<{ id: string }[]>`
+      select id from app.jobs where kind = ${IMESSAGE_NOTICE_JOB} and state = 'pending' and payload ->> 'requestId' = ${request.requestId}
+        and payload -> 'notice' ->> 'kind' = 'agreement_sent'
+    `;
+    for (const job of jobs) await runJob(db, job.id, noticeHandler);
+    const [row] = await db<{ id: string; channel: string }[]>`
+      select id, channel from app.imessage_outbox where request_id = ${request.requestId} and kind = 'notice' and dedupe_key like 'guest-notice:agreement_sent:%'
+    `;
+    expect(row!.channel).toBe("sms");
+    await im.send(row!.id);
+    const [sent] = im.smsSends.filter((send) => send.recipient === number && send.text.startsWith("🔔 You sent this to"));
+    expect(sent!.text).toContain("is not booked yet");
+    expect(sent!.text).not.toContain("/booking/");
+    expect((await im.outbox({ recipientHash: smsSenderHash(number) })).filter((outbox) => outbox.id === row!.id)).toHaveLength(1);
   });
 
   it("reaches a guest who links after agreeing", async () => {

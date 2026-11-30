@@ -11,7 +11,6 @@ import {
   commandError,
   expectedRevisionSchema,
   retryKeySchema,
-  channelUnavailable,
   runAsGrant,
   type ToolResult,
   unavailable,
@@ -79,7 +78,7 @@ async function projection(context: AgentToolContext, requestId: string) {
   return {
     ...agentRequesterProjection(view, requestId),
     ...(hostCalendars ? { yourHostCalendars: hostCalendars } : {}),
-    updates: chatStatus(await readRequesterImessageStatus(context.deps.db, options.tokenKeys, requestId, options.lineNumber, options.whatsappNumber, options.telegramUsername)),
+    updates: chatStatus(await readRequesterImessageStatus(context.deps.db, options.tokenKeys, requestId, options.lineNumber, options.whatsappNumber, options.telegramUsername, options.smsNumber)),
   };
 }
 
@@ -226,7 +225,6 @@ export const REQUESTER_TOOLS: readonly AgentTool[] = [
       const requestId = requestOf(context);
       if (!requestId) return unavailable();
       const args = raw as { channel: GuestChannel; number?: string; retryKey: string };
-      if (args.channel === "sms") return channelUnavailable();
       return startAgentLink(context, createRequesterImessageLinkCommand(linkOptions(context.deps)), requestId, args);
     },
   },

@@ -87,7 +87,7 @@ for (const role of ["host", "requester"] as const) describe(`${role} link starte
     expect((await post(second, "cancel", cookie)).status).toBe(200);
     expect(await (await get(second, cookie)).json()).toEqual({ state: "closed" });
     const third = tokenOf(await client.start());
-    const payload = openConnectLink([testTokenKey], third)!;
+    const payload = openConnectLink([testTokenKey], third) as { linkId: string };
     await db`update app.imessage_links set expires_at = now() - interval '1 second' where id = ${payload.linkId}`;
     expect(await (await get(third, cookie)).json()).toEqual({ state: "closed" });
     expect((await post(third, "cancel", cookie)).status).toBe(410);
@@ -116,7 +116,7 @@ it("cannot retarget a requester token to another attempt or pass an attempt ID",
   const client = await connected("requester");
   const first = tokenOf(await client.start());
   const second = tokenOf(await client.start());
-  const secondId = openConnectLink([testTokenKey], second)!.linkId;
+  const secondId = (openConnectLink([testTokenKey], second) as { linkId: string }).linkId;
   expect((await post(first, "cancel", "", { linkId: secondId })).status).toBe(400);
   const wrongRole = sealConnectLink(testTokenKey, { role: "host", linkId: secondId });
   expect(await (await get(wrongRole)).json()).toEqual({ state: "closed" });

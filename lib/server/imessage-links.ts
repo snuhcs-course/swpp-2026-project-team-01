@@ -11,6 +11,7 @@ import {
   normalizeNumber,
 } from "../contracts/imessage";
 import { configuredChannels, type MessagingChannel } from "../contracts/messaging-channel";
+import { recordSmsConsent, SMS_CONSENT_INPUT, smsConsentOf, withSmsHealth } from "./sms";
 import { defaultCalendarRoles, readDefaultRoleCalendars } from "./calendar-roles";
 import { SETUP_OVERVIEW, withoutSetupStep, withSetupStep } from "../contracts/setup-progress";
 import { hostConversationLanguage } from "./channel-language";
@@ -104,6 +105,9 @@ export type LinkOptions = {
   readonly telegramUsername?: string;
   // The product's KakaoTalk ID (KAKAOTALK_ACCOUNT_ID); KakaoTalk linking is unavailable without one.
   readonly kakaotalkAccountId?: string;
+  // The SMS gateway's number (SMS_NUMBER, once SMS Gate is configured; smsLinkNumber);
+  // SMS linking is unavailable without one, and while the gateway is stale.
+  readonly smsNumber?: string;
   // The canonical origin (APP_ORIGIN) that links in Thyme's messages point to.
   readonly origin: string;
   readonly fallbackLimits?: Partial<typeof IMESSAGE_FALLBACK_LIMITS>;
@@ -125,8 +129,11 @@ export const NUMBER_INPUT = z.string().trim().min(1).max(40);
 
 // The line_number an attempt on the channel keeps, after registering the number;
 // null for WhatsApp, and nothing registered for Telegram.
+export { recordSmsConsent, SMS_CONSENT_INPUT, smsConsentOf };
+
 export async function attemptLineNumber(registrar: PhotonRegistrar | undefined, channel: MessagingChannel, entered: string) {
-  if (channel === "telegram" || channel === "kakaotalk") return null;
+  // SMS takes no number either: the sender's arrives with the code (sms-channel design 5).
+  if (channel === "telegram" || channel === "kakaotalk" || channel === "sms") return null;
   const assigned = await registeredLineNumber(registrar, entered);
   return channel === "imessage" ? assigned : null;
 }
@@ -167,6 +174,7 @@ export const LINK_TEXTS = {
   refusedWhatsApp: "That link code is not valid any more. Start again from Connect WhatsApp in Find Me a Time.",
   refusedTelegram: "That link code is not valid any more. Start again from Connect Telegram in Find Me a Time.",
   refusedKakaoTalk: "That link code is not valid any more. Start again from Use KakaoTalk instead in Find Me a Time.",
+  refusedSms: "Find Me a Time: That link code is not valid any more. Start again from Connect SMS at findmeatime.com. Reply STOP to opt out.",
   // A ready host gets this; one still setting up gets a welcome into setup here (D19).
   linked: "Linked. Send help for what I can do here.",
   // With the reason Calendar is still not usable when the host has a Google
@@ -186,10 +194,11 @@ export const FOREIGN_BINDING = "foreign_binding";
 export const LINE_REFUSALS_PER_DAY = 200;
 
 // What a deployment can link to (the card's channels).
-export function linkChannels(options: Pick<LinkOptions, "lineNumber" | "whatsappNumber" | "telegramUsername" | "kakaotalkAccountId">): LinkChannels {
+export function linkChannels(options: Pick<LinkOptions, "lineNumber" | "whatsappNumber" | "telegramUsername" | "kakaotalkAccountId" | "smsNumber">): LinkChannels {
   return {
     imessage: options.lineNumber || null,
     ...(options.kakaotalkAccountId ? { kakaotalk: options.kakaotalkAccountId } : {}),
+    ...(options.smsNumber ? { sms: options.smsNumber } : {}),
     telegram: options.telegramUsername || null,
     whatsapp: options.whatsappNumber || null,
   };
@@ -199,6 +208,7 @@ function refusedText(channel: MessagingChannel) {
   if (channel === "whatsapp") return LINK_TEXTS.refusedWhatsApp;
   if (channel === "telegram") return LINK_TEXTS.refusedTelegram;
   if (channel === "kakaotalk") return LINK_TEXTS.refusedKakaoTalk;
+  if (channel === "sms") return LINK_TEXTS.refusedSms;
   return LINK_TEXTS.refused;
 }
 
@@ -355,6 +365,13 @@ async function bind(
 
   // The host's earlier binding ends, on any channel (D5), and nothing still
   // queued for it goes out.
+  // An SMS binding replaced here closes its consent record as replaced (sms-channel design 4).
+  await tx`
+    update app.sms_consents c set ended_at = now(), ended_reason = 'replaced'
+    from app.imessage_bindings b
+    where b.host_account_id = ${hostAccountId} and b.state = 'active' and b.channel = 'sms'
+      and c.role = 'host' and c.binding_id = b.id and c.ended_at is null
+  `;
   const ended = await tx<{ id: string }[]>`
     update app.imessage_bindings set state = 'unlinked', ended_at = now(), sender_ciphertext = null, space_ciphertext = null
     where host_account_id = ${hostAccountId} and state = 'active'
@@ -375,6 +392,7 @@ async function bind(
             -- The link message is the host's last message so far; WhatsApp's window starts there (design 7).
             (select r.received_at from app.imessage_links l join app.imessage_receipts r on r.id = l.received_by_receipt_id where l.id = ${linkId}))
   `;
+  if (channel === "sms") await recordSmsConsent(tx, "host", bindingId, senderHash, linkId);
   await tx`
     update app.imessage_links
     set state = 'linked', binding_id = ${bindingId}, ended_at = now(), code_ciphertext = null, phone_ciphertext = null,
@@ -461,7 +479,7 @@ const noInput = z.object({}).strict() as unknown as z.ZodType<Record<string, nev
 
 export function createImessageLinkCommand(
   options: LinkOptions,
-): CommandDefinition<{ channel?: MessagingChannel; number?: string }, { linkId: string }> {
+): CommandDefinition<{ channel?: MessagingChannel; number?: string; consentVersion?: string }, { linkId: string }> {
   const limits = { ...IMESSAGE_LINK_LIMITS, ...options.linkLimits };
 
   return {
@@ -471,12 +489,15 @@ export function createImessageLinkCommand(
     input: z.union([
       z.object({ channel: z.enum(["imessage", "whatsapp"]).optional(), number: NUMBER_INPUT }).strict(),
       z.object({ channel: z.enum(["telegram", "kakaotalk"]) }).strict(),
+      // SMS takes no number, only the consent the box gave (sms-channel design 5, D6).
+      z.object({ channel: z.literal("sms"), consentVersion: SMS_CONSENT_INPUT }).strict(),
     ]),
     operation: "imessage.link.create",
     async run(tx, context) {
       const hostAccountId = assertSelf(context);
       const channel = context.input.channel ?? "imessage";
       if (!linkChannels(options)[channel]) throw new CommandError("unavailable_configuration");
+      const consent = await smsConsentOf(tx, channel, context.input.consentVersion);
       await lockHostLinking(tx, hostAccountId);
 
       const [recent] = await tx<{ count: number }[]>`
@@ -493,9 +514,10 @@ export function createImessageLinkCommand(
       const [row] = await tx<{ id: string }[]>`select gen_random_uuid() as id`;
       const sealed = sealToken(options.tokenKey, code, codeContext(row!.id));
       await tx`
-        insert into app.imessage_links (id, channel, host_account_id, method, code_hash, code_ciphertext, sealed_key_id, line_number, expires_at)
+        insert into app.imessage_links
+          (id, channel, host_account_id, method, code_hash, code_ciphertext, sealed_key_id, line_number, expires_at, sms_consent_version, sms_consent_at)
         values (${row!.id}, ${channel}, ${hostAccountId}, 'code', ${hashLinkCode(code)}, ${sealed.ciphertext}, ${sealed.keyId}, ${lineNumber},
-                now() + make_interval(mins => ${limits.validMinutes}))
+                now() + make_interval(mins => ${limits.validMinutes}), ${consent?.version ?? null}, ${consent ? consent.at : null})
       `;
       return { linkId: row!.id };
     },
@@ -798,12 +820,16 @@ export async function readImessageStatus(
   limits: typeof IMESSAGE_FALLBACK_LIMITS = IMESSAGE_FALLBACK_LIMITS,
 ): Promise<ImessageStatus> {
   if (configuredChannels(channels).length === 0) return { state: "unavailable" };
+  // What the card may offer: SMS only while its gateway is healthy (sms-channel
+  // D16). An attempt or a binding keeps its own channel's number.
+  const offered = await withSmsHealth(db, channels);
 
   const binding = await activeBindingOfHost(db, hostAccountId);
 
   // An open attempt shows first, also while a sender is linked: its code arriving
   // moves the link to the new sender.
-  const open = await openAttemptStatus(db, keys, hostAccountId, channels, limits);
+  const attempt = await openAttemptStatus(db, keys, hostAccountId, channels, limits);
+  const open = attempt ? { ...attempt, channels: offered } : null;
   // A pending KakaoTalk code ends the host's binding on another channel when it
   // arrives, which the KakaoTalk card says; other channels' status is unchanged.
   if (open) return open.state === "pending" && open.channel === "kakaotalk" && binding && binding.channel !== "kakaotalk" ? { ...open, replaces: binding.channel } : open;
@@ -828,7 +854,7 @@ export async function readImessageStatus(
     `;
     return {
       channel: binding.channel,
-      channels,
+      channels: offered,
       contactCard: card ? { state: deliveryState(card.state) } : null,
       delivery:
         latest && latest.state !== "accepted"
@@ -846,7 +872,8 @@ export async function readImessageStatus(
     };
   }
 
-  return { channels, lineNumber: channels.imessage ?? "", state: "none" };
+  if (configuredChannels(offered).length === 0) return { state: "unavailable" };
+  return { channels: offered, lineNumber: channels.imessage ?? "", state: "none" };
 }
 
 async function openAttemptStatus(

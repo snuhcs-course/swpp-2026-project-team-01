@@ -19,6 +19,8 @@ export async function setIntakeForTool(db: Database, call: SetupToolCall, input:
   const turn = await linkedMessagingTurn(db, call.sessionId, actor.id);
   const binding = await activeBindingOfHost(db, actor.id);
   if (!turn || turn.channel === "whatsapp" || binding?.channel !== turn.channel) return { saved: false, problem: "Change intake in web Settings or the linked messenger." };
+  // A forged text must not pause the host's requests (sms-channel D14).
+  if (turn.channel === "sms") return { saved: false, problem: "By SMS this is not available, so nothing changed. Tell the host to change intake in web Settings at findmeatime.com/app." };
   const outcome = await runCommand({ db, authenticate: async () => actor }, {
     ...setHostIntakeCommand,
     async run(tx, context) {

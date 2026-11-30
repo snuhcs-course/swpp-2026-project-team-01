@@ -21,7 +21,6 @@ import {
   commandError,
   expectedRevisionSchema,
   retryKeySchema,
-  channelUnavailable,
   runAsGrant,
   type ToolResult,
   unavailable,
@@ -139,7 +138,6 @@ export const HOST_TOOLS: readonly AgentTool[] = [
     input: z.object({ channel: z.enum(["imessage", "whatsapp", "telegram", "sms"]), number: NUMBER_INPUT.optional(), retryKey: retryKeySchema }).strict().refine(args => args.channel === "telegram" || args.channel === "sms" ? args.number === undefined : Boolean(args.number), { message: "A number is required except for Telegram and SMS." }),
     async run(context, raw) {
       const args = raw as { channel: "imessage" | "whatsapp" | "telegram" | "sms"; number?: string; retryKey: string };
-      if (args.channel === "sms") return channelUnavailable();
       return startAgentLink(context, createImessageLinkCommand(linkOptions(context.deps)), hostOf(context), args);
     },
   },
