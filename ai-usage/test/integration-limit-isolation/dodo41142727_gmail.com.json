@@ -8,16 +8,16 @@
       "agent_ms": 0,
       "models": {
         "claude-opus-5-5": {
-          "input": 26,
-          "cache_read": 4526779,
+          "input": 40,
+          "cache_read": 7101836,
           "cache_write_5m": 0,
-          "cache_write_1h": 9189,
-          "output": 5936,
+          "cache_write_1h": 14978,
+          "output": 9626,
           "reasoning": 0
         }
       },
       "first": "2026-11-30T08:21:40.623Z",
-      "last": "2026-11-30T08:35:51.902Z"
+      "last": "2026-11-30T08:43:14.278Z"
     }
   }
 }
