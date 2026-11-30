@@ -89,7 +89,17 @@ export function placeEntries(
   times: ReadonlyMap<string, number>,
   entries: readonly ThreadEntry[],
 ): Placed[] {
-  const sorted = [...entries].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  // The current open card is live UI state from the request database, while
+  // messages are ordered by the discussion event stream. Their clocks can
+  // differ, so timestamp-merging an open card can make it jump into an older
+  // exchange. Keep history receipts time-ordered and show the current action
+  // after the conversation, where it belongs now.
+  const sorted = [...entries]
+    .filter((entry) => !entry.id.startsWith("open:"))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const openEntries = [...entries]
+    .filter((entry) => entry.id.startsWith("open:"))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const placed: Placed[] = [];
   let next = 0;
   let previous = Number.NEGATIVE_INFINITY;
@@ -105,6 +115,7 @@ export function placeEntries(
   });
 
   for (; next < sorted.length; next += 1) placed.push({ entry: sorted[next]!, kind: "entry" });
+  for (const entry of openEntries) placed.push({ entry, kind: "entry" });
   return placed;
 }
 
