@@ -293,7 +293,7 @@ describe("claiming a room start (task 2.4)", () => {
     const lines = await roomLines(room);
     expect(lines).toHaveLength(2);
     const introduction = lines[1]!.text;
-    expect(introduction).toMatch(new RegExp(`^안녕하세요, 타임래빗\\(Find Me a Time\\)이에요. 김주최님이 .+ 2시간 '스터디 모임' 시간을 정하려고 해요.`));
+    expect(introduction).toMatch(new RegExp(`^안녕하세요, 타임래빗\\(Find Me a Time\\)이에요. 김주최님이 .+ 중 2시간, \\d+명 기준으로 '스터디 모임' 시간을 정하려고 해요.`));
     expect(introduction).toContain(`${origin}/g/`);
     expect(introduction).not.toContain(start.token);
     const view = await readClaimPage(start.token, signedIn.cookie, routeDeps);

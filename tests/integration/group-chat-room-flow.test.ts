@@ -4,7 +4,7 @@ import type { RoomAnswerView } from "../../lib/contracts/group-meeting";
 import { MAX_ROOM_SPANS } from "../../lib/contracts/room-grid";
 import { createGroupCloseHandler, readOptions } from "../../lib/server/group-close";
 import { chooseGroupOptionForTool, closeGroupForTool, groupProgressForTool } from "../../lib/server/group-host-tools";
-import { doneCount, GROUP_CLOSE_JOB, readGroup, seatedCount } from "../../lib/server/group-meetings";
+import { createGroupMeetingWithNoHost, doneCount, GROUP_CLOSE_JOB, readGroup, seatedCount } from "../../lib/server/group-meetings";
 import {
   createRoomPaintHandler,
   EDIT_INTERVAL_SECONDS,
@@ -77,6 +77,22 @@ async function roomGroup(participants: number) {
   const group = await newGroup(host, participants, "스터디");
   await bindRoom(db, group.groupId);
   return { ...group, host };
+}
+
+// A room meeting with no host (design 12), as a call opens one for a caller
+// who is not a recognized host.
+async function hostlessGroup(participants: number) {
+  const created = await db.begin((tx) =>
+    createGroupMeetingWithNoHost(tx, {
+      organizerHash: randomBytes(32).toString("hex"),
+      terms: { durationMinutes: 60, participants, purpose: "스터디", rangeEnd: day(4), rangeStart: day(0) },
+      tokenKey: testTokenKey,
+    }),
+  );
+  if ("problem" in created) throw new Error(created.problem);
+  await bindRoom(db, created.id);
+  const [row] = await db<{ organizer_hash: string }[]>`select organizer_hash from app.group_meetings where id = ${created.id}`;
+  return { groupId: created.id, organizerHash: row!.organizer_hash, token: created.token };
 }
 
 // Google consent, then one send of the grid as it is.
@@ -628,6 +644,54 @@ describe("the paint route", () => {
       for (const secret of ["박서연", cookieOf(first).split("=")[1]!, groupId, answerId]) expect(sent).not.toContain(secret);
     } finally {
       setAnalyticsSinkForTests(undefined);
+    }
+  });
+});
+
+describe("a room meeting with no host (design 12)", () => {
+  it("lets members answer in two taps or by painting with no host to check, sends no creation email, and closes when the places are taken", async () => {
+    const { groupId, token } = await hostlessGroup(2);
+    const joined = await googleMember(token, PEOPLE[3]!);
+    const [request] = await db<{ host_account_id: string | null; state: string }[]>`select host_account_id, state from app.requests where id = ${joined.requestId}`;
+    expect(request).toEqual({ host_account_id: null, state: "gathering" });
+    expect(await db`select 1 from app.email_deliveries where request_id = ${joined.requestId}`).toHaveLength(0);
+    // The consent round trip had no host either.
+    const [consent] = await db<{ host_account_id: string | null }[]>`
+      select host_account_id from app.requester_oauth_transactions where request_id = ${joined.requestId} order by created_at desc limit 1
+    `;
+    expect(consent!.host_account_id).toBeNull();
+    // The page names no host.
+    const { body } = await roomView(joined.bookingId);
+    expect(body.done).toBe(true);
+
+    expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" })).status).toBe(200);
+    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    await googleMember(token, PEOPLE[4]!);
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+    expect(await doneCount(db, groupId)).toBe(3);
+  });
+
+  it("counts painted answers of a meeting with no host per organizer, the bound a host would key", async () => {
+    const { organizerHash, token } = await hostlessGroup(3);
+    const address = "203.0.113.78";
+    const source = sourceHash(testTokenKey, new Request(ORIGIN, { headers: { "x-forwarded-for": address } }));
+    await db`
+      insert into app.request_creations (source_hash, host_account_id, organizer_hash)
+      select ${source}, null, ${organizerHash} from generate_series(1, ${PAINTED_PER_SOURCE_HOST_DAY - 1})
+    `;
+    try {
+      expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" }, undefined, address)).status).toBe(200);
+      const [counted] = await db<{ count: number }[]>`
+        select count(*)::int as count from app.request_creations where source_hash = ${source} and organizer_hash = ${organizerHash} and host_account_id is null
+      `;
+      expect(counted!.count).toBe(PAINTED_PER_SOURCE_HOST_DAY);
+      const past = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "최우진" }, undefined, address);
+      expect(past.status).toBe(429);
+      // Another organizer's meeting from the same network still paints.
+      const other = await hostlessGroup(3);
+      expect((await paint(other.token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "최우진" }, undefined, address)).status).toBe(200);
+    } finally {
+      await db`delete from app.request_creations where source_hash = ${source}`;
     }
   });
 });

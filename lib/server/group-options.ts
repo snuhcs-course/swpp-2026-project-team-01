@@ -1,4 +1,6 @@
 import type { RequesterTravelMode } from "../contracts/request";
+import { ROOM_GRID_HOURS, ROOM_SLOT_MINUTES } from "../contracts/room-grid";
+import { WEEKDAYS } from "../contracts/setup";
 import {
   type BusyInterval,
   type EvaluatedCandidate,
@@ -38,6 +40,12 @@ import {
 // only within the times no participant is busy (ignoring travel, which the
 // engine then checks), and searches the whole range again only when nothing
 // fits everyone there.
+//
+// A meeting with no host (group-chat-scheduling design 12) is searched the
+// same way with no host at all: unplaced, with the room grid's hours as its
+// rules (hostlessRules: 08:00 to midnight every day, no buffers, no limit, no
+// busy time, no places), one tier of times with neither a place nor a link,
+// each starting on the grid's half hour.
 
 export const OPTIONS_SHOWN = 3;
 export const OPTIONS_KEPT = 30;
@@ -72,12 +80,31 @@ export type GroupSearch = {
   // from their own chat has one) is never offered there (group-chat-scheduling
   // design 5). They still anchor that participant's travel.
   readonly participantPlaces?: boolean;
+  // A meeting with no host: times only (mode unplaced), on the half hour.
+  readonly unplaced?: boolean;
 };
+
+// The "host" of a meeting with no host: the hours the room's grid draws,
+// every day in the meeting's zone, and nothing else.
+export function hostlessRules(timezone: string): HostRules {
+  const clock = (hour: number) => `${String(hour % 24).padStart(2, "0")}:00`;
+  return {
+    bufferAfterMinutes: 0,
+    bufferBeforeMinutes: 0,
+    meetingMode: "online",
+    timezone,
+    travelBufferMinutes: null,
+    travelMode: null,
+    weeklyLimit: null,
+    weeklyLimitCounts: "bookings",
+    weeklyWindows: WEEKDAYS.map((weekday) => ({ end: clock(ROOM_GRID_HOURS[1]), start: clock(ROOM_GRID_HOURS[0]), weekday })),
+  };
+}
 
 export type GroupOption = {
   readonly start: Date;
   readonly end: Date;
-  readonly mode: "in_person" | "online";
+  readonly mode: "in_person" | "online" | "unplaced";
   readonly place: string | null;
   // The done participants who cannot make it.
   readonly missing: readonly string[];
@@ -236,6 +263,12 @@ const fitsEveryone = (entry: Found) => entry.missing.length === 0;
 // The tiers in order over the given windows, each only while fewer than
 // OPTIONS_SHOWN distinct times fit everyone.
 async function collect(search: GroupSearch, providers: Providers, windows: Windows): Promise<Found[]> {
+  // With no host, one tier of times: the online search, with no link, on the
+  // grid's half hours.
+  if (search.unplaced) {
+    const times = await searchTier(search, "online", [], 0, providers.estimate, windows);
+    return times.filter((entry) => localParts(entry.start, search.timezone).minute % ROOM_SLOT_MINUTES === 0);
+  }
   const found: Found[] = [];
   const fullCount = () => new Set(found.filter(fitsEveryone).map((entry) => entry.start)).size;
   const inPerson = search.host.meetingMode !== "online";
@@ -285,7 +318,7 @@ export async function findGroupOptions(search: GroupSearch, providers: Providers
   return unique.slice(0, OPTIONS_KEPT).map((entry) => ({
     end: new Date(entry.end),
     missing: entry.missing,
-    mode: entry.mode,
+    mode: search.unplaced ? ("unplaced" as const) : entry.mode,
     place: entry.place?.text ?? null,
     start: new Date(entry.start),
   }));

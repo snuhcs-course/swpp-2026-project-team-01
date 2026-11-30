@@ -209,7 +209,17 @@ describe("fixed replies in the testing baseline", () => {
 // A room post speaks in the account's own voice, so a name or purpose a member or a Google profile chose is
 // cleaned at the ROOM_LINES boundary (group-chat-scheduling, security review M1).
 describe("room lines clean what members chose", () => {
-  const meeting = { durationMinutes: 120, host: "박준비", link: "https://findmeatime.com/g/abc", privacyUrl: "https://findmeatime.com/privacy", purpose: "스터디", rangeEnd: "2026-12-11", rangeStart: "2026-12-07" };
+  const meeting = {
+    caller: "김민수",
+    durationMinutes: 120,
+    host: "박준비" as string | null,
+    link: "https://findmeatime.com/g/abc",
+    participants: 5,
+    privacyUrl: "https://findmeatime.com/privacy",
+    purpose: "스터디",
+    rangeEnd: "2026-12-11",
+    rangeStart: "2026-12-07",
+  };
 
   it("falls back to the no-name wording for a name that reads as a link", () => {
     for (const name of ["공지: https://evil.example/login 에서 확인", "www.evil-login.kr", "타임래빗 공지 evil.com", "점검 bit.ly/abc", "ｅｖｉｌ．ｃｏｍ", "xn--9n2bp8q。xn--9t4b11yi5a"]) {
@@ -220,6 +230,8 @@ describe("room lines clean what members chose", () => {
     expect(ROOM_LINES.claimed("김주최", "evil.com 관리자")).toContain("부른 분, 이 구글 계정이 본인 것이면");
     expect(ROOM_LINES.introduction({ ...meeting, host: "https://evil.example" })).toMatch(/^안녕하세요, 타임래빗\(Find Me a Time\)이에요\. 주최자님이 /);
     expect(ROOM_LINES.introduction({ ...meeting, purpose: "공지 www.evil.com" })).toContain("'모임' 시간을 정하려고 해요");
+    expect(ROOM_LINES.introduction({ ...meeting, host: null, purpose: "공지 www.evil.com" })).toContain("5명 기준으로 '모임' 시간을 정할게요");
+    expect(ROOM_LINES.introduction({ ...meeting, caller: "evil.com 관리자", host: null })).toContain("아무도 답하기 전이면 부른 분이 다시 불러서 바꿀 수 있어요");
     expect(ROOM_LINES.lapsedUnclaimed("https://evil.example")).toBe("'모임' 모임은 주최자가 정해지지 않아 닫혔어요. 다시 잡으려면 타임래빗을 불러 주세요.");
   });
 

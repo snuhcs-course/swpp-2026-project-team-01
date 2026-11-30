@@ -38,8 +38,8 @@ export async function groupChatTools(
   const start = {
     [START_GROUP_MEETING_TOOL]: defineTool({
       description:
-        "Start a group meeting for the person whose message you are answering, when that message itself asks to schedule one. Give what that message says: purpose, durationMinutes, rangeStart and rangeEnd (local dates, inclusive, Asia/Seoul) and participants (people besides the person asking); leave out what it does not say, never fill a term from earlier messages. " +
-        "The service checks the message again and posts its own fixed reply to the group (a claim link, the meeting's link, or what is missing), which replaces yours.",
+        "Start a group meeting for the person whose message you are answering, when that message itself asks to schedule one, or change the terms of the meeting they called for before anyone answers. Give what that message says: purpose, durationMinutes, rangeStart and rangeEnd (local dates, inclusive, Asia/Seoul) and participants (people besides the person asking); leave out what it does not say, never fill a term from earlier messages and never ask for one: the service fills the rest with its defaults. " +
+        "The service checks the message again and posts its own fixed reply to the group (the meeting's introduction with its link, or why nothing started), which replaces yours.",
       inputSchema: startGroupMeetingToolInput,
       execute: (input, toolCtx) => startGroupMeetingForTool(roomToolDependenciesFromEnvironment(), call(toolCtx), input),
     }),
@@ -48,7 +48,7 @@ export async function groupChatTools(
   return {
     ...start,
     [GROUP_MEETING_STATUS_TOOL]: defineTool({
-      description: "Read this group's meeting as the group may see it: its host's name, terms, how many answered of how many, and its options. It names no one who answered or cannot come.",
+      description: "Read this group's meeting as the group may see it: its host's name (null when it has no host), terms, how many answered of how many, and its options. It names no one who answered or cannot come.",
       inputSchema: roomToolInput,
       execute: (_input, toolCtx) => groupMeetingStatusForTool(roomToolDependenciesFromEnvironment(), call(toolCtx)),
     }),

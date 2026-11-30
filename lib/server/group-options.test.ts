@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WeeklyWindow } from "../contracts/setup";
 import type { BusyInterval, HostRules, LegQuery, RouteOutcome } from "./feasibility";
-import { findGroupOptions, type GroupParticipantInput, type GroupSearch, OPTIONS_SHOWN } from "./group-options";
+import { findGroupOptions, type GroupParticipantInput, type GroupSearch, hostlessRules, OPTIONS_SHOWN } from "./group-options";
 
 // The group meeting search (group-scheduling: Host told when the group closes).
 
@@ -187,5 +187,43 @@ describe("group meeting options", () => {
     const starts = options.map((option) => option.start.getTime());
 
     expect(new Set(starts).size).toBe(starts.length);
+  });
+});
+
+// A meeting with no host (group-chat-scheduling design 12): the grid's hours
+// as the only rules, times with no place, on the half hour.
+describe("a meeting with no host's options", () => {
+  const hostless = (overrides: Partial<GroupSearch> = {}) =>
+    search({ host: hostlessRules("Asia/Seoul"), hostPlaces: [], meetAvailable: false, unplaced: true, ...overrides });
+
+  it("finds times inside 08:00 to midnight every day from the answers alone, with no place, on the half hour", async () => {
+    // Free only Saturday 19:00 to 21:00 (a weekend: no host hours would allow it).
+    const blocked = (who: string) =>
+      participant(who, { busy: [busy(kst("2026-11-07", "00:00"), kst("2026-11-07", "19:00")), busy(kst("2026-11-07", "21:00"), kst("2026-11-08", "00:00"))] });
+    const between = vi.fn(async () => null);
+    const options = await findGroupOptions(
+      hostless({ participants: [blocked("a"), blocked("b")], range: { end: kst("2026-11-08", "00:00"), start: kst("2026-11-07", "00:00") } }),
+      { between, estimate: routes(10), hash },
+    );
+    expect(options.map((option) => [option.start.toISOString(), option.mode, option.place, option.missing])).toEqual([
+      [kst("2026-11-07", "19:00").toISOString(), "unplaced", null, []],
+      [kst("2026-11-07", "19:30").toISOString(), "unplaced", null, []],
+      [kst("2026-11-07", "20:00").toISOString(), "unplaced", null, []],
+    ]);
+    expect(between).not.toHaveBeenCalled();
+  });
+
+  it("never offers a time before 08:00, and offers the most people's times when none fits everyone", async () => {
+    const early = participant("a", { busy: [busy(kst("2026-11-07", "08:00"), kst("2026-11-08", "00:00"))] });
+    const options = await findGroupOptions(
+      hostless({ participants: [early, participant("b")], range: { end: kst("2026-11-08", "00:00"), start: kst("2026-11-07", "00:00") } }),
+      { between: vi.fn(async () => null), estimate: routes(10), hash },
+    );
+    expect(options.length).toBeGreaterThan(0);
+    for (const option of options) {
+      expect(option.missing).toEqual(["a"]);
+      expect(option.start.getTime()).toBeGreaterThanOrEqual(kst("2026-11-07", "08:00").getTime());
+      expect(new Date(option.start.getTime() + 9 * 3_600_000).getUTCMinutes() % 30).toBe(0);
+    }
   });
 });

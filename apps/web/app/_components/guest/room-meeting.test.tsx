@@ -27,6 +27,16 @@ describe("the room meeting's link", () => {
     expect(html).not.toContain('role="grid"');
   });
 
+  it("names no host for a meeting with no host, and says nobody is shown the answers", () => {
+    const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 0, open: true, participants: 7 }} terms={{ ...terms, hostName: null }} token={TOKEN} />);
+    expect(html).toContain("12월 7일(월)–12월 11일(금) 중 2시간 모일 시간을 정하고 있어요.");
+    expect(html).toContain("누가 언제 되는지는 아무에게도 보여 주지 않아요");
+    expect(html).not.toMatch(/님이|님에게|null/);
+    const closed = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 7, open: false, participants: 7 }} terms={{ ...terms, hostName: null }} token={TOKEN} />);
+    expect(closed).toContain("정해진 시간은 단톡방에 올라와요");
+    expect(closed).not.toContain("null");
+  });
+
   it("says a closed meeting takes no answers", () => {
     const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 6, open: false, participants: 6 }} terms={terms} token={TOKEN} />);
     expect(html).toContain("마감된 모임이에요");

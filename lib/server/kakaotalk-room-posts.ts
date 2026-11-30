@@ -166,8 +166,9 @@ export async function roomIdOf(tx: Transaction, keys: Pick<RoomPostKeys, "tokenK
 
 // A notice to a host in their linked conversation, once per key; nothing for
 // a host with no active binding (group-scheduling sends a host notices only
-// there).
-export async function noticeRoomHost(tx: Transaction, keys: RoomPostKeys, hostAccountId: string, key: string, text: string) {
+// there), or for a meeting with no host (group-chat-scheduling design 12).
+export async function noticeRoomHost(tx: Transaction, keys: RoomPostKeys, hostAccountId: string | null, key: string, text: string) {
+  if (hostAccountId === null) return false;
   const binding = await activeBindingOfHost(tx, hostAccountId);
   if (!binding) return false;
   await recordOutbound(tx, {

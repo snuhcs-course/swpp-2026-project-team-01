@@ -10,7 +10,7 @@ import { deploymentEnvironment } from "./deployment";
 import { GOOGLE_OAUTH_TOKEN_URL } from "./google-calendar";
 import { createGrantedScopesFetcher, type FetchGrantedScopes, GOOGLE_TOKEN_INFO_URL } from "./google-token-info";
 import { internalSigningKey } from "./internal-bearer";
-import { lockOpenRequest } from "./request-guard";
+import { lockOpenParticipation } from "./request-guard";
 import { groupOfRequest, groupUrl, openGroupToken } from "./group-meetings";
 import { paintedOnThisBrowser, returningRoomParticipant, roomGoogleCookie } from "./group-room-answers";
 import { identifyDraft, openRequestBookingId, settleCalendarStep } from "./request-start";
@@ -166,7 +166,7 @@ export function createGoogleStartHandler(load: () => RequesterGoogleDependencies
 
     const link = await findRequestByBookingId(deps.db, field(form, "bookingId"));
     const [open] = link && !link.expired
-      ? await deps.db<{ host_account_id: string }[]>`
+      ? await deps.db<{ host_account_id: string | null }[]>`
           select host_account_id from app.requests where id = ${link.requestId} and closed_at is null and expires_at > now()
         `
       : [];
@@ -213,7 +213,8 @@ export function createGoogleStartHandler(load: () => RequesterGoogleDependencies
 type ClaimedTransaction = {
   readonly id: string;
   readonly purpose: "intake" | "request";
-  readonly host_account_id: string;
+  // Null for a participant of a group meeting with no host (group-chat-scheduling design 12).
+  readonly host_account_id: string | null;
   readonly intake_id: string | null;
   readonly request_id: string | null;
   readonly draft: { readonly timezone?: string; readonly language?: RequestLanguage } | null;
@@ -283,7 +284,9 @@ async function exchangeCode(
   }
 }
 
-async function handleOf(db: Database, hostAccountId: string) {
+// The host's public handle; none for a meeting with no host.
+async function handleOf(db: Database, hostAccountId: string | null) {
+  if (hostAccountId === null) return null;
   const [row] = await db<{ handle: string }[]>`
     select handle from app.host_handles where host_account_id = ${hostAccountId} and released_at is null
   `;
@@ -317,7 +320,7 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
     `;
 
     if (!claimed) {
-      const [known] = await deps.db<{ host_account_id: string; purpose: string }[]>`
+      const [known] = await deps.db<{ host_account_id: string | null; purpose: string }[]>`
         select host_account_id, purpose from app.requester_oauth_transactions where state_hash = ${sha256(state)}
       `;
       return failurePage(known ? await handleOf(deps.db, known.host_account_id) : null);
@@ -360,10 +363,11 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
 
     // The request, still open with its link unexpired, under its lock: a
     // draft is identified with the Google name and email, an identified request
-    // records the grants.
+    // records the grants. A participant of a meeting with no host has no host
+    // and goes the same way (group-chat-scheduling design 12).
     const recorded = await deps.db
       .begin(async (tx) => {
-        const request = await lockOpenRequest(tx, requestId);
+        const request = await lockOpenParticipation(tx, requestId);
 
         if (request.state === "draft") {
           if (!identity.email) return null;

@@ -13,10 +13,10 @@ import { limitModel, type Principal } from "./model-limits";
 // earlier message or room context, and the service starts something only when
 // it finds a request for a meeting whose terms do not contradict the tool call.
 // The terms the service then uses are the extraction's alone: a term the model
-// filled from somewhere else in the room is not used, and is asked for. Naming
-// a length or a date is not asking to schedule: a message that only gives terms
-// can fill its caller's own pending start in that room, and starts nothing
-// else (startFromCall).
+// filled from somewhere else in the room is not used, and takes its default
+// (design 12). Naming a length or a date is not asking to schedule: a message
+// that only gives terms can change its organizer's own open meeting in that
+// room, and starts nothing else (startFromCall).
 
 export type CallTerms = {
   readonly purpose: string | null;

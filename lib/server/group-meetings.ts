@@ -87,7 +87,9 @@ export function groupTermsProblem(terms: Pick<GroupTerms, "rangeStart" | "rangeE
 
 export type GroupRow = {
   readonly id: string;
-  readonly host_account_id: string;
+  // Null for a meeting with no host (group-chat-scheduling design 12), started
+  // from a KakaoTalk group by a caller who is not a recognized host.
+  readonly host_account_id: string | null;
   readonly state: "collecting" | "closed" | "booking" | "booked" | "cancelled";
   readonly purpose: string;
   readonly duration_minutes: number;
@@ -107,13 +109,15 @@ export type GroupRow = {
   readonly choice_started_at: Date | null;
   readonly created_at: Date;
   readonly closed_at: Date | null;
+  // The KakaoTalk caller's user ID hash of a room meeting, else null.
+  readonly organizer_hash: string | null;
 };
 
 const GROUP_COLUMNS = (q: Queryable) => q`
   id, host_account_id, state, purpose, duration_minutes, to_char(range_start, 'YYYY-MM-DD') as range_start,
   to_char(range_end, 'YYYY-MM-DD') as range_end, timezone, language, participant_limit, link_ciphertext,
   link_key_id, notice_shown, chosen_position, calendar_id, event_id, event_attempt, choice_attempt, choice_started_at,
-  created_at, closed_at
+  created_at, closed_at, organizer_hash
 `;
 
 export async function readGroup(q: Queryable, groupId: string, options: { readonly lock?: boolean } = {}) {
@@ -144,11 +148,12 @@ export async function groupOfRequest(q: Queryable, requestId: string, options: {
 
 // Writes the group and its sealed link in the caller's transaction, and
 // returns the token for the reply that carries the link. A meeting started
-// from a KakaoTalk group keeps its organizer's user ID hash.
+// from a KakaoTalk group keeps its organizer's user ID hash; one with no host
+// (group-chat-scheduling design 12) needs it.
 export async function insertGroupMeeting(
   tx: Transaction,
   group: {
-    readonly hostAccountId: string;
+    readonly hostAccountId: string | null;
     readonly terms: GroupTerms;
     readonly timezone: string;
     readonly language: RequestLanguage;
@@ -190,6 +195,23 @@ export async function createGroupMeetingForHost(
   return insertGroupMeeting(tx, { ...group, language, timezone });
 }
 
+// The zone and language of a meeting with no host: its rooms are KakaoTalk
+// groups in Korea, and its range is read there, as a room start's is.
+export const HOSTLESS_TIMEZONE = "Asia/Seoul";
+
+// A KakaoTalk room's meeting with no host (group-chat-scheduling design 12),
+// for a caller who is not a recognized host who can take requests: no host
+// standing to check, the organizer's user ID hash in its place, Korean, in
+// Asia/Seoul, for a range that has not passed there.
+export async function createGroupMeetingWithNoHost(
+  tx: Transaction,
+  group: { readonly organizerHash: string; readonly terms: GroupTerms; readonly tokenKey: TokenKey },
+): Promise<{ readonly id: string; readonly token: string } | { readonly problem: GroupTermsProblem }> {
+  const problem = groupTermsProblem(group.terms, todayIn(new Date(), HOSTLESS_TIMEZONE));
+  if (problem) return { problem };
+  return insertGroupMeeting(tx, { ...group, hostAccountId: null, language: "ko", timezone: HOSTLESS_TIMEZONE });
+}
+
 // ---------------------------------------------------------------------------
 // Opening the shared link
 
@@ -209,7 +231,8 @@ export function startGroupParticipantCommand(options: {
       const group = await readGroup(tx, context.resourceId, { lock: true });
       if (!group || group.state !== "collecting") throw new CommandError("forbidden");
       if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("forbidden");
-      if (!(await hostAcceptsRequests(tx, group.host_account_id))) throw new CommandError("forbidden");
+      // A meeting with no host admits while it collects and is not full.
+      if (group.host_account_id !== null && !(await hostAcceptsRequests(tx, group.host_account_id))) throw new CommandError("forbidden");
 
       await admitCreation(tx, options.sourceHash, NETWORK_CREATION_LIMITS);
       const requestId = await insertDraftRequest(tx, {
@@ -222,6 +245,7 @@ export function startGroupParticipantCommand(options: {
           timezone: group.timezone,
         },
         hostAccountId: group.host_account_id,
+        organizerHash: group.organizer_hash,
         language: context.input.language,
         sourceHash: options.sourceHash,
         timezone: context.input.timezone,

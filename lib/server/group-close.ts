@@ -15,7 +15,7 @@ import {
   openHostCalendar,
 } from "./google-calendar";
 import { ACTIVE_PARTICIPANT, doneCount, type GroupRow, groupUrl, openGroupToken, readGroup, roomBound } from "./group-meetings";
-import { findGroupOptions, type GroupOption, type GroupSearch, OPTIONS_SHOWN, type PlaceRef } from "./group-options";
+import { findGroupOptions, type GroupOption, type GroupSearch, hostlessRules, OPTIONS_SHOWN, type PlaceRef } from "./group-options";
 import { groupRange } from "./group-participants";
 import { hostPlaces, hostRulesOf } from "./evaluation";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
@@ -48,6 +48,12 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 // done participants can make each from three done up and never who cannot;
 // and one confirmation when it is booked, whoever chose. Booking, and the
 // lapse of a closed meeting, end the binding.
+//
+// A meeting with no host (group-chat-scheduling design 12) has no host half:
+// its options come from the done participants' stored times alone, within
+// the room grid's hours, as times with no place (hostlessSearch); they go
+// only to its room; and its organizer's confirmation is recorded as booked
+// with no Google call, no event and no invitation (bookWithNoHost).
 
 export type GroupCloseDependencies = {
   readonly db: Database;
@@ -87,7 +93,12 @@ async function hostContext(tx: Transaction | Database, hostAccountId: string): P
 
 // The search's host half: their rules, busy time over the range, bookings and
 // whether Meet can be created. Participants are added by the caller.
-async function hostSearch(tx: Transaction | Database, deps: GroupCloseDependencies, group: GroupRow, host: HostContext): Promise<Omit<GroupSearch, "participants">> {
+async function hostSearch(
+  tx: Transaction | Database,
+  deps: GroupCloseDependencies,
+  group: GroupRow & { readonly host_account_id: string },
+  host: HostContext,
+): Promise<Omit<GroupSearch, "participants">> {
   const hash = endpointHasher(deps.tokenKeys[0]!);
   const range = groupRange(group);
   const calendar = await openHostCalendar({ config: deps.calendar, db: tx, tokenKeys: deps.tokenKeys }, group.host_account_id);
@@ -171,11 +182,31 @@ function estimator(deps: GroupCloseDependencies, now: Date) {
   return (queries: Parameters<typeof estimateTravel>[1]) => estimateTravel({ config: deps.routes, db: deps.db }, queries, { now });
 }
 
+// The search's half for a meeting with no host: the grid's hours as its
+// rules, and no busy time, booking, place or Meet of anyone's.
+function hostlessSearch(deps: GroupCloseDependencies, group: GroupRow): Omit<GroupSearch, "participants"> {
+  const range = groupRange(group);
+  const now = new Date((deps.now ?? Date.now)());
+  return {
+    bookedStarts: [],
+    durationMinutes: group.duration_minutes,
+    host: hostlessRules(group.timezone),
+    hostBusy: [],
+    hostPlaces: [],
+    meetAvailable: false,
+    now,
+    range: { end: range.end, start: new Date(Math.max(range.start.getTime(), now.getTime())) },
+    timezone: group.timezone,
+    unplaced: true,
+  };
+}
+
 export async function computeGroupOptions(tx: Transaction | Database, deps: GroupCloseDependencies, group: GroupRow): Promise<GroupOption[]> {
-  const host = await hostContext(tx, group.host_account_id);
-  if (!host) return [];
+  const hostAccountId = group.host_account_id;
+  const host = hostAccountId ? await hostContext(tx, hostAccountId) : null;
+  if (hostAccountId && !host) return [];
   const hash = endpointHasher(deps.tokenKeys[0]!);
-  const base = await hostSearch(tx, deps, group, host);
+  const base = hostAccountId && host ? await hostSearch(tx, deps, { ...group, host_account_id: hostAccountId }, host) : hostlessSearch(deps, group);
   const participants = [];
   for (const row of await doneParticipants(tx, group.id)) {
     participants.push({
@@ -198,7 +229,7 @@ export async function computeGroupOptions(tx: Transaction | Database, deps: Grou
 
 export type StoredOption = {
   readonly position: number;
-  readonly mode: "in_person" | "online";
+  readonly mode: GroupOption["mode"];
   readonly place: string | null;
   readonly start: Date;
   readonly end: Date;
@@ -209,7 +240,7 @@ export type StoredOption = {
 };
 
 export async function readOptions(q: Transaction | Database, groupId: string): Promise<StoredOption[]> {
-  const rows = await q<{ ends_at: Date; missing: string[] | null; missing_painted: boolean[] | null; mode: "in_person" | "online"; place: string | null; position: number; starts_at: Date }[]>`
+  const rows = await q<{ ends_at: Date; missing: string[] | null; missing_painted: boolean[] | null; mode: StoredOption["mode"]; place: string | null; position: number; starts_at: Date }[]>`
     select o.position, o.mode, o.place, o.starts_at, o.ends_at,
            (select array_agg(r.requester_name order by r.requester_name, r.id) from app.requests r where r.id = any(o.missing_request_ids)) as missing,
            (select array_agg(r.edit_token_hash is not null order by r.requester_name, r.id) from app.requests r where r.id = any(o.missing_request_ids)) as missing_painted
@@ -239,7 +270,16 @@ export function participantName(name: string, painted: boolean, language: Channe
 }
 
 export function optionLine(option: StoredOption, zone: string, language: ChannelLanguage) {
-  const where = option.mode === "online" ? (language === "ko" ? "온라인 (Google Meet)" : "Online (Google Meet)") : option.place!;
+  const where =
+    option.mode === "online"
+      ? language === "ko"
+        ? "온라인 (Google Meet)"
+        : "Online (Google Meet)"
+      : option.mode === "unplaced"
+        ? language === "ko"
+          ? "장소 없음"
+          : "No place"
+        : option.place!;
   const names = option.missing.map((name, index) => participantName(name, option.missingPainted?.[index] ?? false, language)).join(", ");
   const missing = option.missing.length === 0 ? "" : language === "ko" ? ` — ${names}님 불가` : ` — ${names} can't make it`;
   return `${option.position}. ${optionTime(option, zone, language)} · ${where}${missing}`;
@@ -279,7 +319,9 @@ export function closeNoticeText(
   ].join("\n");
 }
 
+// Nothing for a meeting with no host, which has nobody to tell.
 async function sendHostMessage(tx: Transaction, deps: GroupCloseDependencies, group: GroupRow, text: string, dedupeKey: string) {
+  if (group.host_account_id === null) return false;
   const binding = await activeBindingOfHost(tx, group.host_account_id);
   if (!binding) return false;
   await recordOutbound(tx, {
@@ -308,8 +350,10 @@ export function lapseNoticeText(group: Pick<GroupRow, "id" | "purpose">, languag
 async function lapseGroup(tx: Transaction, deps: GroupCloseDependencies, group: GroupRow) {
   if (group.state !== "closed" || (await doneCount(tx, group.id)) > 0) return false;
   await tx`update app.group_meetings set state = 'cancelled', updated_at = now() where id = ${group.id}`;
-  const language = await hostConversationLanguage(tx, group.host_account_id);
-  await sendHostMessage(tx, deps, group, lapseNoticeText(group, language), `group-lapse:${group.id}`);
+  if (group.host_account_id !== null) {
+    const language = await hostConversationLanguage(tx, group.host_account_id);
+    await sendHostMessage(tx, deps, group, lapseNoticeText(group, language), `group-lapse:${group.id}`);
+  }
   // A room meeting that ends this way frees its room.
   const binding = await endRoomBinding(tx, group.id);
   if (binding && !binding.detached) await postRoomLine(tx, roomKeys(deps), binding.group_id, `${binding.id}:lapsed`, ROOM_LINES.meetingLapsed(group.purpose));
@@ -333,6 +377,7 @@ export function roomOptions(group: Pick<GroupRow, "timezone">, options: readonly
     online: option.mode === "online",
     place: option.place,
     position: option.position,
+    unplaced: option.mode === "unplaced",
     when: roomTimeText(option.start, option.end, group.timezone),
   }));
 }
@@ -409,8 +454,9 @@ export function createGroupCloseHandler(load: () => GroupCloseDependencies = gro
 
     const participants = await doneParticipants(tx, group.id);
     const painted = participants.length - invitees(participants).length;
-    const language = await hostConversationLanguage(tx, group.host_account_id);
-    const sent = await sendHostMessage(tx, deps, group, closeNoticeText(group, participants.length, stored, language, painted), `group-close:${group.id}`);
+    // A meeting with no host tells only its room.
+    const language = group.host_account_id === null ? null : await hostConversationLanguage(tx, group.host_account_id);
+    const sent = language ? await sendHostMessage(tx, deps, group, closeNoticeText(group, participants.length, stored, language, painted), `group-close:${group.id}`) : false;
     // The room gets the same numbered options (group-chat-scheduling design 6).
     const room = await postRoomOptions(tx, roomKeys(deps), group, 1, Math.min(OPTIONS_SHOWN, stored.length));
     return { room, sent };
@@ -454,7 +500,7 @@ export function groupEventId(group: Pick<GroupRow, "id" | "event_attempt">) {
 
 // Whether the host still fits the option: the engine over exactly its time and
 // place, for the host alone, with fresh calendar reads.
-async function hostStillFits(tx: Transaction | Database, deps: GroupCloseDependencies, group: GroupRow, host: HostContext, option: StoredOption) {
+async function hostStillFits(tx: Transaction | Database, deps: GroupCloseDependencies, group: GroupRow & { readonly host_account_id: string }, host: HostContext, option: StoredOption) {
   const base = await hostSearch(tx, deps, group, host);
   const hash = endpointHasher(deps.tokenKeys[0]!);
   const place = option.place ? { key: hash(option.place), text: option.place } : null;
@@ -469,7 +515,8 @@ async function hostStillFits(tx: Transaction | Database, deps: GroupCloseDepende
       durationMinutes: group.duration_minutes,
       linkPlan: option.mode === "online" ? { kind: "google_meet" as const } : null,
       location: place,
-      mode: option.mode,
+      // A hosted meeting's options are in person or online, never unplaced.
+      mode: option.mode === "in_person" ? ("in_person" as const) : ("online" as const),
       timezone: group.timezone,
       travelMode: null,
       windows: [{ end: option.end, start: option.start }],
@@ -524,7 +571,7 @@ async function reserveChoice(tx: Transaction, groupId: string, position: number)
   if (group.state !== "closed" && group.state !== "booking") return { kind: "done", outcome: { booked: false, problem: "not_closed" } };
   const option = options.find((entry) => entry.position === position);
   if (!option) return { kind: "done", outcome: { booked: false, problem: "no_such_option" } };
-  const host = await hostContext(tx, group.host_account_id);
+  const host = group.host_account_id ? await hostContext(tx, group.host_account_id) : null;
   if (!host) return { kind: "done", outcome: { booked: false, problem: "host_unavailable" } };
   const participants = await doneParticipants(tx, group.id);
   if (participants.length === 0) return { kind: "done", outcome: { booked: false, problem: "not_closed" } };
@@ -569,14 +616,15 @@ async function writeGroupEvent(deps: GroupCloseDependencies, reserved: Extract<R
       hostTimezone: host.settings.timezone,
       linkPlan: option.mode === "online" ? { kind: "google_meet" } : null,
       location: option.place,
-      mode: option.mode,
+      mode: option.mode === "in_person" ? "in_person" : "online",
       purpose: group.purpose,
       start: option.start.toISOString(),
     }),
     ...(first ? {} : { attendees: [] }),
     id: place.eventId,
   };
-  const calendar = await openHostCalendar({ config: deps.calendar, db: deps.db, tokenKeys: deps.tokenKeys }, group.host_account_id);
+  // Reserved only for a meeting with a host (reserveChoice).
+  const calendar = await openHostCalendar({ config: deps.calendar, db: deps.db, tokenKeys: deps.tokenKeys }, group.host_account_id!);
   const written = await calendar.insertEvent(place.calendarId, payload);
   if (written.outcome === "created") return { event: { ...written.event, startAt: written.event.startAt ?? option.start.toISOString() }, kind: "event", place };
   if (written.outcome === "rejected") return { kind: "rejected" };
@@ -662,15 +710,46 @@ async function confirmInRoom(tx: Transaction, deps: Pick<GroupCloseDependencies,
   if (!binding || binding.detached) return false;
   const origin = deps.origin ?? appOrigin();
   const calendarUrl = `${groupUrl(origin, openGroupToken(deps.tokenKeys, group))}/calendar`;
+  const when = roomTimeText(option.start, option.end, group.timezone);
+  // A meeting with no host sends no invitation: each person adds the file.
+  if (group.host_account_id === null) {
+    return postRoomLine(tx, roomKeys(deps), binding.group_id, `${binding.id}:confirmed`, ROOM_LINES.confirmationNoHost({ calendarUrl, purpose: group.purpose, when }));
+  }
   const text = ROOM_LINES.confirmation({
     calendarUrl,
     joinUrl,
     online: option.mode === "online",
     place: option.place,
     purpose: group.purpose,
-    when: roomTimeText(option.start, option.end, group.timezone),
+    when,
   });
   return postRoomLine(tx, roomKeys(deps), binding.group_id, `${binding.id}:confirmed`, text);
+}
+
+// The organizer's choice of a meeting with no host (group-chat-scheduling
+// design 12), in one transaction and with no Google call: the option is
+// recorded as booked with no event, the counted participants' requests close
+// as booked, the binding ends and the room gets its one confirmation. A
+// second choice finds it booked and books nothing more.
+async function bookWithNoHost(tx: Transaction, deps: Pick<GroupCloseDependencies, "origin" | "tokenKeys">, groupId: string, position: number): Promise<ChoiceOutcome> {
+  // The room's row before the meeting's, the order the room's commands take.
+  await lockRoomOf(tx, groupId);
+  const group = await readGroup(tx, groupId, { lock: true });
+  if (!group || group.host_account_id !== null) return { booked: false, problem: "not_closed" };
+  const options = await readOptions(tx, group.id);
+  if (group.state === "booked") return bookedOutcome(tx, group, options);
+  if (group.state !== "closed") return { booked: false, problem: "not_closed" };
+  const option = options.find((entry) => entry.position === position);
+  if (!option) return { booked: false, problem: "no_such_option" };
+  const participants = await doneParticipants(tx, group.id);
+  if (participants.length === 0) return { booked: false, problem: "not_closed" };
+  await tx`
+    update app.group_meetings set state = 'booked', booked_at = now(), chosen_position = ${option.position}, updated_at = now()
+    where id = ${group.id}
+  `;
+  for (const participant of participants) await closeRequest(tx, participant.request_id, "booked");
+  await confirmInRoom(tx, deps, group, option, null);
+  return { already: false, attendees: 0, booked: true, option, painted: participants.length - invitees(participants).length };
 }
 
 // The host's choice. No transaction and no row lock is held while Google is
@@ -685,12 +764,13 @@ async function confirmInRoom(tx: Transaction, deps: Pick<GroupCloseDependencies,
 export async function chooseGroupOption(deps: GroupCloseDependencies, groupId: string, position: number, retried = false): Promise<ChoiceOutcome> {
   const seen = await readGroup(deps.db, groupId);
   if (!seen) return { booked: false, problem: "not_closed" };
+  if (seen.host_account_id === null) return deps.db.begin((tx) => bookWithNoHost(tx, deps, groupId, position));
   if (seen.state === "closed") {
     const option = (await readOptions(deps.db, seen.id)).find((entry) => entry.position === position);
     if (!option) return { booked: false, problem: "no_such_option" };
     const host = await hostContext(deps.db, seen.host_account_id);
     if (!host) return { booked: false, problem: "host_unavailable" };
-    if (!(await hostStillFits(deps.db, deps, seen, host, option))) return { booked: false, problem: "host_busy" };
+    if (!(await hostStillFits(deps.db, deps, { ...seen, host_account_id: seen.host_account_id }, host, option))) return { booked: false, problem: "host_busy" };
   }
 
   const reserved = await deps.db.begin((tx) => reserveChoice(tx, groupId, position));
@@ -704,7 +784,7 @@ export async function chooseGroupOption(deps: GroupCloseDependencies, groupId: s
 
   // Another option was reserved and its write never settled.
   const { group } = reserved;
-  if (!group.calendar_id || !group.event_id || !group.choice_attempt) return { booked: false, problem: "calendar_uncertain" };
+  if (!group.host_account_id || !group.calendar_id || !group.event_id || !group.choice_attempt) return { booked: false, problem: "calendar_uncertain" };
   const calendar = await openHostCalendar({ config: deps.calendar, db: deps.db, tokenKeys: deps.tokenKeys }, group.host_account_id);
   const read = await readGroupEvent(calendar, { calendarId: group.calendar_id, eventId: group.event_id });
   if (read.kind === "event") return deps.db.begin((tx) => recordChoice(tx, deps, groupId, position, null, read));
@@ -724,7 +804,8 @@ export async function chooseGroupOption(deps: GroupCloseDependencies, groupId: s
 // write may still land, or when the calendar does not answer.
 export async function settleStuckChoice(deps: GroupCloseDependencies, groupId: string): Promise<"booked" | "released" | "in_flight" | "not_booking" | "uncertain"> {
   const group = await readGroup(deps.db, groupId);
-  if (!group || group.state !== "booking") return "not_booking";
+  // A meeting with no host is never being booked (bookWithNoHost).
+  if (!group || group.state !== "booking" || group.host_account_id === null) return "not_booking";
   if (!group.calendar_id || !group.event_id || !group.choice_attempt || group.chosen_position === null) return "uncertain";
   const age = (deps.now ?? Date.now)() - (group.choice_started_at?.getTime() ?? 0);
   if (age < CHOICE_IN_FLIGHT_MS) return "in_flight";

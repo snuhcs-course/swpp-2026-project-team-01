@@ -236,7 +236,8 @@ async function stillBound(tx: Transaction, groupMeetingId: string, bindingId: st
   return binding !== null && binding.id === bindingId && !binding.detached;
 }
 
-// kakaotalk_room_choice: books the organizer's option as the host's choice,
+// kakaotalk_room_choice: books the organizer's option as the host's choice
+// (for a meeting with no host, as booked with no event: design 12),
 // or (mode "cancel") settles a choice stuck past its write's flight before the
 // organizer's cancel: an event the calendar holds is recorded as booked, and
 // with none the choice is released and the meeting cancelled. The
@@ -270,7 +271,8 @@ export function createRoomChoiceHandler(load: () => RoomChoiceDependencies = roo
     const outcome = await chooseGroupOption(deps.close, groupMeetingId, position);
     if (outcome.booked) {
       const group = await readGroup(tx, groupMeetingId);
-      if (group && !outcome.already) {
+      // A meeting with no host has nobody to tell.
+      if (group?.host_account_id && !outcome.already) {
         const language = await hostConversationLanguage(tx, group.host_account_id);
         await noticeRoomHost(
           tx,
