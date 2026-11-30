@@ -5,12 +5,15 @@
 -- with it and goes with the account; hashes and counts keep their form; a room
 -- holds one start or meeting that is not over, bound or detached; a claim link
 -- is spent once; one painted answer per edit token; and room bindings are
--- deleted 30 days after they end. Everything runs in a rolled-back transaction.
+-- deleted 30 days after they end. A meeting with no host (design 12) keeps an
+-- organizer, has no event even when booked, has participant requests with no
+-- host, options with no place, and is deleted with its requests 30 days after
+-- its range ends. Everything runs in a rolled-back transaction.
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(46);
+select plan(61);
 
 select is_empty(
   $$
@@ -354,6 +357,111 @@ select throws_ok(
   $$ insert into app.requests (host_account_id, requester_name, expires_at, group_meeting_id)
      values ('00000000-0000-4000-8000-0000000000c1', '서준', '9999-12-31T00:00:00Z', '00000000-0000-4000-8000-0000000000a1') $$,
   '23514', null, 'any other identified participant still has an email'
+);
+
+-- A meeting with no host (design 12)
+
+select throws_ok(
+  $$ insert into app.group_meetings
+       (host_account_id, purpose, duration_minutes, range_start, range_end, timezone, language, participant_limit, link_hash, link_ciphertext, link_key_id)
+     values (null, '모임', 60, '2026-12-01', '2026-12-14', 'Asia/Seoul', 'ko', 6, repeat('7', 64), 'sealed', 'k') $$,
+  '23514', null, 'a meeting with no host keeps its organizer'
+);
+
+insert into app.group_meetings
+  (id, host_account_id, purpose, duration_minutes, range_start, range_end, timezone, language, participant_limit, link_hash, link_ciphertext, link_key_id, organizer_hash)
+values
+  ('00000000-0000-4000-8000-0000000000a3', null, '모임', 60, '2026-12-01', '2026-12-14', 'Asia/Seoul', 'ko', 6, repeat('8', 64), 'sealed', 'k', repeat('e', 64)),
+  ('00000000-0000-4000-8000-0000000000a4', null, '모임', 60, current_date - 31, current_date - 31, 'Asia/Seoul', 'ko', 6, repeat('9', 64), 'sealed', 'k', repeat('e', 64)),
+  ('00000000-0000-4000-8000-0000000000a5', null, '모임', 60, current_date - 29, current_date - 29, 'Asia/Seoul', 'ko', 6, repeat('a', 64), 'sealed', 'k', repeat('e', 64));
+
+select throws_ok(
+  $$ update app.group_meetings set calendar_id = 'primary' where id = '00000000-0000-4000-8000-0000000000a3' $$,
+  '23514', null, 'a meeting with no host has no calendar'
+);
+
+select throws_ok(
+  $$ update app.group_meetings set event_id = 'abcde' where id = '00000000-0000-4000-8000-0000000000a3' $$,
+  '23514', null, 'a meeting with no host has no event'
+);
+
+select throws_ok(
+  $$ update app.group_meetings set choice_attempt = gen_random_uuid(), choice_started_at = now() where id = '00000000-0000-4000-8000-0000000000a3' $$,
+  '23514', null, 'a meeting with no host holds no choice in flight'
+);
+
+select lives_ok(
+  $$ insert into app.group_meeting_options (group_meeting_id, position, mode, starts_at, ends_at)
+     values ('00000000-0000-4000-8000-0000000000a3', 1, 'unplaced', '2026-12-05T10:00:00Z', '2026-12-05T11:00:00Z') $$,
+  'an option of a meeting with no host has a time and no place'
+);
+
+select throws_ok(
+  $$ insert into app.group_meeting_options (group_meeting_id, position, mode, place, starts_at, ends_at)
+     values ('00000000-0000-4000-8000-0000000000a3', 2, 'unplaced', '신촌역', '2026-12-05T12:00:00Z', '2026-12-05T13:00:00Z') $$,
+  '23514', null, 'an option with no place holds none'
+);
+
+select lives_ok(
+  $$ update app.group_meetings set state = 'booked', closed_at = now(), chosen_position = 1, booked_at = now()
+     where id = '00000000-0000-4000-8000-0000000000a3' $$,
+  'a meeting with no host is booked with no event'
+);
+
+select throws_ok(
+  $$ update app.group_meetings set state = 'booked', closed_at = now(), chosen_position = 1, booked_at = now()
+     where id = '00000000-0000-4000-8000-0000000000a1' $$,
+  '23514', null, 'a meeting with a host is booked only with its event'
+);
+
+select lives_ok(
+  $$ insert into app.requests (id, host_account_id, requester_name, expires_at, group_meeting_id, edit_token_hash)
+     values ('00000000-0000-4000-8000-0000000000d1', null, '지우', '9999-12-31T00:00:00Z', '00000000-0000-4000-8000-0000000000a4', repeat('c', 64)) $$,
+  'a participant of a meeting with no host has no host'
+);
+
+select throws_ok(
+  $$ insert into app.requests (host_account_id, requester_name, contact_email, expires_at)
+     values (null, '지우', 'jiwoo@example.test', now() + interval '1 day') $$,
+  '23514', null, 'any other request has a host'
+);
+
+select throws_ok(
+  $$ insert into app.request_creations (source_hash, host_account_id) values ('source', null) $$,
+  '23514', null, 'a request creation with no host names the organizer'
+);
+
+select lives_ok(
+  $$ insert into app.request_creations (source_hash, host_account_id, organizer_hash) values ('source', null, repeat('e', 64)) $$,
+  'a participation of a meeting with no host is counted by its organizer'
+);
+
+select throws_ok(
+  $$ insert into app.requester_oauth_transactions (state_hash, binding_hash, verifier_ciphertext, verifier_key_id, purpose, host_account_id, intake_id)
+     values ('s1', 'b1', 'v', 'k', 'intake', null, gen_random_uuid()) $$,
+  '23514', null, 'a consent round trip has no host only for a request'
+);
+
+-- Retention: a meeting with no host goes, with its requests, 30 days after its range ends.
+insert into app.kakaotalk_room_meetings (id, group_id, group_meeting_id, bound_at)
+values ('00000000-0000-4000-8000-0000000000f4', '00000000-0000-4000-8000-0000000000e2', '00000000-0000-4000-8000-0000000000a4', now() - interval '40 days');
+
+select is(
+  (select deleted from app.cleanup_retained_records(1000) where rule = 'hostless_group_meetings'),
+  1,
+  'the retention pass deletes the meeting with no host whose range ended over 30 days ago'
+);
+
+select is(
+  (select array[
+     exists (select 1 from app.group_meetings where id = '00000000-0000-4000-8000-0000000000a4'),
+     exists (select 1 from app.requests where id = '00000000-0000-4000-8000-0000000000d1'),
+     exists (select 1 from app.kakaotalk_room_meetings where id = '00000000-0000-4000-8000-0000000000f4'),
+     exists (select 1 from app.group_meetings where id = '00000000-0000-4000-8000-0000000000a5'),
+     exists (select 1 from app.group_meetings where id = '00000000-0000-4000-8000-0000000000a1')
+   ]),
+  array[false, false, false, true, true],
+  'its requests and binding go with it, and a meeting whose range ended under 30 days ago, or with a host, stays'
 );
 
 select * from finish();
