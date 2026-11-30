@@ -18,7 +18,22 @@ import {
   proposalValues,
   proposedOf,
   type ProposedFields,
+  agentShareLinks,
+  setupLinks,
 } from "./setup";
+
+describe("host booking URLs", () => {
+  it("keeps the web URL canonical while the agent shares a namespaced alias", () => {
+    expect(setupLinks("https://findmeatime.com", "ada")).toEqual({
+      booking: "https://findmeatime.com/ada",
+      skill: "https://findmeatime.com/ada/SKILL.md",
+    });
+    expect(agentShareLinks("https://findmeatime.com", "ada")).toEqual({
+      booking: "https://findmeatime.com/agent/ada",
+      skill: "https://findmeatime.com/ada/SKILL.md",
+    });
+  });
+});
 
 const base: NextActionInput = {
   analysisPending: false,

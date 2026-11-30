@@ -1,7 +1,7 @@
 "use client";
 
 import type { HandleAvailability } from "@lib/server/handles";
-import { CheckIcon, CopyIcon, PencilIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, CopyIcon, PencilIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { handleMessage } from "@/app/_components/setup/format";
 import { Button } from "@/components/ui/button";
@@ -119,20 +119,21 @@ export function HostHandle({ handle: initial, origin }: { readonly handle: strin
     setOpen(next);
   }
 
-  // The booking link block matches the one at the top of Settings: a label, the
-  // link that copies on click, and its copy status; the pencil edits the handle.
+  // Keep the booking link in one place on the Dashboard. The pencil edits its handle.
   return (
     <div className="hd-handle">
-      <p className="text-xs font-semibold text-muted-foreground">YOUR BOOKING LINK</p>
-      <div className="mt-2 flex items-center gap-2">
+      <div className="flex min-h-12 min-w-0 items-center gap-2 rounded-xl bg-card px-2 sm:gap-3 sm:px-3">
+        <span className="shrink-0 whitespace-nowrap text-[10px] font-semibold tracking-wide text-muted-foreground sm:text-xs">YOUR BOOKING LINK</span>
         {bookingLink ? (
-          <button aria-label="Copy booking link" className="flex min-h-10 min-w-0 flex-1 items-center justify-between gap-3 rounded-lg bg-card px-3 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" onClick={() => void copyBookingLink()} title="Copy booking link" type="button">
-            <span className="min-w-0 truncate font-mono text-sm">{bookingLink}</span>
-            {copyStatus === "copied" ? <CheckIcon aria-hidden className="size-4 shrink-0" /> : <CopyIcon aria-hidden className="size-4 shrink-0" />}
+          <button aria-label="Copy booking link" className="flex min-h-10 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2 text-left hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:px-3" onClick={() => void copyBookingLink()} title={copyStatus === "copied" ? "Copied" : "Copy booking link"} type="button">
+            <span className="hidden min-w-0 truncate font-mono text-sm sm:block">{bookingLink}</span>
+            <span className="min-w-0 truncate font-mono text-xs sm:hidden">/{handle}</span>
+            {copyStatus === "copied" ? <CheckIcon aria-hidden className="size-4 shrink-0" /> : copyStatus === "failed" ? <CircleAlertIcon aria-hidden className="size-4 shrink-0 text-destructive" /> : <CopyIcon aria-hidden className="size-4 shrink-0" />}
           </button>
         ) : (
           <p className="min-w-0 flex-1 text-sm text-muted-foreground">No handle yet.</p>
         )}
+        <span aria-hidden className="h-6 w-px shrink-0 bg-border" />
         <Dialog onOpenChange={changeOpen} open={open}>
           <DialogTrigger asChild>
             <Button aria-label="Edit handle" className="size-10 shrink-0 text-muted-foreground" size="icon" title="Edit handle" type="button" variant="ghost">
@@ -169,7 +170,7 @@ export function HostHandle({ handle: initial, origin }: { readonly handle: strin
                   value={value}
                 />
               </div>
-              <p aria-live="polite" className={`text-sm ${invalid ? "text-destructive" : "text-muted-foreground"}`} id={hintId}>{hint}</p>
+              <p aria-live="polite" className={`text-sm ${invalid ? "text-destructive" : "text-muted-foreground"}`} id={hintId} role={current === "taken" || current === "reserved" ? "alert" : undefined}>{hint}</p>
               {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
               <div className="flex justify-end gap-2">
                 <Button disabled={busy} onClick={() => setOpen(false)} type="button" variant="ghost">Cancel</Button>
@@ -178,8 +179,8 @@ export function HostHandle({ handle: initial, origin }: { readonly handle: strin
             </form>
           </DialogContent>
         </Dialog>
-        {bookingLink ? <span aria-live="polite" className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Copy failed" : "Click to copy"}</span> : null}
       </div>
+      {bookingLink ? <span aria-live="polite" className="sr-only">{copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Copy failed" : ""}</span> : null}
     </div>
   );
 }
