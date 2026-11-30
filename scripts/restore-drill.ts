@@ -118,7 +118,11 @@ export function runDrill(options: { readonly keep: boolean; readonly log: (line:
     const rows = [...source.values()].reduce((total, fingerprint) => total + Number(fingerprint.split(":")[0]), 0);
     const migrations = (database: string) => sql(container, database, "select count(*) || ':' || max(version) from supabase_migrations.schema_migrations");
     const notValid = sql(container, RESTORED, `select count(*) from pg_constraint c join pg_namespace n on n.oid = c.connamespace where n.nspname in (${schemaList}) and not c.convalidated`);
-    const snapshot = sql(container, RESTORED, "select jsonb_array_length(app.operator_diagnostics_snapshot(5) -> 'categories')");
+    // The category count grows with the schema, so the restored copy is held
+    // to the source's own snapshot rather than to a fixed number.
+    const snapshotOf = (database: string) => sql(container, database, "select jsonb_array_length(app.operator_diagnostics_snapshot(5) -> 'categories')");
+    const snapshot = snapshotOf(RESTORED);
+    const sourceSnapshot = snapshotOf(SOURCE);
 
     options.log(`Tables compared: ${source.size}; rows in the source: ${rows}`);
     options.log(`Migration history: source ${migrations(SOURCE)}, restored ${migrations(RESTORED)}`);
@@ -133,7 +137,7 @@ export function runDrill(options: { readonly keep: boolean; readonly log: (line:
       ...differences.map((table) => `restored ${table} differs from the source`),
       ...(migrations(SOURCE) === migrations(RESTORED) ? [] : ["the migration history differs"]),
       ...(notValid === "0" ? [] : [`${notValid} constraints are not valid`]),
-      ...(snapshot === "10" ? [] : ["the diagnostics snapshot did not run"]),
+      ...(Number(snapshot) > 0 && snapshot === sourceSnapshot ? [] : ["the diagnostics snapshot did not run"]),
       ...(rows > 0 ? [] : ["the source holds no rows"]),
     ];
 
