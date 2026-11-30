@@ -5,7 +5,7 @@ import { chooseGroupOption, type GroupCloseDependencies, groupCloseDependenciesF
 import { readGroup } from "./group-meetings";
 import { type JobHandler, publishJob } from "./jobs";
 import { activeRelayOf, type RelayKind } from "./kakaotalk";
-import { callsAssistant, type GroupSettings, groupSettings, keepCall, mayAnswer, ROOM_CALL_JOB } from "./kakaotalk-groups";
+import { callsAssistant, type GroupSettings, groupSettings, keepCall, mayAnswer, ROOM_CALL_JOB, withdrawPendingCalls } from "./kakaotalk-groups";
 import {
   cancelFromRoom,
   cancelMeeting,
@@ -20,9 +20,10 @@ import {
   organizerOf,
   reattachRoom,
   ROOM_CHOICE_JOB,
+  DEFAULT_PURPOSE,
   type RoomMeetingDependencies,
 } from "./kakaotalk-room-meetings";
-import { noticeRoomHost, postRoomLine, type RoomPostKeys, roomBindingOf } from "./kakaotalk-room-posts";
+import { lockRoom, noticeRoomHost, postRoomLine, type RoomPostKeys, roomBindingOf } from "./kakaotalk-room-posts";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { channelHash } from "./photon-receiver";
 import { requestRef } from "./request-ref";
@@ -64,19 +65,57 @@ export type RoomCommand =
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const LATIN = /^[\x20-\x7e]+$/;
 
-// The message with the account's name taken off its front ("@Thyme 마감",
-// "Thyme, 마감", "타임래빗아 마감"), and whether it was there. The longest name
-// is tried first, so "@Thyme(dev) 마감" is a command when "Thyme(dev)" is one
-// of the names.
-function withoutName(text: string, names: readonly string[]) {
-  const normalized = text.normalize("NFKC").replace(/\s+/gu, " ").trim();
-  for (const name of [...names].sort((a, b) => b.length - a.length)) {
-    const pattern = new RegExp(`^@?${escape(name)}${LATIN.test(name) ? "(?![A-Za-z0-9])" : "(?:아|야|님|씨)?"}(?:[\\s,.!~:]+|$)`, LATIN.test(name) ? "i" : "u");
-    const match = pattern.exec(normalized);
-    if (match) return { named: true, rest: normalized.slice(match[0].length).trim() };
-  }
-  return { named: false, rest: normalized };
+// A message as the name rules read it: zero-width characters out, no-break
+// spaces as spaces (an @ mention could carry either), runs of space as one.
+function normalized(text: string) {
+  return text
+    .replace(/[\u200b-\u200d\u2060\ufeff]/gu, "")
+    .replace(/[\u00a0\u202f]/gu, " ")
+    .normalize("NFKC")
+    .replace(/\s+/gu, " ")
+    .trim();
 }
+
+const byLength = (names: readonly string[]) => [...names].sort((a, b) => b.length - a.length);
+
+// A name as a pattern: a Latin one never runs into a letter or digit, and
+// either may take a Korean vocative or honorific ("Thyme아", "타임래빗님").
+const namePattern = (name: string) => `${escape(name)}${LATIN.test(name) ? "(?![A-Za-z0-9])" : ""}(?:아|야|님|씨)?`;
+const flagsOf = (name: string) => (LATIN.test(name) ? "iu" : "u");
+
+// The message with the account's name taken off its front ("@Thyme 마감",
+// "Thyme, 마감", "Thyme아 마감", "Thyme? 마감", "타임래빗아 마감"), and
+// whether it was there. The longest name is tried first, so "@Thyme(dev) 마감"
+// is a command when "Thyme(dev)" is one of the names.
+function withoutName(text: string, names: readonly string[]) {
+  const message = normalized(text);
+  for (const name of byLength(names)) {
+    const match = new RegExp(`^@?${namePattern(name)}(?:[\\s,.!~:?]+|$)`, flagsOf(name)).exec(message);
+    if (match) return { named: true, rest: message.slice(match[0].length).trim() };
+  }
+  return { named: false, rest: message };
+}
+
+// What a call says after the account's name, when it addresses the account:
+// the name at its front, or an @ mention of it anywhere ("야 @Thyme 잡아줘").
+// Null for a name only used in a sentence ("I added thyme to the soup",
+// "#thyme", a link), which the start before the model leaves to the group
+// conversation (design 13).
+export function addressedRest(text: string, names: readonly string[]): string | null {
+  const front = withoutName(text, names);
+  if (front.named) return front.rest;
+  const message = normalized(text);
+  for (const name of byLength(names)) {
+    const match = new RegExp(`(?:^|\\s)@${namePattern(name)}(?![\\uac00-\\ud7a3])`, flagsOf(name)).exec(message);
+    if (match) return message.slice(match.index + match[0].length).replace(/^[\s,.!~:?]+/u, "").trim();
+  }
+  return null;
+}
+
+// A call that begins as a stop, a cancel, a close or a dismissal without being
+// the exact command ("Thyme 그만해", "Thyme stop please", "Thyme 취소해줘")
+// starts nothing: it goes to the group conversation (design 13).
+const DISMISSAL = /^(?:그만|취소|stop|cancel|마감|됐어|나가)/iu;
 
 // The fixed command a message is, or null. A bare "그만" or "stop" without the
 // account's name is an ordinary message: they are common words in a chat.
@@ -203,17 +242,37 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
     return "command";
   }
   if (command?.kind === "stop") {
-    // A start with no meeting yet has no binding: stop leaves it as it is.
+    // Under the room's group row: a call whose start is queued or running
+    // starts nothing (design 13). A start with no meeting yet has no binding:
+    // stop leaves it as it is.
+    await lockRoom(tx, group.id);
+    const withdrawn = await withdrawPendingCalls(tx, deps.tokenKeys, group.id);
     const row = await lockRoomRow(tx, group.id);
-    if (row) await detachRoom(tx, deps, row, key, "stop");
+    const detached = row ? await detachRoom(tx, deps, row, key, "stop") : null;
+    if (!detached && withdrawn > 0) await postRoomLine(tx, deps, group.id, `stopped:${key}`, ROOM_LINES.stopped(), { answers: key, limited: true });
     return "command";
   }
   // Every other message that is no command and no call goes on untouched,
   // without the room's row lock.
   if (!command && !callsAssistant(message.text, deps.names)) return null;
   const seen = await roomRowOf(tx, group.id);
-  // A call that is no command, in a room with no live meeting, starts one.
-  if (!command && !(await holdsLiveMeeting(tx, seen))) return (await queueCallStart(tx, deps, group, sender)) ? "command" : null;
+  // A call that addresses the account, is no command and no dismissal, in a
+  // room with no live meeting, starts one (design 13).
+  if (!command && !(await holdsLiveMeeting(tx, seen))) {
+    const rest = addressedRest(message.text, deps.names);
+    if (rest === null || DISMISSAL.test(rest)) return null;
+    return (await queueCallStart(tx, deps, group, sender)) ? "command" : null;
+  }
+  if (command?.kind === "cancel") {
+    // The caller's 취소 withdraws their own call whose start is queued or
+    // running. No room lock here: a 취소 that withdraws nothing goes on to the
+    // conversation, whose own connection records the group's rows.
+    const withdrawn = await withdrawPendingCalls(tx, deps.tokenKeys, group.id, message.userHash);
+    if (withdrawn > 0 && (!seen || (await organizerOf(tx, seen)) !== message.userHash)) {
+      await postRoomLine(tx, deps, group.id, `withdrawn:${key}`, ROOM_LINES.cancelledStart(DEFAULT_PURPOSE), { answers: key });
+      return "command";
+    }
+  }
   if (!seen) return null;
   const organizer = await organizerOf(tx, seen);
   if (organizer === null || organizer !== message.userHash) return null;

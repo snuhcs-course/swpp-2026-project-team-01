@@ -131,7 +131,7 @@ async function say(roomId: string, who: Member, text: string) {
 async function runCallStart(receiptId: string) {
   const job = await jobFor(db, ROOM_CALL_JOB, receiptId);
   expect(job).not.toBeNull();
-  const deps = { ...roomDeps, activeRelay: "mac" as const, callExtractor: () => async () => null, contextExtractor: () => async () => null, enabled: true };
+  const deps = { ...roomDeps, activeRelay: "mac" as const, callExtractor: () => async () => null, contextExtractor: () => async () => null, conversation: im.receiptDeps().conversation, enabled: true };
   expect(await runJob(db, job!.id, createRoomCallHandler(() => deps))).toBe("completed");
 }
 

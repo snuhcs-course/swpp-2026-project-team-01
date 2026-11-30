@@ -28,6 +28,7 @@ import { readHostStanding } from "./host-eligibility";
 import { hostAcceptsRequests } from "./request-guard";
 import { type JobHandler, publishJob } from "./jobs";
 import { queueKakaoTalkLeave } from "./kakaotalk-outbox";
+import { callKept, dropGroupContext, withdrawPendingCalls } from "./kakaotalk-groups";
 import { answeredAlready, answeredLogId, lockRoom, noticeRoomHost, postRoomLine, roomBudgetLeft, roomIdOf } from "./kakaotalk-room-posts";
 import type { CallTerms } from "./kakaotalk-room-terms";
 import { closeRequest } from "./request-lifecycle";
@@ -531,6 +532,9 @@ async function lapseStart(tx: Transaction, deps: Pick<RoomMeetingDependencies, "
 //     meeting with no host.
 
 export const ORGANIZER_LIMIT = 3;
+// The most meetings one organizer starts in 24 hours, cancelled and replaced
+// ones included (design 13), so calls cannot churn out new links.
+export const ORGANIZER_DAILY_STARTS = 5;
 // The furthest a room meeting may start, in days from today (design 12).
 export const ROOM_HORIZON_DAYS = 60;
 // How long a meeting with no host nobody has answered holds its room against
@@ -582,7 +586,9 @@ export type StartOutcome =
   | "open_chat"
   | "room_left"
   | "answered"
-  | "not_asked";
+  | "not_asked"
+  | "withdrawn"
+  | "starts_today";
 
 const atBounds = (count: number) => Math.min(MAX_GROUP_PARTICIPANTS, Math.max(1, count));
 
@@ -605,6 +611,22 @@ export function givenParticipants(others: number, hosted: boolean) {
 export function defaultRange(now: Date = new Date()) {
   const today = localDate(now, ROOM_TIMEZONE);
   return { rangeEnd: addDays(today, DEFAULT_RANGE_DAYS), rangeStart: addDays(today, 1) };
+}
+
+// The meetings an organizer started in the last 24 hours, whatever became of them.
+async function startsToday(q: Queryable, organizerHash: string) {
+  const [row] = await q<{ count: number }[]>`
+    select count(*)::int as count from app.group_meetings where organizer_hash = ${organizerHash} and created_at > now() - interval '24 hours'
+  `;
+  return row?.count ?? 0;
+}
+
+// Whether the account is leaving the room: a leave asked by /kickout is still open.
+async function leavingRoom(q: Queryable, roomHash: string) {
+  const [row] = await q`
+    select 1 from app.imessage_outbox where recipient_hash = ${roomHash} and kind = 'leave_room' and state in ('waiting', 'queued', 'dispatching') limit 1
+  `;
+  return row !== undefined;
 }
 
 async function lockOrganizer(tx: Transaction, organizerHash: string) {
@@ -881,6 +903,10 @@ export async function startFromCall(
     if (!room) return { outcome: "room_left" as const };
     // Nothing starts in an open chat, or in a room the relay has not said is not one (design 10).
     if (room.open_chat !== false) return { outcome: "open_chat" as const };
+    // A stop, a /kickout or the caller's 취소 since the call withdrew it, and
+    // nothing starts in a room the account is leaving (design 13).
+    if (!(await callKept(tx, call.receiptId))) return { outcome: "withdrawn" as const };
+    if (await leavingRoom(tx, room.room_hash)) return { outcome: "room_left" as const };
     if (call.inputId && (await answeredAlready(tx, call.groupId, call.inputId))) return { outcome: "answered" as const };
 
     let existing: StartRow | null = await lockRoomRow(tx, call.groupId);
@@ -957,6 +983,10 @@ export async function startFromCall(
       await refuse("limit", ROOM_LINES.limitReached(call.organizerName));
       return { outcome: "limit" as const };
     }
+    if ((await startsToday(tx, call.organizerHash)) >= ORGANIZER_DAILY_STARTS) {
+      await refuse("starts", ROOM_LINES.startsToday(call.organizerName));
+      return { outcome: "starts_today" as const };
+    }
     const recognized = await hostForCaller(tx, call.organizerHash);
     // A suspended host starts nothing, and the room is not told why.
     if (recognized === "suspended") {
@@ -1025,6 +1055,7 @@ export function createRoomHostlessEndHandler(load: () => RoomMeetingDependencies
     await cancelGroupRows(tx, group);
     if (row) {
       await tx`update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now() where id = ${row.id}`;
+      await dropGroupContext(tx, row.group_id);
       if (!row.detached) await postRoomLine(tx, load(), row.group_id, `${row.id}:ended`, ROOM_LINES.meetingEnded(group.purpose));
     }
     return { ended: true };
@@ -1084,6 +1115,7 @@ export async function cancelMeeting(tx: Transaction, deps: RoomMeetingDependenci
 async function closeMeetingRows(tx: Transaction, row: StartRow, group: GroupRow) {
   await cancelGroupRows(tx, group);
   await tx`update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now() where id = ${row.id}`;
+  await dropGroupContext(tx, row.group_id);
 }
 
 // The meeting cancelled, its drafts expired and its participant requests
@@ -1177,6 +1209,8 @@ export async function detachRoom(
 export async function kickoutRoom(tx: Transaction, deps: RoomMeetingDependencies, groupId: string, key: string) {
   const room = await lockRoom(tx, groupId);
   if (!room) return false;
+  // A call whose start is queued or running starts nothing (design 13).
+  await withdrawPendingCalls(tx, deps.tokenKeys, groupId);
   const [open] = await tx`
     select 1 from app.imessage_outbox
     where recipient_hash = ${room.room_hash} and kind = 'leave_room' and state in ('waiting', 'queued', 'dispatching')

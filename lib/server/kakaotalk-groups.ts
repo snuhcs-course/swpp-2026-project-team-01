@@ -268,6 +268,63 @@ export async function consumeCallContext(tx: Transaction, groupId: string, recei
   await tx`delete from app.kakaotalk_group_messages where group_id = ${groupId} and receipt_id = ${receiptId}`;
 }
 
+// A call whose start will not run (room meetings off, or the phone made the
+// active relay, since its receipt) stays in the room as an ordinary message:
+// its facts become one context line, as a message that called no one would be.
+export async function keepCallAsContext(tx: Transaction, tokenKey: TokenKey, groupId: string, receiptId: string, call: GroupCall) {
+  await tx`delete from app.kakaotalk_group_messages where group_id = ${groupId} and receipt_id = ${receiptId}`;
+  await keepContext(tx, tokenKey, groupId, receiptId, contextLine(call.name, call.text), null);
+}
+
+// Whether a call's facts are still kept, locking them for the start that
+// reads this: a stop, a /kickout or the caller's 취소 withdraws a call whose
+// start is queued or running (design 13), and one that comes while the start
+// holds them waits for it and then finds nothing to withdraw.
+export async function callKept(tx: Transaction, receiptId: string) {
+  const [row] = await tx`select 1 from app.kakaotalk_group_messages where receipt_id = ${receiptId} for update`;
+  return row !== undefined;
+}
+
+// Withdraws the group's calls whose start is queued or running (ROOM_CALL_JOB):
+// every one, or only those of one sender (from, a user ID hash). Their facts
+// go, so the job, or startFromCall, which locks them (callKept), starts
+// nothing. A stop or a /kickout calls this under the room's group row
+// (lockRoom); the caller's 취소 does not, since a 취소 that withdraws nothing
+// goes on to the group conversation, whose own connection must still be able
+// to record the group's rows. How many were withdrawn.
+export async function withdrawPendingCalls(tx: Transaction, keys: readonly TokenKey[], groupId: string, from?: string) {
+  const pending = await tx<{ receipt_id: string }[]>`
+    select payload ->> 'receiptId' as receipt_id from app.jobs
+    where kind = ${ROOM_CALL_JOB} and state in ('pending', 'running') and payload ->> 'groupId' = ${groupId}
+  `;
+  let withdrawn = 0;
+  for (const { receipt_id: receiptId } of pending) {
+    if (from !== undefined && (await readGroupCall(tx, keys, groupId, receiptId))?.userHash !== from) continue;
+    const gone = await tx`delete from app.kakaotalk_group_messages where group_id = ${groupId} and receipt_id = ${receiptId}`;
+    withdrawn += gone.count;
+  }
+  return withdrawn;
+}
+
+// The group's kept context goes when its meeting is booked or cancelled, so
+// a later call does not read the terms of the meeting just settled (design
+// 13). A call's own facts stay: those of a call whose start is queued or
+// running, or whose turn has an input, which are not context.
+export async function dropGroupContext(tx: Transaction, groupId: string) {
+  await tx`
+    delete from app.kakaotalk_group_messages m
+    where m.group_id = ${groupId}
+      and not exists (
+        select 1 from app.jobs j
+        where j.kind = ${ROOM_CALL_JOB} and j.state in ('pending', 'running') and j.dedupe_key = m.receipt_id::text
+      )
+      and not exists (
+        select 1 from app.conversation_inputs i join app.discussions d on d.id = i.discussion_id
+        where d.principal_type = 'kakaotalk_group' and d.principal_id = ${groupId} and i.client_input_id = m.receipt_id
+      )
+  `;
+}
+
 // The model input of one call: the context, then the calling message.
 export function groupInput(roomName: string | null, context: readonly string[], call: string) {
   const header = roomName ? `${GROUP_PREFIX} ${roomName}` : GROUP_PREFIX;
@@ -418,6 +475,9 @@ export type GroupMessage = {
   readonly senderName: string | null;
   readonly text: string;
   readonly sentAt: Date | null;
+  // A call handed on by its start's job (ROOM_CALL_JOB), which already counted
+  // it toward the daily replies.
+  readonly counted?: boolean;
 };
 
 export type GroupDependencies = {
@@ -479,7 +539,7 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
     // uses while room meetings are on (group-chat-scheduling design 10). With
     // them off its calls stay context rather than running a model for nothing.
     const answer =
-      (await mayAnswer(tx, group, settings)) &&
+      (message.counted === true || (await mayAnswer(tx, group, settings))) &&
       (Boolean(message.roomName?.trim()) || deps.roomMeetings === true) &&
       callsAssistant(message.text, settings.names);
     if (!answer) {
