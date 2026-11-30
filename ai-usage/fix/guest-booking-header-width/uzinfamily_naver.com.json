@@ -1,0 +1,40 @@
+{
+  "branch": "fix/guest-booking-header-width",
+  "user": "uzinfamily@naver.com",
+  "sessions": {
+    "codex:01a22ad3-7a07-7901-8d21-61c646295e8d": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 153919,
+      "models": {
+        "gpt-6-sol": {
+          "input": 4960,
+          "cache_read": 1069056,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 4541,
+          "reasoning": 2237
+        }
+      },
+      "first": "2026-11-30T06:42:14.204Z",
+      "last": "2026-11-30T06:45:08.056Z"
+    },
+    "codex:01a22b2f-c7eb-7a80-89f8-428eea313d6a": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 10788,
+          "cache_read": 277120,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 730,
+          "reasoning": 226
+        }
+      },
+      "first": "2026-11-30T06:42:14.096Z",
+      "last": "2026-11-30T06:45:19.147Z"
+    }
+  }
+}
