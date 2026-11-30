@@ -33,7 +33,9 @@ test("the week covers the host's open hours and keeps its controls in view while
   await page.mouse.wheel(0, 400);
   const title = page.locator(".hd-period h3");
   await expect.poll(async () => (await title.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
-  await expect.poll(async () => (await page.locator(".hd-calendar-head").boundingBox())?.y ?? -1).toBeLessThan(2);
+  // The calendar's sticky head sits just below the sticky site header (#553).
+  const header = (await page.locator("header.site-header").boundingBox())!;
+  await expect.poll(async () => Math.abs(((await page.locator(".hd-calendar-head").boundingBox())?.y ?? -100) - (header.y + header.height))).toBeLessThan(2);
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
   await expect(page.getByRole("button", { name: "Next period" })).toBeInViewport();
   await expect(page.getByLabel("Requests to decide")).toBeInViewport();
