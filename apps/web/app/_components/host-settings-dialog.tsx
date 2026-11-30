@@ -1,7 +1,7 @@
 "use client";
 
 import type { LocationAnswer, WeeklyWindow } from "@lib/contracts/setup";
-import { CalendarClockIcon, PlugIcon, SettingsIcon, SlidersHorizontalIcon } from "lucide-react";
+import { CalendarClockIcon, PlugIcon, SettingsIcon, SlidersHorizontalIcon, UserRoundIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cleanHostNotes, HOST_NOTES_MAX_LENGTH } from "@lib/contracts/host-notes";
 import { DeleteAccountCard } from "@/app/_components/delete-account-card";
@@ -39,7 +39,7 @@ function savedChangeNotice(savedChange: SavedChange | undefined) {
 
 export function HostSettingsDialog() {
   const [open, setOpen] = useState(false);
-  const [section, setSection] = useState<"availability" | "preferences" | "apps">("availability");
+  const [section, setSection] = useState<"availability" | "preferences" | "apps" | "account">("availability");
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [intake, setIntake] = useState<Intake | null>(null);
   const [editing, setEditing] = useState(false);
@@ -60,7 +60,7 @@ export function HostSettingsDialog() {
     window.history.replaceState(window.history.state, "", url);
     setFocusDeletion(target === "account");
     setFocusWeeklyLimit(target === "weekly-limit");
-    setSection("preferences");
+    setSection(target === "account" ? "account" : "preferences");
     setOpen(true);
   }, []);
 
@@ -217,6 +217,7 @@ export function HostSettingsDialog() {
             <button aria-current={section === "availability" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "availability" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("availability")} type="button"><CalendarClockIcon aria-hidden className="size-4" />Availability</button>
             <button aria-current={section === "preferences" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "preferences" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("preferences")} type="button"><SlidersHorizontalIcon aria-hidden className="size-4" />Preferences</button>
             <button aria-current={section === "apps" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "apps" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("apps")} type="button"><PlugIcon aria-hidden className="size-4" />Connected apps</button>
+            <button aria-current={section === "account" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "account" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("account")} type="button"><UserRoundIcon aria-hidden className="size-4" />Account</button>
           </nav>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-secondary p-4 sm:p-5">
         {section === "apps" ? <ConnectedAgentsContent appsMode open={open && section === "apps"} source={HOST_GRANT_SOURCE} /> : <div className="flex flex-col gap-4">
@@ -272,6 +273,7 @@ export function HostSettingsDialog() {
                   </Button>
                 ) : null}
               </section> : null}
+              {section === "account" ? <DeleteAccountCard focus={focusDeletion} handle={intake.handle ?? null} /> : null}
               {section === "availability" ? <section className="space-y-2 rounded-2xl bg-card p-5" aria-label="New requests">
                 <label className="intake-toggle flex min-h-11 items-center justify-between gap-4 font-medium">
                   Accept new meeting requests
@@ -288,7 +290,6 @@ export function HostSettingsDialog() {
                     : <Button disabled={busy || editing || setup.missingFields.length > 0} onClick={() => void confirmSettings()} type="button">Review and confirm changes</Button>}
                 </div>
               ) : null}
-              {section === "preferences" ? <DeleteAccountCard focus={focusDeletion} handle={intake.handle ?? null} /> : null}
             </div>
           ) : <p role="status">Loading settings…</p>}
           {notice ? <p role="status" className="text-sm">{notice}</p> : null}

@@ -3,10 +3,12 @@
 import type { AgentGrantView } from "@lib/contracts/agent-access";
 import type { ImessageStatus } from "@lib/contracts/imessage";
 import { MESSAGING_CHANNELS, channelName, type MessagingChannel } from "@lib/contracts/messaging-channel";
-import { type RefObject, useCallback, useEffect, useState } from "react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { ClaimedIdentity } from "@/app/_components/imessage/claimed-identity";
 import { ImessageCard } from "@/app/_components/imessage/imessage-card";
 import { ConnectedGoogleCalendar } from "@/app/_components/connected-google-calendar";
+import { CopyButton } from "@/app/_components/ink/chrome";
+import { COPY } from "@/app/_components/ink/copy";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -78,6 +80,7 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
   const [failed, setFailed] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const promptRef = useRef<HTMLElement>(null);
   const [messagingStatus, setMessagingStatus] = useState<ImessageStatus | null>(null);
   const [messagingFailed, setMessagingFailed] = useState(false);
   const [manageMessaging, setManageMessaging] = useState(false);
@@ -211,7 +214,8 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
           <div className="space-y-1">
             <p className="text-sm font-medium">{grants && grants.length > 0 ? "Connect or switch to another agent" : "Connect an agent"}</p>
             <p className="text-muted-foreground text-sm">Tell your agent:</p>
-            <code className="block rounded-md bg-secondary px-3 py-2 text-sm break-all select-all">{connectHint.prompt}</code>
+            <code className="block rounded-md bg-secondary px-3 py-2 text-sm break-all select-all" ref={promptRef}>{connectHint.prompt}</code>
+            <CopyButton className="inline-flex min-h-10 items-center gap-2 rounded-md border border-border px-3 text-sm hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" fallbackTarget={promptRef} labels={COPY.en.copy} text={connectHint.prompt} />
             <p className="text-muted-foreground text-sm">{connectHint.note}</p>
           </div>
         ) : null}
