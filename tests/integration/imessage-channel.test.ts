@@ -201,6 +201,9 @@ describe("unlinked senders' kept texts (#587; link-on-code design 7)", () => {
     const { hostAccountId } = await hostWithUser(db);
     const { sender } = await im.link(hostAccountId);
     await kept.deliver({ sender, text: "Link my Find Me a Time account: what is on my calendar?" });
+    // A sender still bound to a suspended host is linked, so nothing is kept.
+    await db`update app.host_accounts set status = 'suspended' where id = ${hostAccountId}`;
+    expect((await kept.deliver({ sender, text: "Link my Find Me a Time account:" })).outcome).toBe("unlinked_reply");
     expect((await kept.deliver({ sender: newSender(), spaceType: "group", text: "Link my Find Me a Time account:" })).outcome).toBe("ignored");
     expect((await im.deliver({ sender: newSender(), text: "Link my Find Me a Time account:" })).outcome).toBe("unlinked_reply");
     expect(await keptTexts(before)).toEqual([]);
@@ -210,9 +213,11 @@ describe("unlinked senders' kept texts (#587; link-on-code design 7)", () => {
   it("answers the receipt and keeps nothing when the operator's key is malformed", async () => {
     const before = await keptIds();
     const malformed = imessageHarness(db, () => photon, { receipt: () => ({ env: { LINK_TEXT_PUBLIC_KEY: "not-a-key" } }) });
+    const lowOrder = imessageHarness(db, () => photon, { receipt: () => ({ env: { LINK_TEXT_PUBLIC_KEY: Buffer.alloc(32).toString("base64") } }) });
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       expect((await malformed.deliver({ sender: newSender(), text: "Link my Find Me a Time account: FMAT-99" })).outcome).toBe("unlinked_reply");
+      expect((await lowOrder.deliver({ sender: newSender(), text: "Link my Find Me a Time account: FMAT-99" })).outcome).toBe("unlinked_reply");
       expect(JSON.stringify(errors.mock.calls)).toContain("LinkTextKeyError");
       expect(JSON.stringify(errors.mock.calls)).not.toContain("FMAT");
     } finally {

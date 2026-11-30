@@ -809,10 +809,10 @@ export async function telegramLinking(tx: Transaction, deps: ImessageReceiptDepe
   // The bot's Start button pressed again by a linked guest.
   if ((await activeGuestBindings(tx, receipt.senderHash)).length > 0) return "ignored";
   if (await refusalSentRecently(tx, receipt.senderHash, "telegram")) {
-    await keepUnlinkedSenderText(tx, deps, receipt, "ignored");
+    if (!binding) await keepUnlinkedSenderText(tx, deps, receipt, "ignored");
     return "ignored";
   }
-  await keepUnlinkedSenderText(tx, deps, receipt, "unlinked_reply");
+  if (!binding) await keepUnlinkedSenderText(tx, deps, receipt, "unlinked_reply");
   await recordOutbound(tx, {
     channel: "telegram",
     dedupeKey: `receipt:${receipt.id}`,
@@ -982,11 +982,13 @@ export async function processReceipt(
     const shape = receipt.text ? linkCodeShape(receipt.text) : "none";
     const tried = shape === "unparsed" || shape === "prefix_only";
     // A repeat within the day is not answered, but its text is kept too (design 7).
+    // A sender still bound to a suspended or signed-out host is linked, so their
+    // text is not kept (design 7).
     if (await refusalSentRecently(tx, receipt.senderHash, receipt.channel)) {
-      await keepUnlinkedSenderText(tx, deps, receipt, "ignored");
+      if (!binding) await keepUnlinkedSenderText(tx, deps, receipt, "ignored");
       return "ignored";
     }
-    await keepUnlinkedSenderText(tx, deps, receipt, "unlinked_reply");
+    if (!binding) await keepUnlinkedSenderText(tx, deps, receipt, "unlinked_reply");
     await recordOutbound(tx, {
       channel: receipt.channel,
       dedupeKey: `receipt:${receipt.id}`,
@@ -1288,11 +1290,18 @@ async function keepUnlinkedSenderText(
   if (!publicKey || (await activeGuestBindings(tx, receipt.senderHash)).length > 0) return;
   const id = randomUUID();
   const kept = Array.from(text).slice(0, KEPT_TEXT_CHARACTERS).join("");
-  await tx`
-    insert into app.unlinked_sender_texts (id, channel, link_code_shape, outcome, text_ciphertext, key_id)
-    values (${id}, ${receipt.channel}, ${linkCodeShape(text)}, ${outcome},
-            ${sealLinkText(publicKey, kept, `unlinked_sender_text:${id}`)}, ${publicKey.id})
-  `;
+  // Kept in a savepoint: a failure to seal or store it never fails the receipt.
+  try {
+    await tx.savepoint(async (sp) => {
+      await sp`
+        insert into app.unlinked_sender_texts (id, channel, link_code_shape, outcome, text_ciphertext, key_id)
+        values (${id}, ${receipt.channel}, ${linkCodeShape(text)}, ${outcome},
+                ${sealLinkText(publicKey, kept, `unlinked_sender_text:${id}`)}, ${publicKey.id})
+      `;
+    });
+  } catch (error) {
+    console.error("unlinked sender text not kept", { error: error instanceof Error ? error.name : typeof error });
+  }
 }
 
 // A refused code is kept only from a sender with no active binding: a linked

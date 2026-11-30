@@ -79,7 +79,16 @@ function rawPublicOf(key: KeyObject) {
 
 export function parseLinkTextPublicKey(encoded: string): LinkTextPublicKey {
   const raw = rawKey(encoded, LINK_TEXT_PUBLIC_KEY);
-  return { id: keyId(raw), key: publicFromRaw(raw), raw };
+  const key = publicFromRaw(raw);
+  // A low-order point (all zeros, say) parses but agrees on no secret: one trial
+  // agreement rejects it here, so sealing never throws on a bad key.
+  try {
+    const shared = diffieHellman({ privateKey: generateKeyPairSync("x25519").privateKey, publicKey: key });
+    if (shared.every((byte) => byte === 0)) throw new Error("all-zero agreement");
+  } catch {
+    throw new LinkTextKeyError(`${LINK_TEXT_PUBLIC_KEY} is not a usable X25519 public key.`);
+  }
+  return { id: keyId(raw), key, raw };
 }
 
 // The public key from the environment, or null when none is configured. A value
@@ -135,9 +144,12 @@ export function openLinkText(recipient: LinkTextPrivateKey, sealed: string, cont
   try {
     const ephemeralRaw = Buffer.from(ephemeral, "base64url");
     const sealedBody = Buffer.from(body, "base64url");
+    if (sealedBody.length < TAG_BYTES) throw new LinkTextOpenError("The sealed text is too short.");
     const recipientRaw = rawPublicOf(createPublicKey(recipient.key));
     const shared = diffieHellman({ privateKey: recipient.key, publicKey: publicFromRaw(ephemeralRaw) });
-    const decipher = createDecipheriv("aes-256-gcm", contentKey(shared, ephemeralRaw, recipientRaw), Buffer.from(iv, "base64url"));
+    const decipher = createDecipheriv("aes-256-gcm", contentKey(shared, ephemeralRaw, recipientRaw), Buffer.from(iv, "base64url"), {
+      authTagLength: TAG_BYTES,
+    });
     decipher.setAAD(additionalData(id, context));
     decipher.setAuthTag(sealedBody.subarray(sealedBody.length - TAG_BYTES));
     return Buffer.concat([decipher.update(sealedBody.subarray(0, sealedBody.length - TAG_BYTES)), decipher.final()]).toString("utf8");

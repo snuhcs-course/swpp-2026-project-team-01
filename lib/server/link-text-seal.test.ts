@@ -59,6 +59,16 @@ describe("link text sealing", () => {
     expect(() => openLinkText(keys.open, `${sealed}.extra`, context)).toThrow(/unsupported format/);
   });
 
+  it("rejects a low-order public key and a truncated tag (review of #587)", () => {
+    expect(() => parseLinkTextPublicKey(Buffer.alloc(32).toString("base64"))).toThrow(LinkTextKeyError);
+    const keys = pair();
+    const parts = sealLinkText(keys.seal, text, context).split(".");
+    const body = Buffer.from(parts[4]!, "base64url");
+    const shortTag = body.subarray(0, body.length - 12).toString("base64url");
+    expect(() => openLinkText(keys.open, [...parts.slice(0, 4), shortTag].join("."), context)).toThrow(LinkTextOpenError);
+    expect(() => openLinkText(keys.open, [...parts.slice(0, 4), "AAAA"].join("."), context)).toThrow(LinkTextOpenError);
+  });
+
   it("is not opened by the token key", () => {
     // The token key is a symmetric key of the same length; it is not an X25519
     // private key of this pair, so the ID does not match and nothing opens.
