@@ -23,10 +23,14 @@ describe("reading a link code out of a message (#587)", () => {
     expect(findLinkCode("FMAT-7K3QX9M2PI")).toBe("FMAT-7K3QX9M2P1");
   });
 
+  it("ignores letters typed straight after the code (#587)", () => {
+    expect(findLinkCode("Link my Find Me a Time account: FMAT-7K3QX9M2PDy")).toBe(CODE);
+    expect(findLinkCode("FMAT-7K3QX9M2PDXYZ please")).toBe(CODE);
+  });
+
   it("finds no code in other text, a short code, or a code inside a longer word", () => {
     expect(findLinkCode("Hi Thyme, can we meet tomorrow?")).toBeNull();
     expect(findLinkCode("FMAT-7K3QX9M2")).toBeNull();
-    expect(findLinkCode("FMAT-7K3QX9M2PDX")).toBeNull();
     expect(findLinkCode("XFMAT-7K3QX9M2PD")).toBeNull();
     expect(findLinkCode("FMAT-7K3QX9M2PU")).toBeNull();
   });
