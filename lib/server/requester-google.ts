@@ -401,16 +401,20 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
     // design 4).
     // Either way the browser is marked as a Google member of the room meeting,
     // so its shared link offers it no painting.
-    const member = async (response: Response) => {
-      const marker = await roomGoogleCookie(deps.db, [deps.tokenKey], requestId, origin);
+    // The marker names the member's own link, so the shared link can send this
+    // browser there next time with no Google screen (#552).
+    const member = async (response: Response, bookingId: () => Promise<string | null>) => {
+      const marker = await roomGoogleCookie(deps.db, [deps.tokenKey], requestId, origin, bookingId);
       if (marker) response.headers.append("set-cookie", marker);
       return response;
     };
     if (recorded === "joined") {
       const own = await returningRoomParticipant(deps.db, [deps.tokenKey], requestId, identity);
-      if (own) return member(redirect(`${bookingUrl(origin, own)}?google=returned`, clear));
+      if (own) return member(redirect(`${bookingUrl(origin, own)}?google=returned`, clear), async () => own);
     }
-    if (recorded === "identified" || recorded === "connected") return member(await returnTo(recorded));
+    if (recorded === "identified" || recorded === "connected") {
+      return member(await returnTo(recorded), () => openRequestBookingId(deps.db, [deps.tokenKey], requestId));
+    }
     if (recorded) return returnTo(recorded);
 
     // A group's draft that could not be identified, most often because the

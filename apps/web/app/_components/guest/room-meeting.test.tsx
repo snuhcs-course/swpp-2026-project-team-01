@@ -64,6 +64,35 @@ describe("the room meeting's link", () => {
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
   });
 
+  it("lets a calendar event be marked free where the page allows it, and names each state", () => {
+    const busy = "2026-12-07T10:00:00.000Z";
+    const freed = "2026-12-07T11:00:00.000Z";
+    const html = renderToStaticMarkup(
+      <RoomGrid
+        freed={new Set([freed])}
+        labels={ROOM_COPY.ko}
+        locked={new Set([busy])}
+        mode="busy"
+        onChange={() => {}}
+        onToggleEvent={() => {}}
+        painted={new Set()}
+        rangeEnd={terms.rangeEnd}
+        rangeStart={terms.rangeStart}
+        timeZone={terms.timezone}
+      />,
+    );
+    // A busy event is no longer disabled: its name says a press frees it.
+    expect(html).toContain('aria-label="12월 7일 월요일 19:00–19:30, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요" aria-selected="false" class="rg-cell rg-locked rg-toggle"');
+    expect(html).toContain('aria-label="12월 7일 월요일 20:00–20:30, 캘린더 일정이지만 되는 시간으로 바꿨어요, 누르면 되돌려요" aria-selected="false" class="rg-cell rg-freed rg-toggle"');
+    expect(html).not.toContain('aria-disabled="true"');
+    // A disabled grid toggles nothing.
+    const off = renderToStaticMarkup(
+      <RoomGrid disabled labels={ROOM_COPY.ko} locked={new Set([busy])} mode="busy" onChange={() => {}} onToggleEvent={() => {}} painted={new Set()} rangeEnd={terms.rangeEnd} rangeStart={terms.rangeStart} timeZone={terms.timezone} />,
+    );
+    expect(off).not.toContain("rg-toggle");
+    expect(off).not.toContain("누르면 되는 시간으로 바꿔요");
+  });
+
   it("keeps the answer grid out of session replay and autocapture", () => {
     // posthog-js 1.447.6 blocks an element with the class ph-no-capture from
     // replay (its recorder's default blockClass, which the app does not

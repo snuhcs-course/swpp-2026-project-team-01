@@ -24,6 +24,13 @@ import "./room-grid.css";
 // Shift with an arrow paints the slot it moves to as the one it leaves. Every
 // slot is named with its day, time and state. The geometry never depends on
 // what is painted, so busy times arriving change colours, not the layout.
+//
+// Where the page lets a calendar event be marked free (onToggleEvent, #552),
+// a locked slot is still never painted, but a tap, a click, or Space or Enter
+// on it hands the slot to the page, which flips every event that covers it.
+// A slot whose events are all marked free is "freed": the soft surface with a
+// slate ring, so it differs from free, painted and busy by shape, and the same
+// tap turns it back.
 
 const LONG_PRESS_MS = 350;
 const SLOP_PX = 8;
@@ -33,6 +40,8 @@ type Cell = { readonly row: number; readonly column: number };
 type Drag = {
   readonly id: number;
   readonly anchor: Cell;
+  // A press on a calendar event's slot: it toggles the event and paints nothing.
+  readonly event?: string;
   readonly value: boolean;
   readonly x: number;
   readonly y: number;
@@ -63,10 +72,12 @@ export function gridSlots(rangeStartDay: string, rangeEndDay: string, timeZone: 
 export function RoomGrid({
   describedBy,
   disabled = false,
+  freed,
   labels,
   locked,
   mode,
   onChange,
+  onToggleEvent,
   painted,
   rangeEnd,
   rangeStart,
@@ -80,8 +91,12 @@ export function RoomGrid({
   // busy times; free: painting marks times they can make.
   readonly mode: "busy" | "free";
   readonly locked: ReadonlySet<string>;
+  // Slots of calendar events the member marked as times they can make.
+  readonly freed?: ReadonlySet<string>;
   readonly painted: ReadonlySet<string>;
   readonly onChange: (painted: ReadonlySet<string>) => void;
+  // Given, a press on a locked or freed slot flips the events that cover it.
+  readonly onToggleEvent?: (slot: string) => void;
   readonly disabled?: boolean;
   readonly describedBy?: string;
 }) {
@@ -116,8 +131,10 @@ export function RoomGrid({
   }, []);
 
   const slotOf = (cell: Cell) => slots[cell.row]?.[cell.column] ?? null;
-  const canPaint = (slot: string | null | undefined): slot is string => Boolean(slot) && !locked.has(slot!) && !disabled;
-  const stateOf = (slot: string): CellState => (locked.has(slot) ? "locked" : painted.has(slot) ? "painted" : "free");
+  const isEvent = (slot: string | null | undefined): slot is string => Boolean(slot) && (locked.has(slot!) || Boolean(freed?.has(slot!)));
+  const canToggle = (slot: string | null | undefined): slot is string => Boolean(onToggleEvent) && !disabled && isEvent(slot);
+  const canPaint = (slot: string | null | undefined): slot is string => Boolean(slot) && !isEvent(slot) && !disabled;
+  const stateOf = (slot: string): CellState => (locked.has(slot) ? "locked" : freed?.has(slot) ? "freed" : painted.has(slot) ? "painted" : "free");
 
   // The painted slots with the block from the drag's anchor to a cell set to
   // the drag's value, over what was painted when it began.
@@ -144,6 +161,14 @@ export function RoomGrid({
     if (disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
     const anchor = cellAt(event.clientX, event.clientY);
     const slot = anchor ? slotOf(anchor) : null;
+    if (anchor && canToggle(slot)) {
+      // The event flips when the press ends where it began; a finger that
+      // moves first is scrolling.
+      setFocus(anchor);
+      if (event.pointerType !== "touch") cells.current.get(`${anchor.row}:${anchor.column}`)?.focus({ preventScroll: true });
+      drag.current = { anchor, event: slot, id: event.pointerId, origin: painted, painting: false, value: false, x: event.clientX, y: event.clientY };
+      return;
+    }
     if (!anchor || !canPaint(slot)) return;
     setFocus(anchor);
     const base = { anchor, id: event.pointerId, origin: painted, value: !painted.has(slot), x: event.clientX, y: event.clientY };
@@ -186,9 +211,13 @@ export function RoomGrid({
     const current = drag.current;
     if (!current || current.id !== event.pointerId) return;
     clearTimeout(current.timer);
+    drag.current = null;
+    if (current.event) {
+      if (event.type === "pointerup") onToggleEvent?.(current.event);
+      return;
+    }
     // A quick tap toggles the one slot it touched.
     if (!current.painting && event.type === "pointerup") onChange(block(current, current.anchor));
-    drag.current = null;
   }
 
   function toggle(cell: Cell, value: boolean) {
@@ -204,7 +233,8 @@ export function RoomGrid({
     const here = slotOf(focus);
     if (event.key === " " || event.key === "Enter") {
       event.preventDefault();
-      if (here) toggle(focus, !painted.has(here));
+      if (canToggle(here)) onToggleEvent?.(here);
+      else if (here) toggle(focus, !painted.has(here));
       return;
     }
     const clamp = (value: number, size: number) => Math.min(Math.max(value, 0), size - 1);
@@ -224,7 +254,7 @@ export function RoomGrid({
     else if (event.key === "End") next = { column: event.ctrlKey ? days.length - 1 : focus.column, row: clocks.length - 1 };
     if (!next) return;
     event.preventDefault();
-    if (event.shiftKey && here && !locked.has(here)) toggle(next, painted.has(here));
+    if (event.shiftKey && here && !isEvent(here)) toggle(next, painted.has(here));
     setFocus(next);
     cells.current.get(`${next.row}:${next.column}`)?.focus();
   }
@@ -269,12 +299,13 @@ export function RoomGrid({
                 const slot = slots[row]![column];
                 if (!slot) return <td aria-disabled="true" className="rg-cell rg-none" key={day} role="gridcell" />;
                 const state = stateOf(slot);
+                const toggles = canToggle(slot);
                 return (
                   <td
-                    aria-disabled={state === "locked" || disabled ? "true" : undefined}
-                    aria-label={`${dayLabels[column]!.long} ${clock}–${endClock(clock)}, ${stateNames[state]}`}
+                    aria-disabled={(state === "locked" && !toggles) || disabled ? "true" : undefined}
+                    aria-label={`${dayLabels[column]!.long} ${clock}–${endClock(clock)}, ${stateNames[state]}${toggles ? `, ${state === "locked" ? labels.cellToggle : labels.cellUndo}` : ""}`}
                     aria-selected={state === "painted"}
-                    className={`rg-cell rg-${state}`}
+                    className={`rg-cell rg-${state}${toggles ? " rg-toggle" : ""}`}
                     data-column={column}
                     data-row={row}
                     data-slot={slot}

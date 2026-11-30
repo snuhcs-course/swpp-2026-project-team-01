@@ -13,8 +13,10 @@ import {
   readPaintedAnswer,
   ROOM_GOOGLE_COOKIE,
   ROOM_PAINT_OPERATION,
+  roomMemberLink,
 } from "../../lib/server/group-room-answers";
 import { anonymousAnalyticsId, setAnalyticsSinkForTests } from "../../lib/server/product-analytics";
+import { openRequestBookingId } from "../../lib/server/request-start";
 import { createGoogleCallbackHandler, createGoogleStartHandler } from "../../lib/server/requester-google";
 import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
 import { sourceHash } from "../../lib/server/signup-limits";
@@ -33,7 +35,10 @@ import { bindRoom } from "./support/room-meetings";
 // member paints the times they can make with no sign-in, as a participant
 // request with no grant and no email that only the device holding its edit
 // token can change; painted answers never close the meeting; and the booked
-// event invites only the members who signed in. A group meeting with no room
+// event invites only the members who signed in. Before their first send a
+// Google member can choose which calendars are read and mark single events as
+// free, and a browser that already continued with Google is led to its own
+// answer by its marker cookie (#552). A group meeting with no room
 // binding keeps group-scheduling's flow. The room binding is inserted
 // directly, since nothing outside tests creates one yet.
 
@@ -68,8 +73,8 @@ async function roomView(bookingId: string) {
   return { body: (await response.json()) as RoomAnswerView, status: response.status };
 }
 
-function send(bookingId: string, fingerprint: string | null, unavailable: { start: string; end: string }[] = []) {
-  return command(bookingId, "request.group.room_answer", { fingerprint, unavailable });
+function send(bookingId: string, fingerprint: string | null, unavailable: { start: string; end: string }[] = [], free?: { start: string; end: string }[]) {
+  return command(bookingId, "request.group.room_answer", { fingerprint, unavailable, ...(free ? { free } : {}) });
 }
 
 async function roomGroup(participants: number) {
@@ -158,7 +163,7 @@ describe("the two-tap Google path of a room meeting", () => {
 
     // Opening their link again shows what they sent and the done count.
     const again = await roomView(joined.bookingId);
-    expect(again.body).toEqual({ ...shown.body, done: true, fingerprint: null, progress: { done: 1, open: true, participants: 3 }, unavailable: [{ end: at(0, "20:00"), start: at(0, "19:00") }] });
+    expect(again.body).toEqual({ ...shown.body, done: true, events: [], fingerprint: null, progress: { done: 1, open: true, participants: 3 }, unavailable: [{ end: at(0, "20:00"), start: at(0, "19:00") }] });
     const changed = await send(joined.bookingId, null, [{ end: at(3, "12:00"), start: at(3, "10:00") }]);
     expect(changed.status).toBe(200);
     expect((await times(joined.requestId)).filter((time) => time.source === "stated")).toEqual([{ end: at(3, "12:00"), place: null, source: "stated", start: at(3, "10:00") }]);
@@ -173,6 +178,117 @@ describe("the two-tap Google path of a room meeting", () => {
     expect(await closeGroupForTool(toolDeps(), await hostSays(host, "지금 있는 사람들로 정하자"), {})).toMatchObject({ closed: true });
     expect((await send(joined.bookingId, null, [])).status).toBe(409);
     expect((await times(joined.requestId)).filter((time) => time.source === "stated")).toHaveLength(1);
+  });
+});
+
+describe("a Google member's calendars and events before the first send (#552)", () => {
+  it("shows each calendar event on its own, with no title, and leaves the ones marked free out of what is stored", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const shown = await roomView(joined.bookingId);
+    const shift = { end: at(1, "22:00"), start: at(1, "18:00") };
+    const club = { end: at(2, "21:00"), start: at(2, "19:00") };
+    expect(shown.body.events).toEqual([shift, club]);
+    expect(Object.keys(shown.body.events[0]!).sort()).toEqual(["end", "start"]);
+
+    // An event that was not shown is refused, and nothing is stored.
+    const unknown = await send(joined.bookingId, shown.body.fingerprint, [], [{ end: at(3, "12:00"), start: at(3, "11:00") }]);
+    expect(unknown.status).toBe(400);
+    expect(await times(joined.requestId)).toEqual([]);
+
+    // The shift is marked free: only the club is stored as a time they can't make.
+    const sent = await send(joined.bookingId, shown.body.fingerprint, [], [shift]);
+    expect(sent.status).toBe(200);
+    expect(await times(joined.requestId)).toEqual([{ ...club, place: "홍대입구역", source: "calendar" }]);
+    const again = await roomView(joined.bookingId);
+    expect(again.body).toMatchObject({ busy: [club], done: true, events: [] });
+
+    // After the first send the calendar is not read again, so no event is left to free.
+    await settle(joined.requestId);
+    // The page is told to read the answer again (409), not that the input was bad.
+    expect((await send(joined.bookingId, null, [], [club])).status).toBe(409);
+    expect((await times(joined.requestId)).filter((time) => time.source === "calendar")).toHaveLength(1);
+  });
+
+  it("frees every event of the same start and end with one entry, and keeps an overlapping one", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const { fixture } = fixtureOf(PEOPLE[0]!, joined.email, [
+      { day: 1, end: "22:00", start: "18:00", title: "같은 시간 약속" },
+      { day: 1, end: "20:00", start: "19:00", title: "겹치는 약속" },
+    ]);
+    google.setFixture(joined.refreshToken, fixture({ ...joined.calendarIds }));
+    const shown = await roomView(joined.bookingId);
+    const shift = { end: at(1, "22:00"), start: at(1, "18:00") };
+    expect(shown.body.events.filter((event) => event.start === shift.start && event.end === shift.end)).toHaveLength(1);
+
+    expect((await send(joined.bookingId, shown.body.fingerprint, [], [shift])).status).toBe(200);
+    expect((await times(joined.requestId)).map((time) => [time.start, time.end])).toEqual([
+      [at(1, "19:00"), at(1, "20:00")],
+      [at(2, "19:00"), at(2, "21:00")],
+    ]);
+  });
+
+  it("reads the primary calendar until the member chooses, then the calendars they chose", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const before = await roomView(joined.bookingId);
+    expect(before.body.events).toHaveLength(2);
+
+    const chosen = ["개인", "수업 시간표"].map((name) => joined.calendarIds[name]!);
+    expect((await command(joined.bookingId, "calendar.select", { calendarIds: chosen })).status).toBe(200);
+    const after = await roomView(joined.bookingId);
+    expect(after.body.calendar).toBe("read");
+    expect(after.body.events).toHaveLength(2 + 10);
+    expect(after.body.busy).toContainEqual({ end: at(0, "10:15"), start: at(0, "09:00") });
+    // The holiday calendar was not chosen, so its all-day event is not there.
+    expect(after.body.events.some((event) => Date.parse(event.end) - Date.parse(event.start) >= 86_400_000)).toBe(false);
+
+    // The grid shown before the choice is no longer the one to send.
+    expect((await send(joined.bookingId, before.body.fingerprint)).status).toBe(409);
+    expect((await send(joined.bookingId, after.body.fingerprint)).status).toBe(200);
+    expect((await times(joined.requestId)).filter((time) => time.source === "calendar")).toHaveLength(12);
+
+    // A calendar that is not on their list is refused.
+    expect((await command(joined.bookingId, "calendar.select", { calendarIds: ["someone-else@example.test"] })).status).toBe(400);
+  });
+});
+
+describe("a browser that already continued with Google (#552)", () => {
+  const markerOf = (response: Response) => response.headers.getSetCookie().find((entry) => entry.startsWith(`${ROOM_GOOGLE_COOKIE}=`))!.split(";")[0]!.slice(ROOM_GOOGLE_COOKIE.length + 1);
+
+  it("is led to its own answer by the marker, which names only an open participation of that meeting", async () => {
+    const { groupId, token } = await roomGroup(3);
+    const email = `room-${randomUUID().slice(0, 8)}@example.test`;
+    const first = await googleReturnWith(token, consentOf(email));
+    expect(first.back.headers.get("location")).toBe(`${ORIGIN}/booking/${first.bookingId}?google=identified`);
+    // The marker holds the member's own booking identifier.
+    expect(markerOf(first.back)).toBe(first.bookingId);
+    const group = (await readGroup(db, groupId))!;
+    expect(await roomMemberLink(db, group, first.bookingId)).toBe(first.bookingId);
+    expect(await roomMemberLink(db, group, first.bookingId.toUpperCase())).toBe(first.bookingId);
+
+    // Continuing with Google again, from another draft, names the first participation, not the draft.
+    const again = await googleReturnWith(token, consentOf(email));
+    expect(again.back.headers.get("location")).toBe(`${ORIGIN}/booking/${first.bookingId}?google=returned`);
+    expect(markerOf(again.back)).toBe(first.bookingId);
+
+    // Nothing else is a member's link: the old marker, no cookie, a random
+    // identifier, a draft, another meeting's participation, a painted answer.
+    const other = await roomGroup(3);
+    const elsewhere = await googleReturnWith(other.token, consentOf(email));
+    const draft = (await (await startGroup(token, randomUUID())).json()) as { bookingId: string };
+    const painted = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" });
+    const { answerId } = (await painted.json()) as { answerId: string };
+    const paintedLink = await openRequestBookingId(db, [testTokenKey], answerId);
+    expect(paintedLink).toMatch(/^[0-9a-f-]{36}$/);
+    for (const value of [undefined, "1", randomUUID(), draft.bookingId, elsewhere.bookingId, paintedLink!]) {
+      expect(await roomMemberLink(db, group, value)).toBeNull();
+    }
+
+    // A participation that was withdrawn or closed is no longer one.
+    await db`update app.requests set closed_at = now(), state = 'withdrawn' where id = (select request_id from app.booking_links where link_hash = ${sha256(first.bookingId)})`;
+    expect(await roomMemberLink(db, group, first.bookingId)).toBeNull();
   });
 });
 
@@ -472,7 +588,7 @@ describe("painted answers bounded per meeting, per network and per browser", () 
     const { back } = await googleReturnWith(token, consentOf(email));
     expect(back.status).toBe(303);
     const marker = back.headers.getSetCookie().find((entry) => entry.startsWith(`${ROOM_GOOGLE_COOKIE}=`))!;
-    expect(marker).toMatch(new RegExp(`^${ROOM_GOOGLE_COOKIE}=1; Path=/g/${token}; Max-Age=\\d+; HttpOnly; SameSite=Lax$`));
+    expect(marker).toMatch(new RegExp(`^${ROOM_GOOGLE_COOKIE}=[0-9a-f-]{36}; Path=/g/${token}; Max-Age=\\d+; HttpOnly; SameSite=Lax$`));
     const refused = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "또 다른 나" }, marker.split(";")[0]);
     expect(refused.status).toBe(409);
     expect(((await refused.json()) as { code: string }).code).toBe("answered_with_google");

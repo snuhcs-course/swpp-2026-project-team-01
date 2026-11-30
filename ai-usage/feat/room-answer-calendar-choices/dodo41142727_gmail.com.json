@@ -1,0 +1,57 @@
+{
+  "branch": "feat/room-answer-calendar-choices",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:e85a9abe-5bf6-4b53-a1f4-6d1043d4ac4b": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-fable-5-2": {
+          "input": 84,
+          "cache_read": 12436656,
+          "cache_write_5m": 0,
+          "cache_write_1h": 123440,
+          "output": 61730,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:21:44.732Z",
+      "last": "2026-11-30T04:45:20.565Z"
+    },
+    "claude:e85a9abe-5bf6-4b53-a1f4-6d1043d4ac4b/agent-a3947ae709a8af8a1": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 10,
+          "cache_read": 386991,
+          "cache_write_5m": 105368,
+          "cache_write_1h": 0,
+          "output": 2136,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:28:48.029Z",
+      "last": "2026-11-30T04:29:10.916Z"
+    },
+    "claude:e85a9abe-5bf6-4b53-a1f4-6d1043d4ac4b/agent-a8e48199471d46bff": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 68,
+          "cache_read": 6447430,
+          "cache_write_5m": 251109,
+          "cache_write_1h": 0,
+          "output": 50266,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T04:29:57.348Z",
+      "last": "2026-11-30T04:39:23.537Z"
+    }
+  }
+}

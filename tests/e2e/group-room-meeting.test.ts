@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import type { Browser, Locator, Page } from "@playwright/test";
 import type { Database } from "../../lib/server/database";
-import { calendarOf, consentAs, day, googleAccount, roomMeeting, seoulAt } from "./support/room-meeting";
+import { calendarOf, calendarsOf, consentAs, day, googleAccount, roomMeeting, seoulAt } from "./support/room-meeting";
 import { expect as baseExpect, test } from "./support/session";
 
 // A room meeting's link (group-chat-scheduling task 2.5, design 4, D4, D15),
 // in the browser against the local stack: two taps to done with Google, a
-// member who comes back and changes their answer, a painted answer on a phone
+// member who comes back, with no second Google screen, and changes their
+// answer, a member who chooses calendars and marks an event free before
+// sending (#552), a painted answer on a phone
 // by touch, the same device's second answer replacing its first, a change
 // from another device refused, painted answers reaching the number without
 // closing the meeting, and pages that never show who is done. The fake Google
@@ -84,9 +86,8 @@ test("a member is done in two taps with Google, their busy times already on the 
   await page.getByRole("button", { name: "구글로 계속하기" }).click();
   await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
   await expect(page.getByText("캘린더의 바쁜 시간을 채웠어요.")).toBeVisible();
-  // The busy time is filled in, locked and named, with no title.
-  await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-label", /19:00–19:30, 캘린더 일정이 있어요$/);
-  await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-disabled", "true");
+  // The busy time is filled in, never painted over and named, with no title.
+  await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-label", /19:00–19:30, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요$/);
   await expect(slot(page, 0, "19:30")).toHaveClass(/rg-locked/);
   await expect(slot(page, 0, "20:00")).toHaveClass(/rg-free/);
   await expect(page.getByText("카페 알바")).toHaveCount(0);
@@ -94,12 +95,15 @@ test("a member is done in two taps with Google, their busy times already on the 
 
   await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
   await expect(page.getByText("3명 중 1명 완료")).toBeVisible();
+  // Once sent, the calendar's times are what was sent and no longer change.
+  await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-label", /19:00–19:30, 캘린더 일정이 있어요$/);
+  await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-disabled", "true");
   const [done] = await participants(db, groupId);
   expect(done).toMatchObject({ contact_email: member.email, done: true, edit_token_hash: null, requester_name: "김민지" });
   expect(await stated(db, done!.id, "calendar")).toEqual([[seoulAt(0, "19:00"), seoulAt(0, "20:00")]]);
 });
 
-test("a member who comes back sees their own answer and the count, and changes it without their calendar being read", async ({ db, page }) => {
+test("a member who comes back skips Google, sees their own answer and the count, and changes it without their calendar being read", async ({ browser, db, page }) => {
   test.setTimeout(150_000);
   const { groupId, token } = await roomMeeting(db, 3);
   const member = await googleAccount("김민지", [{ end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" }]);
@@ -111,14 +115,30 @@ test("a member who comes back sees their own answer and the count, and changes i
     { end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" },
     { end: seoulAt(3, "21:00"), start: seoulAt(3, "18:00"), title: "새 일정" },
   ]);
-  await consentAs(member);
+  // This browser already continued with Google: the shared link asks for
+  // nothing and opens their own answer, saying the step was skipped.
   await page.goto(`/g/${token}`);
-  // This browser answered with Google: no painting is offered beside it.
-  await expect(page.getByText("이 기기에서는 구글로 답했어요.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "구글 없이 직접 칠하기" })).toHaveCount(0);
-  await page.getByRole("button", { name: "구글로 계속하기" }).click();
   await expect(page).toHaveURL(ownLink);
+  await expect(page.getByRole("status").filter({ hasText: "이미 구글로 답하셨어요. 연동 단계는 건너뛰고 보낸 답을 열었어요." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "구글로 계속하기" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+  // Someone else at this browser has a way back to the link's own choices.
+  await expect(page.getByRole("link", { name: "내 답이 아니라면 다른 구글 계정으로 답하기" })).toHaveAttribute("href", `/g/${token}?other=1`);
+  await page.goto(`/g/${token}?other=1`);
+  await expect(page.getByRole("button", { name: "구글로 계속하기" })).toBeVisible();
+  await page.goto(ownLink);
+  await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+  // Another browser has no marker: it gets the shared link's two ways in, and
+  // the same Google account leads back to the same answer.
+  const elsewhere = await browser.newContext({ locale: "ko-KR", timezoneId: "Asia/Seoul" });
+  const other = await elsewhere.newPage();
+  await consentAs(member);
+  await other.goto(`/g/${token}`);
+  await expect(other.getByRole("button", { name: "구글 없이 직접 칠하기" })).toBeVisible();
+  await other.getByRole("button", { name: "구글로 계속하기" }).click();
+  await expect(other).toHaveURL(ownLink);
+  await expect(other.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+  await elsewhere.close();
   await expect(page.getByText("3명 중 1명 완료")).toBeVisible();
   await expect(slot(page, 0, "19:00")).toHaveClass(/rg-locked/);
   // The new event was never read.
@@ -140,8 +160,114 @@ test("a member who comes back sees their own answer and the count, and changes i
   expect(await stated(db, mine!.id, "calendar")).toEqual([[seoulAt(0, "19:00"), seoulAt(0, "20:00")]]);
 });
 
+test("before sending, a member chooses which calendars are checked and marks one event as free", async ({ db, page }) => {
+  test.setTimeout(150_000);
+  const { groupId, token } = await roomMeeting(db, 3);
+  const member = await googleAccount("김민지", []);
+  await calendarsOf(member, [
+    {
+      events: [
+        { end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" },
+        { end: seoulAt(3, "18:00"), start: seoulAt(3, "09:00"), title: "워크숍" },
+        { end: seoulAt(3, "15:00"), start: seoulAt(3, "14:00"), title: "워크숍 중 미팅" },
+      ],
+      name: "개인",
+    },
+    { events: [{ end: seoulAt(1, "11:00"), start: seoulAt(1, "10:00"), title: "자료구조" }], name: "수업 시간표" },
+  ]);
+  await consentAs(member);
+
+  await page.goto(`/g/${token}`);
+  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
+  // Only the primary calendar is read until the member chooses.
+  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-locked/);
+  await expect(slot(page, 1, "10:00")).toHaveClass(/rg-free/);
+  // A time painted before the choice survives the grid being filled in again.
+  await slot(page, 2, "09:00").click();
+  // The choice is one collapsed control: no list until it is opened.
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await page.getByRole("button", { name: "확인할 캘린더 고르기" }).click();
+  await expect(page.getByRole("checkbox", { name: "개인 기본" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "수업 시간표" })).not.toBeChecked();
+  await page.getByRole("checkbox", { name: "수업 시간표" }).check();
+  await page.getByRole("button", { name: "이 캘린더로 다시 채우기" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "고른 캘린더로 다시 채웠어요." })).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "확인할 캘린더 고르기" })).toBeFocused();
+  await expect(slot(page, 1, "10:00")).toHaveClass(/rg-locked/);
+  await expect(slot(page, 1, "10:30")).toHaveClass(/rg-locked/);
+  await expect(slot(page, 2, "09:00")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("자료구조")).toHaveCount(0);
+
+  // A click on any slot of an event marks the whole event free; another turns it back.
+  await slot(page, 0, "19:30").click();
+  await expect(page.getByRole("status").filter({ hasText: "그 일정을 되는 시간으로 바꿨어요." })).toBeVisible();
+  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-freed/);
+  await expect(slot(page, 0, "19:30")).toHaveAttribute("aria-label", /19:30–20:00, 캘린더 일정이지만 되는 시간으로 바꿨어요, 누르면 되돌려요$/);
+  await expect(slot(page, 1, "10:00")).toHaveClass(/rg-locked/);
+  await slot(page, 0, "19:00").click();
+  await expect(slot(page, 0, "19:30")).toHaveClass(/rg-locked/);
+  // With the keyboard: Space on an event's slot does the same.
+  await slot(page, 0, "19:00").focus();
+  await page.keyboard.press("Space");
+  await expect(slot(page, 0, "19:30")).toHaveClass(/rg-freed/);
+  // A freed event's slots are not painted: a drag across them paints only the free ones.
+  await slot(page, 0, "18:30").hover();
+  await page.mouse.down();
+  await slot(page, 0, "20:00").hover();
+  await page.mouse.up();
+  await expect(slot(page, 0, "18:30")).toHaveAttribute("aria-selected", "true");
+  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-freed/);
+  await expect(slot(page, 0, "20:00")).toHaveAttribute("aria-selected", "true");
+
+  // One press frees one event, the shortest: the meeting inside the workshop
+  // goes, and its slot stays busy under the workshop.
+  await slot(page, 3, "14:00").click();
+  await expect(slot(page, 3, "14:00")).toHaveClass(/rg-locked/);
+  await expect(slot(page, 3, "09:00")).toHaveClass(/rg-locked/);
+
+  await page.getByRole("button", { name: "이대로 보내기" }).click();
+  await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+  // What was sent: the class, the workshop and the painted slots; the freed shift is a time they can make.
+  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-free/);
+  await expect(slot(page, 1, "10:00")).toHaveClass(/rg-locked/);
+  await expect(page.getByRole("button", { name: "확인할 캘린더 고르기" })).toHaveCount(0);
+  const [done] = await participants(db, groupId);
+  expect(await stated(db, done!.id, "calendar")).toEqual([
+    [seoulAt(1, "10:00"), seoulAt(1, "11:00")],
+    [seoulAt(3, "09:00"), seoulAt(3, "18:00")],
+  ]);
+  expect(await stated(db, done!.id)).toEqual([
+    [seoulAt(0, "18:30"), seoulAt(0, "19:00")],
+    [seoulAt(0, "20:00"), seoulAt(0, "20:30")],
+    [seoulAt(2, "09:00"), seoulAt(2, "09:30")],
+  ]);
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { height: 844, width: 390 } });
+
+  test("a tap on a calendar event marks it free, and the send leaves it out", async ({ db, page }) => {
+    test.setTimeout(120_000);
+    const { groupId, token } = await roomMeeting(db, 3);
+    const member = await googleAccount("김민지", [
+      { end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" },
+      { end: seoulAt(1, "13:00"), start: seoulAt(1, "12:00"), title: "점심" },
+    ]);
+    await consentAs(member);
+    await page.goto(`/g/${token}`);
+    await page.getByRole("button", { name: "구글로 계속하기" }).tap();
+    await expect(page.getByRole("button", { name: "이대로 보내기" })).toBeEnabled();
+    await slot(page, 1, "12:00").scrollIntoViewIfNeeded();
+    await slot(page, 1, "12:00").tap();
+    await expect(slot(page, 1, "12:30")).toHaveClass(/rg-freed/);
+    await expect(page.getByText("되는 시간으로 바꾼 캘린더 일정")).toBeVisible();
+    await page.getByRole("button", { name: "이대로 보내기" }).tap();
+    await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+    const [done] = await participants(db, groupId);
+    expect(await stated(db, done!.id, "calendar")).toEqual([[seoulAt(0, "19:00"), seoulAt(0, "20:00")]]);
+  });
 
   test("a member without Google paints Friday evening by touch and sends, as an answer with no email", async ({ context, db, page }) => {
     test.setTimeout(120_000);
