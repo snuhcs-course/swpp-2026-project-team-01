@@ -33,12 +33,14 @@ import {
 const DEFAULT_RANGE: TimeRange = { end: "17:00", start: "09:00" };
 
 export function WeeklyWindowsEditor({
+  compact = false,
   initial,
   onCancel,
   onSave,
   saving,
   preferences = false,
 }: {
+  readonly compact?: boolean;
   readonly initial: readonly WeeklyWindow[] | null;
   readonly onCancel: () => void;
   readonly onSave: (windows: WeeklyWindow[]) => void;
@@ -57,11 +59,12 @@ export function WeeklyWindowsEditor({
   const update = (weekday: Weekday, ranges: readonly TimeRange[]) => setRows((current) => ({ ...current, [weekday]: ranges }));
 
   return (
-    <EditorForm label="Edit weekly windows" onSubmit={submit}>
+    <EditorForm className={compact ? "text-sm" : undefined} label="Edit weekly windows" onSubmit={submit}>
       <p className="text-sm text-muted-foreground">{preferences ? "These times are preferred for this request; other times can still be offered." : "Times are 24-hour, in your meeting time zone."}</p>
       <ul className="flex flex-col divide-y-2 divide-card overflow-hidden rounded-xl bg-secondary">
         {WEEKDAYS.map((weekday) => (
           <DayRow
+            compact={compact}
             key={weekday}
             onChange={(ranges) => update(weekday, ranges)}
             onCopy={(targets) => setRows((current) => copyDay(current, weekday, targets))}
@@ -89,12 +92,14 @@ export function WeeklyWindowsEditor({
 }
 
 function DayRow({
+  compact,
   onChange,
   onCopy,
   ranges,
   weekday,
   preferences,
 }: {
+  readonly compact: boolean;
   readonly preferences: boolean;
   readonly onChange: (ranges: readonly TimeRange[]) => void;
   readonly onCopy: (targets: readonly Weekday[]) => void;
@@ -115,13 +120,14 @@ function DayRow({
           onChange={(event) => onChange(event.target.checked ? [DEFAULT_RANGE] : [])}
           type="checkbox"
         />
-        <span className="font-medium">{label}</span>
+        <span className={cn("font-medium", compact && "text-sm")}>{label}</span>
         {!available ? <span className="text-sm text-muted-foreground">{preferences ? "No preference" : "Unavailable"}</span> : null}
       </label>
       {available ? (
         <div className="flex min-w-0 flex-1 flex-col gap-1 pb-1 sm:py-0">
           {ranges.map((range, index) => (
             <RangeRow
+              compact={compact}
               day={label}
               index={index}
               // Ranges have no identity of their own; their position is it.
@@ -173,12 +179,14 @@ function nextRange(ranges: readonly TimeRange[]): TimeRange {
 }
 
 function RangeRow({
+  compact,
   day,
   index,
   onChange,
   onRemove,
   range,
 }: {
+  readonly compact: boolean;
   readonly day: string;
   readonly index: number;
   readonly onChange: (range: TimeRange) => void;
@@ -193,6 +201,7 @@ function RangeRow({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <TimeInput
+          compact={compact}
           describedBy={check.error || check.nextDay ? hintId : undefined}
           invalid={Boolean(check.error)}
           label={`${position} start`}
@@ -203,6 +212,7 @@ function RangeRow({
           –
         </span>
         <TimeInput
+          compact={compact}
           describedBy={check.error || check.nextDay ? hintId : undefined}
           invalid={Boolean(check.error)}
           label={`${position} end`}
@@ -227,12 +237,14 @@ function RangeRow({
 }
 
 function TimeInput({
+  compact,
   describedBy,
   invalid,
   label,
   onChange,
   value,
 }: {
+  readonly compact: boolean;
   readonly describedBy?: string;
   readonly invalid: boolean;
   readonly label: string;
@@ -246,7 +258,8 @@ function TimeInput({
       aria-label={label}
       autoComplete="off"
       className={cn(
-        "h-11 w-[5.5rem] rounded-md border border-input bg-card px-3 text-center text-base tabular-nums outline-none",
+        "h-11 w-[5.5rem] rounded-md border border-input bg-card px-3 text-center tabular-nums outline-none",
+        compact ? "text-sm" : "text-base",
         "focus-visible:border-ring aria-invalid:border-destructive",
       )}
       inputMode="numeric"

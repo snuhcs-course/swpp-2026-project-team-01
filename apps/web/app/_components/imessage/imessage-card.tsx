@@ -450,8 +450,7 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
         <CardShell label={name} title={`${name} is linked`}>
           {notice}
           <p className="text-sm">
-            Linked on {name} <span className="font-medium tabular-nums">{status.sender}</span>. Send <span className="font-mono">help</span> there for what
-            you can do.
+            Linked on {name} <span className="font-medium tabular-nums">{status.sender}</span>.
           </p>
           {status.delivery ? (
             <p className="rounded-xl bg-[color-mix(in_srgb,var(--destructive)_8%,var(--surface))] px-3 py-2 text-sm" role="status">
@@ -469,7 +468,8 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
           ) : null}
           {justLinked ? (
             <CardActions>
-              <QuietButton
+              <Button
+                className="border border-primary/60 bg-card text-primary"
                 disabled={busy !== null}
                 onClick={async () => {
                   if (await command("imessage.unlink")) {
@@ -477,14 +477,16 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
                     setExpanded(false);
                   }
                 }}
+                type="button"
+                variant="outline"
               >
                 {busy === "imessage.unlink"
                   ? "Unlinking..."
                   : status.channel === "telegram" || status.channel === "kakaotalk"
                     ? `Not my ${name} — unlink`
                     : "Not my number — unlink"}
-              </QuietButton>
-              <QuietButton onClick={() => setExpanded(false)}>Hide</QuietButton>
+              </Button>
+              <Button className="border border-primary/60 bg-card text-primary" onClick={() => setExpanded(false)} type="button" variant="outline">Hide</Button>
             </CardActions>
           ) : confirmUnlink ? (
             <CardActions>
@@ -505,8 +507,8 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
             </CardActions>
           ) : (
             <CardActions>
-              <QuietButton onClick={() => setConfirmUnlink(true)}>{`Unlink ${name}`}</QuietButton>
-              <QuietButton onClick={() => setExpanded(false)}>Hide</QuietButton>
+              <Button className="border border-primary/60 bg-card text-primary" onClick={() => setConfirmUnlink(true)} type="button" variant="outline">{`Unlink ${name}`}</Button>
+              <Button className="border border-primary/60 bg-card text-primary" onClick={() => setExpanded(false)} type="button" variant="outline">Hide</Button>
             </CardActions>
           )}
         </CardShell>
@@ -926,11 +928,8 @@ export function ContactCardLine({
   // host may not have saved it.
   return (
     <div className="flex flex-col gap-1">
-      {state === "sent" ? <p className="text-sm text-muted-foreground">Contact card sent. Check iMessage and choose whether to save it.</p> : null}
+      {state === "sent" ? <p className="text-sm text-muted-foreground">Contact card sent.</p> : null}
       {state === "failed" ? <p className="text-sm text-muted-foreground">The contact card couldn&apos;t be sent.</p> : null}
-      <p className="text-xs text-muted-foreground">
-        Optional: we send our contact card in your conversation; you choose whether to save it.
-      </p>
       <CardActions>
         <Button disabled={busy} onClick={onShare} type="button" variant="outline">
           Add to contacts
