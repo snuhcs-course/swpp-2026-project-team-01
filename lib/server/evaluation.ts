@@ -453,7 +453,9 @@ async function defaultDependencies(): Promise<EvaluationDependencies> {
   const model =
     choice.provider === "openai"
       ? (await import("eve/models/openai")).openai(choice.modelId)
-      : (await import("eve/models/anthropic")).anthropic(choice.modelId);
+      : choice.provider === "anthropic"
+        ? (await import("eve/models/anthropic")).anthropic(choice.modelId)
+        : (await import("./openrouter-model")).openrouterModel(choice.modelId);
   return evaluationDependenciesFromEnvironment(model);
 }
 
