@@ -1,7 +1,7 @@
 ---
 title: Find Me a Time — Visual Design
 date: 2026-11-29
-status: Geist Sans ink design with a Manrope wordmark and the landing's first screen from "G"; awaiting review by the design owner
+status: Geist Sans ink design with a Plus Jakarta Sans wordmark and the landing's first screen from "G"; awaiting review by the design owner
 colors:
   canvas: "#F6F7F9"
   surface: "#FFFFFF"
@@ -31,7 +31,7 @@ colors:
   night-accent: "#93A9D6"
 typography:
   display: "Geist Sans 650, -0.03em tracking; Korean sans fallback"
-  wordmark: "Manrope 600, -0.035em tracking; live English text"
+  wordmark: "Plus Jakarta Sans 700, -0.045em tracking; live English text"
   body: "Geist Sans, Korean sans fallback, system-ui"
   mono: "Geist Mono, ui-monospace, monospace (code and code-like values)"
   scale: { small: 13px, ui: 15px, body: 17px, lead: 19px, h3: 22px }
@@ -71,13 +71,13 @@ Calm editorial paper with confident ink-blue and ink-night surfaces. The convers
 
 ## Logo
 
-The mark is served as an alpha mask (`apps/web/public/logo-mask.png`) and tinted `primary`, next to the live wordmark "Find Me a Time" in Manrope at weight 600, 28px (24px on phones), with -0.035em tracking. The mark is 22px (18px on phones). `.wordmark-lockup` in `globals.css` draws the same lockup for Tailwind screens from one text node, so a heading or link keeps "Find Me a Time" as its accessible name. The landing footer uses the same face and tracking at a responsive size that fits the available content width.
+The blue Thyme cat (`apps/web/public/thyme/blue-128.png`) sits next to the live wordmark "Find Me a Time" in Plus Jakarta Sans at weight 700 and 28px (24px on phones), with -0.045em tracking. The cat's box is 36px (32px on phones), giving its face room to read beside the text. `.wordmark-lockup` in `globals.css` draws the same lockup for Tailwind screens from one text node, so a heading or link keeps "Find Me a Time" as its accessible name. The ink screens use the same asset and face. The landing footer uses the same face and tracking at a responsive size that fits the available content width.
 
 Thyme's profile picture is a hand-drawn cat (2026-11-26 meeting): the same character beside Thyme's replies in the web conversations, on the landing's example conversation, in the email signature and as the messenger profile photos. `THYME_AVATAR` in `lib/contracts/thyme-avatar.ts` picks it (blue now, pink also drawn); the files are in `apps/web/public/thyme/`. Show the cat on its own at 40–44px, with no circle, backdrop or crop behind it (the messengers crop their profile photos round themselves). It is decorative where the name "Thyme" sits beside it.
 
 Two more drawings of the same cat close some of Thyme's messages on the guest's web conversation, like the mark at the end of a magazine piece ([`thyme-mood-cats`](openspec/changes/thyme-mood-cats/proposal.md)): the happy cat after a recorded decision, the sorry cat after Thyme's own mistake. Each sits as a 48px sticker on the bubble's bottom-right corner, tilted 8°, with a faint 1px drop shadow, at most one per message. Never draw them smaller than 36px: below that the two faces read the same. They are decorative. In a guest's Telegram chat the same cat follows Thyme's reply as a Telegram sticker, a 512px WEBP on a transparent background.
 
-A new logo is in progress (2026-10-14 meeting): a calligraphic mark and an SVG favicon. Until it lands:
+For the service lockup:
 
 - Keep the mark and the wordmark as separate elements. The wordmark is live text.
 - Do not stretch, rotate, add shadows, enclose the mark in a badge, or animate it as a loading indicator.
@@ -100,7 +100,7 @@ A new logo is in progress (2026-10-14 meeting): a calligraphic mark and an SVG f
 | Decorative line | `hairline` | `#D4D9E2` | Outline of the language pill; never a list divider |
 | Field boundary | `input-border` | `#7B8BA8` | Input, select and unselected control outlines |
 | Focus | `focus` | `#2C3E63` | Keyboard focus outlines |
-| Logo | `logo` | `#4A5E85` | Kept for printed and single-colour uses; the mark on screen is `primary` |
+| Logo | `logo` | `#4A5E85` | Kept for printed and single-colour uses; the screen lockup uses the blue cat image |
 | Error / attention / success | `destructive`, `warning`, `success` | `#9B3F35`, `#77591F`, `#3F6142` | Status text and tinted notices |
 | Ink-blue page | `panel` | `#2C3E63` | The landing's conversation band and sign-in's conversation page |
 | On the page | `panel-bubble`, `panel-me`, `panel-mist` | `#3A4D74`, `#DCE3F1`, `#C3CEE4` | Thyme's bubble, the person's bubble, quiet text |
@@ -111,7 +111,7 @@ The token name `botanical` is kept from the earlier palette so code and this doc
 
 The person's own message uses `panel-me` everywhere, on the ink-blue page and on paper, so "me" looks the same in every conversation.
 
-**Contrast.** Ink on canvas 14.51:1, running text on canvas 9.15:1, muted-ink on canvas 5.82:1 and on soft-surface 5.17:1, on-primary on primary 10.63:1, primary on soft-surface 8.82:1, logo on canvas 6.06:1. On the ink-blue page: canvas 9.91:1, panel-mist 6.71:1, canvas on panel-bubble 7.86:1, ink on panel-me 12.07:1 (muted-ink on panel-me 4.84:1). On the night: canvas 14.51:1, night-muted 7.36:1, night-accent 6.58:1, canvas on night-raise 12.33:1. Error, warning and success text each exceed 6:1 on the canvas. Slate line is 3.21:1 on the canvas, enough for essential control boundaries but not for small text; the hairline is 1.32:1 and is never the only boundary of a control. `apps/web/app/theme.test.ts` checks these pairs against the shipped stylesheet.
+**Contrast.** Ink on canvas 14.51:1, running text on canvas 9.15:1, muted-ink on canvas 5.82:1 and on soft-surface 5.17:1, on-primary on primary 10.63:1, primary on soft-surface 8.82:1, the legacy `logo` token on canvas 6.06:1. On the ink-blue page: canvas 9.91:1, panel-mist 6.71:1, canvas on panel-bubble 7.86:1, ink on panel-me 12.07:1 (muted-ink on panel-me 4.84:1). On the night: canvas 14.51:1, night-muted 7.36:1, night-accent 6.58:1, canvas on night-raise 12.33:1. Error, warning and success text each exceed 6:1 on the canvas. Slate line is 3.21:1 on the canvas, enough for essential control boundaries but not for small text; the hairline is 1.32:1 and is never the only boundary of a control. `apps/web/app/theme.test.ts` checks these pairs against the shipped stylesheet.
 
 **Exceptions:** the Google sign-in button follows Google's dark button specification (fill `#131314`, stroke `#8E918F`, label `#E3E3E3`, coloured G), shaped as a pill like every other button. The link step shows Messages' and WhatsApp's own colours where it depicts them: the green glyphs and the blue (or WhatsApp green) bubble of the message preview.
 
@@ -143,7 +143,7 @@ Floating menus, the popup and dialogs are the only surfaces with a shadow (`--fl
 | Small | Geist | 13px | 400–600 | 1.5 | Timestamps, captions, badges, fine print |
 | Code | Geist Mono | 13–17px | 400 | 1.5–1.6 | Code and code-like values: agent prompts, link messages, handles |
 
-Tailwind's `text-xs`, `text-sm`, `text-base`, `text-lg` and `text-xl` are mapped to 13, 15, 17, 19 and 22px in `globals.css`, so the shared components follow this scale. `font-display` is Geist Sans at weight 650 with -0.03em tracking. `font-wordmark` is Manrope at weight 600 with -0.035em tracking. Korean glyphs use the sans fallback and headings keep `word-break: keep-all`.
+Tailwind's `text-xs`, `text-sm`, `text-base`, `text-lg` and `text-xl` are mapped to 13, 15, 17, 19 and 22px in `globals.css`, so the shared components follow this scale. `font-display` is Geist Sans at weight 650 with -0.03em tracking. `font-wordmark` is Plus Jakarta Sans at weight 700 with -0.045em tracking. Korean glyphs use the sans fallback and headings keep `word-break: keep-all`.
 
 The emphasised line of a display heading (the landing's second headline line, an `<em>` in a `font-display` heading) is upright in `primary`. Display tracking is -0.03em; body text uses normal tracking. Inputs use at least 16px text so iOS does not zoom. Use tabular numerals for times, codes, phone numbers and step numbers. Avoid display weight in dense controls and Geist Mono outside code-like values.
 
@@ -199,7 +199,7 @@ Prefer the shared variants (`Button`, `Bubble`'s `me` variant, `SetupCard`, `Gue
 
 ## Screens
 
-- **Landing (`/`, `/?flow=imessage`, `/?flow=whatsapp`).** The wordmark, the language pill and **Sign in** over a faint week of calendar (day columns, hour rows, pale meeting blocks and the "now" line, at 55% and faded out behind the headline). Centred on it, the headline "The assistant that / *negotiates your meetings.*" (ko "미팅 시간을 / 대신 협상하는 비서."), a one-sentence lede, the Google start with no Calendar box (or the messaging start) and the link down to the agent section. Glass cards stand in two columns at the sides: on the left a guest's question, Thyme's reply, a meeting with its travel time and the host's OK; on the right the times the guest sees, a proposal awaiting approval and "No account". Below, on an ink-blue band, Thyme's example conversations play one line at a time under a bold Geist Sans caption naming the feature each shows, with progress ticks below. Then "Thyme handles the back-and-forth": five feature rows (negotiation, travel context, privacy, account-free guests, approval), each beside a made-up picture built from the product's own parts on a soft board; three steps beside large bold numerals; the agent section on the ink night; and a footer under a large Manrope wordmark that fits within the content gutters. All names in the pictures are made up.
+- **Landing (`/`, `/?flow=imessage`, `/?flow=whatsapp`).** The wordmark, the language pill and **Sign in** over a faint week of calendar (day columns, hour rows, pale meeting blocks and the "now" line, at 55% and faded out behind the headline). Centred on it, the headline "The assistant that / *negotiates your meetings.*" (ko "미팅 시간을 / 대신 협상하는 비서."), a one-sentence lede, the Google start with no Calendar box (or the messaging start) and the link down to the agent section. Glass cards stand in two columns at the sides: on the left a guest's question, Thyme's reply, a meeting with its travel time and the host's OK; on the right the times the guest sees, a proposal awaiting approval and "No account". Below, on an ink-blue band, Thyme's example conversations play one line at a time under a bold Geist Sans caption naming the feature each shows, with progress ticks below. Then "Thyme handles the back-and-forth": five feature rows (negotiation, travel context, privacy, account-free guests, approval), each beside a made-up picture built from the product's own parts on a soft board; three steps beside large bold numerals; the agent section on the ink night; and a footer under a large Plus Jakarta Sans wordmark that fits within the content gutters. All names in the pictures are made up.
 - **Sign-in (`/app` signed out).** The same spread: "Your workspace", the bold Geist Sans title, one line, any notice, and **Continue with Google**, beside the live conversation.
 - **Link step and messaging start.** A centred handoff column on paper: bold Geist Sans heading, lede, two pill choices (iMessage, WhatsApp) or the send panel, the status mark while waiting, the received code in bold Geist Sans numerals.
 - **Host workspace (`/app`).** The wordmark lockup, a link to `/app` on every signed-in host page, and icon buttons in a quiet top bar, no conversation and no composer: one card at a time in a 720px column (the share links and the sample request offer for a ready host, or "Finish setup with Thyme in your messaging app" and the messaging card for an incomplete one). Requests combines received and matched sent cards with direction tags and filters. A received card expands in place to show meeting details and authorized actions without a host request chat; a sent card with a live private link opens the existing guest workspace. The calendar Dashboard shows timed sent requests with their state and an outlined blue source treatment. On wide screens its Week view shows at least 08:00–19:00, extending for earlier or later open hours and events so a short week does not leave the page half empty. Below the side-by-side layout breakpoint, the grid uses only the hours needed for that week, so a narrow window or phone stays compact. A received request that needs the host's decision appears at its proposed time as a soft blue block (`panel-me` fill, `botanical` dashed left rule, `primary` text) labeled "From {requester} · To decide", filtered by **Requests to decide**; its details list Proposed time · From · Purpose with **Open request**, and say it is not booked until approved. Changing periods keeps the grid and shows **Loading events…** in a white pill over the event area until that period's events arrive. A booked Find Me a Time meeting names its guest next to the time in its week block (on one line for a short block), and its details list When · Length · Mode · Place or Meeting link · With in small muted labels over 12px values, then an underlined ink-blue **Open request** link. While an expanded received request shows a proposal, a suggestion, a private search's open times or **Request changes**, the host's week sits beside the card (under it on a narrow screen, one day with a day switcher on a phone) in the Dashboard's Week colours, with the request's times as white blocks outlined in ink blue and tagged **Proposed**, **Your suggestion** or **New time**, inset beside any event they cover; open times are filled ink blue. The Requests column widens to 1152px while a request is open. When received requests need the host's decision, a round `#C62828` count with white 11px/600 text sits on the menu button's corner and at the end of the **Requests** item, capped at **9+**. While `/app` or `/app/notes` reads the session, the page shows only its background, with a muted 14px "Loading your workspace…" that appears after 600ms.
@@ -240,7 +240,7 @@ Use 150ms colour transitions on controls. On a phone the landing's cards scatter
 
 ## Implementation mapping
 
-`globals.css` declares the tokens on `:root` and maps canvas/ink to background/foreground, surface to card/popover, primary/on-primary to primary/primary-foreground, soft surface to secondary/muted/accent, muted ink to muted-foreground, hairline to border, the slate field boundary to input and focus to ring; `logo`, `body-ink`, `panel-*` and `night-*` are Tailwind colours too (`text-body`, `bg-panel-me`, `bg-night`). The radius scale is sm 6px, md 10px, lg 12px, xl 16px, 2xl 22px and 3xl 24px. `font-display` and `font-sans` both use Geist Sans; `font-wordmark` uses Manrope. `layout.tsx` loads Geist Sans, Geist Mono and Manrope. Korean text falls back to a system sans face.
+`globals.css` declares the tokens on `:root` and maps canvas/ink to background/foreground, surface to card/popover, primary/on-primary to primary/primary-foreground, soft surface to secondary/muted/accent, muted ink to muted-foreground, hairline to border, the slate field boundary to input and focus to ring; `logo`, `body-ink`, `panel-*` and `night-*` are Tailwind colours too (`text-body`, `bg-panel-me`, `bg-night`). The radius scale is sm 6px, md 10px, lg 12px, xl 16px, 2xl 22px and 3xl 24px. `font-display` and `font-sans` both use Geist Sans; `font-wordmark` uses Plus Jakarta Sans. `layout.tsx` loads Geist Sans, Geist Mono and Plus Jakarta Sans. Korean text falls back to a system sans face.
 
 ## Iteration guide
 
@@ -249,7 +249,7 @@ Review a landing page, a conversation with long messages, a proposal awaiting ho
 ## Known gaps
 
 - 은우 has not yet reviewed D or the landing's G first screen as design owner.
-- The logo mask is shown at 18–22px with no simplified small-size version. The new calligraphic logo and SVG favicon are in progress.
+- The blue cat is shown in a 32–36px box beside the service name, with no simplified smaller version of that drawing.
 - Host and guest app screens are English only; their Korean headings are styled but untranslated.
 - `warning` and `success` are carried over from the olive palette; recheck them when status badges are built out.
 - There is no dark theme. It needs its own contrast and visual review; do not invert the palette automatically.
