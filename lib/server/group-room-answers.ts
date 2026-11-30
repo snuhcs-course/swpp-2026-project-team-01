@@ -24,7 +24,7 @@ import { fingerprintOf, groupRange, type GroupReviewDependencies, type ListedTim
 import { captureServerEvent } from "./product-analytics";
 import { admitCreation, insertDraftRequest, NETWORK_CREATION_LIMITS, openRequestBookingId } from "./request-start";
 import { assertIdentified, hostAcceptsRequests, lockOpenParticipation } from "./request-guard";
-import type { RequesterGoogleIdentity } from "./requester-grants";
+import { type RequesterGoogleIdentity, revokeRequestGrants } from "./requester-grants";
 import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin } from "./same-origin";
 import { sourceHash } from "./signup-limits";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -295,11 +295,22 @@ export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinit
           if ((await seatedCount(tx, group.id)) >= group.participant_limit) throw new CommandError("request_closed");
           // Each time keeps its own source (a room meeting takes no stated
           // commitments, since its participants are never asked the question).
-          await insertTimes(tx, participant.request_id, times.map((time) => ({ allDay: time.allDay, end: time.endAt, place: time.place, source: time.source, start: time.startAt })));
+          // A meeting with no host keeps no place: it checks no travel and
+          // offers none (group-chat-scheduling design 12).
+          const hostless = group.host_account_id === null;
+          await insertTimes(
+            tx,
+            participant.request_id,
+            times.map((time) => ({ allDay: time.allDay, end: time.endAt, place: hostless ? null : time.place, source: time.source, start: time.startAt })),
+          );
           await tx`
             update app.group_participants set answered_at = coalesce(answered_at, now()), done_at = now(), updated_at = now()
             where request_id = ${participant.request_id}
           `;
+          // Its calendar is read only at this send: nothing reads it again
+          // (changes edit only the stored times, and the close reads none), so
+          // a meeting with no host gives up the calendar grant now.
+          if (hostless) await revokeRequestGrants(tx, participant.request_id, ["calendar"]);
         } else {
           await assertNotChangedRecently(tx, participant.request_id);
           await tx`update app.group_participants set updated_at = now() where request_id = ${participant.request_id}`;

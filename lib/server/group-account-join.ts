@@ -387,15 +387,19 @@ async function confirmJoin(
         values (${requestId}, ${account.me}, ${["calendars"]}, now(), now())
       `;
       await tx`update app.requests set calendar_settled_at = now() where id = ${requestId}`;
+      // A meeting with no host checks no travel and offers no place
+      // (group-chat-scheduling design 12): no place, usual place or travel
+      // mode of the joining host is kept for it.
+      const hostless = locked.host_account_id === null;
       for (const time of prepared.times) {
         await tx`
           insert into app.group_unavailable_times (request_id, source, starts_at, ends_at, all_day, place)
-          values (${requestId}, ${time.source}, ${new Date(time.startAt)}, ${new Date(time.endAt)}, ${time.allDay}, ${time.place})
+          values (${requestId}, ${time.source}, ${new Date(time.startAt)}, ${new Date(time.endAt)}, ${time.allDay}, ${hostless ? null : time.place})
         `;
       }
       await tx`
         update app.group_participants
-        set usual_place = ${prepared.answers.usualPlace}, travel_mode = ${prepared.answers.travelMode},
+        set usual_place = ${hostless ? null : prepared.answers.usualPlace}, travel_mode = ${hostless ? null : prepared.answers.travelMode},
             commitments = ${tx.json(prepared.answers.commitments as Parameters<typeof tx.json>[0])},
             answered_at = now(), done_at = now(), updated_at = now()
         where request_id = ${requestId}

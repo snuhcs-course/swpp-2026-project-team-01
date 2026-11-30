@@ -663,6 +663,14 @@ describe("a room meeting with no host (design 12)", () => {
     expect(consent!.host_account_id).toBeNull();
     const { body } = await roomView(joined.bookingId);
     expect(body.done).toBe(true);
+    // Its calendar was read once, at the send: the calendar grant is gone, and no place is kept.
+    expect(await db`select 1 from app.requester_grants where request_id = ${joined.requestId} and kind = 'calendar' and revoked_at is null`).toHaveLength(0);
+    expect(await db`select 1 from app.requester_grants where request_id = ${joined.requestId} and kind = 'calendar' and revoked_at is not null`).toHaveLength(1);
+    expect(await db`select 1 from app.group_unavailable_times where request_id = ${joined.requestId} and place is not null`).toHaveLength(0);
+    expect(await db`select 1 from app.group_unavailable_times where request_id = ${joined.requestId} and source = 'calendar'`).not.toHaveLength(0);
+    // It still changes the times it painted, with no calendar read.
+    await settle(joined.requestId);
+    expect((await send(joined.bookingId, null, [{ end: at(1, "21:00"), start: at(1, "20:00") }])).status).toBe(200);
     // A requester command that needs a host refuses a participation with none (lockOpenRequest).
     expect((await command(joined.bookingId, "request.withdraw", {})).status).not.toBe(200);
     expect(await db`select state from app.requests where id = ${joined.requestId}`).toEqual([{ state: "gathering" }]);
