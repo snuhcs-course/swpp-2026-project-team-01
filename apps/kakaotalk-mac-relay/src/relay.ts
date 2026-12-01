@@ -108,6 +108,7 @@ export class MacRelay {
   #state: RelayState | null = null;
   #myUserId = "";
   #lastReadAt = 0;
+  #openedAt = Number.NEGATIVE_INFINITY;
   #users: ReadonlyMap<string, readonly string[]> = new Map();
 
   constructor(deps: RelayDeps) {
@@ -272,6 +273,14 @@ export class MacRelay {
 
   async beatOnce() {
     const probe = await this.#deps.ui.probe();
+    // KakaoTalk that quit reads and sends nothing until someone opens it, so
+    // the relay opens it, at most once in five minutes. This beat still
+    // reports it as not running; the next one reports what the opening did.
+    if (!probe.kakaoRunning && this.#deps.now() - this.#openedAt >= 300_000) {
+      this.#openedAt = this.#deps.now();
+      this.#log("kakaotalk not running, opening it");
+      await this.#deps.ui.open();
+    }
     let replyable: string[] = [];
     try {
       replyable = (await this.#rooms()).replyable;

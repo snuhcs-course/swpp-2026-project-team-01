@@ -177,6 +177,12 @@ export class FakeUi implements Ui {
     return this.probed;
   }
 
+  opened = 0;
+
+  async open() {
+    this.opened += 1;
+  }
+
   async chatListNames() {
     if (this.unavailable) return null;
     if (this.labels) return this.labels;

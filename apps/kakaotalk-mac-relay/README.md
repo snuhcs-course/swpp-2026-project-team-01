@@ -54,6 +54,7 @@ Each step that changes the Mac, signs in an account or sets a secret needs the o
 ## Checking and restarting
 
 - **Healthy.** `launchctl print gui/$(id -u)/com.findmeatime.kakaotalk-mac-relay` says `state = running`, and the log's last `relay started` line has no `heartbeat answered`, `database unreadable` or `… failed` line after it. The relay logs a heartbeat only when the service does not answer `200`.
+- **KakaoTalk quit.** The heartbeat loop opens KakaoTalk when it is not running, at most once in five minutes, and logs `kakaotalk not running, opening it`. To keep KakaoTalk closed, stop the agent first. If the line repeats, KakaoTalk is not staying open: look at the Mac.
 - **Grants.** A one-shot LaunchAgent that runs `kakao-ax probe` prints `"trusted":true` when Accessibility is granted. Running `probe` from a shell or over SSH reports the shell's grants, not the helper's.
 - **Restart.** `launchctl kickstart -k gui/$(id -u)/com.findmeatime.kakaotalk-mac-relay`. Stop it with `launchctl bootout gui/$(id -u)/com.findmeatime.kakaotalk-mac-relay`; the daemon finishes its loops first, which can take a minute.
 - **A rebuilt helper.** Stop the agent with `bootout`, build `kakao-ax` in place, grant it Accessibility and Full Disk Access again (step 7), then `launchctl bootstrap` the agent. `kakao-ax probe` run by the helper's own agent must say `"trusted": true` and `"roomCheck": true`, and `pgrep -fl app/src/main.ts` one daemon.
