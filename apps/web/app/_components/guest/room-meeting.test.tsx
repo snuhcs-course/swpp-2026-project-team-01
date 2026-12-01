@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ROOM_COPY } from "./room-copy";
 import { gridSlots, RoomGrid } from "./room-grid";
-import { RoomAnswer, RoomMeeting } from "./room-meeting";
+import { eventUnder, RoomAnswer, RoomMeeting } from "./room-meeting";
 
 const TOKEN = "t".repeat(43);
 
@@ -30,7 +30,8 @@ describe("the room meeting's link", () => {
   it("names no host for a meeting with no host, and says only the times that work for everyone reach the room", () => {
     const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 0, open: true, participants: 7 }} terms={{ ...terms, hostName: null }} token={TOKEN} />);
     expect(html).toContain("12월 7일(월)–12월 11일(금) 중 2시간 모일 시간을 정하고 있어요.");
-    expect(html).toContain("일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요");
+    expect(html).toContain("일정 내용은 본인에게만 보이고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요");
+    expect(html).not.toContain("바쁜 시간만");
     expect(html).not.toContain("누가 언제 되는지는");
     expect(html).not.toMatch(/님이|님에게|null/);
     const closed = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 7, open: false, participants: 7 }} terms={{ ...terms, hostName: null }} token={TOKEN} />);
@@ -102,6 +103,73 @@ describe("the room meeting's link", () => {
     );
     expect(off).not.toContain("rg-toggle");
     expect(off).not.toContain("누르면 되는 시간으로 바꿔요");
+  });
+
+  it("names each calendar block by its event's title, once per run in a day's column, and in every slot's name", () => {
+    // Monday 19:00–20:00 (two slots) is the club dinner; Tuesday 10:00 is an untitled event, already marked free.
+    const dinner = ["2026-12-07T10:00:00.000Z", "2026-12-07T10:30:00.000Z"];
+    const untitled = "2026-12-08T01:00:00.000Z";
+    const events = new Map([
+      [dinner[0]!, { key: "dinner", title: "동아리 회식" }],
+      [dinner[1]!, { key: "dinner", title: "동아리 회식" }],
+      [untitled, { key: "untitled", title: ROOM_COPY.ko.answer.untitled }],
+    ]);
+    const html = renderToStaticMarkup(
+      <RoomGrid
+        events={events}
+        freed={new Set([untitled])}
+        labels={ROOM_COPY.ko}
+        locked={new Set(dinner)}
+        mode="busy"
+        onChange={() => {}}
+        onToggleEvent={() => {}}
+        painted={new Set()}
+        rangeEnd={terms.rangeEnd}
+        rangeStart={terms.rangeStart}
+        timeZone={terms.timezone}
+      />,
+    );
+    // The title is drawn once, in the run's first slot, over its two slots, and kept out of the accessibility tree there.
+    expect(html.match(/class="rg-title"/g)).toHaveLength(2);
+    expect(html).toContain('class="rg-cell rg-locked rg-toggle rg-named" data-column="0" data-row="22"');
+    expect(html).toContain('<span aria-hidden="true" class="rg-title" style="-webkit-line-clamp:2">동아리 회식</span>');
+    expect(html).toContain('<span aria-hidden="true" class="rg-title" style="-webkit-line-clamp:1">(제목 없음)</span>');
+    // Each slot names the event before its state, busy or freed.
+    expect(html).toContain('aria-label="12월 7일 월요일 19:00–19:30, 동아리 회식, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요"');
+    expect(html).toContain('aria-label="12월 7일 월요일 19:30–20:00, 동아리 회식, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요"');
+    expect(html).toContain('aria-label="12월 8일 화요일 10:00–10:30, (제목 없음), 캘린더 일정이지만 되는 시간으로 바꿨어요, 누르면 되돌려요"');
+    // A free slot names no event.
+    expect(html).toContain('aria-label="12월 7일 월요일 20:00–20:30, 돼요"');
+  });
+
+  it("names, on each slot, the event a press there flips: the shortest one still busy", () => {
+    const span = (start: string, end: string) => [{ end: Date.parse(end), start: Date.parse(start) }];
+    const workshop = { key: "workshop", span: span("2026-12-10T00:00:00.000Z", "2026-12-10T09:00:00.000Z"), titles: ["워크숍"] };
+    const meeting = { key: "meeting", span: span("2026-12-10T05:00:00.000Z", "2026-12-10T06:00:00.000Z"), titles: ["워크숍 중 미팅"] };
+    const inside = "2026-12-10T05:00:00.000Z";
+    expect(eventUnder(inside, [workshop, meeting], new Set())).toEqual({ event: meeting, frees: true });
+    // Once the meeting is free, a press there frees the workshop; once both are, it turns the meeting back.
+    expect(eventUnder(inside, [workshop, meeting], new Set(["meeting"]))).toEqual({ event: workshop, frees: true });
+    expect(eventUnder(inside, [workshop, meeting], new Set(["meeting", "workshop"]))).toEqual({ event: meeting, frees: false });
+    expect(eventUnder("2026-12-10T01:00:00.000Z", [workshop, meeting], new Set())).toEqual({ event: workshop, frees: true });
+    expect(eventUnder("2026-12-11T01:00:00.000Z", [workshop, meeting], new Set())).toBeNull();
+  });
+
+  it("says which event a press changed, and keeps the old words for an untitled one", () => {
+    const words = ROOM_COPY.ko.answer;
+    expect(words.eventFreed(["동아리 회식"])).toBe("'동아리 회식' 일정을 되는 시간으로 바꿨어요. 다시 누르면 되돌려요.");
+    expect(words.eventBusy(["동아리 회식"])).toBe("'동아리 회식' 일정을 다시 안 되는 시간으로 돌렸어요.");
+    expect(words.eventFreed(["회의", "스터디"])).toBe("'회의', '스터디' 일정을 되는 시간으로 바꿨어요. 다시 누르면 되돌려요.");
+    expect(words.eventFreed([])).toBe("그 일정을 되는 시간으로 바꿨어요. 다시 누르면 되돌려요.");
+    expect(words.eventBusy([])).toBe("그 일정을 다시 안 되는 시간으로 돌렸어요.");
+    expect(ROOM_COPY.en.answer.eventFreed(["Club dinner"])).toBe("“Club dinner” now counts as a time you can make. Press it again to undo.");
+    expect(ROOM_COPY.en.answer.eventBusy([])).toBe("That event counts as busy again.");
+  });
+
+  it("tells a member before Google that their events are shown to them alone", () => {
+    const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 0, open: true, participants: 6 }} terms={terms} token={TOKEN} />);
+    expect(html).toContain("일정 내용은 본인에게만 보이고, 답은 김주최님에게만 가요.");
+    expect(html).not.toContain("바쁜 시간만");
   });
 
   it("keeps the answer grid out of session replay and autocapture", () => {

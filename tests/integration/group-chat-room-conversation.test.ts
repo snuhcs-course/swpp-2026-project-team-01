@@ -494,7 +494,7 @@ describe("starting a meeting from a call (task 3.2)", () => {
     const lines = await texts(room);
     expect(lines).toHaveLength(3);
     expect(lines[0]).toBe(`안녕하세요, Thyme이에요. ${roomRangeText(day(0), day(4))} 중 2시간, 6명 기준으로 '스터디' 시간을 정할게요.`);
-    expect(lines[1]).toBe(`아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 캘린더에서는 바쁜 시간만 읽어요.\n${ORIGIN}/g/${openGroupToken([testTokenKey], group)}`);
+    expect(lines[1]).toBe(`아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${ORIGIN}/g/${openGroupToken([testTokenKey], group)}`);
     expect(lines[2]).toContain("아무도 답하기 전이면 새사람님이 다시 불러 바꿀 수 있고");
     expect(lines.join("\n")).not.toMatch(/claim|주최|개인정보/);
     // Its link admits members at once.

@@ -3,10 +3,11 @@ import type { RoomMeetingTerms, RoomProgress } from "@lib/contracts/group-meetin
 // The words of a room meeting's link (group-chat-scheduling design 4), in the
 // meeting's language. The button names are the design's: 구글로 계속하기,
 // 이대로 보내기 and 구글 없이 직접 칠하기. Nothing here names another member.
-// A meeting with no host (design 12) has a null host: its words name none,
-// say that nobody is shown anyone's calendar contents and that only the times
-// that work for everyone (or the most people) reach the room, and promise no
-// invitation.
+// The Google way says that a member's events are shown to them alone: their
+// own grid names each block by its title (2026-12-02), and nobody else sees
+// any of it. A meeting with no host (design 12) has a null host: its words
+// name none, say that only the times that work for everyone (or the most
+// people) reach the room, and promise no invitation.
 
 type Host = string | null;
 
@@ -27,6 +28,11 @@ function lengthText(minutes: number, language: Language) {
   const rest = minutes % 60;
   if (language === "ko") return [hours ? `${hours}시간` : "", rest ? `${rest}분` : ""].filter(Boolean).join(" ");
   return minutes % 60 === 0 ? `${hours} ${hours === 1 ? "hour" : "hours"}` : `${minutes} minutes`;
+}
+
+// Event titles as a status line names them, each in quotes.
+function quoted(titles: readonly string[], open = "'", close = "'") {
+  return titles.map((title) => `${open}${title}${close}`).join(", ");
 }
 
 function rangeText(terms: Pick<RoomMeetingTerms, "rangeStart" | "rangeEnd" | "language">) {
@@ -52,8 +58,8 @@ const ko = {
   google: "구글로 계속하기",
   googleNote: (host: Host) =>
     host
-      ? `캘린더에서 바쁜 시간만 읽고, 답은 ${host}님에게만 가요. 계정 만들기도, 다른 질문도 없어요.`
-      : "캘린더에서 바쁜 시간만 읽어요. 일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요. 계정 만들기도, 다른 질문도 없어요.",
+      ? `일정 내용은 본인에게만 보이고, 답은 ${host}님에게만 가요. 계정 만들기도, 다른 질문도 없어요.`
+      : "일정 내용은 본인에게만 보이고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요. 계정 만들기도, 다른 질문도 없어요.",
   grid: "시간표",
   gridHint: "칸을 누르면 칠해지고, 다시 누르면 지워져요. 길게 누른 채로(마우스는 누른 채로) 끌면 여러 칸을 한 번에 칠해요. 키보드는 화살표로 옮기고 스페이스로 칠해요.",
   kicker: "모임 시간 정하기",
@@ -100,9 +106,10 @@ const ko = {
     doneLede: (host: Host) =>
       `${host ? `${host}님에게 ` : ""}보냈어요. 마감 전까지 이 링크에서 칠한 시간을 바꿀 수 있어요. 캘린더는 다시 읽지 않아요.`,
     doneTitle: "보냈어요",
-    eventBusy: "그 일정을 다시 안 되는 시간으로 돌렸어요.",
-    eventFreed: "그 일정을 되는 시간으로 바꿨어요. 다시 누르면 되돌려요.",
-    eventHint: "줄무늬 칸(캘린더 일정)을 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.",
+    // After a press on an event's block, naming the event by its titles; an untitled one is "그 일정".
+    eventBusy: (titles: readonly string[]): string => `${titles.length ? `${quoted(titles)} 일정을` : "그 일정을"} 다시 안 되는 시간으로 돌렸어요.`,
+    eventFreed: (titles: readonly string[]): string => `${titles.length ? `${quoted(titles)} 일정을` : "그 일정을"} 되는 시간으로 바꿨어요. 다시 누르면 되돌려요.`,
+    eventHint: "줄무늬 칸은 내 캘린더 일정이에요. 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.",
     failed: "보내지 못했어요. 다시 해 주세요.",
     legendFree: "되는 시간",
     legendFreed: "되는 시간으로 바꾼 캘린더 일정",
@@ -118,6 +125,8 @@ const ko = {
     sent: "보냈어요.",
     stale: "그 사이 캘린더가 바뀌어서 다시 채웠어요. 확인하고 다시 보내 주세요.",
     title: "안 되는 시간이 맞나요?",
+    // The name of a calendar event with no title, on its block.
+    untitled: "(제목 없음)",
   },
   painted: {
     answeredWithGoogle: "이 기기에서는 구글로 답했어요. 구글로 계속해서 그 답을 바꿔 주세요.",
@@ -174,9 +183,12 @@ const en: RoomCopy = {
       host ? `Answers are closed. When ${host} picks a time, Google Calendar emails you the invitation.` : "Answers are closed. The chosen time is posted in the group chat; no invitation is sent.",
     doneLede: (host) => `Sent${host ? ` to ${host}` : ""}. Until answers close you can change the times you painted on this link. Your calendar isn't read again.`,
     doneTitle: "Sent",
-    eventBusy: "That event counts as busy again.",
-    eventFreed: "That event now counts as a time you can make. Press it again to undo.",
-    eventHint: "Press a striped slot (a calendar event) to mark that event as a time you can make, and press again to undo.",
+    eventBusy: (titles) => (titles.length ? `${quoted(titles, "“", "”")} ${titles.length > 1 ? "count" : "counts"} as busy again.` : "That event counts as busy again."),
+    eventFreed: (titles) =>
+      titles.length
+        ? `${quoted(titles, "“", "”")} now ${titles.length > 1 ? "count" : "counts"} as a time you can make. Press it again to undo.`
+        : "That event now counts as a time you can make. Press it again to undo.",
+    eventHint: "Striped blocks are your calendar's events. Press one to mark that event as a time you can make, and press again to undo.",
     failed: "That didn't go through. Try again.",
     legendFree: "Free",
     legendFreed: "A calendar event marked as free",
@@ -192,6 +204,7 @@ const en: RoomCopy = {
     sent: "Sent.",
     stale: "Your calendar changed meanwhile, so the grid was filled in again. Check it and send again.",
     title: "Are these the times you can't make?",
+    untitled: "(No title)",
   },
   back: "Back",
   cell: {
@@ -207,8 +220,8 @@ const en: RoomCopy = {
   google: "Continue with Google",
   googleNote: (host) =>
     host
-      ? `Only your calendar's busy times are read, and your answer goes to ${host} alone. No account and no questions.`
-      : "Only your calendar's busy times are read. Nobody is shown what is in anyone's calendar; only the times that work for everyone (or for the most people, when none does) are posted in the group chat. No account and no questions.",
+      ? `Your events are shown to you alone, and your answer goes to ${host} alone. No account and no questions.`
+      : "Your events are shown to you alone; only the times that work for everyone (or for the most people, when none does) are posted in the group chat. No account and no questions.",
   grid: "Times",
   gridHint: "Tap a slot to paint it and tap again to clear it. Press and hold (or hold the mouse button), then drag to paint several. With a keyboard, move with the arrow keys and paint with Space.",
   kicker: "Finding a time",

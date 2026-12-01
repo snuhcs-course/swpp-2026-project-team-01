@@ -190,6 +190,9 @@ export type BusyInterval = {
   // count through FeasibilityInput.bookedStarts instead.
   readonly meeting: boolean;
   readonly endpoint: Endpoint;
+  // The event's title, present only when NormalizeOptions.withTitles asks:
+  // only a room meeting member's own grid shows it, and nothing stores it.
+  readonly title?: string | null;
 };
 
 export type NoteExclusion = z.infer<typeof noteExclusionSchema>;
@@ -204,6 +207,8 @@ export type NormalizeOptions = {
   readonly bookedEventIds?: ReadonlySet<string>;
   // The keyed hash of a location text.
   readonly endpointKey: (text: string) => string;
+  // Keep each event's title on its interval (BusyInterval.title).
+  readonly withTitles?: boolean;
 };
 
 function identity(event: CalendarEvent) {
@@ -256,6 +261,7 @@ export function normalizeBusy(events: readonly CalendarEvent[], options: Normali
     const key = identity(event);
     if (seen.has(key)) continue;
     seen.add(key);
+    const title = options.withTitles ? { title: event.summary } : {};
 
     if (event.start.dateTime && event.end.dateTime) {
       const start = Date.parse(event.start.dateTime);
@@ -267,12 +273,13 @@ export function normalizeBusy(events: readonly CalendarEvent[], options: Normali
         endpoint: endpointOf(event, options.endpointKey),
         meeting: !options.bookedEventIds?.has(event.id) && meetingGuests(event, self).length > 0,
         start,
+        ...title,
       });
     } else if (event.start.date && event.end.date) {
       const start = startOfLocalDay(event.start.date, options.timezone);
       const end = startOfLocalDay(event.end.date, options.timezone);
       if (end <= start) continue;
-      busy.push({ allDay: true, end, endpoint: { kind: "unknown", reason: "no_location" }, meeting: false, start });
+      busy.push({ allDay: true, end, endpoint: { kind: "unknown", reason: "no_location" }, meeting: false, start, ...title });
     }
   }
 

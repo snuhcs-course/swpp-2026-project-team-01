@@ -1,7 +1,16 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { parseCookieHeader } from "@supabase/ssr";
 import { z } from "zod";
-import { GROUP_OPEN_EXPIRY, type RoomAnswerView, type RoomMeetingTerms, type RoomPaintedAnswer, type RoomProgress } from "../contracts/group-meeting";
+import {
+  GROUP_OPEN_EXPIRY,
+  ROOM_EVENT_TITLE_LENGTH,
+  ROOM_EVENT_TITLE_LIMIT,
+  type RoomAnswerView,
+  type RoomCalendarEvent,
+  type RoomMeetingTerms,
+  type RoomPaintedAnswer,
+  type RoomProgress,
+} from "../contracts/group-meeting";
 import { bandWindows, complementSpans, MAX_ROOM_SPANS, mergeSpans, type MsSpan, ROOM_SLOT_MS } from "../contracts/room-grid";
 import { findRequestByBookingId } from "./booking-links";
 import { linkLike, roomText } from "./channel-texts";
@@ -46,11 +55,12 @@ export { roomBound };
 // member may choose which of their calendars are read (calendar.select, the
 // requester's own command; the primary calendar until they do) and mark
 // single events as times they can make, which the send then leaves out
-// (#552). Until the meeting closes they can change the times they painted;
-// the calendar is not read again (group-scheduling D11). A member who
-// continues with Google again on the shared link is taken back to their own
-// answer, and a browser that already did so skips Google: the shared link
-// sends it straight there (roomMemberLink).
+// (#552); each event's block carries its title, shown to this member alone
+// and never stored (2026-12-02). Until the meeting closes they can change the
+// times they painted; the calendar is not read again (group-scheduling D11).
+// A member who continues with Google again on the shared link is taken back
+// to their own answer, and a browser that already did so skips Google: the
+// shared link sends it straight there (roomMemberLink).
 //
 // **구글 없이 직접 칠하기** paints the times the member can make, with a typed
 // name and no sign-in. The answer is a participant request with no grant and
@@ -234,20 +244,38 @@ function calendarSpans(times: readonly ListedTime[]) {
 
 const spanKey = (start: number, end: number) => `${start}:${end}`;
 
+// An event's title as the member's own grid shows it: room text (no control,
+// format or separator characters), at most ROOM_EVENT_TITLE_LENGTH characters
+// with an ellipsis when cut, or null when nothing is left.
+function eventTitle(value: string | null | undefined) {
+  const text = Array.from(roomText(value));
+  if (text.length === 0) return null;
+  return text.length > ROOM_EVENT_TITLE_LENGTH ? `${text.slice(0, ROOM_EVENT_TITLE_LENGTH - 1).join("").trimEnd()}…` : text.join("");
+}
+
 // The calendar's busy times one event at a time, as the grid toggles them:
-// only a start and an end, never a title or a place. Events with the same
-// start and end are one entry.
-function eventSpans(times: readonly ListedTime[]) {
-  const seen = new Map<string, MsSpan>();
+// a start, an end and the events' titles, never a place. Events with the same
+// start and end are one entry, carrying each distinct title once, at most
+// ROOM_EVENT_TITLE_LIMIT; an untitled event adds none. The titles are for the
+// member's own page alone: nothing stores, logs or fingerprints them.
+export function roomEvents(times: readonly ListedTime[]): RoomCalendarEvent[] {
+  const seen = new Map<string, { span: MsSpan; titles: string[] }>();
   for (const time of times) {
-    if (time.source === "calendar") seen.set(spanKey(time.startAt, time.endAt), { end: time.endAt, start: time.startAt });
+    if (time.source !== "calendar") continue;
+    const key = spanKey(time.startAt, time.endAt);
+    const entry = seen.get(key) ?? { span: { end: time.endAt, start: time.startAt }, titles: [] };
+    seen.set(key, entry);
+    const title = eventTitle(time.title);
+    if (title && !entry.titles.includes(title) && entry.titles.length < ROOM_EVENT_TITLE_LIMIT) entry.titles.push(title);
   }
-  return isoSpans([...seen.values()]);
+  return [...seen.values()].map(({ span, titles }) => ({ ...isoSpans([span])[0]!, titles }));
 }
 
 // The grid of a room meeting's Google member, or null for any other request.
-// Before they send, it reads their calendar with this request's own grant;
-// once done, it shows what they sent and reads nothing.
+// Before they send, it reads their calendar with this request's own grant,
+// with its events' titles for this member's own page (the caller holds the
+// member's booking identifier); once done, it shows what they sent, which
+// holds no title, and reads nothing.
 export async function readRoomAnswerView(q: Queryable, deps: GroupReviewDependencies, requestId: string): Promise<RoomAnswerView | null> {
   const group = await groupOfRequest(q, requestId);
   const participant = group ? await readParticipant(q, requestId) : null;
@@ -259,8 +287,8 @@ export async function readRoomAnswerView(q: Queryable, deps: GroupReviewDependen
     return { busy: isoSpans(mergeSpans(stored.calendar)), calendar: "read", done: true, events: [], fingerprint: null, progress, unavailable: isoSpans(stored.stated) };
   }
   try {
-    const times = await listTimes(q, deps, group, participant);
-    return { busy: calendarSpans(times), calendar: "read", done: false, events: eventSpans(times), fingerprint: fingerprintOf(times), progress, unavailable: [] };
+    const times = await listTimes(q, deps, group, participant, { withTitles: true });
+    return { busy: calendarSpans(times), calendar: "read", done: false, events: roomEvents(times), fingerprint: fingerprintOf(times), progress, unavailable: [] };
   } catch (error) {
     const missing = error instanceof CommandError && error.reason === "calendar_required";
     return { busy: [], calendar: missing ? "missing" : "unavailable", done: false, events: [], fingerprint: null, progress, unavailable: [] };

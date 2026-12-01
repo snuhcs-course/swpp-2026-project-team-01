@@ -66,8 +66,10 @@ export type RoomProgress = {
 
 // A Google member's answer on their own link. Before they send, busy is what
 // their chosen calendars show now, with the fingerprint sending names, and
-// events holds the same times one event at a time, with no title, so the
-// member can mark a single event as a time they can make; once done, busy is
+// events holds the same times one event at a time, each with the titles of
+// the events it stands for (none for an untitled one), so the member can tell
+// which event a block is and mark it as a time they can make. The titles go
+// to this member's own page alone and are never stored. Once done, busy is
 // what they sent, events is empty, and their calendar is not read again (D11).
 export type RoomAnswerView = {
   readonly progress: RoomProgress;
@@ -76,11 +78,24 @@ export type RoomAnswerView = {
   // so Calendar is asked for again; unavailable: it could not be read now.
   readonly calendar: "read" | "missing" | "unavailable";
   readonly busy: readonly { readonly start: string; readonly end: string }[];
-  readonly events: readonly { readonly start: string; readonly end: string }[];
+  readonly events: readonly RoomCalendarEvent[];
   // The extra times they painted as ones they cannot make.
   readonly unavailable: readonly { readonly start: string; readonly end: string }[];
   readonly fingerprint: string | null;
 };
+
+// One block of a Google member's calendar on their grid: the events with this
+// start and end, by their titles (deduplicated, at most
+// ROOM_EVENT_TITLE_LIMIT of at most ROOM_EVENT_TITLE_LENGTH characters each);
+// empty when none of them has a title.
+export type RoomCalendarEvent = {
+  readonly start: string;
+  readonly end: string;
+  readonly titles: readonly string[];
+};
+
+export const ROOM_EVENT_TITLE_LIMIT = 5;
+export const ROOM_EVENT_TITLE_LENGTH = 100;
 
 // A painted answer as the device that sent it sees it: the typed name and the
 // times painted as ones they can make. No other device or member sees it.

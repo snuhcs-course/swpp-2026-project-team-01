@@ -31,9 +31,18 @@ import "./room-grid.css";
 // A slot whose events are all marked free is "freed": the soft surface with a
 // slate ring, so it differs from free, painted and busy by shape, and the same
 // tap turns it back.
+//
+// The page may also name each calendar slot's event (events): the one a press
+// there would flip, with its title. The first slot of each run of one event in
+// a day's column shows the title, cut with an ellipsis and running down over
+// the run's slots, on a chip over the stripes or the ring; it takes no
+// pointer, no focus and no room, so painting, scrolling, the keyboard and the
+// slot sizes are as before. Each slot's name says the title before its state.
 
 const LONG_PRESS_MS = 350;
 const SLOP_PX = 8;
+// A title runs over at most this many slots (lines) of its event's block.
+const TITLE_LINES = 3;
 
 type Cell = { readonly row: number; readonly column: number };
 
@@ -72,6 +81,7 @@ export function gridSlots(rangeStartDay: string, rangeEndDay: string, timeZone: 
 export function RoomGrid({
   describedBy,
   disabled = false,
+  events,
   freed,
   labels,
   locked,
@@ -97,6 +107,9 @@ export function RoomGrid({
   readonly onChange: (painted: ReadonlySet<string>) => void;
   // Given, a press on a locked or freed slot flips the events that cover it.
   readonly onToggleEvent?: (slot: string) => void;
+  // Each calendar slot's event, the one a press there flips: a key that tells
+  // events apart and the title the block shows.
+  readonly events?: ReadonlyMap<string, { readonly key: string; readonly title: string }>;
   readonly disabled?: boolean;
   readonly describedBy?: string;
 }) {
@@ -114,6 +127,26 @@ export function RoomGrid({
   const latest = useRef({ onChange, painted });
   latest.current = { onChange, painted };
   const stateNames = labels.cell[mode];
+  // The slots that start a run of one event in their day's column, with how
+  // many slots the run covers: each shows the event's title.
+  const titled = useMemo(() => {
+    const runs = new Map<string, number>();
+    if (!events?.size) return runs;
+    const keyAt = (row: number, column: number) => {
+      const slot = slots[row]?.[column];
+      return slot ? events.get(slot)?.key : undefined;
+    };
+    for (let column = 0; column < days.length; column += 1) {
+      for (let row = 0; row < clocks.length; row += 1) {
+        const key = keyAt(row, column);
+        if (!key || keyAt(row - 1, column) === key) continue;
+        let length = 1;
+        while (keyAt(row + length, column) === key) length += 1;
+        runs.set(slots[row]![column]!, length);
+      }
+    }
+    return runs;
+  }, [clocks.length, days.length, events, slots]);
 
   // Once a long press has turned into painting, the finger paints instead of
   // scrolling the page.
@@ -300,12 +333,14 @@ export function RoomGrid({
                 if (!slot) return <td aria-disabled="true" className="rg-cell rg-none" key={day} role="gridcell" />;
                 const state = stateOf(slot);
                 const toggles = canToggle(slot);
+                const event = isEvent(slot) ? events?.get(slot) : undefined;
+                const run = event ? titled.get(slot) : undefined;
                 return (
                   <td
                     aria-disabled={(state === "locked" && !toggles) || disabled ? "true" : undefined}
-                    aria-label={`${dayLabels[column]!.long} ${clock}–${endClock(clock)}, ${stateNames[state]}${toggles ? `, ${state === "locked" ? labels.cellToggle : labels.cellUndo}` : ""}`}
+                    aria-label={`${dayLabels[column]!.long} ${clock}–${endClock(clock)}, ${event ? `${event.title}, ` : ""}${stateNames[state]}${toggles ? `, ${state === "locked" ? labels.cellToggle : labels.cellUndo}` : ""}`}
                     aria-selected={state === "painted"}
-                    className={`rg-cell rg-${state}${toggles ? " rg-toggle" : ""}`}
+                    className={`rg-cell rg-${state}${toggles ? " rg-toggle" : ""}${run ? " rg-named" : ""}`}
                     data-column={column}
                     data-row={row}
                     data-slot={slot}
@@ -316,7 +351,13 @@ export function RoomGrid({
                     }}
                     role="gridcell"
                     tabIndex={focus.row === row && focus.column === column ? 0 : -1}
-                  />
+                  >
+                    {event && run ? (
+                      <span aria-hidden className="rg-title" style={{ WebkitLineClamp: Math.min(run, TITLE_LINES) }}>
+                        {event.title}
+                      </span>
+                    ) : null}
+                  </td>
                 );
               })}
             </tr>

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { RoomAnswerView } from "../../lib/contracts/group-meeting";
 import { MAX_ROOM_SPANS } from "../../lib/contracts/room-grid";
 import { createGroupCloseHandler, readOptions } from "../../lib/server/group-close";
@@ -41,7 +41,9 @@ import { bindRoom } from "./support/room-meetings";
 // event invites only the members who signed in. Before their first send a
 // Google member can choose which calendars are read and mark single events as
 // free, and a browser that already continued with Google is led to its own
-// answer by its marker cookie (#552). A group meeting with no room
+// answer by its marker cookie (#552); each event comes with its titles for
+// that member's own grid alone, and nothing stores, logs or reports them
+// (2026-12-02). A group meeting with no room
 // binding keeps group-scheduling's flow. The room binding is inserted
 // directly, since nothing outside tests creates one yet.
 
@@ -128,7 +130,7 @@ describe("the two-tap Google path of a room meeting", () => {
     const joined = await joinWithGoogle(token, PEOPLE[0]!);
 
     // No calendar choice and no question come first: the primary calendar's
-    // busy times are on the grid, with no event titles.
+    // busy times are on the grid, each event named for this member alone.
     const shown = await roomView(joined.bookingId);
     expect(shown.status).toBe(200);
     expect(shown.body).toMatchObject({ calendar: "read", done: false, progress: { done: 0, open: true, participants: 3 }, unavailable: [] });
@@ -136,7 +138,8 @@ describe("the two-tap Google path of a room meeting", () => {
       { end: at(1, "22:00"), start: at(1, "18:00") },
       { end: at(2, "21:00"), start: at(2, "19:00") },
     ]);
-    expect(JSON.stringify(shown.body)).not.toContain("알바");
+    expect(JSON.stringify(shown.body.busy)).not.toContain("알바");
+    expect(shown.body.events.map((event) => event.titles)).toEqual([["카페 알바"], ["밴드 동아리"]]);
 
     // Tap two: 이대로 보내기, here after painting Monday evening out.
     const sent = await send(joined.bookingId, shown.body.fingerprint, [{ end: at(0, "20:00"), start: at(0, "19:00") }]);
@@ -201,14 +204,19 @@ describe("the two-tap Google path of a room meeting", () => {
 });
 
 describe("a Google member's calendars and events before the first send (#552)", () => {
-  it("shows each calendar event on its own, with no title, and leaves the ones marked free out of what is stored", async () => {
+  it("shows each calendar event on its own, with its title, and leaves the ones marked free out of what is stored", async () => {
     const { token } = await roomGroup(3);
     const joined = await joinWithGoogle(token, PEOPLE[0]!);
     const shown = await roomView(joined.bookingId);
     const shift = { end: at(1, "22:00"), start: at(1, "18:00") };
     const club = { end: at(2, "21:00"), start: at(2, "19:00") };
-    expect(shown.body.events).toEqual([shift, club]);
-    expect(Object.keys(shown.body.events[0]!).sort()).toEqual(["end", "start"]);
+    expect(shown.body.events).toEqual([
+      { ...shift, titles: ["카페 알바"] },
+      { ...club, titles: ["밴드 동아리"] },
+    ]);
+    expect(Object.keys(shown.body.events[0]!).sort()).toEqual(["end", "start", "titles"]);
+    // A freed event named with its title is refused: the send takes times only.
+    expect((await send(joined.bookingId, shown.body.fingerprint, [], [shown.body.events[0]!])).status).toBe(400);
 
     // An event that was not shown is refused, and nothing is stored.
     const unknown = await send(joined.bookingId, shown.body.fingerprint, [], [{ end: at(3, "12:00"), start: at(3, "11:00") }]);
@@ -239,7 +247,9 @@ describe("a Google member's calendars and events before the first send (#552)", 
     google.setFixture(joined.refreshToken, fixture({ ...joined.calendarIds }));
     const shown = await roomView(joined.bookingId);
     const shift = { end: at(1, "22:00"), start: at(1, "18:00") };
-    expect(shown.body.events.filter((event) => event.start === shift.start && event.end === shift.end)).toHaveLength(1);
+    // One entry for the shift and the appointment at its time, carrying both titles.
+    expect(shown.body.events.filter((event) => event.start === shift.start && event.end === shift.end)).toEqual([{ ...shift, titles: ["카페 알바", "같은 시간 약속"] }]);
+    expect(shown.body.events).toContainEqual({ end: at(1, "20:00"), start: at(1, "19:00"), titles: ["겹치는 약속"] });
 
     expect((await send(joined.bookingId, shown.body.fingerprint, [], [shift])).status).toBe(200);
     expect((await times(joined.requestId)).map((time) => [time.start, time.end])).toEqual([
@@ -270,6 +280,97 @@ describe("a Google member's calendars and events before the first send (#552)", 
 
     // A calendar that is not on their list is refused.
     expect((await command(joined.bookingId, "calendar.select", { calendarIds: ["someone-else@example.test"] })).status).toBe(400);
+  });
+});
+
+// Every row of the app schema whose text holds the value: what the database
+// keeps of anything, as a list of "table" names.
+async function tablesHolding(value: string) {
+  const tables = await db<{ table_name: string }[]>`
+    select table_name from information_schema.tables where table_schema = 'app' and table_type = 'BASE TABLE' order by table_name
+  `;
+  const holding: string[] = [];
+  for (const { table_name } of tables) {
+    const [row] = await db<{ found: boolean }[]>`
+      select exists (select 1 from ${db("app." + table_name)} t where strpos(to_jsonb(t)::text, ${value}) > 0) as found
+    `;
+    if (row?.found) holding.push(table_name);
+  }
+  return holding;
+}
+
+describe("event titles on a Google member's own grid (2026-12-02)", () => {
+  it("names each block by its events' titles before the send, and stores, logs and reports none of them", async () => {
+    const { host, token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const secret = `비밀 면접 ${randomUUID().slice(0, 8)}`;
+    const { fixture } = fixtureOf(PEOPLE[0]!, joined.email, [
+      // At the shift's time: one block with both titles, the repeated one once.
+      { day: 1, end: "22:00", start: "18:00", title: secret },
+      { day: 1, end: "22:00", start: "18:00", title: "카페 알바" },
+      // No title: the block carries none, and the page says so.
+      { day: 3, end: "12:00", start: "11:00", title: "" },
+    ]);
+    google.setFixture(joined.refreshToken, fixture({ ...joined.calendarIds }));
+    const reported: unknown[] = [];
+    setAnalyticsSinkForTests({ capture: (message) => reported.push(message), flush: () => Promise.resolve() });
+    const logged = (["debug", "error", "info", "log", "warn"] as const).map((level) => vi.spyOn(console, level));
+    try {
+      const shown = await roomView(joined.bookingId);
+      expect(shown.body.events).toEqual([
+        { end: at(1, "22:00"), start: at(1, "18:00"), titles: ["카페 알바", secret] },
+        { end: at(2, "21:00"), start: at(2, "19:00"), titles: ["밴드 동아리"] },
+        { end: at(3, "12:00"), start: at(3, "11:00"), titles: [] },
+      ]);
+      expect(JSON.stringify({ ...shown.body, events: [] })).not.toContain(secret);
+
+      // The send names the untitled event free by its times, and stores the rest with no title.
+      const sent = await send(joined.bookingId, shown.body.fingerprint, [], [{ end: at(3, "12:00"), start: at(3, "11:00") }]);
+      expect(sent.status).toBe(200);
+      expect(JSON.stringify(await sent.json())).not.toContain(secret);
+      expect((await times(joined.requestId)).map((time) => [time.start, time.end])).toEqual([
+        [at(1, "18:00"), at(1, "22:00")],
+        [at(1, "18:00"), at(1, "22:00")],
+        [at(1, "18:00"), at(1, "22:00")],
+        [at(2, "19:00"), at(2, "21:00")],
+      ]);
+
+      // After the send the calendar is not read again, so no title comes back.
+      const reads = eventReads();
+      const again = await roomView(joined.bookingId);
+      expect(again.body).toMatchObject({ done: true, events: [] });
+      expect(JSON.stringify(again.body)).not.toMatch(new RegExp(`카페 알바|밴드 동아리|${secret}`));
+      expect(eventReads()).toBe(reads);
+
+      // The host's progress has none, and the database, the logs and analytics hold none.
+      const progress = await groupProgressForTool(toolDeps(), await hostSays(host, "몇 명 했어?"));
+      expect(JSON.stringify(progress)).not.toContain(secret);
+      expect(await tablesHolding(secret)).toEqual([]);
+      // The same scan finds what is stored, such as the member's address.
+      expect(await tablesHolding(joined.email)).toContain("requests");
+      expect(JSON.stringify(reported)).not.toContain(secret);
+      for (const spy of logged) expect(JSON.stringify(spy.mock.calls)).not.toContain(secret);
+    } finally {
+      for (const spy of logged) spy.mockRestore();
+      setAnalyticsSinkForTests(undefined);
+    }
+  });
+
+  it("shows a member's titles on their own link only: another member's link and an unknown one get none", async () => {
+    const { token } = await roomGroup(3);
+    const mine = await joinWithGoogle(token, PEOPLE[0]!);
+    const other = await joinWithGoogle(token, PEOPLE[1]!);
+    const own = await roomView(mine.bookingId);
+    const theirs = await roomView(other.bookingId);
+    expect(own.body.events.flatMap((event) => event.titles)).toEqual(["카페 알바", "밴드 동아리"]);
+    // The other member's own link reads only their own calendar, and names only their own events.
+    expect(theirs.body.events.flatMap((event) => event.titles)).toContain("데일리 스탠드업");
+    expect(JSON.stringify(theirs.body)).not.toMatch(/카페 알바|밴드 동아리/);
+    expect(JSON.stringify(own.body)).not.toContain("데일리 스탠드업");
+    // A link that names no member's request gets the generic answer.
+    const unknown = await call(createRoomAnswerHandler(() => guest), { bookingId: randomUUID() }, "/api/requests/x/room-answer");
+    expect(unknown.status).not.toBe(200);
+    expect(await unknown.text()).not.toMatch(/카페 알바|밴드 동아리|데일리 스탠드업/);
   });
 });
 
