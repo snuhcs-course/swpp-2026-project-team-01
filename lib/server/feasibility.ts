@@ -42,8 +42,10 @@ import { exclusionAnswer, noteAnswerMatcher } from "./note-answers";
 //      commitment with no location is taken to be at the host's usual place
 //      (#324).
 // Every explanation is a sentence computed here from the candidate's basis
-// (iteration 1's F09), never model text. Event titles, attendees and locations
-// never leave this module: legs carry only the caller's keyed endpoint hashes.
+// (iteration 1's F09), never model text. Event attendees and locations never
+// leave this module: legs carry only the caller's keyed endpoint hashes. An
+// event's title leaves it only when normalizeBusy's caller asks (withTitles),
+// which only a room meeting member's own grid does.
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;

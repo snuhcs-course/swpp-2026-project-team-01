@@ -292,7 +292,17 @@ export const HOST_SETTINGS: Partial<ConfirmedSettings> = {
 
 export const ALL_SCOPES = ["openid", "email", "profile", ...REQUESTER_CALENDAR_SCOPES];
 
-export type Joined = { person: Person; bookingId: string; requestId: string; email: string; subject: string; refreshToken: string; calendarIds: Record<string, string> };
+export type Joined = {
+  person: Person;
+  bookingId: string;
+  requestId: string;
+  email: string;
+  subject: string;
+  refreshToken: string;
+  calendarIds: Record<string, string>;
+  // The cookies the Google return set, as the browser would keep them.
+  setCookies?: readonly string[];
+};
 
 // ---------------------------------------------------------------------------
 // An independent check of an option against the raw schedules.
@@ -517,7 +527,7 @@ export function groupMeetingHarness() {
       select r.id from app.requests r join app.booking_links l on l.request_id = r.id
       where l.link_hash = encode(sha256(convert_to(${bookingId}, 'UTF8')), 'hex')
     `;
-    return { bookingId, calendarIds: ids, email, person, refreshToken, requestId: row!.id, subject };
+    return { bookingId, calendarIds: ids, email, person, refreshToken, requestId: row!.id, setCookies: back.headers.getSetCookie(), subject };
   }
 
   // An identified participant connects Calendar from the Calendar card with

@@ -43,7 +43,7 @@ import {
 } from "./guest-conversations";
 import { readGuestThread } from "./guest-thread";
 import { findGroupByToken, startGroupParticipantCommand } from "./group-meetings";
-import { readRoomAnswerView, roomAnswerCommand } from "./group-room-answers";
+import { readRoomAnswerView, roomAnswerCommand, roomTitlesAllowed } from "./group-room-answers";
 import {
   confirmGroupReviewCommand,
   groupReviewDependenciesFromEnvironment,
@@ -566,13 +566,18 @@ export function createGroupReviewHandler(load: () => RequesterRouteDependencies 
 
 // GET /api/requests/{bookingId}/room-answer: a room meeting's Google member's
 // grid (group-chat-scheduling design 4): their calendar's busy times read live
-// before they send, what they sent after, and the done count. Any other
-// request gets the generic answer.
+// before they send, what they sent after, and the done count. Event titles
+// come only while the browser holds the titles cookie its Google return set
+// for this very booking (roomTitlesAllowed). Any other request gets the
+// generic answer.
 export function createRoomAnswerHandler(load: () => RequesterRouteDependencies = requesterRouteDependenciesFromEnvironment) {
-  return async (_request: Request, context: Context) => {
+  return async (request: Request, context: Context) => {
     const deps = load();
-    const principal = await openRequester(deps.db, (await context.params).bookingId);
-    const view = principal ? await readRoomAnswerView(deps.db, groupReviewDependenciesFromEnvironment([deps.tokenKey()]), principal.id) : null;
+    const { bookingId } = await context.params;
+    const principal = await openRequester(deps.db, bookingId);
+    const keys = [deps.tokenKey()];
+    const titles = roomTitlesAllowed(keys, bookingId, request.headers.get("cookie"));
+    const view = principal ? await readRoomAnswerView(deps.db, groupReviewDependenciesFromEnvironment(keys), principal.id, { titles }) : null;
     return view ? requesterJson(view) : requestUnavailable();
   };
 }

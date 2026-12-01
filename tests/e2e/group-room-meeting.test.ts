@@ -23,6 +23,8 @@ test.describe.configure({ mode: "serial" });
 const expect = baseExpect.configure({ timeout: 30_000 });
 
 const slot = (page: Page, offset: number, clock: string) => page.locator(`[data-slot="${seoulAt(offset, clock)}"]`);
+// A title as the status line quotes it: isolated, so its direction cannot reorder the line.
+const quoted = (title: string) => `'\u2068${title}\u2069'`;
 const sha256 = (value: string) => createHash("sha256").update(value, "utf8").digest("hex");
 
 async function participants(db: Database, groupId: string) {
@@ -96,8 +98,11 @@ test("a member is done in two taps with Google, their busy times already on the 
   await expect(page.locator(".rg-title")).toHaveCount(1);
   await expect(slot(page, 0, "19:30")).toHaveClass(/rg-locked/);
   await expect(slot(page, 0, "20:00")).toHaveClass(/rg-free/);
-  // What a press on a block does is its own line right above the grid.
+  // What a press on a block does is its own line right above the grid, kept out of analytics.
   await expect(page.getByText("줄무늬 칸은 내 캘린더 일정이에요. 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.")).toBeVisible();
+  await expect(page.getByText("줄무늬 칸은 내 캘린더 일정이에요.")).toHaveClass(/ph-no-capture/);
+  // The browser holds the titles cookie its Google return set, so no way back to them is offered.
+  await expect(page.getByRole("button", { name: "일정 이름을 보려면 구글로 다시 계속해 주세요." })).toHaveCount(0);
   await page.getByRole("button", { name: "이대로 보내기" }).click();
 
   await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
@@ -212,13 +217,13 @@ test("before sending, a member chooses which calendars are checked and marks one
   // A click on any slot of an event marks the whole event free, and the status
   // line names it; another turns it back. The title stays on the freed block.
   await slot(page, 0, "19:30").click();
-  await expect(page.getByRole("status").filter({ hasText: "'카페 알바' 일정을 되는 시간으로 바꿨어요. 다시 누르면 되돌려요." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: `${quoted("카페 알바")} 일정을 되는 시간으로 바꿨어요. 다시 누르면 되돌려요.` })).toBeVisible();
   await expect(slot(page, 0, "19:00")).toHaveClass(/rg-freed/);
   await expect(slot(page, 0, "19:00").locator(".rg-title")).toHaveText("카페 알바");
   await expect(slot(page, 0, "19:30")).toHaveAttribute("aria-label", /19:30–20:00, 카페 알바, 캘린더 일정이지만 되는 시간으로 바꿨어요, 누르면 되돌려요$/);
   await expect(slot(page, 1, "10:00")).toHaveClass(/rg-locked/);
   await slot(page, 0, "19:00").click();
-  await expect(page.getByRole("status").filter({ hasText: "'카페 알바' 일정을 다시 안 되는 시간으로 돌렸어요." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: `${quoted("카페 알바")} 일정을 다시 안 되는 시간으로 돌렸어요.` })).toBeVisible();
   await expect(slot(page, 0, "19:30")).toHaveClass(/rg-locked/);
   // With the keyboard: Space on an event's slot does the same.
   await slot(page, 0, "19:00").focus();
@@ -240,7 +245,8 @@ test("before sending, a member chooses which calendars are checked and marks one
   await expect(slot(page, 3, "14:00").locator(".rg-title")).toHaveText("워크숍 중 미팅");
   await expect(slot(page, 3, "15:00").locator(".rg-title")).toHaveText("워크숍");
   await slot(page, 3, "14:00").click();
-  await expect(page.getByRole("status").filter({ hasText: "'워크숍 중 미팅' 일정을 되는 시간으로 바꿨어요." })).toBeVisible();
+  // Inside the workshop, which a press there now frees, no turn back is promised.
+  await expect(page.locator(".room-actions .room-status")).toHaveText(`${quoted("워크숍 중 미팅")} 일정을 되는 시간으로 바꿨어요.`);
   await expect(slot(page, 3, "14:00")).toHaveClass(/rg-locked/);
   await expect(slot(page, 3, "14:00")).toHaveAttribute("aria-label", /14:00–14:30, 워크숍, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요$/);
   await expect(slot(page, 3, "09:00")).toHaveClass(/rg-locked/);
@@ -263,6 +269,38 @@ test("before sending, a member chooses which calendars are checked and marks one
   ]);
 });
 
+test("without the titles cookie the grid names nothing, and one line brings the titles back through Google", async ({ db, page }) => {
+  test.setTimeout(150_000);
+  const { token } = await roomMeeting(db, 3);
+  const member = await googleAccount("김민지", [{ end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" }]);
+  await consentAs(member);
+  await page.goto(`/g/${token}`);
+  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
+  const ownLink = page.url();
+  await expect(slot(page, 0, "19:00").locator(".rg-title")).toHaveText("카페 알바");
+
+  // Two hours on, or someone else at this browser whom the marker sends here: no titles cookie.
+  await page.context().clearCookies({ name: "fmat_room_titles" });
+  await page.goto(`/g/${token}`);
+  await expect(page).toHaveURL(ownLink);
+  await expect(page.getByRole("button", { name: "이대로 보내기" })).toBeEnabled();
+  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-locked/);
+  await expect(page.locator(".rg-title")).toHaveCount(0);
+  await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-label", /19:00–19:30, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요$/);
+  await expect(page.getByText("카페 알바")).toHaveCount(0);
+  // The blocks still toggle, with the old words.
+  await slot(page, 0, "19:00").click();
+  await expect(page.getByRole("status").filter({ hasText: "그 일정을 되는 시간으로 바꿨어요. 다시 누르면 되돌려요." })).toBeVisible();
+
+  // One quiet line continues with Google again; the same account comes back to its own grid with the titles.
+  await consentAs(member);
+  await page.getByRole("button", { name: "일정 이름을 보려면 구글로 다시 계속해 주세요." }).click();
+  await expect(page).toHaveURL(ownLink);
+  await expect(slot(page, 0, "19:00").locator(".rg-title")).toHaveText("카페 알바");
+  await expect(page.getByRole("button", { name: "일정 이름을 보려면 구글로 다시 계속해 주세요." })).toHaveCount(0);
+});
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { height: 844, width: 390 } });
 
@@ -282,7 +320,7 @@ test.describe("on a phone", () => {
     // A tap on the block's title lands on its slot: the title takes no pointer.
     await slot(page, 1, "12:00").tap({ position: { x: 10, y: 8 } });
     await expect(slot(page, 1, "12:30")).toHaveClass(/rg-freed/);
-    await expect(page.getByRole("status").filter({ hasText: "'점심' 일정을 되는 시간으로 바꿨어요." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: `${quoted("점심")} 일정을 되는 시간으로 바꿨어요.` })).toBeVisible();
     await expect(page.getByText("되는 시간으로 바꾼 캘린더 일정")).toBeVisible();
     await page.getByRole("button", { name: "이대로 보내기" }).tap();
     await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();

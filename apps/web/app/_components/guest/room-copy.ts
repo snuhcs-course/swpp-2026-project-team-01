@@ -30,9 +30,28 @@ function lengthText(minutes: number, language: Language) {
   return minutes % 60 === 0 ? `${hours} ${hours === 1 ? "hour" : "hours"}` : `${minutes} minutes`;
 }
 
-// Event titles as a status line names them, each in quotes.
-function quoted(titles: readonly string[], open = "'", close = "'") {
-  return titles.map((title) => `${open}${title}${close}`).join(", ");
+// An event a press changed, as the status line names it: its titles (none
+// when the page has them not, or the event has none) and how many of its
+// events they leave unnamed.
+export type EventName = { readonly titles?: readonly string[]; readonly more?: number };
+
+// The first title in quotes, isolated so a title written right to left cannot
+// reorder the line, and how many more events it stands for besides; null with
+// no title.
+function firstTitle(event: EventName | null, open: string, close: string) {
+  const [first, ...others] = event?.titles ?? [];
+  return first === undefined ? null : { name: `${open}\u2068${first}\u2069${close}`, rest: others.length + (event?.more ?? 0) };
+}
+
+function koEventName(event: EventName | null) {
+  const title = firstTitle(event, "'", "'");
+  return title ? `${title.name}${title.rest ? ` 외 ${title.rest}개` : ""} 일정을` : "그 일정을";
+}
+
+function enEventName(event: EventName | null) {
+  const title = firstTitle(event, "“", "”");
+  if (!title) return { name: "That event", verb: "counts" };
+  return title.rest ? { name: `${title.name} and ${title.rest} more`, verb: "count" } : { name: title.name, verb: "counts" };
 }
 
 function rangeText(terms: Pick<RoomMeetingTerms, "rangeStart" | "rangeEnd" | "language">) {
@@ -106,9 +125,11 @@ const ko = {
     doneLede: (host: Host) =>
       `${host ? `${host}님에게 ` : ""}보냈어요. 마감 전까지 이 링크에서 칠한 시간을 바꿀 수 있어요. 캘린더는 다시 읽지 않아요.`,
     doneTitle: "보냈어요",
-    // After a press on an event's block, naming the event by its titles; an untitled one is "그 일정".
-    eventBusy: (titles: readonly string[]): string => `${titles.length ? `${quoted(titles)} 일정을` : "그 일정을"} 다시 안 되는 시간으로 돌렸어요.`,
-    eventFreed: (titles: readonly string[]): string => `${titles.length ? `${quoted(titles)} 일정을` : "그 일정을"} 되는 시간으로 바꿨어요. 다시 누르면 되돌려요.`,
+    // After a press on an event's block, naming the event by its first title
+    // ("그 일정" with none); undo: another press there turns it back, which is
+    // not so when it lies inside a longer event still busy.
+    eventBusy: (event: EventName | null): string => `${koEventName(event)} 다시 안 되는 시간으로 돌렸어요.`,
+    eventFreed: (event: EventName | null, undo: boolean): string => `${koEventName(event)} 되는 시간으로 바꿨어요.${undo ? " 다시 누르면 되돌려요." : ""}`,
     eventHint: "줄무늬 칸은 내 캘린더 일정이에요. 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.",
     failed: "보내지 못했어요. 다시 해 주세요.",
     legendFree: "되는 시간",
@@ -125,6 +146,8 @@ const ko = {
     sent: "보냈어요.",
     stale: "그 사이 캘린더가 바뀌어서 다시 채웠어요. 확인하고 다시 보내 주세요.",
     title: "안 되는 시간이 맞나요?",
+    // The way back to the titles, on a grid shown without them.
+    titlesAgain: "일정 이름을 보려면 구글로 다시 계속해 주세요.",
     // The name of a calendar event with no title, on its block.
     untitled: "(제목 없음)",
   },
@@ -183,11 +206,14 @@ const en: RoomCopy = {
       host ? `Answers are closed. When ${host} picks a time, Google Calendar emails you the invitation.` : "Answers are closed. The chosen time is posted in the group chat; no invitation is sent.",
     doneLede: (host) => `Sent${host ? ` to ${host}` : ""}. Until answers close you can change the times you painted on this link. Your calendar isn't read again.`,
     doneTitle: "Sent",
-    eventBusy: (titles) => (titles.length ? `${quoted(titles, "“", "”")} ${titles.length > 1 ? "count" : "counts"} as busy again.` : "That event counts as busy again."),
-    eventFreed: (titles) =>
-      titles.length
-        ? `${quoted(titles, "“", "”")} now ${titles.length > 1 ? "count" : "counts"} as a time you can make. Press it again to undo.`
-        : "That event now counts as a time you can make. Press it again to undo.",
+    eventBusy: (event) => {
+      const { name, verb } = enEventName(event);
+      return `${name} ${verb} as busy again.`;
+    },
+    eventFreed: (event, undo) => {
+      const { name, verb } = enEventName(event);
+      return `${name} now ${verb} as a time you can make.${undo ? " Press again to undo." : ""}`;
+    },
     eventHint: "Striped blocks are your calendar's events. Press one to mark that event as a time you can make, and press again to undo.",
     failed: "That didn't go through. Try again.",
     legendFree: "Free",
@@ -204,6 +230,7 @@ const en: RoomCopy = {
     sent: "Sent.",
     stale: "Your calendar changed meanwhile, so the grid was filled in again. Check it and send again.",
     title: "Are these the times you can't make?",
+    titlesAgain: "To see your events' names, continue with Google again.",
     untitled: "(No title)",
   },
   back: "Back",

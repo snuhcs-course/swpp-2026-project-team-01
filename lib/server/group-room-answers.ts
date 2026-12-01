@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { parseCookieHeader } from "@supabase/ssr";
 import { z } from "zod";
 import {
@@ -55,7 +55,8 @@ export { roomBound };
 // member may choose which of their calendars are read (calendar.select, the
 // requester's own command; the primary calendar until they do) and mark
 // single events as times they can make, which the send then leaves out
-// (#552); each event's block carries its title, shown to this member alone
+// (#552); each event's block carries its title, shown to this member alone,
+// only while their browser holds the titles cookie their Google return set,
 // and never stored (2026-12-02). Until the meeting closes they can change the
 // times they painted; the calendar is not read again (group-scheduling D11).
 // A member who continues with Google again on the shared link is taken back
@@ -89,6 +90,15 @@ export const PAINT_COOKIE = "fmat_paint";
 // the member's own booking identifier, which the shared link reads to send
 // the browser to its own answer with no second Google screen.
 export const ROOM_GOOGLE_COOKIE = "fmat_room_google";
+// Set beside it at that same Google return, on the member's own answer's view
+// only (/api/requests/{bookingId}/room-answer), for ROOM_TITLES_SECONDS: while
+// the browser holds it, the view names the member's events by their titles.
+// The marker alone lasts 60 days and leads anyone at that browser to the
+// member's grid, so it never shows titles by itself (review of 2026-12-02).
+// Its value is an expiry and an HMAC of the booking identifier and that
+// expiry under the token key, so it names one booking and nothing is stored.
+export const ROOM_TITLES_COOKIE = "fmat_room_titles";
+export const ROOM_TITLES_SECONDS = 2 * 3600;
 // The most single events a send may mark as free: far above what a 31-day
 // range holds, and small enough to check before any lock.
 export const MAX_FREED_EVENTS = 1000;
@@ -244,54 +254,101 @@ function calendarSpans(times: readonly ListedTime[]) {
 
 const spanKey = (start: number, end: number) => `${start}:${end}`;
 
-// An event's title as the member's own grid shows it: room text (no control,
-// format or separator characters), at most ROOM_EVENT_TITLE_LENGTH characters
-// with an ellipsis when cut, or null when nothing is left.
-function eventTitle(value: string | null | undefined) {
-  const text = Array.from(roomText(value));
-  if (text.length === 0) return null;
-  return text.length > ROOM_EVENT_TITLE_LENGTH ? `${text.slice(0, ROOM_EVENT_TITLE_LENGTH - 1).join("").trimEnd()}…` : text.join("");
+// Format characters a title keeps, since they shape what it shows: the zero
+// width non-joiner and joiner, and the tag characters of emoji flags.
+// Variation selectors are marks, not format characters, so they stay too.
+const KEPT_FORMAT = /^(?:\u200c|\u200d|[\u{e0020}-\u{e007f}])$/u;
+const graphemes = new Intl.Segmenter("und", { granularity: "grapheme" });
+
+// An event's title as its owner's grid shows it: NFC, with control, line and
+// paragraph separator characters made spaces and other format characters
+// (bidi controls among them) taken out, whitespace collapsed, and at most
+// ROOM_EVENT_TITLE_LENGTH graphemes, cut with an ellipsis; null when nothing
+// is left. No compatibility folding: the owner sees their own title.
+export function eventTitle(value: string | null | undefined) {
+  const text = (value ?? "")
+    .normalize("NFC")
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/\p{Cf}/gu, (char) => (KEPT_FORMAT.test(char) ? char : ""))
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (!text) return null;
+  const parts = Array.from(graphemes.segment(text), (part) => part.segment);
+  return parts.length > ROOM_EVENT_TITLE_LENGTH ? `${parts.slice(0, ROOM_EVENT_TITLE_LENGTH - 1).join("").trimEnd()}…` : text;
 }
 
 // The calendar's busy times one event at a time, as the grid toggles them:
-// a start, an end and the events' titles, never a place. Events with the same
-// start and end are one entry, carrying each distinct title once, at most
-// ROOM_EVENT_TITLE_LIMIT; an untitled event adds none. The titles are for the
-// member's own page alone: nothing stores, logs or fingerprints them.
-export function roomEvents(times: readonly ListedTime[]): RoomCalendarEvent[] {
-  const seen = new Map<string, { span: MsSpan; titles: string[] }>();
+// a start and an end, never a place. Events with the same start and end are
+// one entry. Asked for titles, each entry carries each distinct title once,
+// at most ROOM_EVENT_TITLE_LIMIT, and how many of its events those leave
+// unnamed (more: untitled ones and any past the limit). The titles are for
+// the member's own page alone: nothing stores, logs or fingerprints them.
+export function roomEvents(times: readonly ListedTime[], options: { readonly titles?: boolean } = {}): RoomCalendarEvent[] {
+  const seen = new Map<string, { span: MsSpan; titles: string[]; more: number }>();
   for (const time of times) {
     if (time.source !== "calendar") continue;
     const key = spanKey(time.startAt, time.endAt);
-    const entry = seen.get(key) ?? { span: { end: time.endAt, start: time.startAt }, titles: [] };
+    const entry = seen.get(key) ?? { more: 0, span: { end: time.endAt, start: time.startAt }, titles: [] };
     seen.set(key, entry);
     const title = eventTitle(time.title);
-    if (title && !entry.titles.includes(title) && entry.titles.length < ROOM_EVENT_TITLE_LIMIT) entry.titles.push(title);
+    if (title && entry.titles.includes(title)) continue;
+    if (title && entry.titles.length < ROOM_EVENT_TITLE_LIMIT) entry.titles.push(title);
+    else entry.more += 1;
   }
-  return [...seen.values()].map(({ span, titles }) => ({ ...isoSpans([span])[0]!, titles }));
+  return [...seen.values()].map(({ more, span, titles }) => ({ ...isoSpans([span])[0]!, ...(options.titles ? { more, titles } : {}) }));
+}
+
+function titlesMac(key: TokenKey, bookingId: string, expires: number) {
+  const derived = createHmac("sha256", key.key).update("find-me-a-time/room-titles/v1").digest();
+  return createHmac("sha256", derived).update(`${bookingId.toLowerCase()}:${expires}`, "utf8").digest("hex");
+}
+
+/** The cookie that lets this browser see the titles on one member's own grid for ROOM_TITLES_SECONDS. */
+export function roomTitlesCookie(key: TokenKey, bookingId: string, origin: string, now = Date.now()) {
+  const expires = Math.floor(now / 1000) + ROOM_TITLES_SECONDS;
+  const path = `/api/requests/${bookingId.toLowerCase()}/room-answer`;
+  return cookie(ROOM_TITLES_COOKIE, `${expires}.${titlesMac(key, bookingId, expires)}`, path, origin, ROOM_TITLES_SECONDS);
+}
+
+/** Whether the request's cookies hold an unexpired titles cookie made for this very booking. */
+export function roomTitlesAllowed(keys: readonly TokenKey[], bookingId: string, cookieHeader: string | null, now = Date.now()) {
+  return parseCookieHeader(cookieHeader ?? "").some(({ name, value }) => {
+    const match = name === ROOM_TITLES_COOKIE ? /^(\d{1,12})\.([0-9a-f]{64})$/.exec(value ?? "") : null;
+    if (!match) return false;
+    const expires = Number(match[1]) * 1000;
+    if (expires <= now || expires > now + (ROOM_TITLES_SECONDS + 60) * 1000) return false;
+    return keys.some((key) => sameHash(titlesMac(key, bookingId, Number(match[1])), match[2]!));
+  });
 }
 
 // The grid of a room meeting's Google member, or null for any other request.
-// Before they send, it reads their calendar with this request's own grant,
-// with its events' titles for this member's own page (the caller holds the
-// member's booking identifier); once done, it shows what they sent, which
-// holds no title, and reads nothing.
-export async function readRoomAnswerView(q: Queryable, deps: GroupReviewDependencies, requestId: string): Promise<RoomAnswerView | null> {
+// Before they send, it reads their calendar with this request's own grant;
+// with titles (the browser holds the member's titles cookie, which the route
+// checks), its events carry their titles for this member's own page, and
+// without, they carry none and the calendar is read with none. Once done, it
+// shows what they sent, which holds no title, and reads nothing.
+export async function readRoomAnswerView(
+  q: Queryable,
+  deps: GroupReviewDependencies,
+  requestId: string,
+  options: { readonly titles?: boolean } = {},
+): Promise<RoomAnswerView | null> {
   const group = await groupOfRequest(q, requestId);
   const participant = group ? await readParticipant(q, requestId) : null;
   if (!group || !participant || participant.state !== "gathering" || !(await roomBound(q, group.id))) return null;
   const progress = await roomProgress(q, group);
+  const named = Boolean(options.titles);
 
   if (participant.done_at) {
     const stored = await storedTimes(q, requestId);
-    return { busy: isoSpans(mergeSpans(stored.calendar)), calendar: "read", done: true, events: [], fingerprint: null, progress, unavailable: isoSpans(stored.stated) };
+    return { busy: isoSpans(mergeSpans(stored.calendar)), calendar: "read", done: true, events: [], fingerprint: null, named: false, progress, unavailable: isoSpans(stored.stated) };
   }
   try {
-    const times = await listTimes(q, deps, group, participant, { withTitles: true });
-    return { busy: calendarSpans(times), calendar: "read", done: false, events: roomEvents(times), fingerprint: fingerprintOf(times), progress, unavailable: [] };
+    const times = await listTimes(q, deps, group, participant, { withTitles: named });
+    return { busy: calendarSpans(times), calendar: "read", done: false, events: roomEvents(times, { titles: named }), fingerprint: fingerprintOf(times), named, progress, unavailable: [] };
   } catch (error) {
     const missing = error instanceof CommandError && error.reason === "calendar_required";
-    return { busy: [], calendar: missing ? "missing" : "unavailable", done: false, events: [], fingerprint: null, progress, unavailable: [] };
+    return { busy: [], calendar: missing ? "missing" : "unavailable", done: false, events: [], fingerprint: null, named: false, progress, unavailable: [] };
   }
 }
 
@@ -303,8 +360,10 @@ export const roomAnswerInput = z
     // The extra times painted as ones the member cannot make.
     unavailable: roomSpansInput,
     // The calendar events shown that the member marked as times they can
-    // make, each by its start and end; only the first send takes any.
-    free: z.array(spanInput).max(MAX_FREED_EVENTS).optional(),
+    // make, each by its start and end; only the first send takes any. Any
+    // other key an entry carries (a page from before or after a deploy may
+    // send the whole event, titles included) is dropped, never kept.
+    free: z.array(z.object({ end: z.iso.datetime({ offset: true }), start: z.iso.datetime({ offset: true }) })).max(MAX_FREED_EVENTS).optional(),
   })
   .strict();
 
@@ -421,11 +480,14 @@ export async function roomOfRequest(q: Queryable, requestId: string, keys: reado
   const group = await groupOfRequest(q, requestId);
   if (!group || !(await roomBound(q, group.id))) return null;
   const participant = await readParticipant(q, requestId);
+  const token = openGroupToken(keys, group);
   return {
     done: Boolean(participant?.done_at),
-    otherAccountPath: `/g/${openGroupToken(keys, group)}?other=1`,
+    otherAccountPath: `/g/${token}?other=1`,
     progress: await roomProgress(q, group),
     terms: await roomTerms(q, group),
+    // The shared link's token, so the member's own page can continue with Google again (the titles' way back).
+    token,
   };
 }
 
@@ -440,9 +502,9 @@ export async function roomOfRequest(q: Queryable, requestId: string, keys: reado
 // private window, cleared cookies or a client that drops them looks like
 // another person, and can add one answer each way.
 
-function cookie(name: string, value: string, path: string, origin: string) {
+function cookie(name: string, value: string, path: string, origin: string, seconds = PAINT_COOKIE_SECONDS) {
   const secure = origin.startsWith("https:") ? "; Secure" : "";
-  return `${name}=${value}; Path=${path}; Max-Age=${PAINT_COOKIE_SECONDS}; HttpOnly; SameSite=Lax${secure}`;
+  return `${name}=${value}; Path=${path}; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secure}`;
 }
 
 function paintedCookieName(groupId: string) {
@@ -461,16 +523,18 @@ export async function paintedOnThisBrowser(q: Queryable, requestId: string, cook
 }
 
 /**
- * The cookie that marks a browser as having answered this request's room
- * meeting with Google, or null for any other request. It holds the member's
- * own booking identifier (the participation that answers, which for a
- * returning member is not the draft the return started), or "1" when there is
- * none to name.
+ * The cookies a Google return sets for this request's room meeting, none for
+ * any other request: the marker, which holds the member's own booking
+ * identifier (the participation that answers, which for a returning member is
+ * not the draft the return started), or "1" when there is none to name; and,
+ * with an identifier, the titles cookie for that member's own grid.
  */
-export async function roomGoogleCookie(q: Queryable, keys: readonly TokenKey[], requestId: string, origin: string, bookingId: () => Promise<string | null> = async () => null) {
+export async function roomGoogleCookies(q: Queryable, keys: readonly TokenKey[], requestId: string, origin: string, bookingId: () => Promise<string | null> = async () => null) {
   const group = await groupOfRequest(q, requestId);
-  if (!group || !(await roomBound(q, group.id))) return null;
-  return cookie(ROOM_GOOGLE_COOKIE, (await bookingId()) ?? "1", `/g/${openGroupToken(keys, group)}`, origin);
+  if (!group || !(await roomBound(q, group.id))) return [];
+  const own = await bookingId();
+  const marker = cookie(ROOM_GOOGLE_COOKIE, own ?? "1", `/g/${openGroupToken(keys, group)}`, origin);
+  return own ? [marker, roomTitlesCookie(keys[0]!, own, origin)] : [marker];
 }
 
 // The own link of the Google member this browser is, by its ROOM_GOOGLE_COOKIE:

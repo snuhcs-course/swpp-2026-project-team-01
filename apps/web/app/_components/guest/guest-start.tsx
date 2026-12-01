@@ -74,9 +74,11 @@ function storedNonce(target: StartTarget, fresh = false) {
 type StartOutcome = { readonly ok: true; readonly bookingId: string } | { readonly ok: false; readonly message: string };
 
 // request.start under the tab's nonce: the same draft on a second try. A nonce
-// whose draft is gone (deleted after a day) is replaced once.
-export async function startDraft(target: StartTarget, timezone: string): Promise<StartOutcome> {
-  for (const fresh of [false, true]) {
+// whose draft is gone (deleted after a day) is replaced once. fresh starts a
+// new draft at once, for a room member continuing with Google again from
+// their own answer, whose tab's nonce may name that answer itself.
+export async function startDraft(target: StartTarget, timezone: string, options: { readonly fresh?: boolean } = {}): Promise<StartOutcome> {
+  for (const fresh of options.fresh ? [true] : [false, true]) {
     try {
       const nonce = storedNonce(target, fresh);
       const response = await fetch(target.kind === "host" ? "/api/requests/start" : "/api/requests/start-group", {

@@ -81,14 +81,15 @@
 .ink .rg-table:not([data-disabled]) .rg-cell.rg-toggle { cursor: pointer; }
 .ink .rg-hour .rg-cell.rg-freed { box-shadow: inset 0 0 0 2px #6B7890; }
 .ink .rg-cell.rg-none { background: transparent; cursor: default; }
-/* a calendar event's title in the first slot of its block, on a chip so it reads over the stripes and the ring; it
-   runs down over the block's slots (the page sets the lines) and takes no pointer and no room */
+/* a calendar event's titles in the first slot of its block, on a chip so they read over the stripes and the ring: one
+   line cut with an ellipsis, kept inside that slot (3px clear of its edges, so never over the next slot's focus outline
+   or ring), isolated from the surrounding text's direction, and taking no pointer and no room */
 .ink .rg-cell.rg-named { position: relative; }
 .ink .rg-title {
-  position: absolute; top: 3px; left: 3px; max-width: calc(100% - 6px); box-sizing: border-box; padding: 0 3px; border-radius: 3px;
-  background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--ink);
-  font-size: 12px; font-weight: 600; line-height: 14px; text-align: left; word-break: keep-all; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; pointer-events: none;
+  position: absolute; top: 3px; left: 3px; max-width: calc(100% - 6px); max-height: calc(var(--rg-row) - 6px); box-sizing: border-box;
+  padding: 0 3px; border-radius: 3px; background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--ink);
+  font-size: 12px; font-weight: 600; line-height: 14px; text-align: left; unicode-bidi: isolate;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
 }
 .ink .rg-cell:focus { outline: none; }
 .ink .rg-cell:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; box-shadow: inset 0 0 0 4px var(--surface); }

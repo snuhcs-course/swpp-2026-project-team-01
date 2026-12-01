@@ -1,7 +1,7 @@
 "use client";
 
 import { gridClocks, rangeDays, slotStart } from "@lib/contracts/room-grid";
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, Fragment, type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { CellState, RoomCopy } from "./room-copy";
 import "./room-grid.css";
 
@@ -33,16 +33,25 @@ import "./room-grid.css";
 // tap turns it back.
 //
 // The page may also name each calendar slot's event (events): the one a press
-// there would flip, with its title. The first slot of each run of one event in
-// a day's column shows the title, cut with an ellipsis and running down over
-// the run's slots, on a chip over the stripes or the ring; it takes no
-// pointer, no focus and no room, so painting, scrolling, the keyboard and the
-// slot sizes are as before. Each slot's name says the title before its state.
+// there would flip, with its titles. The first slot of each run of one event
+// in a day's column shows them on one line, cut with an ellipsis, on a chip
+// over the stripes or the ring that stays inside that slot, so it never hides
+// the next slot's focus outline or ring; it takes no pointer, no focus and no
+// room, so painting, scrolling, the keyboard and the slot sizes are as before.
+// Each slot's name says the titles before its state.
 
 const LONG_PRESS_MS = 350;
 const SLOP_PX = 8;
-// A title runs over at most this many slots (lines) of its event's block.
-const TITLE_LINES = 3;
+
+/** A calendar slot's event as the grid names it: up to five titles, and how many of its events they leave unnamed. */
+export type SlotEvent = { readonly key: string; readonly titles: readonly string[]; readonly more: number };
+
+// The "+N" after an event's names: the events its titles leave unnamed, or,
+// with no title (the untitled label standing for one), any more.
+function moreText(event: SlotEvent) {
+  const rest = event.titles.length ? event.more : event.more - 1;
+  return rest > 0 ? ` +${rest}` : "";
+}
 
 type Cell = { readonly row: number; readonly column: number };
 
@@ -108,8 +117,8 @@ export function RoomGrid({
   // Given, a press on a locked or freed slot flips the events that cover it.
   readonly onToggleEvent?: (slot: string) => void;
   // Each calendar slot's event, the one a press there flips: a key that tells
-  // events apart and the title the block shows.
-  readonly events?: ReadonlyMap<string, { readonly key: string; readonly title: string }>;
+  // events apart and the titles the block shows.
+  readonly events?: ReadonlyMap<string, SlotEvent>;
   readonly disabled?: boolean;
   readonly describedBy?: string;
 }) {
@@ -127,11 +136,11 @@ export function RoomGrid({
   const latest = useRef({ onChange, painted });
   latest.current = { onChange, painted };
   const stateNames = labels.cell[mode];
-  // The slots that start a run of one event in their day's column, with how
-  // many slots the run covers: each shows the event's title.
+  // The slots that start a run of one event in their day's column: each shows
+  // the event's titles.
   const titled = useMemo(() => {
-    const runs = new Map<string, number>();
-    if (!events?.size) return runs;
+    const starts = new Set<string>();
+    if (!events?.size) return starts;
     const keyAt = (row: number, column: number) => {
       const slot = slots[row]?.[column];
       return slot ? events.get(slot)?.key : undefined;
@@ -139,13 +148,10 @@ export function RoomGrid({
     for (let column = 0; column < days.length; column += 1) {
       for (let row = 0; row < clocks.length; row += 1) {
         const key = keyAt(row, column);
-        if (!key || keyAt(row - 1, column) === key) continue;
-        let length = 1;
-        while (keyAt(row + length, column) === key) length += 1;
-        runs.set(slots[row]![column]!, length);
+        if (key && keyAt(row - 1, column) !== key) starts.add(slots[row]![column]!);
       }
     }
-    return runs;
+    return starts;
   }, [clocks.length, days.length, events, slots]);
 
   // Once a long press has turned into painting, the finger paints instead of
@@ -334,13 +340,13 @@ export function RoomGrid({
                 const state = stateOf(slot);
                 const toggles = canToggle(slot);
                 const event = isEvent(slot) ? events?.get(slot) : undefined;
-                const run = event ? titled.get(slot) : undefined;
+                const named = Boolean(event && titled.has(slot));
                 return (
                   <td
                     aria-disabled={(state === "locked" && !toggles) || disabled ? "true" : undefined}
-                    aria-label={`${dayLabels[column]!.long} ${clock}–${endClock(clock)}, ${event ? `${event.title}, ` : ""}${stateNames[state]}${toggles ? `, ${state === "locked" ? labels.cellToggle : labels.cellUndo}` : ""}`}
+                    aria-label={`${dayLabels[column]!.long} ${clock}–${endClock(clock)}, ${event ? `${event.titles.length ? event.titles.join(", ") : labels.answer.untitled}${moreText(event)}, ` : ""}${stateNames[state]}${toggles ? `, ${state === "locked" ? labels.cellToggle : labels.cellUndo}` : ""}`}
                     aria-selected={state === "painted"}
-                    className={`rg-cell rg-${state}${toggles ? " rg-toggle" : ""}${run ? " rg-named" : ""}`}
+                    className={`rg-cell rg-${state}${toggles ? " rg-toggle" : ""}${named ? " rg-named" : ""}`}
                     data-column={column}
                     data-row={row}
                     data-slot={slot}
@@ -352,9 +358,18 @@ export function RoomGrid({
                     role="gridcell"
                     tabIndex={focus.row === row && focus.column === column ? 0 : -1}
                   >
-                    {event && run ? (
-                      <span aria-hidden className="rg-title" style={{ WebkitLineClamp: Math.min(run, TITLE_LINES) }}>
-                        {event.title}
+                    {event && named ? (
+                      // Each title isolated, so one written right to left cannot reorder the others.
+                      <span aria-hidden className="rg-title">
+                        {event.titles.length
+                          ? event.titles.map((title, index) => (
+                              <Fragment key={index}>
+                                {index ? ", " : ""}
+                                <bdi>{title}</bdi>
+                              </Fragment>
+                            ))
+                          : labels.answer.untitled}
+                        {moreText(event)}
                       </span>
                     ) : null}
                   </td>
