@@ -1,7 +1,7 @@
 "use client";
 
 import type { RoomAnswerView, RoomMeetingTerms, RoomPaintedAnswer, RoomProgress } from "@lib/contracts/group-meeting";
-import { msSpans, type RoomSpan, slotOverlaps, spansOfSlots } from "@lib/contracts/room-grid";
+import { type MsSpan, msSpans, type RoomSpan, slotOverlaps, spansOfSlots } from "@lib/contracts/room-grid";
 import { zoneLabel } from "@lib/contracts/timezone";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Brand, InkStage } from "@/app/_components/ink/chrome";
@@ -9,7 +9,7 @@ import { GoogleLogo } from "@/app/_components/ink/icons";
 import { startDraft } from "./guest-start";
 import { noticeOf } from "./notices";
 import { ROOM_COPY, type RoomCopy } from "./room-copy";
-import { gridSlots, RoomGrid } from "./room-grid";
+import { gridSlots, RoomGrid, type SlotEvent } from "./room-grid";
 import { browserLanguage, useGuestTimezone } from "./timezone";
 
 // A room meeting's link (group-chat-scheduling design 4, D4, D15): a group
@@ -26,7 +26,12 @@ import { browserLanguage, useGuestTimezone } from "./timezone";
 // one collapsed control chooses which calendars are read, the primary one
 // until then, so the path stays two taps; and a tap on a calendar event's
 // block marks that event as a time the member can make, and another tap
-// turns it back. No event's title is shown or sent.
+// turns it back. While the browser holds the titles cookie its Google return
+// set (two hours), each block is named by its event's title, on the grid
+// itself and in each slot's accessible name, so the member can tell which
+// event it is (2026-12-02); without it the grid is as before, with one quiet
+// line that continues with Google again to bring the titles back. The titles
+// come only to this page and the send carries only the freed events' times.
 
 function RoomFrame({ children, progress, terms }: { readonly children: ReactNode; readonly progress: RoomProgress; readonly terms: RoomMeetingTerms }) {
   const copy = ROOM_COPY[terms.language];
@@ -366,6 +371,23 @@ function eventKey(event: RoomSpan) {
   return `${event.start}|${event.end}`;
 }
 
+// titles: null when the view carries none.
+type GridEvent = { readonly key: string; readonly span: readonly MsSpan[]; readonly titles: readonly string[] | null; readonly more: number };
+
+/**
+ * The event a press on a slot flips: of the events that cover it, the shortest
+ * one still busy, which the press frees, or once all are free the shortest,
+ * which it turns back; null where no event covers the slot. So a meeting
+ * inside an all-day event is freed alone, and its block is named for it.
+ */
+export function eventUnder(slot: string, events: readonly GridEvent[], freed: ReadonlySet<string>) {
+  const length = (event: GridEvent) => (event.span[0] ? event.span[0].end - event.span[0].start : 0);
+  const over = events.filter((event) => slotOverlaps(slot, event.span)).sort((a, b) => length(a) - length(b));
+  const busy = over.find((event) => !freed.has(event.key));
+  const event = busy ?? over[0];
+  return event ? { event, frees: Boolean(busy) } : null;
+}
+
 type CalendarOption = { readonly id: string; readonly summary: string; readonly primary: boolean; readonly selected: boolean };
 
 // Which calendars are read for busy times, collapsed until asked for so the
@@ -473,6 +495,7 @@ function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly booki
 export function RoomAnswer({
   bookingId,
   done: sentBefore,
+  groupToken,
   otherAccountPath,
   progress: initialProgress,
   terms,
@@ -480,6 +503,8 @@ export function RoomAnswer({
   readonly bookingId: string;
   // The shared link, for someone else at a browser it sent here.
   readonly otherAccountPath?: string;
+  // The shared link's token, to continue with Google again for the titles.
+  readonly groupToken?: string;
   // Whether the member had already sent, so the heading is right before the grid loads.
   readonly done: boolean;
   readonly progress: RoomProgress;
@@ -497,6 +522,12 @@ export function RoomAnswer({
   const { dirty, paint, painted, setDirty, setPainted } = usePaint(() => new Set<string>());
   // The calendar events marked as times the member can make, each by its key.
   const [freed, setFreed] = useState<ReadonlySet<string>>(() => new Set());
+  // Continuing with Google again: the new draft the hidden form starts consent for.
+  const again = useRef<HTMLFormElement>(null);
+  const [againId, setAgainId] = useState("");
+  useEffect(() => {
+    if (againId) again.current?.submit();
+  }, [againId]);
   // Until the first answer arrives the grid is drawn whole and empty, so the
   // busy times only change its colours.
   const progress = view?.progress ?? initialProgress;
@@ -542,7 +573,13 @@ export function RoomAnswer({
   // Before the first send every calendar event is its own block: a slot is
   // locked while any event that covers it still counts as busy, and freed once
   // all of them are marked free. After it, the grid shows what was sent.
-  const events = useMemo(() => (view && !view.done ? view.events.map((event) => ({ key: eventKey(event), span: msSpans([event]) })) : []), [view]);
+  const events = useMemo<GridEvent[]>(
+    () =>
+      view && !view.done
+        ? view.events.map((event) => ({ key: eventKey(event), more: event.more ?? 0, span: msSpans([event]), titles: view.named ? (event.titles ?? []) : null }))
+        : [],
+    [view],
+  );
   const locked = useMemo(
     () => covered(slots, view && !view.done ? view.events.filter((event) => !freed.has(eventKey(event))) : (view?.busy ?? [])),
     [freed, slots, view],
@@ -552,20 +589,44 @@ export function RoomAnswer({
     return new Set([...all].filter((slot) => !locked.has(slot)));
   }, [locked, slots, view]);
 
-  // Flips one event that covers a slot, the shortest first, so a meeting
-  // inside an all-day event is freed alone: the shortest one still busy
-  // becomes free, and once all are free the shortest turns back to busy.
+  // On a view with titles, each calendar slot's event, the one a press there
+  // flips, with its titles, so the grid names the block where the press
+  // would pick it; none without.
+  const named = useMemo(() => {
+    if (!view?.named) return undefined;
+    const map = new Map<string, SlotEvent>();
+    for (const slot of [...locked, ...freedSlots]) {
+      const under = eventUnder(slot, events, freed);
+      if (under) map.set(slot, { key: under.event.key, more: under.event.more, titles: under.event.titles ?? [] });
+    }
+    return map;
+  }, [events, freed, freedSlots, locked, view]);
+
+  // Flips the event under a slot (eventUnder) and says which one it was, and
+  // that another press turns it back only when it does: an event freed inside
+  // a longer one still busy gives the next press to the longer one.
   function toggleEvent(slot: string) {
-    const length = (event: (typeof events)[number]) => (event.span[0] ? event.span[0].end - event.span[0].start : 0);
-    const over = events.filter((event) => slotOverlaps(slot, event.span)).sort((a, b) => length(a) - length(b));
-    const busyOne = over.find((event) => !freed.has(event.key));
-    const target = busyOne ?? over[0];
-    if (!target) return;
+    const under = eventUnder(slot, events, freed);
+    if (!under) return;
     const next = new Set(freed);
-    if (busyOne) next.add(target.key);
-    else next.delete(target.key);
+    if (under.frees) next.add(under.event.key);
+    else next.delete(under.event.key);
     setFreed(next);
-    setStatus({ error: false, text: busyOne ? words.eventFreed : words.eventBusy });
+    const name = under.event.titles ? { more: under.event.more, titles: under.event.titles } : null;
+    const after = eventUnder(slot, events, next);
+    const undo = after?.event.key === under.event.key && !after.frees;
+    setStatus({ error: false, text: under.frees ? words.eventFreed(name, undo) : words.eventBusy(name) });
+  }
+
+  // The titles' way back: a new start on the shared link, then Google, whose
+  // return proves the same address and comes back here with the titles cookie.
+  async function continueAgain() {
+    if (!groupToken) return;
+    setBusy(true);
+    const started = await startDraft({ kind: "group", token: groupToken }, timezone.zone, { fresh: true });
+    if (started.ok) return setAgainId(started.bookingId);
+    setBusy(false);
+    setStatus({ error: true, text: started.message });
   }
 
   async function post(current: RoomAnswerView) {
@@ -575,7 +636,8 @@ export function RoomAnswer({
         input: {
           fingerprint: current.done ? null : current.fingerprint,
           unavailable: spansOfSlots([...painted].filter((slot) => !locked.has(slot) && !freedSlots.has(slot))),
-          ...(current.done ? {} : { free: current.events.filter((event) => freed.has(eventKey(event))) }),
+          // Only the freed events' times: their titles never leave the page.
+          ...(current.done ? {} : { free: current.events.filter((event) => freed.has(eventKey(event))).map(({ end, start }) => ({ end, start })) }),
         },
         operation: "request.group.room_answer",
         retryKey: crypto.randomUUID(),
@@ -602,7 +664,14 @@ export function RoomAnswer({
       }
       if (body?.ok && body.result) {
         // What was sent is now the answer: the events left as busy.
-        setView({ ...view, busy: view.done ? view.busy : view.events.filter((event) => !freed.has(eventKey(event))), done: true, events: [], fingerprint: null, progress: body.result.progress });
+        setView({
+          ...view,
+          busy: view.done ? view.busy : view.events.filter((event) => !freed.has(eventKey(event))).map(({ end, start }) => ({ end, start })),
+          done: true,
+          events: [],
+          fingerprint: null,
+          progress: body.result.progress,
+        });
         setFreed(new Set());
         setDirty(false);
         setStatus({ error: false, text: words.sent });
@@ -630,6 +699,7 @@ export function RoomAnswer({
   const done = view?.done ?? sentBefore;
   const ready = Boolean(view && view.calendar === "read");
   const toggles = ready && !done && locked.size + freedSlots.size > 0;
+  const unnamed = Boolean(view && !view.done && view.calendar === "read" && !view.named && view.events.length > 0 && groupToken);
 
   return (
     <RoomFrame progress={progress} terms={terms}>
@@ -639,15 +709,35 @@ export function RoomAnswer({
         {view && !view.done && view.calendar !== "missing" ? (
           <CalendarChoice bookingId={bookingId} copy={copy} disabled={busy} onSaved={() => void load({ error: false, text: words.calendars.saved })} />
         ) : null}
-        <Legend copy={copy} freed={toggles} mode="busy" />
+        {unnamed ? (
+          <div className="room-titles-again">
+            <form action="/connections/google/start" hidden method="post" ref={again}>
+              <input name="purpose" type="hidden" value="request" />
+              <input name="bookingId" type="hidden" value={againId} />
+              <input name="timezone" type="hidden" value={timezone.zone} />
+              <input name="language" type="hidden" value={browserLanguage()} />
+            </form>
+            <button className="link-btn faint" disabled={busy} onClick={() => void continueAgain()} type="button">
+              {words.titlesAgain}
+            </button>
+          </div>
+        ) : null}
         <p className="fine" id={`${id}-hint`}>
-          {copy.gridHint} {toggles ? `${words.eventHint} ` : ""}
-          {copy.zone(zoneLabel(terms.timezone))}
+          {copy.gridHint} {copy.zone(zoneLabel(terms.timezone))}
         </p>
+        <Legend copy={copy} freed={toggles} mode="busy" />
+        {toggles ? (
+          // What a press on a calendar block does, right above the grid.
+          <p className="room-hint ph-no-capture" id={`${id}-events`}>
+            <span aria-hidden className="rg-swatch locked" />
+            {words.eventHint}
+          </p>
+        ) : null}
         <div className="rg-board ph-no-capture">
           <RoomGrid
-            describedBy={`${id}-hint`}
+            describedBy={toggles ? `${id}-events ${id}-hint` : `${id}-hint`}
             disabled={!ready || busy || loading}
+            events={named}
             freed={freedSlots}
             labels={copy}
             locked={locked}
@@ -681,7 +771,8 @@ export function RoomAnswer({
               {busy ? words.sending : done ? words.resend : words.send}
             </button>
           )}
-          <p aria-live="polite" className={`room-status${status?.error || (view && view.calendar !== "read") ? " error" : ""}`} role="status">
+          {/* It names the event a press changed: out of replay and autocapture, as the grid is. */}
+          <p aria-live="polite" className={`room-status ph-no-capture${status?.error || (view && view.calendar !== "read") ? " error" : ""}`} role="status">
             {loading && !view
               ? words.loading
               : view?.calendar === "missing"

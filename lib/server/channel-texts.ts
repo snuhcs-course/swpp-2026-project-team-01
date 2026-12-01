@@ -1033,11 +1033,14 @@ const termsSentence = (meeting: RoomIntroduction, host: string | null) => {
 // owner's decision of 2026-11-30, "지금 너무 길다", design 13):
 //   1. who it is and the terms used;
 //   2. what to do, with the link alone on the last line, so KakaoTalk shows it
-//      cleanly: Google, or painting by hand, and only busy times are read (for
-//      a hosted meeting, the answers go to the host alone);
+//      cleanly: Google, or painting by hand, and that a member's events are
+//      shown to them alone, on their own grid, which names each block by its
+//      title (2026-12-02; for a hosted meeting, the answers go to the host
+//      alone);
 //   3. what happens next and the controls: only the times that work reach the
-//      room and nobody's calendar contents are shown, the caller can call again
-//      to change the terms before anyone answers, and anyone can stop it.
+//      room and nobody else is shown anyone's calendar contents, the caller can
+//      call again to change the terms before anyone answers, and anyone can
+//      stop it.
 // opening is the first sentence: the greeting, or the replacement's notice.
 // The privacy notice is linked from the meeting's page, not the room.
 function introductionParts(meeting: RoomIntroduction, opening: string): readonly [string, string, string] {
@@ -1046,10 +1049,10 @@ function introductionParts(meeting: RoomIntroduction, opening: string): readonly
   return [
     `${opening} ${termsSentence(meeting, host)}`,
     host === null
-      ? `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 캘린더에서는 바쁜 시간만 읽어요.\n${meeting.link}`
-      : `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 캘린더에서는 바쁜 시간만 읽고, 답은 ${host}님에게만 가요.\n${meeting.link}`,
+      ? `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${meeting.link}`
+      : `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보이고, 답은 ${host}님에게만 가요.\n${meeting.link}`,
     host === null
-      ? `각자의 일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 여기 올릴게요. ${change}`
+      ? `각자의 일정 내용은 다른 사람에게 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 여기 올릴게요. ${change}`
       : `모두 되는 시간을 찾아 여기 올리고, 일정 내용은 방에 공유하지 않아요. ${change}`,
   ];
 }
@@ -1140,8 +1143,8 @@ export const ROOM_LINES = {
     `${claimedBy(claimer)} 준비가 끝나면 모두가 답할 링크를 올릴게요. ${notYou(caller)}`,
   // The introduction (design 8, 12 and 13), in three messages (introductionParts).
   // A host is named by their confirmed display name (falling back to "주최자");
-  // a meeting with no host (host null) names none, and says that nobody's
-  // calendar contents are shown and that only the times that work for everyone
+  // a meeting with no host (host null) names none, and says that nobody else
+  // is shown anyone's calendar contents and that only the times that work for everyone
   // (or the most people) reach the room, which in a small room can tell members
   // when someone is free. The link is the service's own.
   introduction: (meeting: RoomIntroduction) => introductionParts(meeting, "안녕하세요, Thyme이에요."),

@@ -57,6 +57,21 @@ describe("the unavailable times a participant confirms", () => {
     expect(times[0]!.place).toBeNull();
   });
 
+  it("keeps an event's title only when the room meeting's grid asks, and never in the fingerprint", () => {
+    const options = { range, selfEmail: null, timezone: "Asia/Seoul" };
+    const plain = unavailableTimes([event({}), event({ id: "untitled", summary: null })], [{ allDay: false, end: "2026-11-02T18:00:00+09:00", start: "2026-11-02T14:00:00+09:00" }], options);
+    const titled = unavailableTimes([event({}), event({ id: "untitled", summary: null })], [{ allDay: false, end: "2026-11-02T18:00:00+09:00", start: "2026-11-02T14:00:00+09:00" }], { ...options, withTitles: true });
+
+    expect(plain.some((time) => "title" in time)).toBe(false);
+    expect(titled.map((time) => [time.source, time.title])).toEqual([
+      ["calendar", "Salary talk"],
+      ["calendar", null],
+      ["stated", undefined],
+    ]);
+    expect(fingerprintOf(titled)).toBe(fingerprintOf(plain));
+    expect(JSON.stringify(titled)).not.toContain("numbers");
+  });
+
   it("fingerprints the list, so a changed calendar is not confirmed unseen", () => {
     const options = { range, selfEmail: null, timezone: "Asia/Seoul" };
     const before = fingerprintOf(unavailableTimes([event({})], [], options));

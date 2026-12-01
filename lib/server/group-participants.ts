@@ -164,8 +164,10 @@ export const recordGroupAnswersCommand: CommandDefinition<GroupAnswersInput, { r
 // ---------------------------------------------------------------------------
 // The review and its confirmation
 
-// One listed time with its place, which only the stored record keeps.
-export type ListedTime = GroupUnavailableTime & { readonly place: string | null; readonly startAt: number; readonly endAt: number };
+// One listed time with its place, which only the stored record keeps, and,
+// when the room meeting's grid asks for it (withTitles), its event's title,
+// which only the member's own page shows and nothing stores.
+export type ListedTime = GroupUnavailableTime & { readonly place: string | null; readonly startAt: number; readonly endAt: number; readonly title?: string | null };
 
 export type GroupReviewDependencies = {
   readonly tokenKeys: readonly TokenKey[];
@@ -194,14 +196,20 @@ function listedSpan(start: number, end: number, allDay: boolean, timezone: strin
 // The participant's unavailable times within the range: their calendar's busy
 // times under the evaluation's busy rules, each with its event's place, and
 // what they said, ordered by start. Nothing else of an event is kept: no
-// title, attendee or description.
+// attendee or description, and no title unless withTitles asks for the room
+// meeting member's own grid.
 export function unavailableTimes(
   events: readonly CalendarEvent[],
   commitments: readonly Commitment[],
-  options: { readonly range: { readonly start: Date; readonly end: Date }; readonly timezone: string; readonly selfEmail: string | null },
+  options: {
+    readonly range: { readonly start: Date; readonly end: Date };
+    readonly timezone: string;
+    readonly selfEmail: string | null;
+    readonly withTitles?: boolean;
+  },
 ): ListedTime[] {
   const { range, timezone } = options;
-  const busy = normalizeBusy(events, { endpointKey: (text) => text, selfEmail: options.selfEmail, timezone });
+  const busy = normalizeBusy(events, { endpointKey: (text) => text, selfEmail: options.selfEmail, timezone, withTitles: options.withTitles });
   const listed: ListedTime[] = [];
   for (const interval of busy) {
     if (interval.end <= range.start.getTime() || interval.start >= range.end.getTime()) continue;
@@ -212,6 +220,7 @@ export function unavailableTimes(
       place: interval.endpoint.kind === "place" ? interval.endpoint.text.slice(0, 500) : null,
       source: "calendar",
       startAt: interval.start,
+      ...(options.withTitles ? { title: interval.title ?? null } : {}),
     });
   }
   for (const commitment of commitments) {
@@ -228,13 +237,20 @@ export function unavailableTimes(
   return listed.sort((a, b) => a.startAt - b.startAt || a.endAt - b.endAt);
 }
 
-// Only the request's own Calendar grant is read.
-export async function listTimes(q: Queryable, deps: GroupReviewDependencies, group: GroupRow, participant: ParticipantRow): Promise<ListedTime[]> {
+// Only the request's own Calendar grant is read. withTitles keeps each
+// calendar time's title, for the room meeting member's own grid alone.
+export async function listTimes(
+  q: Queryable,
+  deps: GroupReviewDependencies,
+  group: GroupRow,
+  participant: ParticipantRow,
+  options: { readonly withTitles?: boolean } = {},
+): Promise<ListedTime[]> {
   const range = groupRange(group);
   const grant = await readRequesterCalendarGrant(q, deps.tokenKeys, participant.request_id);
   if (!grant) throw new CommandError("invalid_input", { reason: "calendar_required" });
   const events = await readRequesterEvents(deps.requesterCalendar, grant, range);
-  return unavailableTimes(events, participant.commitments, { range, selfEmail: grant.email, timezone: participant.timezone });
+  return unavailableTimes(events, participant.commitments, { range, selfEmail: grant.email, timezone: participant.timezone, withTitles: options.withTitles });
 }
 
 export function fingerprintOf(times: readonly ListedTime[]) {

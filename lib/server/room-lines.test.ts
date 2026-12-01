@@ -149,8 +149,8 @@ describe("the room's fixed lines", () => {
     // Three short messages (design 13): the terms, what to do with the link alone on its last line, then what happens and the controls.
     expect(introductionNoHost).toEqual([
       "안녕하세요, Thyme이에요. 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 '스터디 모임' 시간을 정할게요.",
-      `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 캘린더에서는 바쁜 시간만 읽어요.\n${LINK}`,
-      "각자의 일정 내용은 누구에게도 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 여기 올릴게요. " +
+      `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${LINK}`,
+      "각자의 일정 내용은 다른 사람에게 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 여기 올릴게요. " +
         "아무도 답하기 전이면 김민수님이 다시 불러 바꿀 수 있고(예: Thyme, 다음 주 금요일 2시간 5명), 누구든 'Thyme 그만'을 보내면 이 방에서는 더 말하지 않아요.",
     ]);
     // The replacement opens with the change instead of the greeting.
@@ -167,7 +167,7 @@ describe("the room's fixed lines", () => {
   it("tells a hosted meeting's room that the answers go to its host alone, in the same three messages", () => {
     expect(everyLine(3).introduction).toEqual([
       "안녕하세요, Thyme이에요. 박주최님이 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 '스터디 모임' 시간을 정하려고 해요.",
-      `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 캘린더에서는 바쁜 시간만 읽고, 답은 박주최님에게만 가요.\n${LINK}`,
+      `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보이고, 답은 박주최님에게만 가요.\n${LINK}`,
       "모두 되는 시간을 찾아 여기 올리고, 일정 내용은 방에 공유하지 않아요. " +
         "아무도 답하기 전이면 김민수님이 다시 불러 바꿀 수 있고(예: Thyme, 다음 주 금요일 2시간 5명), 누구든 'Thyme 그만'을 보내면 이 방에서는 더 말하지 않아요.",
     ]);

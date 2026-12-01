@@ -12,7 +12,7 @@ import { createGrantedScopesFetcher, type FetchGrantedScopes, GOOGLE_TOKEN_INFO_
 import { internalSigningKey } from "./internal-bearer";
 import { lockOpenParticipation } from "./request-guard";
 import { groupOfRequest, groupUrl, openGroupToken } from "./group-meetings";
-import { paintedOnThisBrowser, returningRoomParticipant, roomGoogleCookie } from "./group-room-answers";
+import { paintedOnThisBrowser, returningRoomParticipant, roomGoogleCookies } from "./group-room-answers";
 import { identifyDraft, openRequestBookingId, settleCalendarStep } from "./request-start";
 import { REQUESTER_CALENDAR_SCOPES } from "./requester-calendar";
 import { recordRequesterGrants, type RequesterGoogleIdentity } from "./requester-grants";
@@ -406,10 +406,11 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
     // Either way the browser is marked as a Google member of the room meeting,
     // so its shared link offers it no painting.
     // The marker names the member's own link, so the shared link can send this
-    // browser there next time with no Google screen (#552).
+    // browser there next time with no Google screen (#552). Beside it, the
+    // titles cookie lets this browser see the member's event titles on that
+    // own grid for two hours, since this return proved the account (2026-12-02).
     const member = async (response: Response, bookingId: () => Promise<string | null>) => {
-      const marker = await roomGoogleCookie(deps.db, [deps.tokenKey], requestId, origin, bookingId);
-      if (marker) response.headers.append("set-cookie", marker);
+      for (const set of await roomGoogleCookies(deps.db, [deps.tokenKey], requestId, origin, bookingId)) response.headers.append("set-cookie", set);
       return response;
     };
     if (recorded === "joined") {

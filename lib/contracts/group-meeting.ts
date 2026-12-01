@@ -66,9 +66,13 @@ export type RoomProgress = {
 
 // A Google member's answer on their own link. Before they send, busy is what
 // their chosen calendars show now, with the fingerprint sending names, and
-// events holds the same times one event at a time, with no title, so the
-// member can mark a single event as a time they can make; once done, busy is
-// what they sent, events is empty, and their calendar is not read again (D11).
+// events holds the same times one event at a time, so the member can mark a
+// single event as a time they can make. While their browser holds the titles
+// cookie their Google return set (two hours), named is true and each event
+// carries the titles of the events it stands for, so they can tell which
+// event a block is; without it, no title is read or sent. The titles go to
+// this member's own page alone and are never stored. Once done, busy is what
+// they sent, events is empty, and their calendar is not read again (D11).
 export type RoomAnswerView = {
   readonly progress: RoomProgress;
   readonly done: boolean;
@@ -76,11 +80,28 @@ export type RoomAnswerView = {
   // so Calendar is asked for again; unavailable: it could not be read now.
   readonly calendar: "read" | "missing" | "unavailable";
   readonly busy: readonly { readonly start: string; readonly end: string }[];
-  readonly events: readonly { readonly start: string; readonly end: string }[];
+  readonly events: readonly RoomCalendarEvent[];
+  // Whether events carry their titles.
+  readonly named: boolean;
   // The extra times they painted as ones they cannot make.
   readonly unavailable: readonly { readonly start: string; readonly end: string }[];
   readonly fingerprint: string | null;
 };
+
+// One block of a Google member's calendar on their grid: the events with this
+// start and end. On a named view it also carries their titles (deduplicated,
+// at most ROOM_EVENT_TITLE_LIMIT of at most ROOM_EVENT_TITLE_LENGTH graphemes
+// each; empty when none has a title) and how many of its events those leave
+// unnamed (more: untitled ones and any past the limit); otherwise neither.
+export type RoomCalendarEvent = {
+  readonly start: string;
+  readonly end: string;
+  readonly titles?: readonly string[];
+  readonly more?: number;
+};
+
+export const ROOM_EVENT_TITLE_LIMIT = 5;
+export const ROOM_EVENT_TITLE_LENGTH = 100;
 
 // A painted answer as the device that sent it sees it: the typed name and the
 // times painted as ones they can make. No other device or member sees it.
