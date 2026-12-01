@@ -106,6 +106,9 @@ export function helperUi(bin: string, runner: Run = run): Ui {
         ? { detail: typeof answer?.detail === "string" ? answer.detail : String(stage), stage: stage as LeaveAttempt["stage"] }
         : { detail: `helper leave exit ${result.code}`, stage: "no_menu" };
     },
+    async open() {
+      await runner("/usr/bin/open", ["-a", "/Applications/KakaoTalk.app"], 15_000);
+    },
     async probe(): Promise<Probe> {
       const answer = parseJson((await runner(bin, ["probe"], 10_000)).stdout);
       return {

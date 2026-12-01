@@ -77,6 +77,8 @@ export type WindowScan =
 
 export interface Ui {
   probe(): Promise<Probe>;
+  // Starts KakaoTalk when it is not running.
+  open(): Promise<void>;
   // The chat list's name labels, or null when the list cannot be read.
   chatListNames(): Promise<string[] | null>;
   leave(name: string): Promise<LeaveAttempt>;

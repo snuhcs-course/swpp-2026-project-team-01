@@ -466,6 +466,21 @@ describe("claims and heartbeat", () => {
     await instance.beatOnce();
     expect(sent[1]!.body).toMatchObject({ accessibilityEnabled: false, listenerEnabled: false });
   });
+
+  it("opens KakaoTalk when it is not running, at most once in five minutes", async () => {
+    const { advance, instance, ui } = relay();
+    await instance.start();
+    await instance.beatOnce();
+    expect(ui.opened).toBe(0);
+    ui.probed = { ...ui.probed, kakaoRunning: false };
+    await instance.beatOnce();
+    advance(60_000);
+    await instance.beatOnce();
+    expect(ui.opened).toBe(1);
+    advance(240_000);
+    await instance.beatOnce();
+    expect(ui.opened).toBe(2);
+  });
 });
 
 describe("adapters", () => {
