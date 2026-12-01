@@ -768,6 +768,17 @@ describe("the paint route", () => {
 });
 
 describe("a room meeting with no host (design 12)", () => {
+  it("lets a member choose which calendars are read", async () => {
+    const { token } = await hostlessGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const before = await roomView(joined.bookingId);
+    const chosen = ["개인", "수업 시간표"].map((name) => joined.calendarIds[name]!);
+    expect((await command(joined.bookingId, "calendar.select", { calendarIds: chosen })).status).toBe(200);
+    const after = await roomView(joined.bookingId);
+    expect(after.body.events.length).toBeGreaterThan(before.body.events.length);
+    expect((await send(joined.bookingId, after.body.fingerprint)).status).toBe(200);
+  });
+
   it("lets members answer in two taps or by painting with no host to check, sends no creation email, and closes when the places are taken", async () => {
     const { groupId, token } = await hostlessGroup(2);
     const joined = await googleMember(token, PEOPLE[3]!);

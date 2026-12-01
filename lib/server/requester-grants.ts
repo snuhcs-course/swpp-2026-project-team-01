@@ -3,7 +3,7 @@ import { z } from "zod";
 import { type CommandDefinition, CommandError } from "./commands";
 import type { Queryable, Transaction } from "./database";
 import { createGoogleCalendarClient, type GoogleCalendarConfig } from "./google-calendar";
-import { assertIdentified, lockOpenRequest } from "./request-guard";
+import { assertIdentified, lockOpenParticipation, lockOpenRequest } from "./request-guard";
 import {
   REQUESTER_CALENDAR_SCOPES,
   readRequesterCalendarGrant,
@@ -199,7 +199,9 @@ export function selectCalendarsCommand(options: {
     operation: "calendar.select",
     async run(tx, context) {
       const requestId = requireRequester(context);
-      await lockOpenRequest(tx, requestId);
+      // A member of a room meeting with no host chooses calendars too
+      // (group-chat-scheduling design 12), so no host is required here.
+      await lockOpenParticipation(tx, requestId);
       const calendarIds = [...new Set(context.input.calendarIds)];
       const listed = await listRequesterCalendars(
         tx,
