@@ -36,6 +36,7 @@
 /* the list is open above the grid on a phone and folds to one line once confirmed; from 960px it stands to the right
    of the grid, always open, and the page widens to hold both */
 .ink .room-calendars-open { display: none; }
+.ink .room-calendars-saving:empty { display: none; }
 .ink .room-calendars.is-closed .room-calendars-open { display: inline-flex; }
 .ink .room-calendars.is-closed .room-calendars-panel { display: none; }
 @media (min-width: 960px) {
@@ -44,6 +45,8 @@
   .ink .room-card > .room-calendars { position: absolute; top: 0; right: 0; width: 280px; max-width: none; }
   .ink .room-calendars.is-closed .room-calendars-open { display: none; }
   .ink .room-calendars.is-closed .room-calendars-panel { display: flex; }
+  /* beside the grid nothing folds, so there is no button to fold with */
+  .ink .room-calendars-done { display: none; }
 }
 .ink .room-calendars-panel { width: 100%; box-sizing: border-box; margin: 0; padding: 14px 16px; border: 0; border-radius: 16px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
 .ink .room-calendars-panel legend { float: left; width: 100%; padding: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
@@ -127,6 +130,17 @@
   padding: 0 2px 0 4px; color: var(--ink);
   font-size: 12px; font-weight: 600; line-height: 14px; text-align: left; unicode-bidi: isolate;
   overflow: hidden; overflow-wrap: anywhere; pointer-events: none;
+}
+/* a block too short for its label shows all of it while a pointer is over its first slot or the keyboard is on it:
+   the label opens over the slots below as an ink chip, turned to the left in the last columns so the board never
+   scrolls sideways for it */
+@media (hover: hover) {
+  .ink .rg-cell:hover > .rg-label, .ink .rg-cell:focus-visible > .rg-label {
+    z-index: 5; width: max-content; max-width: 240px; max-height: none; padding: 4px 8px; border-radius: 6px;
+    background: var(--ink); color: var(--surface); box-shadow: 0 6px 18px rgb(30 36 48 / 0.18);
+  }
+  .ink .rg-cell:hover > .rg-label .rg-time, .ink .rg-cell:focus-visible > .rg-label .rg-time { color: var(--surface); }
+  .ink .rg-cell:nth-last-child(-n+2):hover > .rg-label, .ink .rg-cell:nth-last-child(-n+2):focus-visible > .rg-label { left: auto; right: 3px; }
 }
 .ink .rg-cell:focus { outline: none; }
 .ink .rg-cell:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; box-shadow: inset 0 0 0 4px var(--surface); }

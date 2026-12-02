@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { GOOGLE_CALENDAR_SCOPES } from "../contracts/google-scopes";
 import type { CalendarRef } from "../contracts/setup";
 import type { Queryable } from "./database";
@@ -50,6 +51,10 @@ export type GoogleCalendarConfig = {
   readonly apiBaseUrl: string;
   readonly timeoutMs: number;
   readonly fetch?: typeof fetch;
+  // Given, access tokens are kept here between clients, by a hash of the
+  // refresh token, so a page that reads a calendar several times in a row
+  // does not ask Google for a new one each time. In memory only.
+  readonly accessCache?: Map<string, { token: string; expiresAt: number }>;
 };
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -331,7 +336,14 @@ export function createGoogleCalendarClient(
   onInvalidGrant: () => Promise<unknown>,
 ): HostCalendar {
   const fetcher = config.fetch ?? fetch;
-  let access: { token: string; expiresAt: number } | null = null;
+  const cacheKey = config.accessCache ? createHash("sha256").update(refreshToken, "utf8").digest("hex") : null;
+  let access: { token: string; expiresAt: number } | null = (cacheKey && config.accessCache?.get(cacheKey)) || null;
+  // One refresh at a time: reads sent together wait for the same token.
+  let refreshing: Promise<string> | null = null;
+  const forget = () => {
+    access = null;
+    if (cacheKey) config.accessCache?.delete(cacheKey);
+  };
 
   async function send(url: string, init: RequestInit, signal?: AbortSignal) {
     const timeout = AbortSignal.timeout(config.timeoutMs);
@@ -344,7 +356,15 @@ export function createGoogleCalendarClient(
   }
 
   async function accessToken(signal?: AbortSignal) {
+    access ??= (cacheKey && config.accessCache?.get(cacheKey)) || null;
     if (access && access.expiresAt > Date.now()) return access.token;
+    refreshing ??= refresh(signal).finally(() => {
+      refreshing = null;
+    });
+    return refreshing;
+  }
+
+  async function refresh(signal?: AbortSignal) {
 
     if (!config.clientId || !config.clientSecret) {
       throw new CalendarAccessError("calendar_unavailable");
@@ -370,6 +390,10 @@ export function createGoogleCalendarClient(
     if (response.ok && body?.access_token) {
       // Refreshed a minute early, so a token never expires mid-request.
       access = { expiresAt: Date.now() + ((body.expires_in ?? 3600) - 60) * 1000, token: body.access_token };
+      if (cacheKey && config.accessCache) {
+        if (config.accessCache.size >= 500) config.accessCache.clear();
+        config.accessCache.set(cacheKey, access);
+      }
       return access.token;
     }
 
@@ -400,7 +424,7 @@ export function createGoogleCalendarClient(
       // is reported by that refresh (invalid_grant), which also invalidates it, so
       // calendar_access_revoked always means the grant is marked invalid.
       if (response.status === 401 && attempt === 0) {
-        access = null;
+        forget();
         continue;
       }
 
@@ -427,7 +451,7 @@ export function createGoogleCalendarClient(
       }
 
       if (response.status === 401 && attempt === 0) {
-        access = null;
+        forget();
         continue;
       }
 

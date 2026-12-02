@@ -108,7 +108,7 @@ const ko = {
     otherAccount: "내 답이 아니라면 다른 구글 계정으로 답하기",
     calendars: {
       failed: "캘린더를 바꾸지 못했어요. 다시 해 주세요.",
-      help: "고른 캘린더의 일정만 바쁜 시간으로 채워요. 고르지 않으면 기본 캘린더만 확인해요.",
+      help: "체크한 캘린더의 일정이 바로 격자에 채워져요.",
       loading: "캘린더 목록을 불러오는 중…",
       none: "캘린더를 하나 이상 골라 주세요.",
       primary: "기본",
@@ -191,7 +191,7 @@ const en: RoomCopy = {
     otherAccount: "Not your answer? Answer with another Google account",
     calendars: {
       failed: "The calendars couldn't be changed. Try again.",
-      help: "Only events in the calendars you choose are filled in as busy. Until you choose, only your primary calendar is checked.",
+      help: "Events in the calendars you tick are filled into the grid at once.",
       loading: "Loading your calendars…",
       none: "Choose at least one calendar.",
       primary: "Primary",

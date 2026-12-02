@@ -430,28 +430,53 @@ function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly booki
     void show();
   });
 
-  async function save() {
-    if (chosen.size === 0) return setError(words.none);
+  // A tick is the choice: it is saved at once, with no button. Ticks made
+  // while one is being saved are saved after it, the latest only, and the
+  // grid is filled in again once, when the last has been saved.
+  const wanted = useRef<ReadonlySet<string> | null>(null);
+  const running = useRef(false);
+
+  async function saveLatest() {
+    if (running.current) return;
+    running.current = true;
     setSaving(true);
-    setError(null);
-    try {
-      const response = await fetch(`/api/requests/${encodeURIComponent(bookingId)}/commands`, {
-        body: JSON.stringify({ expectedRevision: null, input: { calendarIds: [...chosen] }, operation: "calendar.select", retryKey: crypto.randomUUID() }),
-        headers: { "content-type": "application/json" },
-        method: "POST",
-      });
-      const body = (await response.json().catch(() => null)) as { ok?: boolean } | null;
-      if (!response.ok || !body?.ok) throw new Error(String(response.status));
-      setOpen(false);
-      // Where the list was above the grid, the grid comes into view in its place.
-      if (root.current && getComputedStyle(root.current).position !== "absolute") {
-        root.current.closest(".room-card")?.querySelector(".rg-board")?.scrollIntoView({ block: "start" });
+    let saved = false;
+    while (wanted.current) {
+      const ids = [...wanted.current];
+      wanted.current = null;
+      try {
+        const response = await fetch(`/api/requests/${encodeURIComponent(bookingId)}/commands`, {
+          body: JSON.stringify({ expectedRevision: null, input: { calendarIds: ids }, operation: "calendar.select", retryKey: crypto.randomUUID() }),
+          headers: { "content-type": "application/json" },
+          method: "POST",
+        });
+        const body = (await response.json().catch(() => null)) as { ok?: boolean } | null;
+        if (!response.ok || !body?.ok) throw new Error(String(response.status));
+        saved = true;
+      } catch {
+        if (!wanted.current) setError(words.failed);
       }
-      onSaved();
-    } catch {
-      setError(words.failed);
     }
+    running.current = false;
     setSaving(false);
+    if (saved) onSaved();
+  }
+
+  function choose(next: ReadonlySet<string>) {
+    setChosen(next);
+    // At least one calendar is read: an empty choice is said, not saved.
+    if (next.size === 0) return setError(words.none);
+    setError(null);
+    wanted.current = next;
+    void saveLatest();
+  }
+
+  // On a phone, 확인 folds the list and brings the grid into view in its place.
+  function fold() {
+    setOpen(false);
+    if (root.current && getComputedStyle(root.current).position !== "absolute") {
+      root.current.closest(".room-card")?.querySelector(".rg-board")?.scrollIntoView({ block: "start" });
+    }
   }
 
   return (
@@ -470,13 +495,12 @@ function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly booki
                     <label>
                       <input
                         checked={chosen.has(calendar.id)}
-                        disabled={saving}
+                        disabled={disabled}
                         onChange={(event) => {
                           const next = new Set(chosen);
                           if (event.target.checked) next.add(calendar.id);
                           else next.delete(calendar.id);
-                          setChosen(next);
-                          setError(null);
+                          choose(next);
                         }}
                         type="checkbox"
                       />
@@ -486,8 +510,11 @@ function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly booki
                   </li>
                 ))}
               </ul>
-              <button className="secondary-btn" disabled={saving || disabled} onClick={() => void save()} type="button">
-                {saving ? words.saving : words.save}
+              <p aria-live="polite" className="fine room-calendars-saving" role="status">
+                {saving ? words.saving : ""}
+              </p>
+              <button className="secondary-btn room-calendars-done" onClick={fold} type="button">
+                {words.save}
               </button>
             </>
           ) : error ? null : (

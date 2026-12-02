@@ -30,6 +30,10 @@ type Environment = Readonly<Record<string, string | undefined>>;
 // GOOGLE_REQUESTER_CLIENT_ID/SECRET, falling back to GOOGLE_CLIENT_ID/SECRET, and
 // the same stand-in variables as the host client: GOOGLE_OAUTH_TOKEN_URL and
 // GOOGLE_CALENDAR_API_URL, ignored on production.
+// A guest's page reads their calendar several times in a row (the list, the
+// choice, the grid); this instance keeps their access token between those reads.
+const requesterAccessTokens = new Map<string, { token: string; expiresAt: number }>();
+
 export function requesterCalendarConfigFromEnvironment(env: Environment = process.env): GoogleCalendarConfig {
   const overridable = deploymentEnvironment(env) !== "production";
 
@@ -37,6 +41,7 @@ export function requesterCalendarConfigFromEnvironment(env: Environment = proces
     apiBaseUrl: (overridable && env.GOOGLE_CALENDAR_API_URL?.trim()) || GOOGLE_CALENDAR_API_URL,
     clientId: (env.GOOGLE_REQUESTER_CLIENT_ID?.trim() || env.GOOGLE_CLIENT_ID?.trim()) ?? "",
     clientSecret: (env.GOOGLE_REQUESTER_CLIENT_SECRET?.trim() || env.GOOGLE_CLIENT_SECRET?.trim()) ?? "",
+    accessCache: requesterAccessTokens,
     timeoutMs: GOOGLE_REQUEST_TIMEOUT_MS,
     tokenUrl: (overridable && env.GOOGLE_OAUTH_TOKEN_URL?.trim()) || GOOGLE_OAUTH_TOKEN_URL,
   };
@@ -111,18 +116,13 @@ export async function readRequesterEvents(
   options: { readonly signal?: AbortSignal } = {},
 ): Promise<CalendarEvent[]> {
   const client = createGoogleCalendarClient(config, grant.refreshToken, async () => {});
-  const events: CalendarEvent[] = [];
+  options.signal?.throwIfAborted();
 
-  for (const calendarId of grant.calendarIds) {
-    options.signal?.throwIfAborted();
-
-    try {
-      events.push(...(await client.listEvents(calendarId, range, options)));
-    } catch (error) {
-      if (options.signal?.aborted) throw options.signal.reason ?? error;
-      throw new RequesterCalendarUnavailableError({ cause: error });
-    }
+  // The chosen calendars are read together, and kept in the order chosen.
+  try {
+    return (await Promise.all(grant.calendarIds.map((calendarId) => client.listEvents(calendarId, range, options)))).flat();
+  } catch (error) {
+    if (options.signal?.aborted) throw options.signal.reason ?? error;
+    throw new RequesterCalendarUnavailableError({ cause: error });
   }
-
-  return events;
 }

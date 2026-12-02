@@ -97,6 +97,12 @@ test("a member is done in two taps with Google, their busy times already on the 
   await expect(slot(page, 0, "19:00").locator(".rg-title")).toBeVisible();
   // Under the title the block says the event's own time.
   await expect(slot(page, 0, "19:00").locator(".rg-time")).toHaveText("19:00–20:00");
+  // A pointer over the block opens the whole label, for an event too short to show it.
+  await expect(slot(page, 0, "19:30")).toHaveAttribute("title", "카페 알바 19:00–20:00");
+  await slot(page, 0, "19:00").hover();
+  await expect(slot(page, 0, "19:00").locator(".rg-label")).toHaveCSS("background-color", "rgb(30, 36, 48)");
+  if (process.env.ROOM_SHOT) await page.screenshot({ path: process.env.ROOM_SHOT.replace("desktop", "hover") });
+  await page.mouse.move(0, 0);
   // The label stays inside its block, however short the event is.
   const inside = await slot(page, 0, "19:00").evaluate((cell) => {
     const block = cell.querySelector(".rg-block")!.getBoundingClientRect();
@@ -210,8 +216,9 @@ test("before sending, a member chooses which calendars are checked and marks one
   // The calendars are listed above the grid from the start, with nothing to open.
   await expect(page.getByRole("checkbox", { name: "개인 기본" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "수업 시간표" })).not.toBeChecked();
+  // A tick is the choice: the grid is filled in again with no button to press.
   await page.getByRole("checkbox", { name: "수업 시간표" }).check();
-  await page.getByRole("button", { name: "확인", exact: true }).click();
+  await expect(page.getByRole("button", { name: "확인", exact: true })).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "고른 캘린더로 다시 채웠어요." })).toBeVisible();
   // The list stays, with the choice kept.
   await expect(page.getByRole("checkbox", { name: "수업 시간표" })).toBeChecked();
