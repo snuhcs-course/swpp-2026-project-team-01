@@ -9,3 +9,9 @@
 ## 2. Tests
 
 - [x] 2.1 Integration: "aprove" approves the one waiting request, "거절" declines it, "yes" and two waiting requests decide nothing, the sample case still decides only the sample
+
+## 3. Targets the assistant resolves (#623, #625)
+
+- [x] 3.1 Hold only a bare answer to the pending question or the one waiting request; drop the exact ref-or-name check for a message that says more, for received and sent requests, keeping the SMS reference rule
+- [x] 3.2 Unit tests of bare answers and of messages that say more (`account-assistant-tools.test.ts`); the sample case in `channel-actions.test.ts`
+- [x] 3.3 Record the rule in this change's delta, proposal and decisions before archiving
