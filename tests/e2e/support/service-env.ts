@@ -86,10 +86,13 @@ export function serviceEnv(stack: LocalStack, ports: StandInPorts): Record<strin
     WHATSAPP_OFFERED: process.env.WHATSAPP_OFFERED ?? "1",
     // The Telegram bot (host-telegram-channel D1), so the screens offer Telegram too; nothing reaches Telegram.
     TELEGRAM_BOT_USERNAME: "findmeatime_e2e_bot",
-    // The product's KakaoTalk ID (host-kakaotalk-channel D6), so the screens offer Use KakaoTalk instead; the
-    // relay stand-in (tests/integration/support/kakaotalk-relay.ts) plays the relay phone. The relay secrets
-    // stay unset: the browser tests drive the webhook in-process with the stand-in's own configuration.
+    // The product's KakaoTalk ID (host-kakaotalk-channel D6) and both relay secrets, so the screens offer Use
+    // KakaoTalk instead: a deployment without both secrets never offers it. The relay stand-in
+    // (tests/integration/support/kakaotalk-relay.ts) plays the relay phone in-process with these same values
+    // (RELAY_INBOUND_SECRET, RELAY_OUTBOX_SECRET), so the code the card shows hashes as the webhook expects.
     KAKAOTALK_ACCOUNT_ID: "findmeatime_test",
+    KAKAOTALK_RELAY_INBOUND_SECRET: "kakaotalk-test-inbound-secret",
+    KAKAOTALK_RELAY_OUTBOX_SECRET: "kakaotalk-test-outbox-secret",
     // Room meetings (group-chat-scheduling) are off by default; the claim page's room lines need them on.
     KAKAOTALK_ROOM_MEETINGS: "1",
     // The SMS gateway phone (sms-channel D1), against the stand-in; nothing reaches SMS Gate. SMS is offered
