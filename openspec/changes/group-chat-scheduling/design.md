@@ -271,6 +271,8 @@ It never holds:
 - The host's rules, hours, notes, exceptions or other requests.
 - Any email, booking link or account-specific `/app` link.
 
+**A shorter link (owner, 2026-12-02).** The shared link's token is 12 random bytes in base64url, 16 characters, where it was 32 bytes and 43 characters: `https://findmeatime.com/g/` and 16 characters is 42 characters in all, short enough to read in a chat bubble. 96 bits cannot be guessed, and the link gives only the meeting's terms and, after signing in, an answer of one's own. Links posted before the change keep working; lookup is by the token's SHA-256 either way. A claim token and the paint cookie's edit token stay 32 bytes, since nobody reads them.
+
 ### 6. Options and confirmation
 
 **Options.** When the meeting closes, because it is full or the organizer or host closed it, `group-scheduling` sends the host its notice. `group-scheduling` numbers the options in that notice, and the room gets the same options with the same numbers, as one fixed message. A host with no linked conversation gets no notice (`group-scheduling` sends one only to a bound messenger), so the room is the only place the options go:
