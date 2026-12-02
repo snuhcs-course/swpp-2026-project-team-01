@@ -59,7 +59,7 @@ describe("forwarding free text", () => {
 
     const turn = await turnRowOf(hostAccountId);
     expect(turn.state).toBe("waiting");
-    expect((await im.send(turn.id)).result).toBe("failed");
+    expect((await im.send(turn.id)).result).toBe("deferred");
 
     await im.endTurn(input!.id, "Got it: mornings. Shall I set 9 am to noon on weekdays?");
     expect(textOf((await im.send(turn.id)).sent)).toEqual(["Got it: mornings. Shall I set 9 am to noon on weekdays?"]);

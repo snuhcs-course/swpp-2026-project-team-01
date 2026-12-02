@@ -152,7 +152,7 @@ for (const width of [390, 1280]) {
     await expect(again).toContainText(masked);
     await expect(again).not.toContainText(sender);
     await expect(again.getByRole("button", { name: "Confirm and link" })).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: "Connected apps" }).getByRole("list", { name: "Messaging app connections" })).toContainText(masked);
+    await expect(page.getByRole("dialog", { name: "Settings" }).getByRole("list", { name: "Messaging app connections" })).toContainText(masked);
     expect(await db`select 1 from app.imessage_bindings where host_account_id = ${host.hostAccountId} and state = 'active'`).toHaveLength(1);
     // No "go back to your browser" reply: the welcome is the line's answer.
     expect(await db`select 1 from app.imessage_outbox where host_account_id = ${host.hostAccountId} and kind = 'link_received'`).toHaveLength(0);

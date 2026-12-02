@@ -503,7 +503,7 @@ describe("the fixed steps", () => {
     const saved = await call(createRequesterCommandHandler(() => deps), { bookingId: draft.bookingId }, "/commands", {
       body: {
         expectedRevision: before!.revision,
-        input: { details: { durationMinutes: 30, mode: "online", purpose: "Talk about compilers" }, timezone: "Asia/Seoul" },
+        input: { details: { durationMinutes: 30, mode: "online", purpose: "Talk about compilers" } },
         operation: "request.update_details",
         retryKey: randomUUID(),
       },

@@ -15,7 +15,7 @@ import {
   createResendConfirmationHandler,
 } from "../../lib/server/confirmation-routes";
 import { createEmailDeliveryHandler, EMAIL_DELIVERY_JOB } from "../../lib/server/email-delivery";
-import { testDatabase } from "./support/database";
+import { clearConfirmationWindow, testDatabase } from "./support/database";
 import { type FakeCloudflare, startFakeCloudflare } from "./support/fake-cloudflare";
 import {
   closeTestRequest,
@@ -32,6 +32,7 @@ const origin = "http://localhost:3000";
 let cloudflare: FakeCloudflare;
 
 beforeAll(async () => {
+  await clearConfirmationWindow(db);
   cloudflare = await startFakeCloudflare();
 });
 

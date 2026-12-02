@@ -38,7 +38,12 @@ import { newTelegramUser, telegramBlocked, telegramCallback, telegramMessage } f
 const db = testDatabase();
 let photon: FakePhoton;
 let telegram: FakeTelegram;
-const im = imessageHarness(db, () => photon);
+// A full integration run alone makes more requests than the service-wide
+// creation bound allows in a day, so the revised request's creation is not
+// bounded here (as in revised-requests).
+const im = imessageHarness(db, () => photon, {
+  receipt: () => ({ creationLimits: { perSourceDay: 1000, perSourceHour: 1000, serviceDay: 100000 } }),
+});
 const TOKEN = "123456:stand_in_token";
 const options = {
   lineNumber: TEST_LINE,

@@ -21,11 +21,13 @@ test("the week covers the host's open hours and keeps its controls in view while
     where host_account_id = ${host.hostAccountId}
   `;
 
+  // On a wide screen the week keeps at least 08:00 to 19:00 and widens to the
+  // 10:00 to 20:00 open hours (keep-dashboard-day-visible, #544).
   await page.goto("/app");
   const axis = page.locator(".hd-time-axis span");
-  await expect(axis.first()).toHaveText("10:00");
+  await expect(axis.first()).toHaveText("08:00");
   await expect(axis.last()).toHaveText("19:00");
-  await expect(axis).toHaveCount(10);
+  await expect(axis).toHaveCount(12);
 
   // Scrolled to the evening, the period title, navigation, view switch and
   // filters are still at the top of the screen.
@@ -33,7 +35,9 @@ test("the week covers the host's open hours and keeps its controls in view while
   await page.mouse.wheel(0, 400);
   const title = page.locator(".hd-period h3");
   await expect.poll(async () => (await title.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
-  await expect.poll(async () => (await page.locator(".hd-calendar-head").boundingBox())?.y ?? -1).toBeLessThan(2);
+  // The calendar's sticky head sits just below the sticky site header (#553).
+  const header = (await page.locator("header.site-header").boundingBox())!;
+  await expect.poll(async () => Math.abs(((await page.locator(".hd-calendar-head").boundingBox())?.y ?? -100) - (header.y + header.height))).toBeLessThan(2);
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
   await expect(page.getByRole("button", { name: "Next period" })).toBeInViewport();
   await expect(page.getByLabel("Requests to decide")).toBeInViewport();
@@ -43,6 +47,9 @@ test("the week covers the host's open hours and keeps its controls in view while
   // On a phone the toolbar and the day headers stay; the headers follow the
   // grid's sideways scroll.
   await page.setViewportSize({ height: 800, width: 390 });
+  // Narrowed, the week shows only the open hours.
+  await expect(axis.first()).toHaveText("10:00");
+  await expect(axis).toHaveCount(10);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.mouse.wheel(0, 500);
   await expect(page.getByRole("button", { name: "Next period" })).toBeInViewport();

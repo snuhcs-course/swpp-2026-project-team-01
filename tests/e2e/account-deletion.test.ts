@@ -80,8 +80,10 @@ test("Delete account is a quiet link until the host opens it", async ({ baseURL,
   await confirmedHost(db, host.hostAccountId);
 
   await page.goto("/app");
-  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { exact: true, name: "Settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
+  // Delete account lives in the Account section (#580).
+  await dialog.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { exact: true, name: "Account" }).click();
   const link = dialog.getByRole("button", { name: "Delete account", exact: true });
   await expect(link).toBeVisible({ timeout: 30_000 });
   await expect(dialog.getByRole("region", { name: "Delete account" })).toHaveCount(0);

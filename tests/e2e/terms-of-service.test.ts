@@ -22,7 +22,8 @@ for (const width of [390, 1280]) {
     await page.getByRole("link", { name: "한국어" }).click();
     await expect(page).toHaveURL(/\/terms-of-service\?lang=ko$/);
     await expect(page.getByRole("heading", { level: 1, name: "이용약관" })).toBeVisible();
-    await expect(page.locator("main")).toHaveAttribute("lang", "ko");
+    // The language covers the page's header and document (#553).
+    await expect(page.locator('[lang="ko"]').filter({ has: page.locator("header.site-header") }).filter({ has: page.locator("main") })).toHaveCount(1);
     await expect(page.getByRole("link", { name: "개인정보와 데이터" })).toHaveAttribute("href", "/privacy?lang=ko");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 

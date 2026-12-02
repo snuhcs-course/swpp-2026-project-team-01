@@ -36,8 +36,7 @@ test("a signed-in host books another host with the same account and returns to t
   await expect(back).toHaveAttribute("href", "/app");
   await back.click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole("button", { name: "Open menu" }).click();
-  await page.getByRole("menuitem", { name: "Requests" }).click();
+  await page.getByRole("button", { name: /^Requests/ }).click();
   await expect(page.getByRole("heading", { name: "Requests" })).toBeVisible();
   // A sent request is a link to its guest page.
   await expect(page.getByRole("link", { name: /Barbara Liskov/ })).toContainText("Sent request");
@@ -56,6 +55,7 @@ test("a signed-in host's own booking link says it is theirs", async ({ baseURL, 
   `;
 
   await page.goto(`/${row!.handle}`);
-  await expect(page.getByRole("note")).toContainText("This is your own booking link");
+  await expect(page.getByRole("heading", { level: 1, name: "Your booking page" })).toBeVisible();
+  await expect(page.getByText("Guests use this page to book a meeting with you.")).toBeVisible();
   await expect(page.getByRole("note").getByRole("link", { name: "Back to your workspace" })).toHaveAttribute("href", "/app");
 });
