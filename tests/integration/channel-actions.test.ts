@@ -154,6 +154,17 @@ describe("an untargeted decision word", () => {
     expect(await stateOf(request.requestId)).toBe("awaiting_host_approval");
   });
 
+  it.each(["yes please", "네 좋아요", "go ahead please"])("decides nothing on assent in several words: %s", async words => {
+    const { account, ref, request } = await reviewerWrote(words);
+    expect(await decide(account, ref, "approve", 1, request.requestId)).not.toMatchObject({ ok: true });
+    expect(await stateOf(request.requestId)).toBe("awaiting_host_approval");
+  });
+
+  it("approves on assent with a decision word", async () => {
+    const { account, ref, request } = await reviewerWrote("응 승인할게");
+    expect(await decide(account, ref, "approve", 1, request.requestId)).toMatchObject({ ok: true });
+  });
+
   it("decides nothing while two requests wait", async () => {
     const first = await agreedRequest(db, google);
     const second = await agreedRequest(db, google, { requesterName: "Minji Kim", sameHostAs: first });
