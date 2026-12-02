@@ -137,7 +137,7 @@ describe("a cancelled meeting in the linked chats", () => {
     const texts = await guestTexts(sender, since);
     expect(texts).toHaveLength(1);
     expect(texts[0]).toMatch(
-      /^Ada Lovelace cancelled your meeting \(.+\)\. The calendar invitation is cancelled too\. Write here if you'd like to ask for a new time\.$/,
+      /^🔔 Ada Lovelace cancelled your meeting\n.+\n\nThe calendar invitation is cancelled too\. Write here if you'd like to ask for a new time\.$/u,
     );
     // request.bookingId is the seeded booking-link secret.
     expect(texts[0]).not.toContain(request.bookingId);
@@ -155,7 +155,7 @@ describe("a cancelled meeting in the linked chats", () => {
     expect(outcome.ok).toBe(true);
 
     expect(await hostTexts(request.hostAccountId, request.requestId)).toEqual([
-      expect.stringMatching(/^Grace Hopper cancelled your meeting \(.+\)\. It's being removed from your calendar\.$/),
+      expect.stringMatching(/^🔔 Grace Hopper cancelled your meeting\n.+\nIt's being removed from your calendar\.$/u),
     ]);
     expect(await guestTexts(sender, since)).toEqual([]);
   });
@@ -174,8 +174,8 @@ describe("a cancelled meeting in the linked chats", () => {
     expect(await runCancelJob(request.approvedBookingId, bookingDeps(db, google, calendarRefusingDelete()))).toBe("completed");
     const texts = await hostTexts(request.hostAccountId, request.requestId);
     expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain(`The meeting for request ${requestRef(request.requestId)} (`);
-    expect(texts[0]).toContain("is cancelled, but its event couldn't be removed from Google Calendar. Please delete it there yourself: ");
+    expect(texts[0]).toMatch(new RegExp(`^⚠️ Calendar action needed\nRequest ${requestRef(request.requestId)} · .+\n`, "u"));
+    expect(texts[0]).toContain("The meeting is cancelled, but its event couldn't be removed from Google Calendar.\n\nPlease delete it there yourself: ");
     expect(texts[0]).toContain("http://localhost:3000/app?request=");
   });
 });
