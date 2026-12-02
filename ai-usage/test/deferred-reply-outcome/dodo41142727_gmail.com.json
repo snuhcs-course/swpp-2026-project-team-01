@@ -1,0 +1,23 @@
+{
+  "branch": "test/deferred-reply-outcome",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:c3d3d978-9f87-480f-ad5f-8cb51eef471a": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 4,
+          "cache_read": 379476,
+          "cache_write_5m": 0,
+          "cache_write_1h": 1398,
+          "output": 695,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-11-30T07:31:31.034Z",
+      "last": "2026-11-30T07:31:40.408Z"
+    }
+  }
+}
