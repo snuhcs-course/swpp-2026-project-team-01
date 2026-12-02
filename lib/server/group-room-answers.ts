@@ -6,7 +6,7 @@ import {
   ROOM_EVENT_TITLE_LENGTH,
   ROOM_EVENT_TITLE_LIMIT,
   type RoomAnswerView,
-  mergeCalendarEvents,
+  ROOM_CALENDAR_LIMIT,
   type RoomCalendar,
   type RoomCalendarEvent,
   type RoomMeetingTerms,
@@ -32,7 +32,7 @@ import {
   seatedCount,
 } from "./group-meetings";
 import { roomMemberFinished } from "./kakaotalk-room-progress";
-import { type CalendarEvent, createGoogleCalendarClient } from "./google-calendar";
+import { CalendarAccessError, type CalendarEvent, createGoogleCalendarClient } from "./google-calendar";
 import {
   fingerprintOf,
   groupRange,
@@ -106,12 +106,14 @@ export const ROOM_GOOGLE_COOKIE = "fmat_room_google";
 // Set beside it at that same Google return, on the member's own answer's view
 // only (/api/requests/{bookingId}/room-answer), for ROOM_TITLES_SECONDS: while
 // the browser holds it, the view names the member's events by their titles.
-// The marker alone lasts 60 days and leads anyone at that browser to the
-// member's grid, so it never shows titles by itself (review of 2026-12-02).
-// Its value is an expiry and an HMAC of the booking identifier and that
-// expiry under the token key, so it names one booking and nothing is stored.
+// The marker alone leads anyone at that browser to the member's grid, so it
+// never shows titles by itself (review of 2026-12-02). Its value is an expiry
+// and an HMAC of the booking identifier and that expiry under the token key,
+// so it names one booking and nothing is stored. It lasts as long as the
+// marker (the owner's call of 2026-12-02, replacing two hours that made
+// members sign in again), and signing out of the browser (the sign-out route)
+// expires both.
 export const ROOM_TITLES_COOKIE = "fmat_room_titles";
-export const ROOM_TITLES_SECONDS = 2 * 3600;
 // The most single events a send may mark as free: far above what a 31-day
 // range holds, and small enough to check before any lock.
 export const MAX_FREED_EVENTS = 1000;
@@ -130,6 +132,7 @@ export const PAINTED_PER_SOURCE_HOST_DAY = 3 * MAX_GROUP_PARTICIPANTS;
 export const EDIT_INTERVAL_SECONDS = 2;
 const LOCK_WAIT = "2s";
 const PAINT_COOKIE_SECONDS = 60 * 86_400;
+export const ROOM_TITLES_SECONDS = PAINT_COOKIE_SECONDS;
 const NAME_LIMIT = 60;
 const EDIT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -334,66 +337,120 @@ export function roomTitlesAllowed(keys: readonly TokenKey[], bookingId: string, 
   });
 }
 
-// The most calendars read for a member's own page: the chosen ones first,
-// then the rest of their list in its order (calendar.select's own limit).
-export const ROOM_CALENDAR_READS = 20;
+// The unticked calendars only fill the list, so they share one short deadline
+// and read at most a couple of pages: one that is slow, large or rate limited
+// is left unread ("late" or "failed") and never holds up the grid, which the
+// ticked calendars alone decide (review of #617, 2026-12-02).
+export const ROOM_UNTICKED_DEADLINE_MS = 2500;
+const ROOM_UNTICKED_PAGES = 2;
 
-// A member's whole calendar list with the events of each calendar, read with
-// the request's own grant in one go before they send (2026-12-02): the list,
-// then every calendar on it together, so a tick can redraw the grid on the
-// page with no round trip. A calendar that cannot be read is listed with no
-// events. The saved choice's times (for busy and the fingerprint, read as the
-// send reads them) are null when one of its calendars could not be read.
-// Null when the list itself cannot be read, so the caller reads the choice
-// alone. Nothing here is stored; titles are kept only when named.
-async function readOwnCalendars(q: Queryable, deps: GroupReviewDependencies, group: GroupRow, participant: ParticipantRow, named: boolean) {
+// Why a read gave nothing, for the log: a category, never an ID or a name.
+function readFailure(error: unknown) {
+  if (error instanceof CalendarAccessError) return error.rateLimited ? "rate_limited" : error.category;
+  return error instanceof Error ? error.name : "unknown";
+}
+
+// A member's calendars read with the request's own grant before they send
+// (2026-12-02, reworked after the review of #617): the ticked calendars as the
+// send reads them (listTimes: the stored IDs in their order, `primary` as
+// stored, every page; a rate-limited read tried once more), and beside them
+// the calendar list, then the unticked calendars on it under one short
+// deadline, at most ROOM_CALENDAR_LIMIT read in all. The saved choice's times
+// depend on the ticked reads alone and are null when one of them fails; the
+// list is null when it cannot be read. A ticked calendar no longer on the list
+// is listed unlisted, so it can be unticked. What was not read is logged as
+// categories and counts. Nothing here is stored; titles are kept only when
+// named.
+async function readOwnCalendars(
+  q: Queryable,
+  deps: GroupReviewDependencies,
+  group: GroupRow,
+  participant: ParticipantRow,
+  named: boolean,
+  signal?: AbortSignal,
+) {
   const grant = await readRequesterCalendarGrant(q, deps.tokenKeys, participant.request_id);
   if (!grant) throw new CommandError("invalid_input", { reason: "calendar_required" });
   const client = createGoogleCalendarClient(deps.requesterCalendar, grant.refreshToken, async () => {});
-  const listed = await client.listCalendars().then(
-    (result) => result.calendars,
-    () => null,
-  );
-  if (!listed) return null;
-
-  const primary = listed.find((calendar) => calendar.primary)?.id;
-  const chosen = [...new Set(grant.calendarIds.map((id) => (id === "primary" && primary ? primary : id)))];
-  const reads = [...new Set([...chosen, ...listed.map((calendar) => calendar.id)])].slice(0, Math.max(ROOM_CALENDAR_READS, chosen.length));
   const range = groupRange(group);
-  const read = new Map<string, CalendarEvent[] | null>(
-    await Promise.all(reads.map(async (id) => [id, await client.listEvents(id, range).catch(() => null)] as const)),
+  const failures: Record<string, number> = {};
+  const fail = (error: unknown) => {
+    const category = readFailure(error);
+    failures[category] = (failures[category] ?? 0) + 1;
+  };
+
+  const ticked = Promise.all(
+    grant.calendarIds.map((id) =>
+      client.listEvents(id, range, { retryLimited: true, signal }).then(
+        (events) => ({ events, id }),
+        (error: unknown) => (fail(error), { events: null, id }),
+      ),
+    ),
   );
+  const listed = await client.listCalendars({ signal }).then(
+    (result) => result.calendars,
+    (error: unknown) => (fail(error), null),
+  );
+  const primary = listed?.find((calendar) => calendar.primary)?.id;
+  const resolve = (id: string) => (id === "primary" && primary ? primary : id);
+  const chosen = new Set(grant.calendarIds.map(resolve));
+  const others = (listed ?? []).map((calendar) => calendar.id).filter((id) => !chosen.has(id));
+  const reading = others.slice(0, Math.max(0, ROOM_CALENDAR_LIMIT - chosen.size));
+  const deadline = AbortSignal.timeout(ROOM_UNTICKED_DEADLINE_MS);
+  const unticked = Promise.all(
+    reading.map((id) =>
+      client.listEvents(id, range, { maxPages: ROOM_UNTICKED_PAGES, signal: signal ? AbortSignal.any([signal, deadline]) : deadline }).then(
+        (events) => [id, { events, state: "read" as const }] as const,
+        (error: unknown) => {
+          const late = deadline.aborted && !signal?.aborted;
+          if (late) failures.late = (failures.late ?? 0) + 1;
+          else fail(error);
+          return [id, { events: null, state: late ? ("late" as const) : ("failed" as const) }] as const;
+        },
+      ),
+    ),
+  );
+  const [tickedReads, untickedReads] = await Promise.all([ticked, unticked]);
+  signal?.throwIfAborted();
+
+  const skipped = others.length - reading.length;
+  if (Object.keys(failures).length > 0 || skipped > 0) {
+    console.warn(JSON.stringify({ calendars: listed?.length ?? null, event: "room_calendar_reads", failures, read: tickedReads.length + reading.length, skipped }));
+  }
+
   const timesOf = (events: readonly CalendarEvent[], commitments: ParticipantRow["commitments"]) =>
     unavailableTimes(events, commitments, { range, selfEmail: grant.email, timezone: participant.timezone, withTitles: named });
-  const eventsOf = (id: string) => {
-    const events = read.get(id);
-    return events ? roomEvents(timesOf(events, []), { titles: named }) : null;
+  const perCalendar = (events: readonly CalendarEvent[] | null) => (events ? roomEvents(timesOf(events, []), { titles: named }) : null);
+  const tickedById = new Map(tickedReads.map((read) => [resolve(read.id), read.events]));
+  const untickedById = new Map<string, { readonly events: CalendarEvent[] | null; readonly state: RoomCalendar["state"] }>(untickedReads);
+  const entry = (id: string): Pick<RoomCalendar, "events" | "state"> => {
+    if (tickedById.has(id)) {
+      const events = tickedById.get(id)!;
+      return { events: perCalendar(events), state: events ? "read" : "failed" };
+    }
+    const read = untickedById.get(id);
+    return read ? { events: perCalendar(read.events), state: read.state } : { events: null, state: "skipped" };
   };
+  const calendars: RoomCalendar[] | null = listed && [
+    ...listed.map((calendar) => ({ ...entry(calendar.id), id: calendar.id, listed: true, primary: calendar.primary === true, selected: chosen.has(calendar.id), summary: calendar.summary })),
+    // A ticked calendar no longer on the list, with no name beyond its ID.
+    ...[...chosen]
+      .filter((id) => !listed.some((calendar) => calendar.id === id))
+      .map((id) => ({ ...entry(id), id, listed: false, primary: false, selected: true, summary: "" })),
+  ];
 
-  const calendars: RoomCalendar[] = listed.map((calendar) => ({
-    events: eventsOf(calendar.id),
-    id: calendar.id,
-    primary: calendar.primary === true,
-    selected: chosen.includes(calendar.id),
-    summary: calendar.summary,
-  }));
-  // The choice's own events in the list's order, as the page merges a tick's;
-  // a chosen calendar no longer on the list comes last.
-  const ordered = [...calendars.filter((calendar) => calendar.selected).map((calendar) => calendar.id), ...chosen.filter((id) => !listed.some((calendar) => calendar.id === id))];
-  const chosenEvents = chosen.map((id) => read.get(id) ?? null);
-  if (chosenEvents.some((events) => !events)) return { calendars, events: [], times: null };
-  return {
-    calendars,
-    events: mergeCalendarEvents(ordered.map((id) => eventsOf(id)!)),
-    // Read in the choice's order, as listTimes reads them for the send.
-    times: timesOf(chosenEvents.flatMap((events) => events!), participant.commitments),
-  };
+  if (tickedReads.some((read) => !read.events)) return { calendars, times: null };
+  // The ticked calendars' times as the send reads them, one busy rule over all of them.
+  return { calendars, times: timesOf(tickedReads.flatMap((read) => read.events!), participant.commitments) };
 }
 
 // The grid of a room meeting's Google member, or null for any other request.
 // Before they send, it reads their calendar with this request's own grant:
-// the saved choice's times (busy, events, fingerprint) and their whole
-// calendar list with each calendar's events (readOwnCalendars). With titles
+// the saved choice's times (busy, events, fingerprint, from the ticked
+// calendars alone) and their calendar list with each calendar's events
+// (readOwnCalendars); signal is the page's request, so a page that left stops
+// the reads. Without the titles cookie the list's events carry times only, as
+// the grid's do (the owner kept that on 2026-12-02). With titles
 // (the browser holds the member's titles cookie, which the route checks), the
 // events carry their titles for this member's own page, and without, they
 // carry none and the calendar is read with none. Once done, it shows what
@@ -402,7 +459,7 @@ export async function readRoomAnswerView(
   q: Queryable,
   deps: GroupReviewDependencies,
   requestId: string,
-  options: { readonly titles?: boolean } = {},
+  options: { readonly titles?: boolean; readonly signal?: AbortSignal } = {},
 ): Promise<RoomAnswerView | null> {
   const group = await groupOfRequest(q, requestId);
   const participant = group ? await readParticipant(q, requestId) : null;
@@ -425,18 +482,18 @@ export async function readRoomAnswerView(
     };
   }
   try {
-    const own = await readOwnCalendars(q, deps, group, participant, named);
-    if (own && !own.times) {
-      // A chosen calendar cannot be read now: the list stays, so it can be unticked.
-      return { busy: [], calendar: "unavailable", calendars: own.calendars, done: false, events: [], fingerprint: null, named, progress, unavailable: [] };
+    const { calendars, times } = await readOwnCalendars(q, deps, group, participant, named, options.signal);
+    if (!times) {
+      // A ticked calendar cannot be read now: the list stays, so it can be unticked.
+      return { busy: [], calendar: "unavailable", calendars, done: false, events: [], fingerprint: null, named, progress, unavailable: [] };
     }
-    const times = own?.times ?? (await listTimes(q, deps, group, participant, { withTitles: named }));
     return {
       busy: calendarSpans(times),
       calendar: "read",
-      calendars: own?.calendars ?? null,
+      calendars,
       done: false,
-      events: own ? own.events : roomEvents(times, { titles: named }),
+      // One busy rule over all the ticked calendars, as the send stores them.
+      events: roomEvents(times, { titles: named }),
       fingerprint: fingerprintOf(times),
       named,
       progress,
@@ -888,5 +945,38 @@ export function createRoomPaintHandler(load: () => RoomRouteDependencies = roomR
       if (error.category === "invalid_input") return requesterJson({ code: "invalid_request", error: "Paint times inside the meeting's dates." }, 400);
       return requesterJson({ code: "group_closed", error: "This group meeting is no longer taking answers." }, 409);
     }
+  };
+}
+
+// POST /api/requests/{bookingId}/room-sign-out: **이 브라우저에서 로그아웃** on a
+// Google member's own page (the owner's call of 2026-12-02, for a browser
+// several people use). Same-origin only. It expires the browser's two room
+// cookies for that answer with the names, paths and attributes they were set
+// with (the titles cookie on the answer's view, the marker on the meeting's
+// shared link) and sends the browser to the shared link, which then shows its
+// two choices again. The answer, its grant and its times stay as they are;
+// the member comes back by continuing with Google again. A painted answer's
+// cookie is not touched.
+export function createRoomSignOutHandler(load: () => RoomRouteDependencies = roomRouteDependenciesFromEnvironment) {
+  return async (request: Request, context: { readonly params: Promise<{ readonly bookingId: string }> }) => {
+    const deps = load();
+    const refused = crossSiteRefusal(request, deps, { json: false });
+    if (refused) return refused;
+    const origin = requestAppOrigin(request, deps)!;
+    const bookingId = (await context.params).bookingId.toLowerCase();
+    if (!/^[0-9a-f-]{36}$/.test(bookingId)) return requesterJson({ code: "not_found", error: "This link is not valid." }, 404);
+
+    const headers = new Headers(REQUESTER_HEADERS);
+    headers.append("set-cookie", cookie(ROOM_TITLES_COOKIE, "", `/api/requests/${bookingId}/room-answer`, origin, 0));
+    const link = await findRequestByBookingId(deps.db, bookingId);
+    const group = link ? await groupOfRequest(deps.db, link.requestId) : null;
+    if (group && (await roomBound(deps.db, group.id))) {
+      const token = openGroupToken([deps.tokenKey()], group);
+      headers.append("set-cookie", cookie(ROOM_GOOGLE_COOKIE, "", `/g/${token}`, origin, 0));
+      headers.set("location", `${origin}/g/${token}`);
+    } else {
+      headers.set("location", `${origin}/`);
+    }
+    return new Response(null, { headers, status: 303 });
   };
 }

@@ -577,7 +577,8 @@ export function createRoomAnswerHandler(load: () => RequesterRouteDependencies =
     const principal = await openRequester(deps.db, bookingId);
     const keys = [deps.tokenKey()];
     const titles = roomTitlesAllowed(keys, bookingId, request.headers.get("cookie"));
-    const view = principal ? await readRoomAnswerView(deps.db, groupReviewDependenciesFromEnvironment(keys), principal.id, { titles }) : null;
+    // The page's own request: a page that left stops the calendar reads.
+    const view = principal ? await readRoomAnswerView(deps.db, groupReviewDependenciesFromEnvironment(keys), principal.id, { signal: request.signal, titles }) : null;
     return view ? requesterJson(view) : requestUnavailable();
   };
 }

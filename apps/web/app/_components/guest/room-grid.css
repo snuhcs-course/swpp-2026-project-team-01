@@ -44,15 +44,16 @@
 .ink .room-head, .ink .room-body { display: contents; }
 @media (min-width: 960px) {
   .ink .room:has(.room-calendars) { max-width: 1064px; }
-  /* the list stands in its own column beside the head and the body, and sticks below the site header (76px, then a
-     16px gap) while the page scrolls down the grid; a list taller than the window scrolls inside itself */
+  /* the list stands in its own column beside the head and the body, and sticks 16px below the site header
+     (--site-header-height) while the page scrolls down the grid; a list taller than the window scrolls inside itself */
   .ink .room-card:has(> .room-calendars) {
     display: grid; grid-template-columns: minmax(0, 1fr) 280px; grid-template-areas: "head side" "body side"; gap: 14px 24px; align-items: start;
   }
   .ink .room-card:has(> .room-calendars) > .room-head { grid-area: head; display: flex; flex-direction: column; gap: 14px; }
   .ink .room-card:has(> .room-calendars) > .room-body { grid-area: body; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   .ink .room-card > .room-calendars {
-    grid-area: side; position: sticky; top: 92px; width: 280px; max-width: none; max-height: calc(100dvh - 108px);
+    grid-area: side; position: sticky; top: calc(var(--site-header-height) + 16px); width: 280px; max-width: none;
+    max-height: calc(100dvh - var(--site-header-height) - 32px);
     overflow-y: auto; overscroll-behavior: contain; border-radius: 16px;
   }
   .ink .room-calendars.is-closed .room-calendars-open { display: none; }
@@ -69,6 +70,9 @@
 .ink .room-calendar-name { min-width: 0; overflow-wrap: anywhere; }
 .ink .room-calendar-tag { flex: none; padding: 1px 8px; border-radius: 9999px; background: var(--soft-surface); font-size: 12px; font-weight: 600; color: var(--muted-ink); }
 .ink .room-calendars-panel .room-status:empty { display: none; }
+/* signing out of this browser: one quiet line and its help, after the actions */
+.ink .room-sign-out { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; }
+.ink .room-sign-out .fine { margin: 0; }
 
 /* what a press on a calendar block does: its own line right above the grid, beside the calendar swatch */
 .ink .room-hint { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 15px; font-weight: 500; line-height: 1.45; color: var(--ink); }

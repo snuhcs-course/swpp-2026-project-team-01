@@ -1,8 +1,9 @@
 @import "tailwindcss";
 @import "./shadcn.css";
 
-.site-header { position: sticky; top: 0; z-index: 40; min-height: 76px; background: var(--surface); border-bottom: 1px solid var(--hairline); }
-@media (max-width: 800px) { .site-header { min-height: 68px; } }
+/* the sticky site header's height (--site-header-height, on :root below), which what sticks below it reads; the host
+   dashboard sets its own on .hd */
+.site-header { position: sticky; top: 0; z-index: 40; min-height: var(--site-header-height); background: var(--surface); border-bottom: 1px solid var(--hairline); }
 @source "../node_modules/streamdown/dist/*.js";
 
 /* The app is light only; dark: variants apply only under a .dark class, which
@@ -121,7 +122,10 @@
   --night-accent: #93A9D6;
   /* floating menus and dialogs only; nothing at rest casts a shadow */
   --float-shadow: 0 24px 60px rgb(30 36 48 / 0.18);
+  /* the sticky site header's height (68px below 800px, after this block) */
+  --site-header-height: 76px;
 }
+@media (max-width: 800px) { :root { --site-header-height: 68px; } }
 
 * {
   border-color: var(--border);

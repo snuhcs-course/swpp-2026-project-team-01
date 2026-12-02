@@ -8,6 +8,7 @@ import { chooseGroupOptionForTool, closeGroupForTool, groupProgressForTool } fro
 import { createGroupMeetingWithNoHost, doneCount, GROUP_CLOSE_JOB, readGroup, seatedCount } from "../../lib/server/group-meetings";
 import {
   createRoomPaintHandler,
+  createRoomSignOutHandler,
   EDIT_INTERVAL_SECONDS,
   PAINT_COOKIE,
   PAINTED_PER_SOURCE_HOST_DAY,
@@ -15,6 +16,7 @@ import {
   ROOM_GOOGLE_COOKIE,
   ROOM_PAINT_OPERATION,
   ROOM_TITLES_COOKIE,
+  ROOM_UNTICKED_DEADLINE_MS,
   roomMemberLink,
 } from "../../lib/server/group-room-answers";
 import { anonymousAnalyticsId, setAnalyticsSinkForTests } from "../../lib/server/product-analytics";
@@ -398,9 +400,9 @@ describe("event titles on a Google member's own grid (2026-12-02)", () => {
     const { groupId, token } = await roomGroup(3);
     const mine = await joinWithGoogle(token, PEOPLE[0]!);
     const other = await joinWithGoogle(token, PEOPLE[1]!);
-    // The Google return set the marker and, beside it, the titles cookie for this booking's own view, for two hours.
+    // The Google return set the marker and, beside it, the titles cookie for this booking's own view, for as long as the marker (60 days).
     const set = mine.setCookies!.find((entry) => entry.startsWith(`${ROOM_TITLES_COOKIE}=`))!;
-    expect(set).toMatch(new RegExp(`^${ROOM_TITLES_COOKIE}=\\d+\\.[0-9a-f]{64}; Path=/api/requests/${mine.bookingId}/room-answer; Max-Age=7200; HttpOnly; SameSite=Lax$`));
+    expect(set).toMatch(new RegExp(`^${ROOM_TITLES_COOKIE}=\\d+\\.[0-9a-f]{64}; Path=/api/requests/${mine.bookingId}/room-answer; Max-Age=5184000; HttpOnly; SameSite=Lax$`));
     const marker = mine.setCookies!.find((entry) => entry.startsWith(`${ROOM_GOOGLE_COOKIE}=`))!.split(";")[0]!.slice(ROOM_GOOGLE_COOKIE.length + 1);
 
     // Someone else at that browser opens the shared link: the marker sends them
@@ -516,6 +518,158 @@ describe("one read of a Google member's calendars (2026-12-02)", () => {
     // Unticking it brings the grid back.
     expect((await command(joined.bookingId, "calendar.select", { calendarIds: [joined.calendarIds["개인"]!] })).status).toBe(200);
     expect((await roomView(joined.bookingId)).body).toMatchObject({ calendar: "read" });
+  });
+});
+
+describe("the calendar reads after the review of #617 (2026-12-02)", () => {
+  // A member of a room meeting with the given fixture changes, and the view as their browser reads it.
+  async function memberWith(change: (fixture: ReturnType<ReturnType<typeof fixtureOf>["fixture"]>, ids: Record<string, string>) => Record<string, unknown>) {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const { fixture } = fixtureOf(PEOPLE[0]!, joined.email);
+    const base = fixture({ ...joined.calendarIds });
+    google.setFixture(joined.refreshToken, { ...base, ...change(base, joined.calendarIds) } as typeof base);
+    return { joined, token };
+  }
+
+  it("decides the grid by the ticked calendars alone: a slow unticked one is left unread in time, with the same fingerprint", async () => {
+    const plain = await memberWith(() => ({}));
+    const fast = await roomView(plain.joined.bookingId);
+    const { joined } = await memberWith((_, ids) => ({ slowCalendars: { [ids["수업 시간표"]!]: ROOM_UNTICKED_DEADLINE_MS + 3000 } }));
+    const started = Date.now();
+    const slow = await roomView(joined.bookingId);
+    expect(Date.now() - started).toBeLessThan(ROOM_UNTICKED_DEADLINE_MS + 1500);
+    expect(slow.body).toMatchObject({ calendar: "read", done: false });
+    expect(slow.body.calendars!.map((calendar) => [calendar.summary, calendar.state])).toEqual([
+      ["개인", "read"],
+      ["수업 시간표", "late"],
+      ["대한민국 공휴일", "read"],
+    ]);
+    // The ticked calendar's times, and so the fingerprint, are what they are with every calendar fast.
+    expect(slow.body.events).toEqual(fast.body.events);
+    expect(slow.body.fingerprint).toBe(fast.body.fingerprint);
+    expect((await send(joined.bookingId, slow.body.fingerprint)).status).toBe(200);
+  });
+
+  it("leaves a rate-limited unticked calendar unread and reads a rate-limited ticked one again, logging only categories and counts", async () => {
+    const logged = vi.spyOn(console, "warn");
+    try {
+      const { joined } = await memberWith((_, ids) => ({ rateLimitedCalendars: { [ids["개인"]!]: 1, [ids["수업 시간표"]!]: 100 } }));
+      const shown = await roomView(joined.bookingId, titlesCookie(joined.setCookies));
+      expect(shown.body).toMatchObject({ calendar: "read" });
+      expect(shown.body.events.map((event) => event.titles)).toEqual([["카페 알바"], ["밴드 동아리"]]);
+      expect(shown.body.calendars!.map((calendar) => calendar.state)).toEqual(["read", "failed", "read"]);
+      const lines = logged.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("room_calendar_reads"));
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0]!)).toEqual({ calendars: 3, event: "room_calendar_reads", failures: { rate_limited: 1 }, read: 3, skipped: 0 });
+      // No calendar ID, name, title or address in what was logged.
+      const all = inspect(logged.mock.calls, { depth: 10 });
+      for (const secret of [...Object.values(joined.calendarIds), "개인", "수업 시간표", "자료구조", "카페 알바", joined.email]) expect(all).not.toContain(secret);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("reads at most twenty calendars, the ticked ones first, and says which were not read", async () => {
+    const extra = Array.from({ length: 20 }, (_, index) => ({ accessRole: "reader", id: `extra-${index}-${randomUUID().slice(0, 6)}@group.calendar.test`, summary: `구독 ${index}` }));
+    const { joined } = await memberWith((base) => ({ calendars: [...base.calendars, ...extra], events: { ...base.events, ...Object.fromEntries(extra.map((calendar) => [calendar.id, []])) } }));
+    const shown = await roomView(joined.bookingId);
+    const states = shown.body.calendars!.map((calendar) => calendar.state);
+    expect(states).toHaveLength(23);
+    expect(states.filter((state) => state === "read")).toHaveLength(20);
+    expect(states.slice(-3)).toEqual(["skipped", "skipped", "skipped"]);
+    expect(shown.body.calendars![0]).toMatchObject({ selected: true, state: "read" });
+  });
+
+  it("lists a ticked calendar that left the Google list, so a failing one can be unticked", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const timetable = joined.calendarIds["수업 시간표"]!;
+    expect((await command(joined.bookingId, "calendar.select", { calendarIds: [joined.calendarIds["개인"]!, timetable] })).status).toBe(200);
+    const { fixture } = fixtureOf(PEOPLE[0]!, joined.email);
+    const base = fixture({ ...joined.calendarIds });
+    google.setFixture(joined.refreshToken, { ...base, calendars: base.calendars.filter((calendar) => calendar.id !== timetable) });
+
+    const shown = await roomView(joined.bookingId);
+    expect(shown.body).toMatchObject({ calendar: "unavailable", fingerprint: null });
+    expect(shown.body.calendars!.at(-1)).toEqual({ events: null, id: timetable, listed: false, primary: false, selected: true, state: "failed", summary: "" });
+    expect((await command(joined.bookingId, "calendar.select", { calendarIds: [joined.calendarIds["개인"]!] })).status).toBe(200);
+    expect((await roomView(joined.bookingId)).body).toMatchObject({ calendar: "read" });
+  });
+
+  it("draws one event two ticked calendars share as one busy time, which a free sends and stores as drawn", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const [personal, timetable] = [joined.calendarIds["개인"]!, joined.calendarIds["수업 시간표"]!];
+    expect((await command(joined.bookingId, "calendar.select", { calendarIds: [personal, timetable] })).status).toBe(200);
+    const { fixture } = fixtureOf(PEOPLE[0]!, joined.email);
+    const base = fixture({ ...joined.calendarIds });
+    // One invitation on both calendars: one iCalUID and start, the second copy ending later.
+    const copy = (end: string) => ({ ...fakeEvent({ day: 3, end, start: "19:00", title: "공유 일정" }, joined.email), iCalUID: "shared-1@example.test" });
+    google.setFixture(joined.refreshToken, {
+      ...base,
+      events: { ...base.events, [personal]: [...base.events[personal]!, copy("20:00")], [timetable]: [...base.events[timetable]!, copy("21:00")] },
+    });
+
+    const shown = await roomView(joined.bookingId, titlesCookie(joined.setCookies));
+    const shared = shown.body.events.filter((event) => event.start === at(3, "19:00"));
+    // One busy time, as the first calendar holds it, though each calendar lists its own copy.
+    expect(shared).toEqual([{ end: at(3, "20:00"), more: 0, start: at(3, "19:00"), titles: ["공유 일정"] }]);
+    expect(shown.body.calendars!.find((calendar) => calendar.id === timetable)!.events).toContainEqual({ end: at(3, "21:00"), more: 0, start: at(3, "19:00"), titles: ["공유 일정"] });
+
+    // Freed, it sends; what the grid draws as busy is what is stored.
+    expect((await send(joined.bookingId, shown.body.fingerprint, [], [shared[0]!])).status).toBe(200);
+    const stored = (await times(joined.requestId)).filter((time) => time.source === "calendar").map((time) => `${time.start}|${time.end}`);
+    const drawn = shown.body.events.filter((event) => event !== shared[0]).map((event) => `${event.start}|${event.end}`);
+    expect([...new Set(stored)].sort()).toEqual([...new Set(drawn)].sort());
+    expect(stored.some((span) => span.startsWith(at(3, "19:00")))).toBe(false);
+  });
+});
+
+describe("signing out of a browser (2026-12-02)", () => {
+  const signOut = createRoomSignOutHandler(() => ({ appOrigin: ORIGIN, db, tokenKey: () => testTokenKey }));
+  const attributes = (set: string) => set.split("; ").slice(1).filter((part) => !part.startsWith("Max-Age="));
+
+  it("expires the browser's two room cookies as they were set and sends it to the shared link; the answer stays", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const shown = await roomView(joined.bookingId, titlesCookie(joined.setCookies));
+    expect(shown.body.named).toBe(true);
+
+    const out = await call(signOut, { bookingId: joined.bookingId }, `/api/requests/${joined.bookingId}/room-sign-out`, { method: "POST" });
+    expect(out.status).toBe(303);
+    expect(out.headers.get("location")).toBe(`${ORIGIN}/g/${token}`);
+    const expired = out.headers.getSetCookie();
+    expect(expired).toHaveLength(2);
+    for (const name of [ROOM_TITLES_COOKIE, ROOM_GOOGLE_COOKIE]) {
+      const before = joined.setCookies!.find((entry) => entry.startsWith(`${name}=`))!;
+      const after = expired.find((entry) => entry.startsWith(`${name}=`))!;
+      expect(after).toMatch(new RegExp(`^${name}=; .*Max-Age=0`));
+      expect(attributes(after)).toEqual(attributes(before));
+    }
+    // A browser holding no titles cookie gets no titles, and the answer, its grant and its times are as they were.
+    const after = await roomView(joined.bookingId);
+    expect(after.body).toMatchObject({ calendar: "read", named: false });
+    expect(JSON.stringify(after.body)).not.toMatch(/카페 알바|titles/);
+    expect(after.body.fingerprint).toBe(shown.body.fingerprint);
+  });
+
+  it("refuses another site, and leaves another meeting's cookies alone", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const elsewhere = await roomGroup(3);
+    const other = await joinWithGoogle(elsewhere.token, PEOPLE[1]!);
+    const forged = await call(signOut, { bookingId: joined.bookingId }, `/api/requests/${joined.bookingId}/room-sign-out`, { headers: { origin: "https://evil.example" }, method: "POST" });
+    expect(forged.status).toBe(403);
+    expect(forged.headers.getSetCookie()).toEqual([]);
+
+    const out = await call(signOut, { bookingId: joined.bookingId }, `/api/requests/${joined.bookingId}/room-sign-out`, { method: "POST" });
+    const paths = out.headers.getSetCookie().map((entry) => /Path=([^;]+)/.exec(entry)![1]);
+    expect(paths.sort()).toEqual([`/api/requests/${joined.bookingId}/room-answer`, `/g/${token}`].sort());
+    expect(paths).not.toContain(`/api/requests/${other.bookingId}/room-answer`);
+    expect(paths).not.toContain(`/g/${elsewhere.token}`);
+    // The other member's titles cookie still names their answer.
+    expect((await roomView(other.bookingId, titlesCookie(other.setCookies))).body.named).toBe(true);
   });
 });
 

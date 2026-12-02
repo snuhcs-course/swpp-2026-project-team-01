@@ -25,13 +25,19 @@ const CALENDAR_ACCESS_MESSAGES: Readonly<Record<CalendarAccessCategory, string>>
 
 export class CalendarAccessError extends Error {
   readonly category: CalendarAccessCategory;
+  // Google refused a read for its rate limits (429, or 403 rateLimitExceeded).
+  readonly rateLimited: boolean;
 
-  constructor(category: CalendarAccessCategory, options?: { cause?: unknown }) {
+  constructor(category: CalendarAccessCategory, options?: { cause?: unknown; rateLimited?: boolean }) {
     super(CALENDAR_ACCESS_MESSAGES[category], options);
     this.name = "CalendarAccessError";
     this.category = category;
+    this.rateLimited = options?.rateLimited === true;
   }
 }
+
+// How long a read Google refused for its rate limits waits before its one retry.
+const RATE_LIMIT_BACKOFF_MS = 400;
 
 export const GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const GOOGLE_CALENDAR_API_URL = "https://www.googleapis.com/calendar/v3";
@@ -105,10 +111,13 @@ export type HostCalendar = {
   listCalendars(options?: {
     readonly signal?: AbortSignal;
   }): Promise<{ calendars: CalendarListEntry[]; primaryTimeZone: string | null }>;
+  // maxPages: fewer pages than the default, for a read that may be left out;
+  // retryLimited: a read Google refuses for its rate limits is tried once more
+  // after a short wait.
   listEvents(
     calendarId: string,
     range: { readonly start: Date; readonly end: Date },
-    options?: { readonly signal?: AbortSignal; readonly withDescription?: boolean },
+    options?: { readonly signal?: AbortSignal; readonly withDescription?: boolean; readonly maxPages?: number; readonly retryLimited?: boolean },
   ): Promise<CalendarEvent[]>;
   // One calendar list entry's allowed conference solution types (design decision
   // 11: hangoutsMeet means Google Meet can be created with the event).
@@ -340,9 +349,11 @@ export function createGoogleCalendarClient(
   let access: { token: string; expiresAt: number } | null = (cacheKey && config.accessCache?.get(cacheKey)) || null;
   // One refresh at a time: reads sent together wait for the same token.
   let refreshing: Promise<string> | null = null;
-  const forget = () => {
-    access = null;
-    if (cacheKey) config.accessCache?.delete(cacheKey);
+  // Drops the access token Google refused, here and in the shared cache, but
+  // not a newer one another read has stored meanwhile.
+  const forget = (refused: string) => {
+    if (access?.token === refused) access = null;
+    if (cacheKey && config.accessCache?.get(cacheKey)?.token === refused) config.accessCache.delete(cacheKey);
   };
 
   async function send(url: string, init: RequestInit, signal?: AbortSignal) {
@@ -405,10 +416,12 @@ export function createGoogleCalendarClient(
     throw new CalendarAccessError("calendar_unavailable");
   }
 
-  async function getJson<T>(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T> {
+  async function getJson<T>(path: string, params: Record<string, string>, signal?: AbortSignal, options: { readonly retryLimited?: boolean } = {}): Promise<T> {
     const url = `${config.apiBaseUrl}${path}?${new URLSearchParams(params)}`;
+    let refreshed = false;
+    let retried = false;
 
-    for (let attempt = 0; ; attempt += 1) {
+    for (;;) {
       const token = await accessToken(signal);
       const response = await send(url, { headers: { authorization: `Bearer ${token}` } }, signal);
 
@@ -423,13 +436,42 @@ export function createGoogleCalendarClient(
       // An access token Google stopped accepting is refreshed once; a revoked grant
       // is reported by that refresh (invalid_grant), which also invalidates it, so
       // calendar_access_revoked always means the grant is marked invalid.
-      if (response.status === 401 && attempt === 0) {
-        forget();
+      if (response.status === 401 && !refreshed) {
+        refreshed = true;
+        forget(token);
         continue;
       }
 
-      throw new CalendarAccessError("calendar_unavailable");
+      const rateLimited = response.status === 429 || (response.status === 403 && (await limitedReason(response)));
+      if (rateLimited && options.retryLimited && !retried) {
+        retried = true;
+        await pause(RATE_LIMIT_BACKOFF_MS + Math.floor(Math.random() * 200), signal);
+        continue;
+      }
+
+      throw new CalendarAccessError("calendar_unavailable", { rateLimited });
     }
+  }
+
+  // Whether a 403 is Google's rate limit rather than a refusal of access.
+  async function limitedReason(response: Response) {
+    const refused = (await response.json().catch(() => null)) as { error?: { errors?: { reason?: string }[] } } | null;
+    return (refused?.error?.errors ?? []).some((entry) => entry.reason === "rateLimitExceeded" || entry.reason === "userRateLimitExceeded");
+  }
+
+  function pause(ms: number, signal?: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) return reject(new CalendarAccessError("calendar_unavailable", { cause: signal.reason }));
+      const timer = setTimeout(resolve, ms);
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          reject(new CalendarAccessError("calendar_unavailable", { cause: signal.reason }));
+        },
+        { once: true },
+      );
+    });
   }
 
   // A write or read whose answer decides a booking: Google's status is
@@ -451,7 +493,7 @@ export function createGoogleCalendarClient(
       }
 
       if (response.status === 401 && attempt === 0) {
-        forget();
+        forget(token);
         continue;
       }
 
@@ -612,7 +654,7 @@ export function createGoogleCalendarClient(
       const events: CalendarEvent[] = [];
       let pageToken: string | undefined;
 
-      for (let page = 0; page < MAX_EVENT_PAGES; page += 1) {
+      for (let page = 0; page < Math.min(options?.maxPages ?? MAX_EVENT_PAGES, MAX_EVENT_PAGES); page += 1) {
         const body = await getJson<{ items?: RawEvent[]; nextPageToken?: string }>(
           `/calendars/${encodeURIComponent(calendarId)}/events`,
           {
@@ -625,6 +667,7 @@ export function createGoogleCalendarClient(
             ...(pageToken ? { pageToken } : {}),
           },
           options?.signal,
+          { retryLimited: options?.retryLimited },
         );
 
         for (const item of body.items ?? []) {

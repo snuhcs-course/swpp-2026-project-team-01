@@ -315,11 +315,13 @@ test("a tick redraws the grid before its save returns, the list stays in view be
     { events: [{ end: seoulAt(2, "15:00"), start: seoulAt(2, "14:00"), title: "동아리 회의" }], name: "동아리" },
   ]);
   await consentAs(member);
-  // Calendar choices wait here until the test lets each one through.
+  // Calendar choices wait here until the test lets each one through; sends are counted.
   let release: () => void = () => {};
   const choices: string[][] = [];
+  const sends: number[] = [];
   await page.route("**/api/requests/*/commands", async (route) => {
     const body = route.request().postDataJSON() as { operation?: string; input?: { calendarIds?: string[] } };
+    if (body.operation === "request.group.room_answer") sends.push(Date.now());
     if (body.operation !== "calendar.select") return route.continue();
     choices.push(body.input?.calendarIds ?? []);
     await new Promise<void>((resolve) => {
@@ -360,9 +362,12 @@ test("a tick redraws the grid before its save returns, the list stays in view be
   // A list taller than the window would scroll inside itself.
   expect(await page.locator(".room-calendars").evaluate((node) => getComputedStyle(node).overflowY)).toBe("auto");
 
-  // 이대로 보내기 waits for the held save and the read after it, so it sends the saved choice.
+  // 이대로 보내기 waits for the held save and the read after it, so it sends the saved choice:
+  // nothing is sent while the save is held.
   await page.getByRole("button", { name: "이대로 보내기" }).click();
-  await expect(page.getByRole("heading", { name: "보냈어요" })).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "보내는 중…" })).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(sends).toEqual([]);
   release();
   await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
   const [done] = await participants(db, groupId);
@@ -371,6 +376,85 @@ test("a tick redraws the grid before its save returns, the list stays in view be
     [seoulAt(1, "10:00"), seoulAt(1, "11:00")],
   ]);
   expect(await stated(db, done!.id)).toEqual([[seoulAt(2, "09:00"), seoulAt(2, "09:30")]]);
+});
+
+test("a send held behind a save that fails sends nothing, and a second press sends the choice ticked back", async ({ db, page }) => {
+  test.setTimeout(120_000);
+  const { groupId, token } = await roomMeeting(db, 3);
+  const member = await googleAccount("김민지", []);
+  await calendarsOf(member, [
+    { events: [{ end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" }], name: "개인" },
+    { events: [{ end: seoulAt(1, "11:00"), start: seoulAt(1, "10:00"), title: "자료구조" }], name: "수업 시간표" },
+  ]);
+  await consentAs(member);
+  // The calendar choice is held, then fails; sends are counted.
+  let fail: () => void = () => {};
+  const sends: number[] = [];
+  await page.route("**/api/requests/*/commands", async (route) => {
+    const body = route.request().postDataJSON() as { operation?: string };
+    if (body.operation === "request.group.room_answer") sends.push(Date.now());
+    if (body.operation !== "calendar.select") return route.continue();
+    await new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    await route.fulfill({ body: JSON.stringify({ error: { category: "unavailable" }, ok: false }), contentType: "application/json", status: 503 });
+  });
+  await page.goto(`/g/${token}`);
+  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await expect(page.getByRole("checkbox", { name: "개인 기본" })).toBeChecked();
+  await page.getByRole("checkbox", { name: "수업 시간표" }).check();
+  await expect(slot(page, 1, "10:00")).toHaveClass(/rg-locked/);
+  await page.getByRole("button", { name: "이대로 보내기" }).click();
+  await page.waitForTimeout(500);
+  fail();
+
+  // Nothing is sent: the box is ticked back, the grid is the saved choice's, and the line says the choice failed.
+  await expect(page.locator(".room-actions .room-status")).toHaveText("캘린더를 바꾸지 못했어요. 다시 해 주세요.");
+  await expect(page.getByRole("checkbox", { name: "수업 시간표" })).not.toBeChecked();
+  await expect(slot(page, 1, "10:00")).toHaveClass(/rg-free/);
+  await expect(page.getByRole("heading", { name: "보냈어요" })).toHaveCount(0);
+  expect(sends).toEqual([]);
+  expect(await participants(db, groupId)).toMatchObject([{ done: false }]);
+
+  // A second press sends the choice the boxes show.
+  await page.getByRole("button", { name: "이대로 보내기" }).click();
+  await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+  expect(sends).toHaveLength(1);
+  const [done] = await participants(db, groupId);
+  expect(await stated(db, done!.id, "calendar")).toEqual([[seoulAt(0, "19:00"), seoulAt(0, "20:00")]]);
+});
+
+test("signing out of a browser forgets the member there: the shared link offers both ways again and the grid has no titles", async ({ db, page }) => {
+  test.setTimeout(150_000);
+  const { token } = await roomMeeting(db, 3);
+  const member = await googleAccount("김민지", [{ end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" }]);
+  await consentAs(member);
+  await page.goto(`/g/${token}`);
+  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
+  const ownLink = page.url();
+  await expect(slot(page, 0, "19:00").locator(".rg-title")).toHaveText("카페 알바");
+  await expect(page.getByText("누르면 이 브라우저는 내 답을 더 기억하지 않아요. 여럿이 쓰는 기기라면 눌러 주세요.")).toBeVisible();
+
+  // Signing out lands on the shared link with its two choices.
+  await page.getByRole("button", { name: "이 브라우저에서 로그아웃" }).click();
+  await expect(page).toHaveURL(new RegExp(`/g/${token}$`));
+  await expect(page.getByRole("button", { name: "구글로 계속하기" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "구글 없이 직접 칠하기" })).toBeVisible();
+  // Opened again, the shared link no longer sends this browser to the answer.
+  await page.goto(`/g/${token}`);
+  await expect(page).toHaveURL(new RegExp(`/g/${token}$`));
+  await expect(page.getByRole("button", { name: "구글 없이 직접 칠하기" })).toBeVisible();
+  // The old address still opens the answer, which stays, with no titles and the way back to them.
+  await page.goto(ownLink);
+  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-locked/);
+  await expect(page.locator(".rg-title")).toHaveCount(0);
+  await expect(page.getByText("카페 알바")).toHaveCount(0);
+  // Continuing with Google again brings the titles back.
+  await consentAs(member);
+  await page.getByRole("button", { name: "일정 이름을 보려면 구글로 다시 계속해 주세요." }).click();
+  await expect(page).toHaveURL(ownLink);
+  await expect(slot(page, 0, "19:00").locator(".rg-title")).toHaveText("카페 알바");
 });
 
 test("a calendar choice that cannot be saved ticks its box back and says so", async ({ db, page }) => {
@@ -390,7 +474,8 @@ test("a calendar choice that cannot be saved ticks its box back and says so", as
   await page.goto(`/g/${token}`);
   await page.getByRole("button", { name: "구글로 계속하기" }).click();
   await expect(page.getByRole("checkbox", { name: "개인 기본" })).toBeChecked();
-  await page.getByRole("checkbox", { name: "수업 시간표" }).check();
+  // A click, not check(): the refused save may tick the box back before check() looks.
+  await page.getByRole("checkbox", { name: "수업 시간표" }).click();
   await expect(page.locator(".room-calendars").getByRole("status").filter({ hasText: "캘린더를 바꾸지 못했어요. 다시 해 주세요." })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "수업 시간표" })).not.toBeChecked();
   await expect(slot(page, 1, "10:00")).toHaveClass(/rg-free/);

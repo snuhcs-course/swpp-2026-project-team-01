@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
+import { ROOM_CALENDAR_LIMIT } from "../contracts/group-meeting";
 import { type CommandDefinition, CommandError } from "./commands";
 import type { Queryable, Transaction } from "./database";
 import { createGoogleCalendarClient, type GoogleCalendarConfig } from "./google-calendar";
@@ -184,7 +185,7 @@ export const disconnectCalendarCommand: CommandDefinition<Record<string, never>,
   },
 };
 
-const selectionInput = z.object({ calendarIds: z.array(z.string().min(1).max(1024)).min(1).max(20) }).strict();
+const selectionInput = z.object({ calendarIds: z.array(z.string().min(1).max(1024)).min(1).max(ROOM_CALENDAR_LIMIT) }).strict();
 
 // The calendars whose busy times count for this request. Every ID must be on the
 // requester's live calendar list, read with the request's own grant (`primary`
