@@ -33,6 +33,18 @@
 
 /* the calendar choice: one quiet control above the grid, its list only when opened */
 .ink .room-calendars { width: 100%; max-width: 420px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+/* the list is open above the grid on a phone and folds to one line once confirmed; from 960px it stands to the right
+   of the grid, always open, and the page widens to hold both */
+.ink .room-calendars-open { display: none; }
+.ink .room-calendars.is-closed .room-calendars-open { display: inline-flex; }
+.ink .room-calendars.is-closed .room-calendars-panel { display: none; }
+@media (min-width: 960px) {
+  .ink .room:has(.room-calendars) { max-width: 1064px; }
+  .ink .room-card:has(> .room-calendars) { position: relative; box-sizing: border-box; padding-right: 304px; min-height: 420px; }
+  .ink .room-card > .room-calendars { position: absolute; top: 0; right: 0; width: 280px; max-width: none; }
+  .ink .room-calendars.is-closed .room-calendars-open { display: none; }
+  .ink .room-calendars.is-closed .room-calendars-panel { display: flex; }
+}
 .ink .room-calendars-panel { width: 100%; box-sizing: border-box; margin: 0; padding: 14px 16px; border: 0; border-radius: 16px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
 .ink .room-calendars-panel legend { float: left; width: 100%; padding: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
 .ink .room-calendars-panel .fine { margin: 0; clear: both; }
@@ -53,8 +65,8 @@
 .ink .rg-swatch { display: inline-block; width: 20px; height: 14px; border-radius: 4px; flex: none; }
 .ink .rg-swatch.free, .ink .rg-cell.rg-free { background: var(--soft-surface); }
 .ink .rg-swatch.painted, .ink .rg-cell.rg-painted { background: var(--primary); }
-/* a calendar event: one flat slate tint with a darker bar down its left edge (the owner's call on 2026-12-02, in place of stripes) */
-.ink .rg-swatch.locked, .ink .rg-cell.rg-locked { background: color-mix(in srgb, var(--botanical) 50%, var(--surface)); box-shadow: inset 3px 0 0 var(--botanical); }
+/* a calendar event: the same ink blue as a painted slot (the owner's call on 2026-12-02, after stripes and a slate tint), told apart by its one shape and its titles */
+.ink .rg-swatch.locked, .ink .rg-cell.rg-locked { background: var(--primary); }
 .ink .rg-swatch.free { box-shadow: inset 0 0 0 1px var(--botanical); }
 /* a calendar event marked as free: the free surface inside a slate ring dark enough to see (3:1 on the surface) */
 .ink .rg-swatch.freed, .ink .rg-cell.rg-freed { background: var(--soft-surface); box-shadow: inset 0 0 0 2px #6B7890; }
@@ -102,7 +114,8 @@
 .ink .rg-block {
   position: absolute; top: 0; left: 0; width: 100%; height: var(--rg-height); box-sizing: border-box; border-radius: 6px; pointer-events: none;
 }
-.ink .rg-block-locked { background: color-mix(in srgb, var(--botanical) 50%, var(--surface)); box-shadow: inset 3px 0 0 var(--botanical); }
+.ink .rg-block-locked { background: var(--primary); }
+.ink .rg-block-locked + .rg-label, .ink .rg-block-locked + .rg-label .rg-time { color: var(--surface); }
 .ink .rg-block-freed { background: var(--soft-surface); box-shadow: inset 0 0 0 2px #6B7890; }
 .ink .rg-cell:focus-visible { position: relative; z-index: 1; }
 /* the titles and the time sit at the top of the block and wrap inside it, as many whole lines as the block has room

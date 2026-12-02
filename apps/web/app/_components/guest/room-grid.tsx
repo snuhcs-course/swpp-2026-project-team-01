@@ -163,24 +163,6 @@ export function RoomGrid({
   const latest = useRef({ onChange, painted });
   latest.current = { onChange, painted };
   const stateNames = labels.cell[mode];
-  // The slots that start a run of one event in their day's column: each shows
-  // the event's titles.
-  const titled = useMemo(() => {
-    const starts = new Set<string>();
-    if (!events?.size) return starts;
-    const keyAt = (row: number, column: number) => {
-      const slot = slots[row]?.[column];
-      return slot ? events.get(slot)?.key : undefined;
-    };
-    for (let column = 0; column < days.length; column += 1) {
-      for (let row = 0; row < clocks.length; row += 1) {
-        const key = keyAt(row, column);
-        if (key && keyAt(row - 1, column) !== key) starts.add(slots[row]![column]!);
-      }
-    }
-    return starts;
-  }, [clocks.length, days.length, events, slots]);
-
   // Each calendar block: the slot that starts a run of one event in one state
   // down a day's column, and how many slots the run has. The block is drawn as
   // one shape over its slots, so an event reads as one thing, not as rows.
@@ -190,7 +172,7 @@ export function RoomGrid({
     const markOf = (row: number, column: number) => {
       const slot = slots[row]?.[column];
       if (!slot) return null;
-      const state = locked.has(slot) ? "locked" : freed?.has(slot) ? "freed" : null;
+      const state = locked.has(slot) ? "locked" : freed?.has(slot) && !painted.has(slot) ? "freed" : null;
       return state ? `${state}:${events?.get(slot)?.key ?? ""}` : null;
     };
     for (let column = 0; column < days.length; column += 1) {
@@ -203,7 +185,7 @@ export function RoomGrid({
       }
     }
     return runs;
-  }, [clocks.length, days.length, events, freed, locked, slots]);
+  }, [clocks.length, days.length, events, freed, locked, painted, slots]);
 
   // Once a long press has turned into painting, the finger paints instead of
   // scrolling the page.
@@ -221,10 +203,12 @@ export function RoomGrid({
   }, []);
 
   const slotOf = (cell: Cell) => slots[cell.row]?.[cell.column] ?? null;
-  const isEvent = (slot: string | null | undefined): slot is string => Boolean(slot) && (locked.has(slot!) || Boolean(freed?.has(slot!)));
+  // A freed event's slot the member painted over is a painted slot like any
+  // other: part of an event they marked free can still be a time they can't make.
+  const isEvent = (slot: string | null | undefined): slot is string => Boolean(slot) && (locked.has(slot!) || (Boolean(freed?.has(slot!)) && !painted.has(slot!)));
   const canToggle = (slot: string | null | undefined): slot is string => Boolean(onToggleEvent) && !disabled && isEvent(slot);
-  const canPaint = (slot: string | null | undefined): slot is string => Boolean(slot) && !isEvent(slot) && !disabled;
-  const stateOf = (slot: string): CellState => (locked.has(slot) ? "locked" : freed?.has(slot) ? "freed" : painted.has(slot) ? "painted" : "free");
+  const canPaint = (slot: string | null | undefined): slot is string => Boolean(slot) && !locked.has(slot!) && !disabled;
+  const stateOf = (slot: string): CellState => (locked.has(slot) ? "locked" : painted.has(slot) ? "painted" : freed?.has(slot) ? "freed" : "free");
 
   // The painted slots with the block from the drag's anchor to a cell set to
   // the drag's value, over what was painted when it began.
@@ -253,10 +237,26 @@ export function RoomGrid({
     const slot = anchor ? slotOf(anchor) : null;
     if (anchor && canToggle(slot)) {
       // The event flips when the press ends where it began; a finger that
-      // moves first is scrolling.
+      // moves first is scrolling. On an event marked free the press can also
+      // turn into painting part of it: a long press by touch, or a mouse
+      // dragged to another slot.
       setFocus(anchor);
       if (event.pointerType !== "touch") cells.current.get(`${anchor.row}:${anchor.column}`)?.focus({ preventScroll: true });
-      drag.current = { anchor, event: slot, id: event.pointerId, origin: painted, painting: false, value: false, x: event.clientX, y: event.clientY };
+      const pressed: Drag = { anchor, event: slot, id: event.pointerId, origin: painted, painting: false, value: true, x: event.clientX, y: event.clientY };
+      if (!locked.has(slot)) {
+        if (event.pointerType === "touch") {
+          pressed.timer = setTimeout(() => {
+            if (drag.current !== pressed) return;
+            pressed.painting = true;
+            pressed.origin = latest.current.painted;
+            latest.current.onChange(block(pressed, anchor));
+          }, LONG_PRESS_MS);
+        } else {
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+      }
+      drag.current = pressed;
       return;
     }
     if (!anchor || !canPaint(slot)) return;
@@ -286,6 +286,15 @@ export function RoomGrid({
     const current = drag.current;
     if (!current || current.id !== event.pointerId) return;
     if (!current.painting) {
+      // A mouse dragged off the slot of a freed event it pressed paints from there.
+      if (current.event && event.pointerType !== "touch" && !locked.has(current.event)) {
+        const to = cellAt(event.clientX, event.clientY);
+        if (to && (to.row !== current.anchor.row || to.column !== current.anchor.column)) {
+          current.painting = true;
+          onChange(block(current, to));
+        }
+        return;
+      }
       // A finger that moves before the long press is scrolling.
       if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > SLOP_PX) {
         clearTimeout(current.timer);
@@ -303,7 +312,8 @@ export function RoomGrid({
     clearTimeout(current.timer);
     drag.current = null;
     if (current.event) {
-      if (event.type === "pointerup") onToggleEvent?.(current.event);
+      // A press that painted part of a freed event leaves the event as it is.
+      if (event.type === "pointerup" && !current.painting) onToggleEvent?.(current.event);
       return;
     }
     // A quick tap toggles the one slot it touched.
@@ -418,7 +428,7 @@ export function RoomGrid({
                 const state = stateOf(slot);
                 const toggles = canToggle(slot);
                 const event = isEvent(slot) ? events?.get(slot) : undefined;
-                const named = Boolean(event && titled.has(slot));
+                const named = Boolean(event && blocks.has(slot));
                 return (
                   <td
                     aria-disabled={(state === "locked" && !toggles) || disabled ? "true" : undefined}
