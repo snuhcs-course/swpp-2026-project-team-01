@@ -36,7 +36,7 @@ import { authorizeSetupTool, SettingsChannelOnlyError, type SetupToolCall } from
 // identified and done, with the unavailable times stored as the web review
 // stores them, so the close and the booking treat it like any participant.
 
-const GROUP_LINK = /(?:^|[\s/])g\/([A-Za-z0-9_-]{43})(?=$|[\s/?#.,!)])/;
+const GROUP_LINK = /(?:^|[\s/])g\/([A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{16})(?=$|[\s/?#.,!)])/;
 
 // The group token in a message, or null.
 export function groupTokenFromText(text: string) {
