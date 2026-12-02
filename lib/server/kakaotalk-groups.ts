@@ -611,9 +611,11 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
 export const REVIVE_AFTER_MINUTES = 1;
 
 // The account's own invitation needs no such minute (`invited`): a member
-// invites it back seconds after a /kickout, and the invitation is posted after
-// the leave was accepted, while one from before the leave, delivered late, is
-// older than the leave and still changes nothing. A clock a few seconds off can
+// invites it back seconds after a /kickout, and the invitation is then posted
+// after the leave was recorded, while one from before the leave, delivered
+// late, is older than the leave and still changes nothing. An invitation read
+// before the relay's leave report arrives (the report is retried after an
+// error) revives nothing, and the group waits for a member's message. A clock a few seconds off can
 // at worst revive a group the account just left, whose greeting then fails the
 // relay's room check and posts nowhere.
 export async function reviveGroupRoom(
