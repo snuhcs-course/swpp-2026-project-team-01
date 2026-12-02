@@ -68,7 +68,7 @@ export function roomKind(type: number, linkId: string): RoomKind {
 export const ROOMS_SQL = `SELECT CAST(r.chatId AS TEXT), CAST(r.linkId AS TEXT), r.type, COALESCE(NULLIF(r.chatName, ''), t.content, ''),
   COALESCE(u.displayName, ''), COALESCE(u.friendNickName, ''), COALESCE(u.nickName, ''),
   CAST(r.directChatMemberUserId AS TEXT), COALESCE(hex(r.displayMemberIds), ''), r.activeMembersCount,
-  CAST(MAX(r.lastLogId, COALESCE((SELECT MAX(m.logId) FROM NTChatMessage m WHERE m.chatId = r.chatId), 0)) AS TEXT),
+  CAST(MAX(COALESCE(r.lastLogId, 0), COALESCE((SELECT MAX(m.logId) FROM NTChatMessage m WHERE m.chatId = r.chatId), 0)) AS TEXT),
   EXISTS (SELECT 1 FROM NTChatMessage m WHERE m.chatId = r.chatId AND r.directChatMemberUserId <> 0 AND m.authorId = r.directChatMemberUserId)
 FROM NTChatRoom r
 LEFT JOIN NTUser u ON u.userId = r.directChatMemberUserId AND u.linkId = 0

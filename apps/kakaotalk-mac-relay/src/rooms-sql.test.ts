@@ -13,20 +13,23 @@ function rooms(setup: string) {
     CREATE TABLE NTChatMessage (logId INTEGER, chatId INTEGER, authorId INTEGER, type INTEGER, message TEXT, sentAt REAL);
     ${setup}
   `);
-  const rows = db.prepare(ROOMS_SQL).all().map((row) => Object.values(row));
+  const statement = db.prepare(ROOMS_SQL);
+  statement.setReturnArrays(true);
+  const rows = statement.all() as unknown as unknown[][];
   db.close();
-  return parseRooms(rows as unknown[][]);
+  return parseRooms(rows);
 }
 
 describe("ROOMS_SQL", () => {
   it("takes a room's newest log ID from its messages when lastLogId lags, as after an invitation back", () => {
-    const [back, usual, empty] = rooms(`
-      INSERT INTO NTChatRoom VALUES (100, 0, 1, '', 0, NULL, 6, 0), (200, 0, 1, '', 0, NULL, 3, 3987138697276073985), (300, 0, 1, '', 0, NULL, 3, 0);
-      INSERT INTO NTChatMessage VALUES (3987173301104339521, 100, 7, 0, '{"feedType":1}', 1796241786), (3987138697276073000, 200, 7, 1, 'hello', 1796240000);
+    const [back, usual, empty, unset] = rooms(`
+      INSERT INTO NTChatRoom VALUES (100, 0, 1, '', 0, NULL, 6, 0), (200, 0, 1, '', 0, NULL, 3, 3987138697276073985), (300, 0, 1, '', 0, NULL, 3, 0), (400, 0, 1, '', 0, NULL, 3, NULL);
+      INSERT INTO NTChatMessage VALUES (3987173301104339521, 100, 7, 0, '{"feedType":1}', 1796241786), (3987138697276073000, 200, 7, 1, 'hello', 1796240000), (5, 400, 7, 1, 'hello', 1796240000);
     `);
     // Only the invitation's feed line is stored, and lastLogId is still 0: the feed line's log ID, digit for digit.
     expect(back).toMatchObject({ chatId: "100", lastLogId: "3987173301104339521" });
     expect(usual).toMatchObject({ chatId: "200", lastLogId: "3987138697276073985" });
     expect(empty).toMatchObject({ chatId: "300", lastLogId: "0" });
+    expect(unset).toMatchObject({ chatId: "400", lastLogId: "5" });
   });
 });
