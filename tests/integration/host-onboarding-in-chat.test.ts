@@ -158,9 +158,13 @@ describe("hours question", () => {
   it("sends the inferred hours after a completed scan of located appointments", async () => {
     const host = await seedHost(db, deps, google);
     await im.link(host.hostAccountId);
-    google.setFixture(host.refreshToken, { calendars: host.calendars, events: { [host.primaryId]: [2, 3, 4, 5, 6].map(day => ({
-      id: `appointment-${day}`, start: { dateTime: `2026-11-0${day}T00:30:00Z` }, end: { dateTime: `2026-11-0${day}T12:30:00Z` }, location: "Station",
-    })) } });
+    // Last week's Monday to Friday (UTC), so the appointments stay inside the scan's range whenever the test runs.
+    const today = new Date();
+    const monday = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - ((today.getUTCDay() + 6) % 7) - 7);
+    google.setFixture(host.refreshToken, { calendars: host.calendars, events: { [host.primaryId]: [0, 1, 2, 3, 4].map(offset => {
+      const day = new Date(monday + offset * 86_400_000).toISOString().slice(0, 10);
+      return { id: `appointment-${offset}`, start: { dateTime: `${day}T00:30:00Z` }, end: { dateTime: `${day}T12:30:00Z` }, location: "Station" };
+    }) } });
     await runJob(db, await analysisJob(host), handler());
     const [notice] = await db<{ id: string }[]>`select id from app.imessage_outbox where host_account_id = ${host.hostAccountId} and dedupe_key like 'onboarding-hours:%'`;
     const content = (await im.send(notice!.id, { ...im.sendDeps(), tokenKeys: deps.calendar.tokenKeys })).sent[0]?.content;
