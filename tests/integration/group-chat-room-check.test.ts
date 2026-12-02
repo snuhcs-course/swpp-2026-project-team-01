@@ -650,8 +650,9 @@ describe("the greeting when the account is invited (design 14)", () => {
     expect(stillIn(roomId)).toBe(false);
     expect(await groupRow(roomId)).toMatchObject({ left: true });
 
-    // Kim invites the account back a few minutes later (the leave moved back three minutes): KakaoTalk lists the room again.
-    await db`update app.kakaotalk_groups set left_at = left_at - interval '3 minutes' where room_hash = ${space(roomId)}`;
+    // Kim invites the account back ten seconds later (the leave moved back ten seconds): KakaoTalk lists the room
+    // again. A member's message that soon would not revive the group; the account's own invitation does.
+    await db`update app.kakaotalk_groups set left_at = left_at - interval '10 seconds' where room_hash = ${space(roomId)}`;
     current.kakao.addRoom({ activeMembersCount: 3, chatId: roomId, chatName: "", kind: "group", memberNames: [kim.name, lee.name], memberUserIds: [kim.userId, lee.userId] });
     const back = invite(roomId, kim);
     await current.relay.watchOnce();
@@ -771,6 +772,16 @@ describe("the greeting when the account is invited (design 14)", () => {
     await db`update app.kakaotalk_groups set left_at = now() - interval '2 hours' where room_hash = ${space(roomId)}`;
     await postInvitation(roomId, kim, GREETING_MAX_AGE_MINUTES + 10);
     expect(await groupRow(roomId)).toMatchObject({ left: false });
+    expect(await greetings(roomId)).toEqual([]);
+  });
+
+  it("an invitation from before the leave, delivered late, leaves the group left", async () => {
+    const kim = member("김민지");
+    const roomId = group("", [kim, member("이서연")]);
+    await known(roomId, kim);
+    await db`update app.kakaotalk_groups set left_at = now() - interval '1 minute' where room_hash = ${space(roomId)}`;
+    await postInvitation(roomId, kim, 5);
+    expect(await groupRow(roomId)).toMatchObject({ left: true });
     expect(await greetings(roomId)).toEqual([]);
   });
 
