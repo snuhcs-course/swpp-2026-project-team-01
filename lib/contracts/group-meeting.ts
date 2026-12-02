@@ -86,6 +86,23 @@ export type RoomAnswerView = {
   // The extra times they painted as ones they cannot make.
   readonly unavailable: readonly { readonly start: string; readonly end: string }[];
   readonly fingerprint: string | null;
+  // Before the first send, the member's calendar list with the events of each
+  // calendar on it (2026-12-02), so a tick redraws the grid on the page at
+  // once while the choice is saved behind it; null when the list could not be
+  // read, and after the send. events, busy and fingerprint stay the saved
+  // choice's: mergeCalendarEvents of the chosen calendars' events is events.
+  readonly calendars: readonly RoomCalendar[] | null;
+};
+
+// One calendar on a Google member's list, as their own grid offers it: its
+// events in the range, shaped as RoomAnswerView.events (titles only on a named
+// view), or null when it could not be read now.
+export type RoomCalendar = {
+  readonly id: string;
+  readonly summary: string;
+  readonly primary: boolean;
+  readonly selected: boolean;
+  readonly events: readonly RoomCalendarEvent[] | null;
 };
 
 // One block of a Google member's calendar on their grid: the events with this
@@ -102,6 +119,36 @@ export type RoomCalendarEvent = {
 
 export const ROOM_EVENT_TITLE_LIMIT = 5;
 export const ROOM_EVENT_TITLE_LENGTH = 100;
+
+/**
+ * The events of several calendars as one grid shows them: entries with the
+ * same start and end merged, each title once and at most
+ * ROOM_EVENT_TITLE_LIMIT, the rest counted in more with the entries' own
+ * more; in order of start, then end. The server makes a view's events for its
+ * choice this way and the page its grid for a tick, so the two agree.
+ */
+export function mergeCalendarEvents(lists: readonly (readonly RoomCalendarEvent[])[]): RoomCalendarEvent[] {
+  const merged = new Map<string, { start: string; end: string; titles?: string[]; more?: number }>();
+  for (const list of lists) {
+    for (const event of list) {
+      const key = `${event.start}|${event.end}`;
+      const entry = merged.get(key);
+      if (!entry) {
+        merged.set(key, { end: event.end, start: event.start, ...(event.titles ? { more: event.more ?? 0, titles: [...event.titles] } : {}) });
+        continue;
+      }
+      if (!entry.titles || !event.titles) continue;
+      let more = (entry.more ?? 0) + (event.more ?? 0);
+      for (const title of event.titles) {
+        if (entry.titles.includes(title)) continue;
+        if (entry.titles.length < ROOM_EVENT_TITLE_LIMIT) entry.titles.push(title);
+        else more += 1;
+      }
+      entry.more = more;
+    }
+  }
+  return [...merged.values()].sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || Date.parse(a.end) - Date.parse(b.end));
+}
 
 // A painted answer as the device that sent it sees it: the typed name and the
 // times painted as ones they can make. No other device or member sees it.
