@@ -91,6 +91,15 @@ export function unqualifiedAnswer(message: string) {
 // "decline") is a bare answer.
 const BARE_WORD = /^(?:yes|yep|yeah|ok|okay|sure|go|ahead|please|it|this|that|approve|aprove|accept|decline|reject|cancel|withdraw|네|예|응|그래|좋아|좋아요|넵|ㅇㅇ|ㅇㅋ|👍|그거|이거|그걸|이걸|(?:승인|수락|거절|취소)(?:해|해요|해줘|해주세요|할게|할게요|합니다|하자|요)?|해|해줘|줘|주세요)$/iu;
 
+// A decision word among a bare answer's words. Assent and fillers alone ("yes
+// please", "네 좋아요", "go ahead please") are a bare yes however many words they
+// take, and decide only the pending question's target.
+const DECISION_WORD = /^(?:approve|aprove|accept|decline|reject|cancel|withdraw|(?:승인|수락|거절|취소)(?:해|해요|해줘|해주세요|할게|할게요|합니다|하자|요)?)$/iu;
+
+export function holdsDecisionWord(message: string) {
+  return hostWords(message).split(/[\s.,!?~…]+/u).filter(Boolean).some(word => DECISION_WORD.test(word));
+}
+
 // A bare answer has no target of its own, so it decides only the target of
 // the pending question (or, for a received request, the one waiting request:
 // bare-approve-decline); a notice that arrives just before it cannot redirect
@@ -134,12 +143,13 @@ export async function assertSentAnswer(db: Database, call: RequestToolCall, acti
 
 // A decision in words that names no target ("approve", "aprove", "승인할게",
 // "decline it") decides the one received request awaiting approval
-// (bare-approve-decline). A bare yes still answers only the pending question,
+// (bare-approve-decline). A bare yes, assent with no decision word, still
+// answers only the pending question,
 // and with two or more waiting nothing is decided, so a notice arriving just
 // before the reply cannot change the target. An open sample counts as waiting,
 // so "approve the sample" never falls through to the real request.
 async function onlyWaitingDecision(tx: Transaction, hostAccountId: string, view: HostRequestView, action: string, message: string) {
-  if (action === "cancel" || unqualifiedAnswer(message) || view.state !== "awaiting_host_approval") return false;
+  if (action === "cancel" || !holdsDecisionWord(message) || view.state !== "awaiting_host_approval") return false;
   const waiting = await tx<{ id: string }[]>`
     select id from app.requests where host_account_id = ${hostAccountId} and state = 'awaiting_host_approval'
       and group_meeting_id is null and (not is_sample or (closed_at is null and expires_at > now()))

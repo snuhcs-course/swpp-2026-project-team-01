@@ -15,3 +15,4 @@
 - [x] 3.1 Hold only a bare answer to the pending question or the one waiting request; drop the exact ref-or-name check for a message that says more, for received and sent requests, keeping the SMS reference rule
 - [x] 3.2 Unit tests of bare answers and of messages that say more (`account-assistant-tools.test.ts`); the sample case in `channel-actions.test.ts`
 - [x] 3.3 Record the rule in this change's delta, proposal and decisions before archiving
+- [x] 3.4 Fix the review of the delta (2026-12-03): assent in several words with no decision word ("yes please", "네 좋아요") is a bare yes and no longer decides the one waiting request (`holdsDecisionWord`); integration cases added
