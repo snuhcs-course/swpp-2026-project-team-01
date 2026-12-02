@@ -1,8 +1,8 @@
 /* A room meeting's link (group-chat-scheduling design 4): the page in the ink screens' language (DESIGN.md) and
    its painting grid. Slots separate by tone and 2px white gaps on a white 16px board, never hairlines; the three
    states differ by fill and pattern, not by colour alone: free is the soft surface, painted is ink blue, a
-   calendar busy time is striped slate, and a calendar event marked as free is the soft surface in a slate ring. Rows are 28px on a phone and 22px above it, and columns at least 60px, so
-   the grid scrolls inside its board rather than shrinking slots below a fingertip. */
+   calendar busy time is striped slate, and a calendar event marked as free is the soft surface in a slate ring. Rows are 28px on a phone and 22px above it. The grid shows
+   one week at a time and never scrolls sideways, so a phone's seven columns are at least 36px wide. */
 .ink .room { width: 100%; max-width: 760px; margin-inline: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 18px; padding-top: clamp(8px, 4cqi, 48px); box-sizing: border-box; }
 .ink .room h1 { font-size: clamp(36px, 5cqi, 56px); line-height: 1.05; text-wrap: balance; overflow-wrap: anywhere; }
 .ink:lang(ko) .room h1 { font-size: clamp(30px, 4.2cqi, 44px); line-height: 1.25; }
@@ -58,11 +58,20 @@
 /* a calendar event marked as free: the free surface inside a slate ring dark enough to see (3:1 on the surface) */
 .ink .rg-swatch.freed, .ink .rg-cell.rg-freed { background: var(--soft-surface); box-shadow: inset 0 0 0 2px #6B7890; }
 
+/* one week at a time: the week's dates between two round buttons, so the grid never scrolls sideways */
+.ink .rg-weeks { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 6px; }
+.ink .rg-week { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; text-align: center; }
+.ink .rg-turn { width: 44px; height: 44px; flex: none; border: 0; border-radius: 9999px; background: var(--soft-surface); color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
+.ink .rg-turn:disabled { opacity: 0.4; cursor: default; }
+.ink .rg-turn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ink .rg-title { display: block; }
+.ink .rg-time { display: block; font-weight: 400; color: var(--body-ink); font-variant-numeric: tabular-nums; }
+
 /* the board and its scroller */
 .ink .rg-board { width: 100%; box-sizing: border-box; background: var(--surface); border-radius: 16px; padding: 6px; }
 .ink .rg-scroll { overflow: auto; max-height: min(62dvh, 720px); overscroll-behavior: contain; border-radius: 12px; }
 .ink .rg-table {
-  --rg-axis: 48px; --rg-col: 60px; --rg-row: 28px;
+  --rg-axis: 40px; --rg-col: 36px; --rg-row: 28px;
   width: 100%; min-width: calc(var(--rg-axis) + var(--rg-days) * var(--rg-col)); table-layout: fixed;
   border-collapse: separate; border-spacing: 2px; background: var(--surface);
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation;
@@ -84,12 +93,25 @@
 /* a calendar event's titles in the first slot of its block, on a chip so they read over the stripes and the ring: one
    line cut with an ellipsis, kept inside that slot (3px clear of its edges, so never over the next slot's focus outline
    or ring), isolated from the surrounding text's direction, and taking no pointer and no room */
-.ink .rg-cell.rg-named { position: relative; }
-.ink .rg-title {
+.ink .rg-cell.rg-named, .ink .rg-cell:has(> .rg-block) { position: relative; }
+/* one calendar event is one shape: a block drawn from its first slot over every slot of its run and the gaps between
+   them, so the rows under it do not show. It takes no pointer, so a press still reaches the slot under the finger,
+   and a focused slot is lifted above it to keep its outline. */
+.ink .rg-block {
+  --rg-height: calc(var(--rg-span) * var(--rg-row) + (var(--rg-span) - 1) * 2px);
+  position: absolute; top: 0; left: 0; width: 100%; height: var(--rg-height); box-sizing: border-box; border-radius: 6px; pointer-events: none;
+}
+.ink .rg-block-locked { background: repeating-linear-gradient(135deg, #AEB8C9 0 3px, var(--soft-surface) 3px 7px); }
+.ink .rg-block-freed { background: var(--soft-surface); box-shadow: inset 0 0 0 2px #6B7890; }
+.ink .rg-cell:focus-visible { position: relative; z-index: 1; }
+/* the titles sit at the top of the block and wrap inside it, as many whole lines as the block has room for */
+.ink .rg-block + .rg-label { max-height: max(14px, calc(var(--rg-height) - 6px)); }
+@supports (height: round(down, 1px, 1px)) { .ink .rg-block + .rg-label { max-height: max(14px, round(down, calc(var(--rg-height) - 6px), 14px)); } }
+.ink .rg-label {
   position: absolute; top: 3px; left: 3px; max-width: calc(100% - 6px); max-height: calc(var(--rg-row) - 6px); box-sizing: border-box;
   padding: 0 3px; border-radius: 3px; background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--ink);
   font-size: 12px; font-weight: 600; line-height: 14px; text-align: left; unicode-bidi: isolate;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+  overflow: hidden; overflow-wrap: anywhere; pointer-events: none;
 }
 .ink .rg-cell:focus { outline: none; }
 .ink .rg-cell:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; box-shadow: inset 0 0 0 4px var(--surface); }
@@ -98,5 +120,7 @@
   .ink .rg-cell { border: 1px solid CanvasText; }
   .ink .rg-cell.rg-painted, .ink .rg-swatch.painted { background: Highlight; forced-color-adjust: none; }
   .ink .rg-cell.rg-freed, .ink .rg-swatch.freed { border-style: dashed; }
+  .ink .rg-block { border: 1px solid CanvasText; background: Canvas; box-shadow: none; }
+  .ink .rg-block-freed { border-style: dashed; }
 }
 @media (prefers-reduced-motion: reduce) { .ink .rg-cell { transition: none; } }

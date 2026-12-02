@@ -74,6 +74,9 @@ const ko = {
   count: (progress: RoomProgress) =>
     progress.done > progress.participants ? `${progress.done}명 완료` : `${progress.participants}명 중 ${progress.done}명 완료`,
   day: (day: string) => dateParts(day, "ko"),
+  weekAfter: "다음 주",
+  weekBefore: "이전 주",
+  weekOf: (week: number, weeks: number) => `${weeks}주 중 ${week}번째 주`,
   google: "구글로 계속하기",
   googleNote: (host: Host) =>
     host
@@ -108,7 +111,6 @@ const ko = {
       help: "고른 캘린더의 일정만 바쁜 시간으로 채워요. 고르지 않으면 기본 캘린더만 확인해요.",
       loading: "캘린더 목록을 불러오는 중…",
       none: "캘린더를 하나 이상 골라 주세요.",
-      open: "확인할 캘린더 고르기",
       primary: "기본",
       save: "이 캘린더로 다시 채우기",
       saved: "고른 캘린더로 다시 채웠어요.",
@@ -150,6 +152,7 @@ const ko = {
     titlesAgain: "일정 이름을 보려면 구글로 다시 계속해 주세요.",
     // The name of a calendar event with no title, on its block.
     untitled: "(제목 없음)",
+    allDay: "종일",
   },
   painted: {
     answeredWithGoogle: "이 기기에서는 구글로 답했어요. 구글로 계속해서 그 답을 바꿔 주세요.",
@@ -190,7 +193,6 @@ const en: RoomCopy = {
       help: "Only events in the calendars you choose are filled in as busy. Until you choose, only your primary calendar is checked.",
       loading: "Loading your calendars…",
       none: "Choose at least one calendar.",
-      open: "Choose calendars to check",
       primary: "Primary",
       save: "Fill in from these calendars",
       saved: "Filled in again from the calendars you chose.",
@@ -232,6 +234,7 @@ const en: RoomCopy = {
     title: "Are these the times you can't make?",
     titlesAgain: "To see your events' names, continue with Google again.",
     untitled: "(No title)",
+    allDay: "All day",
   },
   back: "Back",
   cell: {
@@ -244,6 +247,9 @@ const en: RoomCopy = {
   closedTitle: "This meeting is closed",
   count: (progress) => (progress.done > progress.participants ? `${progress.done} done` : `${progress.done} of ${progress.participants} done`),
   day: (day) => dateParts(day, "en"),
+  weekAfter: "Next week",
+  weekBefore: "Previous week",
+  weekOf: (week, weeks) => `week ${week} of ${weeks}`,
   google: "Continue with Google",
   googleNote: (host) =>
     host

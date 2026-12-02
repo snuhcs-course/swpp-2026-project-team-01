@@ -390,22 +390,20 @@ export function eventUnder(slot: string, events: readonly GridEvent[], freed: Re
 
 type CalendarOption = { readonly id: string; readonly summary: string; readonly primary: boolean; readonly selected: boolean };
 
-// Which calendars are read for busy times, collapsed until asked for so the
-// grid stays the one thing on the page: the primary calendar alone until the
+// Which calendars are read for busy times, listed above the grid from the
+// start (the owner's call on 2026-12-02: a member should see the choice
+// without opening anything): the primary calendar alone until the
 // member saves a choice (calendar.select, the requester's own command), after
 // which the grid is filled in again from the chosen ones.
 function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly bookingId: string; readonly copy: RoomCopy; readonly disabled: boolean; readonly onSaved: () => void }) {
   const id = useId();
   const words = copy.answer.calendars;
-  const [open, setOpen] = useState(false);
   const [calendars, setCalendars] = useState<readonly CalendarOption[] | null>(null);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
 
   async function show() {
-    setOpen(true);
     setCalendars(null);
     setError(null);
     try {
@@ -419,6 +417,14 @@ function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly booki
     }
   }
 
+  // The list is read once, when the control first shows.
+  const shown = useRef(false);
+  useEffect(() => {
+    if (shown.current) return;
+    shown.current = true;
+    void show();
+  });
+
   async function save() {
     if (chosen.size === 0) return setError(words.none);
     setSaving(true);
@@ -431,9 +437,6 @@ function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly booki
       });
       const body = (await response.json().catch(() => null)) as { ok?: boolean } | null;
       if (!response.ok || !body?.ok) throw new Error(String(response.status));
-      // The panel goes away with the focused button: focus returns to the control.
-      toggle.current?.focus();
-      setOpen(false);
       onSaved();
     } catch {
       setError(words.failed);
@@ -443,10 +446,6 @@ function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly booki
 
   return (
     <div className="room-calendars">
-      <button aria-controls={open ? `${id}-panel` : undefined} aria-expanded={open} className="link-btn" disabled={disabled} ref={toggle} onClick={() => (open ? setOpen(false) : void show())} type="button">
-        {words.open}
-      </button>
-      {open ? (
         <fieldset className="room-calendars-panel" id={`${id}-panel`}>
           <legend>{words.title}</legend>
           <p className="fine">{words.help}</p>
@@ -487,7 +486,6 @@ function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly booki
             {error ?? ""}
           </p>
         </fieldset>
-      ) : null}
     </div>
   );
 }
@@ -589,6 +587,17 @@ export function RoomAnswer({
     return new Set([...all].filter((slot) => !locked.has(slot)));
   }, [locked, slots, view]);
 
+  // An event's own start and end on the meeting's clock, as its block says
+  // them under the titles; a day or longer is "all day".
+  const timeOf = useMemo(() => {
+    const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", minute: "2-digit", timeZone: terms.timezone });
+    return (event: GridEvent) => {
+      const span = event.span[0];
+      if (!span) return undefined;
+      return span.end - span.start >= 86_400_000 ? words.allDay : `${clock.format(span.start)}–${clock.format(span.end)}`;
+    };
+  }, [terms.timezone, words.allDay]);
+
   // On a view with titles, each calendar slot's event, the one a press there
   // flips, with its titles, so the grid names the block where the press
   // would pick it; none without.
@@ -597,10 +606,10 @@ export function RoomAnswer({
     const map = new Map<string, SlotEvent>();
     for (const slot of [...locked, ...freedSlots]) {
       const under = eventUnder(slot, events, freed);
-      if (under) map.set(slot, { key: under.event.key, more: under.event.more, titles: under.event.titles ?? [] });
+      if (under) map.set(slot, { key: under.event.key, more: under.event.more, time: timeOf(under.event), titles: under.event.titles ?? [] });
     }
     return map;
-  }, [events, freed, freedSlots, locked, view]);
+  }, [events, freed, freedSlots, locked, timeOf, view]);
 
   // Flips the event under a slot (eventUnder) and says which one it was, and
   // that another press turns it back only when it does: an event freed inside
