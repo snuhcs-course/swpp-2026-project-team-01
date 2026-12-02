@@ -545,7 +545,7 @@ Until now the account said nothing in a group until a member called it: a room t
 
 **Compatible both ways.** The Mac mini's relay build sends no `invited` and no `isOpenChat` on membership events, so nothing is greeted until it is redeployed with `src/events.ts`, `src/room-check.ts`, `src/rooms.ts`, `src/delivery.ts` and `src/relay.ts`; its state file then takes the current account's marker on the first start, with no reset. A service without this section ignores both fields. The helper needs no rebuild and no new grant.
 
-**Verified on the Mac mini, and not.** The owner saw the greeting in a group the account was invited back into after `/kickout` (2026-12-03, after the two fixes above). A room the account is invited back into does not keep its earlier messages in the database: only the invitation's feed line was there. A new group created with the account, an invitation by link (`byLink`) and the feed lines of a member leaving were not recorded or tried.
+**Verified on the Mac mini, and not.** The owner saw the greeting in a group the account was invited back into after `/kickout` (2026-12-03, after the two fixes above). A room the account is invited back into does not keep its earlier messages in the database: only the invitation's feed line was there. The owner also saw the greeting in a newly created group (2026-12-03). An invitation by link (`byLink`) and the feed lines of a member leaving were not recorded or tried.
 
 ## Risks / Trade-offs
 
