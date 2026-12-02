@@ -95,6 +95,8 @@ test("a member is done in two taps with Google, their busy times already on the 
   await expect(slot(page, 0, "19:30")).toHaveAttribute("aria-label", /19:30–20:00, 카페 알바, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요$/);
   await expect(slot(page, 0, "19:00").locator(".rg-title")).toHaveText("카페 알바");
   await expect(slot(page, 0, "19:00").locator(".rg-title")).toBeVisible();
+  // Under the title the block says the event's own time.
+  await expect(slot(page, 0, "19:00").locator(".rg-time")).toHaveText("19:00–20:00");
   await expect(page.locator(".rg-title")).toHaveCount(1);
   await expect(slot(page, 0, "19:30")).toHaveClass(/rg-locked/);
   await expect(slot(page, 0, "20:00")).toHaveClass(/rg-free/);
@@ -198,16 +200,14 @@ test("before sending, a member chooses which calendars are checked and marks one
   await expect(slot(page, 1, "10:00")).toHaveClass(/rg-free/);
   // A time painted before the choice survives the grid being filled in again.
   await slot(page, 2, "09:00").click();
-  // The choice is one collapsed control: no list until it is opened.
-  await expect(page.getByRole("checkbox")).toHaveCount(0);
-  await page.getByRole("button", { name: "확인할 캘린더 고르기" }).click();
+  // The calendars are listed above the grid from the start, with nothing to open.
   await expect(page.getByRole("checkbox", { name: "개인 기본" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "수업 시간표" })).not.toBeChecked();
   await page.getByRole("checkbox", { name: "수업 시간표" }).check();
   await page.getByRole("button", { name: "이 캘린더로 다시 채우기" }).click();
   await expect(page.getByRole("status").filter({ hasText: "고른 캘린더로 다시 채웠어요." })).toBeVisible();
-  await expect(page.getByRole("checkbox")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "확인할 캘린더 고르기" })).toBeFocused();
+  // The list stays, with the choice kept.
+  await expect(page.getByRole("checkbox", { name: "수업 시간표" })).toBeChecked();
   await expect(slot(page, 1, "10:00")).toHaveClass(/rg-locked/);
   await expect(slot(page, 1, "10:30")).toHaveClass(/rg-locked/);
   await expect(slot(page, 2, "09:00")).toHaveAttribute("aria-selected", "true");
@@ -244,6 +244,13 @@ test("before sending, a member chooses which calendars are checked and marks one
   await expect(slot(page, 3, "09:00").locator(".rg-title")).toHaveText("워크숍");
   await expect(slot(page, 3, "14:00").locator(".rg-title")).toHaveText("워크숍 중 미팅");
   await expect(slot(page, 3, "15:00").locator(".rg-title")).toHaveText("워크숍");
+  // One event is one shape: the workshop's morning is a single block over its ten slots, not ten rows.
+  const row = (await slot(page, 3, "09:00").boundingBox())!.height;
+  const shape = (await slot(page, 3, "09:00").locator(".rg-block").boundingBox())!;
+  expect(shape.height).toBeGreaterThan(row * 10);
+  expect(shape.height).toBeLessThan(row * 11);
+  await expect(slot(page, 3, "09:30").locator(".rg-block")).toHaveCount(0);
+  if (process.env.ROOM_SHOT) await page.screenshot({ path: process.env.ROOM_SHOT });
   await slot(page, 3, "14:00").click();
   // Inside the workshop, which a press there now frees, no turn back is promised.
   await expect(page.locator(".room-actions .room-status")).toHaveText(`${quoted("워크숍 중 미팅")} 일정을 되는 시간으로 바꿨어요.`);
@@ -256,7 +263,7 @@ test("before sending, a member chooses which calendars are checked and marks one
   // What was sent: the class, the workshop and the painted slots; the freed shift is a time they can make.
   await expect(slot(page, 0, "19:00")).toHaveClass(/rg-free/);
   await expect(slot(page, 1, "10:00")).toHaveClass(/rg-locked/);
-  await expect(page.getByRole("button", { name: "확인할 캘린더 고르기" })).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
   const [done] = await participants(db, groupId);
   expect(await stated(db, done!.id, "calendar")).toEqual([
     [seoulAt(1, "10:00"), seoulAt(1, "11:00")],
@@ -305,6 +312,7 @@ test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { height: 844, width: 390 } });
 
   test("a tap on a calendar event marks it free, and the send leaves it out", async ({ db, page }) => {
+    const shot = process.env.ROOM_SHOT?.replace("desktop", "phone");
     test.setTimeout(120_000);
     const { groupId, token } = await roomMeeting(db, 3);
     const member = await googleAccount("김민지", [
@@ -322,6 +330,7 @@ test.describe("on a phone", () => {
     await expect(slot(page, 1, "12:30")).toHaveClass(/rg-freed/);
     await expect(page.getByRole("status").filter({ hasText: `${quoted("점심")} 일정을 되는 시간으로 바꿨어요.` })).toBeVisible();
     await expect(page.getByText("되는 시간으로 바꾼 캘린더 일정")).toBeVisible();
+    if (shot) await page.screenshot({ path: shot });
     await page.getByRole("button", { name: "이대로 보내기" }).tap();
     await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
     const [done] = await participants(db, groupId);
@@ -352,6 +361,28 @@ test.describe("on a phone", () => {
       [seoulAt(0, "00:00"), seoulAt(4, "18:00")],
       [seoulAt(4, "21:00"), new Date(`${day(5)}T00:00:00+09:00`).toISOString()],
     ]);
+  });
+
+  test("a range longer than a week shows one week at a time and never scrolls sideways", async ({ db, page }) => {
+    test.setTimeout(120_000);
+    const { token } = await roomMeeting(db, 3, "동아리 회식", 9);
+    await page.goto(`/g/${token}`);
+    await page.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
+    await expect(slot(page, 0, "18:00")).toBeVisible();
+    await expect(slot(page, 7, "18:00")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "이전 주" })).toBeDisabled();
+    const sideways = () => page.locator(".rg-scroll").evaluate((node) => node.scrollWidth - node.clientWidth);
+    expect(await sideways()).toBeLessThanOrEqual(0);
+    // A slot painted in the first week is kept while the second is shown.
+    await slot(page, 0, "18:00").tap();
+    await page.getByRole("button", { name: "다음 주" }).tap();
+    await expect(slot(page, 7, "18:00")).toBeVisible();
+    await expect(slot(page, 0, "18:00")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "다음 주" })).toBeDisabled();
+    expect(await sideways()).toBeLessThanOrEqual(0);
+    if (process.env.ROOM_SHOT) await page.screenshot({ path: process.env.ROOM_SHOT.replace("desktop", "weeks-phone") });
+    await page.getByRole("button", { name: "이전 주" }).tap();
+    await expect(slot(page, 0, "18:00")).toHaveAttribute("aria-selected", "true");
   });
 
   test("the same device's second painted answer replaces its first", async ({ db, page }) => {

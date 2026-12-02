@@ -44,7 +44,7 @@ const LONG_PRESS_MS = 350;
 const SLOP_PX = 8;
 
 /** A calendar slot's event as the grid names it: up to five titles, and how many of its events they leave unnamed. */
-export type SlotEvent = { readonly key: string; readonly titles: readonly string[]; readonly more: number };
+export type SlotEvent = { readonly key: string; readonly titles: readonly string[]; readonly more: number; /** The event's own start and end, as the block says them under its titles. */ readonly time?: string };
 
 // The "+N" after an event's names: the events its titles leave unnamed, or,
 // with no title (the untitled label standing for one), any more.
@@ -128,9 +128,36 @@ export function RoomGrid({
   // slots[row][column], null where a clock change skips the time.
   const slots = useMemo(() => clocks.map((clock) => days.map((day) => slotStart(day, clock, timeZone))), [clocks, days, timeZone]);
   const [focus, setFocus] = useState<Cell>({ column: 0, row: 0 });
+  // One week is shown at a time, Monday to Sunday, so the grid never scrolls
+  // sideways: `lead` is how many days of the first week come before the
+  // range, and a week's days outside the range are empty columns.
+  const lead = useMemo(() => (days[0] ? (new Date(`${days[0]}T00:00:00Z`).getUTCDay() + 6) % 7 : 0), [days]);
+  const weeks = Math.max(1, Math.ceil((lead + days.length) / 7));
+  const weekOf = (column: number) => Math.floor((column + lead) / 7);
+  const [turned, setWeek] = useState(0);
+  const week = Math.min(turned, weeks - 1);
+  // The week's seven columns: a day of the range by its index, or null outside it.
+  const shown = useMemo(() => Array.from({ length: 7 }, (_, place) => {
+    const column = week * 7 + place - lead;
+    return column >= 0 && column < days.length ? column : null;
+  }), [days.length, lead, week]);
+  const inWeek = shown.filter((column): column is number => column !== null);
+  // Turning the week moves the grid's one tab stop into it, on the same row.
+  function turn(to: number) {
+    const next = Math.min(Math.max(to, 0), weeks - 1);
+    setWeek(next);
+    setFocus((current) => ({ column: Math.min(Math.max(next * 7 - lead, 0), days.length - 1), row: current.row }));
+  }
   const cells = useRef(new Map<string, HTMLTableCellElement>());
   const table = useRef<HTMLTableElement>(null);
   const drag = useRef<Drag | null>(null);
+  // A cell to focus after the week it is in has been drawn.
+  const pending = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pending.current) return;
+    cells.current.get(pending.current)?.focus();
+    pending.current = null;
+  });
   // The latest painted slots and change handler, for a long press that turns
   // into painting after this render.
   const latest = useRef({ onChange, painted });
@@ -153,6 +180,30 @@ export function RoomGrid({
     }
     return starts;
   }, [clocks.length, days.length, events, slots]);
+
+  // Each calendar block: the slot that starts a run of one event in one state
+  // down a day's column, and how many slots the run has. The block is drawn as
+  // one shape over its slots, so an event reads as one thing, not as rows.
+  // Without events the run is every calendar slot in a row of the same state.
+  const blocks = useMemo(() => {
+    const runs = new Map<string, number>();
+    const markOf = (row: number, column: number) => {
+      const slot = slots[row]?.[column];
+      if (!slot) return null;
+      const state = locked.has(slot) ? "locked" : freed?.has(slot) ? "freed" : null;
+      return state ? `${state}:${events?.get(slot)?.key ?? ""}` : null;
+    };
+    for (let column = 0; column < days.length; column += 1) {
+      let start: string | null = null;
+      for (let row = 0; row < clocks.length; row += 1) {
+        const mark = markOf(row, column);
+        if (!mark) start = null;
+        else if (start && markOf(row - 1, column) === mark) runs.set(start, runs.get(start)! + 1);
+        else runs.set((start = slots[row]![column]!), 1);
+      }
+    }
+    return runs;
+  }, [clocks.length, days.length, events, freed, locked, slots]);
 
   // Once a long press has turned into painting, the finger paints instead of
   // scrolling the page.
@@ -295,10 +346,31 @@ export function RoomGrid({
     event.preventDefault();
     if (event.shiftKey && here && !isEvent(here)) toggle(next, painted.has(here));
     setFocus(next);
-    cells.current.get(`${next.row}:${next.column}`)?.focus();
+    // An arrow past the week's edge turns the week; the cell takes focus once it is drawn.
+    if (weekOf(next.column) !== week) {
+      setWeek(weekOf(next.column));
+      pending.current = `${next.row}:${next.column}`;
+    } else cells.current.get(`${next.row}:${next.column}`)?.focus();
   }
 
+  const first = inWeek[0] ?? 0;
+  const last = inWeek.at(-1) ?? 0;
   return (
+    <>
+      {weeks > 1 ? (
+        <div className="rg-weeks">
+          <button aria-label={labels.weekBefore} className="rg-turn" disabled={week === 0} onClick={() => turn(week - 1)} type="button">
+            <span aria-hidden>‹</span>
+          </button>
+          <p aria-live="polite" className="rg-week">
+            {dayLabels[first]!.short} – {dayLabels[last]!.short}
+            <span className="sr-only"> {labels.weekOf(week + 1, weeks)}</span>
+          </p>
+          <button aria-label={labels.weekAfter} className="rg-turn" disabled={week === weeks - 1} onClick={() => turn(week + 1)} type="button">
+            <span aria-hidden>›</span>
+          </button>
+        </div>
+      ) : null}
     <div className="rg-scroll">
       <table
         aria-describedby={describedBy}
@@ -313,19 +385,23 @@ export function RoomGrid({
         onPointerUp={end}
         ref={table}
         role="grid"
-        style={{ "--rg-days": days.length } as CSSProperties}
+        style={{ "--rg-days": weeks > 1 ? 7 : days.length } as CSSProperties}
       >
         <thead>
           <tr>
             <th className="rg-corner" scope="col">
               <span className="sr-only">{labels.time}</span>
             </th>
-            {days.map((day, index) => (
-              <th abbr={dayLabels[index]!.long} key={day} scope="col">
-                <span className="rg-weekday">{dayLabels[index]!.weekday}</span>
-                <span className="rg-date">{dayLabels[index]!.date}</span>
-              </th>
-            ))}
+            {(weeks > 1 ? shown : days.map((_, index) => index)).map((index, place) =>
+              index === null ? (
+                <th aria-hidden className="rg-out" key={`out-${place}`} scope="col" />
+              ) : (
+                <th abbr={dayLabels[index]!.long} key={days[index]} scope="col">
+                  <span className="rg-weekday">{dayLabels[index]!.weekday}</span>
+                  <span className="rg-date">{dayLabels[index]!.date}</span>
+                </th>
+              ),
+            )}
           </tr>
         </thead>
         <tbody>
@@ -334,7 +410,9 @@ export function RoomGrid({
               <th scope="row">
                 <span className={clock.endsWith(":00") ? "rg-clock" : "sr-only"}>{clock}</span>
               </th>
-              {days.map((day, column) => {
+              {(weeks > 1 ? shown : days.map((_, index) => index)).map((column, place) => {
+                if (column === null) return <td aria-hidden className="rg-cell rg-none" key={`out-${place}`} />;
+                const day = days[column]!;
                 const slot = slots[row]![column];
                 if (!slot) return <td aria-disabled="true" className="rg-cell rg-none" key={day} role="gridcell" />;
                 const state = stateOf(slot);
@@ -358,9 +436,13 @@ export function RoomGrid({
                     role="gridcell"
                     tabIndex={focus.row === row && focus.column === column ? 0 : -1}
                   >
+                    {blocks.has(slot) ? (
+                      <span aria-hidden className={`rg-block rg-block-${state}`} style={{ "--rg-span": blocks.get(slot) } as CSSProperties} />
+                    ) : null}
                     {event && named ? (
                       // Each title isolated, so one written right to left cannot reorder the others.
-                      <span aria-hidden className="rg-title">
+                      <span aria-hidden className="rg-label">
+                        <span className="rg-title">
                         {event.titles.length
                           ? event.titles.map((title, index) => (
                               <Fragment key={index}>
@@ -370,6 +452,8 @@ export function RoomGrid({
                             ))
                           : labels.answer.untitled}
                         {moreText(event)}
+                        </span>
+                        {event.time ? <span className="rg-time">{event.time}</span> : null}
                       </span>
                     ) : null}
                   </td>
@@ -380,5 +464,6 @@ export function RoomGrid({
         </tbody>
       </table>
     </div>
+    </>
   );
 }

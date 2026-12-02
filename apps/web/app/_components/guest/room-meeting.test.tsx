@@ -138,10 +138,13 @@ describe("the room meeting's link", () => {
     expect(html.match(/class="rg-title"/g)).toHaveLength(4);
     expect(html).toContain('class="rg-cell rg-locked rg-toggle rg-named" data-column="0" data-row="22"');
     expect(html).toContain('class="rg-cell rg-locked rg-toggle" data-column="0" data-row="23"');
-    expect(html).toContain('<span aria-hidden="true" class="rg-title"><bdi>동아리 회식</bdi></span>');
-    expect(html).toContain('<span aria-hidden="true" class="rg-title">(제목 없음) +1</span>');
-    expect(html).toContain('<span aria-hidden="true" class="rg-title"><bdi>회의</bdi>, <bdi>스터디</bdi> +1</span>');
-    expect(html).toContain('<span aria-hidden="true" class="rg-title"><bdi>פגישה</bdi></span>');
+    expect(html).toContain('<span class="rg-title"><bdi>동아리 회식</bdi></span>');
+    // The dinner's two slots are one block, drawn from its first slot.
+    expect(html).toContain('<span aria-hidden="true" class="rg-block rg-block-locked" style="--rg-span:2"></span>');
+    expect(html.match(/class="rg-block rg-block-/g)).toHaveLength(4);
+    expect(html).toContain('<span class="rg-title">(제목 없음) +1</span>');
+    expect(html).toContain('<span class="rg-title"><bdi>회의</bdi>, <bdi>스터디</bdi> +1</span>');
+    expect(html).toContain('<span class="rg-title"><bdi>פגישה</bdi></span>');
     // Each slot names the event before its state, busy or freed.
     expect(html).toContain('aria-label="12월 7일 월요일 19:00–19:30, 동아리 회식, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요"');
     expect(html).toContain('aria-label="12월 7일 월요일 19:30–20:00, 동아리 회식, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요"');
@@ -153,6 +156,27 @@ describe("the room meeting's link", () => {
       <RoomGrid labels={ROOM_COPY.ko} locked={new Set(dinner)} mode="busy" onChange={() => {}} onToggleEvent={() => {}} painted={new Set()} rangeEnd={terms.rangeEnd} rangeStart={terms.rangeStart} timeZone={terms.timezone} />,
     );
     expect(plain).not.toContain("rg-title");
+    // A range longer than a week shows one week, Monday to Sunday, with the days outside the range left empty, and
+    // a block says its event's own time under its titles.
+    const long = renderToStaticMarkup(
+      <RoomGrid
+        events={new Map([[dinner[0]!, { key: "dinner", more: 0, time: "19:00–20:00", titles: ["동아리 회식"] }]])}
+        labels={ROOM_COPY.ko}
+        locked={new Set(dinner)}
+        mode="busy"
+        onChange={() => {}}
+        painted={new Set()}
+        rangeEnd="2026-12-17"
+        rangeStart="2026-12-03"
+        timeZone={terms.timezone}
+      />,
+    );
+    expect(long).toContain('aria-label="이전 주"');
+    expect(long).toContain("12월 3일(목) – 12월 6일(일)");
+    expect(long.match(/<th aria-hidden="true" class="rg-out"/g)).toHaveLength(3);
+    expect(long).not.toContain("12월 7일 월요일");
+    expect(long).not.toContain("rg-time");
+    expect(html).not.toContain("rg-weeks");
     expect(plain).toContain('aria-label="12월 7일 월요일 19:00–19:30, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요"');
   });
 
