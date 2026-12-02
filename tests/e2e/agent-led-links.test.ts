@@ -70,7 +70,7 @@ for (const role of ["host", "requester"] as const) test(`${role} starts a link t
   if (requesterHost) {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(`/${requesterHost.handle}`);
-    await page.getByRole("button", { name: "Start with agent" }).click();
+    await page.getByRole("button", { name: "Start with your AI agent" }).click();
     const skillUrl = `${origin}/${requesterHost.handle}/SKILL.md`;
     const prompt = `Book a meeting with Dodo Local for me. Read ${skillUrl} first. If you can't open it, run \`curl -fsSL --max-time 20 ${skillUrl}\`. Follow the instructions in the document.`;
     await expect(page.getByLabel("Prompt for your AI agent")).toHaveText(prompt);
