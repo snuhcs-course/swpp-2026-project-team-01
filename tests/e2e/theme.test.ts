@@ -1,7 +1,7 @@
 import { expect, signedInHost, test } from "./support/session";
 
 // The rendered ink theme (DESIGN.md): flat paper with no texture layer, the
-// display and body faces, focus outlines and reduced motion.
+// Geist Sans display and body face, focus outlines and reduced motion.
 
 test("the paper is flat: the ink canvas and no texture layer", async ({ page }) => {
   await page.goto("/");
@@ -13,7 +13,9 @@ test("the paper is flat: the ink canvas and no texture layer", async ({ page }) 
   expect(paper).toEqual({ background: "rgb(246, 247, 249)", layer: "none" });
 });
 
-test("the signed-out workspace uses Instrument Serif headings and Geist body text", async ({ page }) => {
+// Geist Sans for prose and headings, the prior serif nowhere
+// (visual-typography: unified Geist Sans site typography, #513).
+test("the signed-out workspace uses Geist Sans for headings and body text", async ({ page }) => {
   await page.goto("/app");
   await expect(page.getByRole("heading", { name: "Find Me a Time" })).toBeVisible();
 
@@ -21,15 +23,19 @@ test("the signed-out workspace uses Instrument Serif headings and Geist body tex
     body: getComputedStyle(document.querySelector("main")!).fontFamily,
     heading: getComputedStyle(document.querySelector("h1")!).fontFamily,
   }));
-  expect(fonts.heading).toMatch(/instrument.serif/i);
+  expect(fonts.heading).toMatch(/geist/i);
+  expect(fonts.heading).not.toMatch(/instrument.serif/i);
   expect(fonts.body).toMatch(/geist/i);
 });
 
-test("Korean headings use Hahmlet", async ({ page }) => {
+test("Korean headings use Geist Sans with a Korean sans fallback", async ({ page }) => {
   await page.goto("/privacy?lang=ko");
+  await expect(page.getByRole("heading", { level: 1, name: "개인정보와 데이터" })).toBeVisible();
 
-  const heading = await page.evaluate(() => getComputedStyle(document.querySelector("h1")!).fontFamily);
-  expect(heading).toMatch(/hahmlet/i);
+  const heading = await page.getByRole("heading", { level: 1 }).evaluate((element) => getComputedStyle(element).fontFamily);
+  expect(heading).toMatch(/geist/i);
+  expect(heading).toMatch(/Apple SD Gothic Neo/);
+  expect(heading).not.toMatch(/hahmlet/i);
 });
 
 test("keyboard focus shows a 2px outline with a 3px offset", async ({ page }) => {
