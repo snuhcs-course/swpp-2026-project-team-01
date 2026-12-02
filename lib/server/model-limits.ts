@@ -172,11 +172,13 @@ function checkInput(params: CallOptions, limits: ModelLimits) {
         throw new ModelLimitError("provider_tool");
       }
 
+      // A provider's own replayed content (Anthropic's custom parts after a
+      // tool call) is no attachment; files stay refused.
       if (part.type === "tool-result" && part.output.type === "content") {
-        if (part.output.value.some((item) => item.type !== "text")) {
+        if (part.output.value.some((item) => item.type !== "text" && item.type !== "custom")) {
           throw new ModelLimitError("attachment");
         }
-      } else if (!["text", "reasoning", "tool-call", "tool-result", "tool-approval-response"].includes(part.type)) {
+      } else if (!(message.role === "assistant" && part.type === "custom") && !["text", "reasoning", "tool-call", "tool-result", "tool-approval-response"].includes(part.type)) {
         throw new ModelLimitError("attachment");
       }
     }
