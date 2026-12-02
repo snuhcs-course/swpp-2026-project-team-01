@@ -275,6 +275,59 @@ describe("the room check", () => {
   });
 });
 
+// A room the account was just invited into holds only the invitation's feed
+// line (group-chat-scheduling design 14): an untitled group of Kim and Lee.
+const LEE = "900000009";
+const GREETING = "안녕하세요, Thyme이에요.";
+
+function invitedRoom(chatId = "704", members = [KIM, LEE]) {
+  const made = checkRooms();
+  made.kakao.users_.set(LEE, ["이서연"]);
+  made.kakao.addRoom({ chatId, kind: "group", memberNames: members.map((userId) => made.kakao.users_.get(userId)![0]!), memberUserIds: members });
+  const feed = { byLink: false, feedType: 1, inviter: { nickName: "김민지", userId: Number(KIM) }, members: [{ nickName: "Thyme", userId: Number(RECORDED.account) }] };
+  made.kakao.add(chatId, KIM, JSON.stringify(feed), 0);
+  return made;
+}
+
+describe("the room check of a room with no message (design 14)", () => {
+  it("posts the greeting in the one window with no text message, of the one row with the room's label", async () => {
+    const { deps, messenger, ui } = invitedRoom();
+    expect(await sendToRoom(deps, "704", GREETING, null)).toMatchObject({ detail: "landed", outcome: "accepted" });
+    expect(ui.scanned).toEqual(["김민지, 이서연"]);
+    expect(ui.roomPosts).toEqual([{ chatId: "704", text: GREETING }]);
+    expect(messenger.sent).toEqual([]);
+  });
+
+  it("posts nothing when the window shows a text message the room does not hold", async () => {
+    const { deps, ui } = invitedRoom();
+    ui.shown.set("704", [{ sender: "김민지", text: "다른 방 얘기" }]);
+    expect(await sendToRoom(deps, "704", GREETING, null)).toMatchObject({ detail: "no window shows the room's messages", outcome: "failed" });
+    expect(ui.roomPosts).toEqual([]);
+  });
+
+  it("posts nothing when another room has its label, in the database or in the chat list", async () => {
+    // A new group of Kim and Park, beside the untitled group of Kim and Park that has messages.
+    const { deps, ui } = invitedRoom("705", [KIM, PARK]);
+    expect(await sendToRoom(deps, "705", GREETING, null)).toMatchObject({ detail: "another room has the label of a room with no message", outcome: "failed" });
+    expect(ui.scanned).toEqual([]);
+
+    // The chat list shows the label twice, the other row's window still loading.
+    const listed = invitedRoom();
+    listed.ui.scanRooms = async () => ({ status: "scanned", windows: [{ digest: "a", messages: [] }, { digest: "b", messages: [] }] });
+    expect(await sendToRoom(listed.deps, "704", GREETING, null)).toMatchObject({ detail: "2 rows show the label of a room with no message", outcome: "failed" });
+    expect(listed.ui.roomPosts).toEqual([]);
+  });
+
+  it("tries again later when the first message arrives while the check runs", async () => {
+    const { deps, kakao, ui } = invitedRoom();
+    kakao.afterRecentRead = () => void kakao.add("704", LEE, "안녕하세요");
+    expect(await sendToRoom(deps, "704", GREETING, null)).toMatchObject({ detail: "the room changed during the check", outcome: "not_started" });
+    // Then the room's newest messages are its check, as for any post that answers none.
+    expect(await sendToRoom(deps, "704", GREETING, null)).toMatchObject({ outcome: "accepted" });
+    expect(ui.roomPosts).toEqual([{ chatId: "704", text: GREETING }]);
+  });
+});
+
 type Sent = { readonly path: string; readonly body: Record<string, unknown>; readonly secret: string };
 
 function relay(answers: (sent: Sent) => HttpAnswer = () => ({ body: null, status: 200 }), kakao = new FakeKakao()) {

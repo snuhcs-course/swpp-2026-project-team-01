@@ -9,7 +9,11 @@ import { codeHash, linkCodes } from "./signer.ts";
 //     event with only the code's HMAC; other member text, with group messages
 //     on, a group_message event that also says the room's active member count
 //     and whether it is an open chat (group-chat-scheduling design 2 and 10).
-//   Group feed (type 0) with membership events on: the room's member IDs.
+//   Group feed (type 0) with membership events on: the room's member IDs and
+//     count and whether it is an open chat; for the feed line that invites the
+//     account itself, also `invited` and the line's time (group-chat-scheduling
+//     design 14). The line's text, which names the inviter and the members,
+//     never leaves the Mac.
 // Messages the account wrote, and messages in other rooms (카카오계정), give nothing.
 
 export type WebhookEvent = Readonly<Record<string, unknown>> & { readonly eventId: string };
@@ -26,6 +30,29 @@ export type EventOptions = {
 
 const TEXT_TYPE = 1;
 const FEED_TYPE = 0;
+// The feedType of an invitation in a feed line's JSON, the only one recorded (fixtures/db).
+const INVITATION_FEED = 1;
+
+// Whether a feed line invites the account itself: an invitation that lists the
+// account among its members, as in {"inviter":{…},"members":[{"userId":…}],
+// "feedType":1}. A user ID past what a JSON number holds exactly matches
+// nothing, so such an invitation is taken as someone else's.
+export function invitesAccount(text: string, myUserId: string) {
+  let feed: unknown;
+  try {
+    feed = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  if (!feed || typeof feed !== "object") return false;
+  const { feedType, members } = feed as { readonly feedType?: unknown; readonly members?: unknown };
+  if (feedType !== INVITATION_FEED || !Array.isArray(members)) return false;
+  return members.some((member: unknown) => {
+    const userId = member && typeof member === "object" ? (member as { readonly userId?: unknown }).userId : undefined;
+    const id = typeof userId === "number" && Number.isSafeInteger(userId) ? String(userId) : typeof userId === "string" ? userId : null;
+    return id === myUserId;
+  });
+}
 
 export function eventsFor(message: DbMessage, room: Room | undefined, options: EventOptions): WebhookEvent[] {
   if (!room || message.authorId === options.myUserId) return [];
@@ -74,13 +101,17 @@ export function eventsFor(message: DbMessage, room: Room | undefined, options: E
       });
     }
     if (message.type === FEED_TYPE && options.groupEvents) {
+      // A fact for the service, which decides whether to greet the room.
+      const invited = invitesAccount(message.text, options.myUserId);
       events.push({
         activeMembersCount: room.activeMembersCount,
         eventId: `${room.chatId}:members:${message.logId}`,
+        isOpenChat: room.openChat,
         kind: "room_members",
         memberUserIds: [...room.memberUserIds],
         relay: "mac",
         roomId: room.chatId,
+        ...(invited ? { invited: true, postedAt: new Date(Math.round(message.sentAt * 1000)).toISOString() } : {}),
       });
     }
     return events;

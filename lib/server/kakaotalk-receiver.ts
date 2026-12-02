@@ -1,3 +1,4 @@
+import { GREETING_NAME, ROOM_LINES } from "./channel-texts";
 import { database, type Database } from "./database";
 import { codeContext, voidAttempt } from "./imessage-links";
 import {
@@ -5,6 +6,8 @@ import {
   KAKAOTALK_WEBHOOK_ID,
   type KakaoTalkConfig,
   kakaotalkConfig,
+  type KakaoTalkInvitation,
+  type KakaoTalkRoomFacts,
   MAX_RELAY_BODY_BYTES,
   parseKakaoTalkEvent,
   RELAY_NONCE_MINUTES,
@@ -13,7 +16,8 @@ import {
   relaySecrets,
   verifyRelaySignature,
 } from "./kakaotalk";
-import { recordGroupRoom, reviveGroupRoom } from "./kakaotalk-groups";
+import { callsAssistant, groupOfRoom, groupSettings, mayAnswer, recordGroupRoom, reviveGroupRoom } from "./kakaotalk-groups";
+import { postRoomLine } from "./kakaotalk-room-posts";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { kakaotalkUserHash } from "./kakaotalk-identities";
 import { messagingAdmitted } from "./messaging";
@@ -38,7 +42,10 @@ import { openToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encry
 // group or open-chat event from the phone stores nothing; from the Mac relay, a
 // member's group message and a membership change keep the room's member count
 // and open-chat flag on its group row (group-chat-scheduling design 2), before
-// the message's receipt, so its job reads them. A 1:1 message from the Mac relay
+// the message's receipt, so its job reads them. A membership change that is the
+// account's own invitation, with room meetings on, makes the group known (again,
+// after a leave) and greets the room once (greetInvitedRoom, design 14). A 1:1
+// message from the Mac relay
 // keeps its sender's KakaoTalk user ID only as a keyed hash, sealed with the
 // receipt, from which the receipt job learns a bound host's linked identity
 // (group-chat-scheduling design 2); a group message keeps its sender's the same
@@ -155,6 +162,31 @@ export async function voidCodeByHash(deps: RelayDependencies, codeHash: string) 
   return voided;
 }
 
+// The account's own invitation into a group (group-chat-scheduling design 14):
+// with room meetings on (and so the Mac relay active, the only one whose events
+// get here with an invitation), in a room the relay says is no open chat, and
+// where the name the greeting gives calls the account. The invitation revives a
+// group the account left, as a member's message would, makes the group known,
+// keeps its count and flag, and posts the greeting while the group's calls may
+// still be answered today (mayAnswer), as a limited room line keyed by the
+// invitation's log ID: a repeated event, or the same invitation again, finds
+// that row and posts nothing; a new invitation after a leave has a log ID of
+// its own. The greeting runs no model and answers no call, so it does not count
+// toward the daily replies. false when none of this applies, and the event is
+// then any membership change.
+async function greetInvitedRoom(deps: RelayDependencies, facts: KakaoTalkRoomFacts, invitation: KakaoTalkInvitation, settings = groupSettings()) {
+  if (!roomMeetingsEnabled() || facts.openChat !== false || !callsAssistant(GREETING_NAME, settings.names)) return false;
+  await reviveGroupRoom(deps.db, deps.tokenKey, facts.roomId, invitation.postedAt);
+  const group = await groupOfRoom(deps.db, deps.tokenKey, facts.roomId);
+  await recordGroupRoom(deps.db, deps.tokenKey, facts, { create: false });
+  if (!group) return true;
+  await deps.db.begin(async (tx) => {
+    if (!(await mayAnswer(tx, group, settings))) return;
+    await postRoomLine(tx, deps, group.id, `greeting:${group.id}:${invitation.logId}`, ROOM_LINES.greeting(), { limited: true });
+  });
+  return true;
+}
+
 export async function receiveKakaoTalkWebhook(request: Request, load: () => RelayDependencies = relayDependenciesFromEnvironment): Promise<Response> {
   const deps = load();
   const verified = await authenticateRelay(request, "inbound", deps);
@@ -181,7 +213,9 @@ export async function receiveKakaoTalkWebhook(request: Request, load: () => Rela
       return relayAnswer(200);
     }
     if (event.kind === "room_members") {
-      await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: false });
+      if (!(event.invitation && (await greetInvitedRoom(deps, event.room, event.invitation)))) {
+        await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: false });
+      }
       return relayAnswer(200);
     }
     // With room meetings on, a member's message well after the account left the

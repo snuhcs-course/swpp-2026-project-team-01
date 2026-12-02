@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { eventsFor } from "../../apps/kakaotalk-mac-relay/src/events";
 import { MacRelay } from "../../apps/kakaotalk-mac-relay/src/relay";
 import { FakeKakao, FakeMessenger, FakeUi } from "../../apps/kakaotalk-mac-relay/src/testing";
 import type { RoomAnswerView } from "../../lib/contracts/group-meeting";
+import { ROOM_LINES } from "../../lib/server/channel-texts";
 import { createGroupCloseHandler, readOptions } from "../../lib/server/group-close";
 import { GROUP_CLOSE_JOB, openGroupToken, readGroup } from "../../lib/server/group-meetings";
 import { IMESSAGE_SEND_JOB, outboxSealContext } from "../../lib/server/imessage-outbox";
@@ -57,12 +59,13 @@ afterAll(async () => {
   }
 });
 
-function macRelay() {
+// groupEvents: membership events, on unless set false on the Mac mini.
+function macRelay(groupEvents = false) {
   const kakao = new FakeKakao();
   const ui = new FakeUi(kakao);
   const messenger = new FakeMessenger(kakao);
   const relay = new MacRelay({
-    config: { groupEvents: false, inboundSecret: RELAY_INBOUND_SECRET, outboxSecret: RELAY_OUTBOX_SECRET },
+    config: { groupEvents, inboundSecret: RELAY_INBOUND_SECRET, outboxSecret: RELAY_OUTBOX_SECRET },
     db: kakao,
     landingMs: 50,
     landingStepMs: 10,
@@ -533,6 +536,194 @@ describe("the room check (design 10)", () => {
     expect(await drain()).toEqual([expect.objectContaining({ detail: "chat window not recorded", outcome: "failed" })]);
     expect(stillIn(roomId)).toBe(true);
     expect((await hostNotices(host)).at(-1)).toMatch(/나가지 못해서 아직 그 방에 있어요|could not leave the KakaoTalk group/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+// The greeting when the account is invited (design 14), with the relay's
+// membership events on, as on the Mac mini.
+
+const GREETING = ROOM_LINES.greeting();
+
+// KakaoTalk's feed line for an invitation, as recorded (fixtures/db): who
+// invited, and whom; by default the account.
+function invite(roomId: string, inviter: Member, invited: readonly string[] = [current.kakao.account], sentAt = Date.now() / 1000) {
+  const feed = { byLink: false, feedType: 1, inviter: { nickName: inviter.name, userId: Number(inviter.userId) }, members: invited.map((userId) => ({ nickName: "?", userId: Number(userId) })) };
+  return current.kakao.add(roomId, inviter.userId, JSON.stringify(feed), 0, sentAt);
+}
+
+async function greetings(roomId: string) {
+  return (await outboxRows(roomId)).filter((row) => row.dedupe_key.startsWith("group-room:limited:greeting:"));
+}
+
+async function groupRow(roomId: string) {
+  const [row] = await db<{ left: boolean; open_chat: boolean | null }[]>`
+    select left_at is not null as left, open_chat from app.kakaotalk_groups where room_hash = ${space(roomId)}
+  `;
+  return row ?? null;
+}
+
+// Sets environment variables for one step, then puts them back.
+async function withEnv<T>(values: Record<string, string | undefined>, step: () => Promise<T>) {
+  const before = Object.fromEntries(Object.keys(values).map((name) => [name, process.env[name]]));
+  const put = (entries: Record<string, string | undefined>) => {
+    for (const [name, value] of Object.entries(entries)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+  put(values);
+  try {
+    return await step();
+  } finally {
+    put(before);
+  }
+}
+
+describe("the greeting when the account is invited (design 14)", () => {
+  beforeEach(async () => {
+    current = macRelay(true);
+    await current.relay.start();
+    expect((await current.relay.beatOnce()).status).toBe(200);
+  });
+
+  it("an untitled group: one greeting, in the one window that shows no message, and never a second for the same invitation", async () => {
+    const kim = member("김민지");
+    const lee = member("이서연");
+    const roomId = group("", [kim, lee]);
+    const feed = invite(roomId, kim);
+    await current.relay.watchOnce();
+    const rows = await greetings(roomId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.dedupe_key).toContain(feed.logId);
+    // The invitation made the group known, as no open chat.
+    expect(await groupRow(roomId)).toEqual({ left: false, open_chat: false });
+
+    // The same event again, as a relay that lost the service's answer sends it: nothing more.
+    const room = current.kakao.rooms_.find((candidate) => candidate.chatId === roomId)!;
+    const [event] = eventsFor(feed, room, { groupEvents: true, groupMessages: true, inboundSecret: RELAY_INBOUND_SECRET, myUserId: current.kakao.account });
+    expect(event).toMatchObject({ invited: true, kind: "room_members" });
+    expect((await mac.post(event!)).status).toBe(200);
+    expect(await greetings(roomId)).toHaveLength(1);
+
+    const done = await drain();
+    expect(done).toEqual([{ detail: "landed", id: rows[0]!.id, outcome: "accepted" }]);
+    expect(current.ui.scanned).toEqual(["김민지, 이서연"]);
+    expect(posted(roomId)).toEqual([GREETING]);
+    expect(current.messenger.sent).toEqual([]);
+
+    // Another member invited later is no greeting, and a member's message is kept as context.
+    invite(roomId, kim, [member("박서준").userId]);
+    await current.relay.watchOnce();
+    expect(await greetings(roomId)).toHaveLength(1);
+    expect((await say(roomId, lee, "안녕하세요")).outcome).toBe("ignored");
+    expect(await drain()).toEqual([]);
+    expect(posted(roomId)).toEqual([GREETING]);
+  });
+
+  it("a titled group: the greeting goes by its title", async () => {
+    const kim = member("김민지");
+    const roomId = group("새 동아리방", [kim, member("이서연")]);
+    invite(roomId, kim);
+    await current.relay.watchOnce();
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
+    expect(current.messenger.sent).toEqual([{ chatId: roomId, name: "새 동아리방", text: GREETING }]);
+    expect(current.ui.scanned).toEqual([]);
+  });
+
+  it("invited back after a /kickout: greeted once more", async () => {
+    const kim = member("김민지");
+    const lee = member("이서연");
+    const roomId = group("", [kim, lee]);
+    invite(roomId, kim);
+    await current.relay.watchOnce();
+    expect(await drain()).toHaveLength(1);
+    expect((await say(roomId, lee, "/kickout")).outcome).toBe("command");
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted", "accepted"]);
+    expect(stillIn(roomId)).toBe(false);
+    expect(await groupRow(roomId)).toMatchObject({ left: true });
+
+    // Kim invites the account back a few minutes later: KakaoTalk lists the room again.
+    current.kakao.addRoom({ activeMembersCount: 3, chatId: roomId, chatName: "", kind: "group", memberNames: [kim.name, lee.name], memberUserIds: [kim.userId, lee.userId] });
+    const back = invite(roomId, kim, [current.kakao.account], Date.now() / 1000 + 180);
+    await current.relay.watchOnce();
+    expect(await groupRow(roomId)).toMatchObject({ left: false });
+    const rows = await greetings(roomId);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]!.dedupe_key).toContain(back.logId);
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
+    expect(posted(roomId)).toEqual([GREETING, GOODBYE, GREETING]);
+  });
+
+  it("another member's invitation, an open chat, the switch off or the phone active: no greeting", async () => {
+    const kim = member("김민지");
+    // Someone else invited into a group the service does not know yet: nothing is made of it.
+    const other = group("", [kim, member("이서연")]);
+    invite(other, kim, [member("박서준").userId]);
+    // An open chat says so, and is never greeted.
+    const open = newKakaoTalkRoom();
+    current.kakao.addRoom({ activeMembersCount: 30, chatId: open, chatName: "오픈 모임", kind: "group", memberUserIds: [kim.userId], openChat: true });
+    invite(open, kim);
+    await current.relay.watchOnce();
+    expect(await greetings(other)).toEqual([]);
+    expect(await groupRow(other)).toBeNull();
+    expect(await greetings(open)).toEqual([]);
+    expect(await groupRow(open)).toBeNull();
+
+    // Room meetings off: the invitation is any membership change.
+    const off = group("", [kim, member("최우진")]);
+    const offFeed = invite(off, kim);
+    await withEnv({ KAKAOTALK_ROOM_MEETINGS: undefined }, () => current.relay.watchOnce());
+    expect(await greetings(off)).toEqual([]);
+    expect(await groupRow(off)).toBeNull();
+
+    // The phone active: the Mac relay's invitation is refused as standby, and stores nothing.
+    const [event] = eventsFor(offFeed, current.kakao.rooms_.find((candidate) => candidate.chatId === off)!, {
+      groupEvents: true,
+      groupMessages: true,
+      inboundSecret: RELAY_INBOUND_SECRET,
+      myUserId: current.kakao.account,
+    });
+    expect((await kakaotalkRelay(db).post(event!)).status).toBe(409);
+    expect(await greetings(off)).toEqual([]);
+    expect(await drain()).toEqual([]);
+  });
+
+  it("no greeting over the daily replies, or where the name it gives would not call the account", async () => {
+    const kim = member("김민지");
+    const limited = group("", [kim, member("이서연")]);
+    invite(limited, kim);
+    await withEnv({ KAKAOTALK_GROUP_DAILY_REPLIES: "0" }, () => current.relay.watchOnce());
+    expect(await greetings(limited)).toEqual([]);
+    // The group is known, as after a member's message.
+    expect(await groupRow(limited)).toEqual({ left: false, open_chat: false });
+
+    const renamed = group("", [kim, member("박서준")]);
+    invite(renamed, kim);
+    await withEnv({ KAKAOTALK_GROUP_NAMES: "Thyme(dev)" }, () => current.relay.watchOnce());
+    expect(await greetings(renamed)).toEqual([]);
+    expect(await drain()).toEqual([]);
+  });
+
+  it("two new groups of the same members: neither is greeted, so neither can get the other's", async () => {
+    const kim = member("김민지");
+    const lee = member("이서연");
+    const first = group("", [kim, lee]);
+    const second = group("", [kim, lee]);
+    invite(first, kim);
+    invite(second, lee);
+    await current.relay.watchOnce();
+    expect(await greetings(first)).toHaveLength(1);
+    expect(await greetings(second)).toHaveLength(1);
+    const done = await drain();
+    expect(done.map((entry) => [entry.outcome, entry.detail])).toEqual([
+      ["failed", "another room has the label of a room with no message"],
+      ["failed", "another room has the label of a room with no message"],
+    ]);
+    expect(current.ui.scanned).toEqual([]);
+    expect(posted(first)).toEqual([]);
+    expect(posted(second)).toEqual([]);
   });
 });
 

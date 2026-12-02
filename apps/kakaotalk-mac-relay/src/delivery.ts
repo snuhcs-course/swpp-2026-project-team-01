@@ -1,6 +1,6 @@
 import { type KakaoReader, logIdAfter, type Room } from "./kakao-db.ts";
 import { expectedRun, matchingWindows, possibleWindows, RECENT_MESSAGES, type WindowMessage } from "./room-check.ts";
-import { chatListName, chatListPicks, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms, shownLabel } from "./rooms.ts";
+import { chatListName, chatListPicks, memberRooms, nameIsUnique, sameLabelRooms, sendableGroupRooms, sendableRooms, shownLabel } from "./rooms.ts";
 
 // Sending and leaving with the wrong-room checks (host-kakaotalk-mac-relay
 // designs 5 and 7). kakaocli opens a chat by name, never by room ID, so:
@@ -128,8 +128,17 @@ async function checkedName(deps: DeliveryDeps, room: Room, rooms: readonly Room[
 // The room check: the one window, among the rows with the room's label, that
 // ends with what the database holds for the room. The room's newest message
 // must be the same before and after the scan, so a window read while a new
-// message arrived is never taken for the room's.
-async function checkedWindow(deps: DeliveryDeps, room: Room, answersLogId: string | null): Promise<{ label: string; index: number; digest: string } | Outcome> {
+// message arrived is never taken for the room's. A room with no text message
+// (the account was just invited, group-chat-scheduling design 14) has only an
+// empty window to be known by, which another room's window can also show
+// while it loads, so it is posted in only as the one room under its label,
+// in the database and in the chat list.
+async function checkedWindow(
+  deps: DeliveryDeps,
+  room: Room,
+  rooms: readonly Room[],
+  answersLogId: string | null,
+): Promise<{ label: string; index: number; digest: string } | Outcome> {
   const users = await deps.db.users();
   const labels = await deps.ui.chatListNames();
   if (labels === null) return { detail: "chat list unavailable", outcome: "not_started" };
@@ -138,8 +147,11 @@ async function checkedWindow(deps: DeliveryDeps, room: Room, answersLogId: strin
   const before = await deps.db.recentMessages(room.chatId, RECENT_MESSAGES);
   const expected = expectedRun(before, deps.myUserId, (userId) => users.get(userId) ?? [], answersLogId);
   if ("problem" in expected) return { detail: expected.problem, outcome: "failed" };
+  const bare = expected.run.length === 0;
+  if (bare && sameLabelRooms(room, rooms, users).length !== 1) return { detail: "another room has the label of a room with no message", outcome: "failed" };
   const scan = await deps.ui.scanRooms(label);
   if (scan.status !== "scanned") return { detail: scan.detail, outcome: scan.status === "unavailable" ? "not_started" : "failed" };
+  if (bare && scan.windows.length !== 1) return { detail: `${scan.windows.length} rows show the label of a room with no message`, outcome: "failed" };
   const matches = matchingWindows(
     scan.windows.map((window) => window.messages),
     expected.run,
@@ -171,7 +183,7 @@ export async function sendToRoom(deps: DeliveryDeps, roomId: string, text: strin
   } else {
     const group = memberRooms(rooms).find((candidate) => candidate.chatId === roomId);
     if (!group || group.openChat) return { detail: "room not sendable", outcome: "failed" };
-    const window = await checkedWindow(deps, group, answersLogId);
+    const window = await checkedWindow(deps, group, rooms, answersLogId);
     if ("outcome" in window) return window;
     send = () => deps.ui.postInRoom(window.label, window.index, window.digest, text);
   }
@@ -209,7 +221,7 @@ export async function leaveRoom(deps: DeliveryDeps, roomId: string, answersLogId
     // Leaving cannot be undone: a room the name rule cannot address is left
     // only in the window that shows the message that asked for it.
     if (answersLogId === null || room.openChat) return { detail: "name not unique and no message to check the room by", outcome: "failed" };
-    const window = await checkedWindow(deps, room, answersLogId);
+    const window = await checkedWindow(deps, room, rooms, answersLogId);
     if ("outcome" in window) return window;
     attempt = await deps.ui.leaveInRoom(window.label, window.index, window.digest);
   }

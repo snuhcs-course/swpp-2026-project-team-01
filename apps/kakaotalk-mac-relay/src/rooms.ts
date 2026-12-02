@@ -79,6 +79,16 @@ export function shownLabel(room: Room, users: ReadonlyMap<string, readonly strin
   return shown.length === 1 ? shown[0]! : "";
 }
 
+// The group rooms whose label lists the same names as this room's, in any
+// order, this room included. A room with no text message, whose window the
+// room check can tell apart only by showing none, is posted in only when it
+// is the one (group-chat-scheduling design 14).
+export function sameLabelRooms(room: Room, rooms: readonly Room[], users: ReadonlyMap<string, readonly string[]>) {
+  const names = (candidate: Room) => sortedNames(chatListLabel(candidate, users).split(", "));
+  const wanted = names(room);
+  return rooms.filter((other) => other.kind === "group" && names(other) === wanted);
+}
+
 // The group rooms the relay can reach only through the room check: groups and
 // not open chats, which the name rule cannot address (no title of their own,
 // or a title another room's name contains), with a label to look for.
