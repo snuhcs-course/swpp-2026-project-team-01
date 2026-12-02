@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DbMessage } from "./kakao-db.ts";
-import { expectedRun, matchingWindows, NEWEST_SHOWN, type WindowMessage, windowShows } from "./room-check.ts";
+import { expectedRun, matchingWindows, NEWEST_SHOWN, RECENT_MESSAGES, type WindowMessage, windowMayShow, windowShows } from "./room-check.ts";
 
 // The room check's window matching (group-chat-scheduling design 10): which
 // opened chat window, among the rows with a room's label, shows what the
@@ -133,7 +133,22 @@ describe("a post that answers no message", () => {
     expect(matchingWindows([copy, shown(room)], run(room, null))).toEqual([1]);
   });
 
-  it("has nothing to check by in a room with no text message", () => {
-    expect(expectedRun([message(KIM, "", 0)], ACCOUNT, namesOf, null)).toEqual({ problem: "the room has no message to check by" });
+  it("needs a window with no text message for a room whose every message was read and none is text (design 14)", () => {
+    // A room the account was just invited into: the invitation's feed line, and a picture.
+    const invited = [message(KIM, '{"feedType":1}', 0), message(PARK, "", 2)];
+    expect(run(invited, null)).toEqual([]);
+    expect(windowShows([], run(invited, null))).toBe(true);
+    expect(windowMayShow([], run(invited, null))).toBe(true);
+    expect(windowShows([{ sender: "김민지", text: "옛날 얘기" }], run(invited, null))).toBe(false);
+    expect(windowMayShow([{ sender: "", text: "옛날 얘기" }], run(invited, null))).toBe(false);
+    expect(matchingWindows([[{ sender: "박서준", text: "다른 방" }], []], run(invited, null))).toEqual([1]);
+    // A message that answers the feed line checks nothing: only text is answered.
+    expect(expectedRun(invited, ACCOUNT, namesOf, invited[0]!.logId)).toEqual({ problem: "the message being answered is not among the room's newest messages" });
+  });
+
+  it("has nothing to check by in a room with no message, or with more messages than were read and none of them text", () => {
+    expect(expectedRun([], ACCOUNT, namesOf, null)).toEqual({ problem: "the room has no message to check by" });
+    const pictures = Array.from({ length: RECENT_MESSAGES }, () => message(KIM, "", 2));
+    expect(expectedRun(pictures, ACCOUNT, namesOf, null)).toEqual({ problem: "the room has no message to check by" });
   });
 });

@@ -395,8 +395,39 @@ The organizer's confirmation, the organizer's `<account name> 마감`, `<account
 - **WHEN** a member sends "그만" in a bound room, without the account's name
 - **THEN** the binding stays, and the message is an ordinary group message
 
+### Requirement: Greeting when the account is invited
+When the account is invited into a group, the room SHALL get one fixed greeting without anyone calling the account: it says hello, tells the room to call the account by a name that calls it in the deployment, and asks for the meeting's name or purpose. The room SHALL be greeted once per invitation: the same invitation reported again SHALL post nothing more, and an invitation back into a room the account left SHALL be greeted again, once the group is treated as invited back. Another member joining or leaving SHALL post nothing. The greeting SHALL NOT be posted for an invitation whose time is unknown, more than 30 minutes old when the service reads it, or more than a minute ahead of its clock; in a 1:1 chat, in an open chat or a room the relay has not said is not one; while room meetings are switched off or the phone is the active relay; while the group's calls may not be answered under the daily reply limits; once 30 groups were greeted in the last 24 hours, across all groups; or where the name it gives does not call the account. With room meetings on, the account's own invitation SHALL still make the group known and revive a group the account left, whether or not it is greeted. The greeting SHALL count among the room's lines with no new result and SHALL NOT count toward the daily replies. When the relay starts signed in to another account, it SHALL NOT report that account's earlier messages or invitations. The relay SHALL tell the service only that the account itself was invited and when, and nothing of the invitation's text, such as the inviter's or the members' names.
+
+#### Scenario: Invited into a group
+- **WHEN** a member invites the account into a group with room meetings on
+- **THEN** the room gets one greeting that says hello and how to call the account, before anyone has called it
+
+#### Scenario: Same invitation reported twice
+- **WHEN** the relay reports the same invitation again
+- **THEN** nothing more is posted
+
+#### Scenario: Invited back after a kickout
+- **WHEN** a member invites the account back a few minutes after a `/kickout` made it leave
+- **THEN** the room gets the greeting once more
+
+#### Scenario: Someone else joins
+- **WHEN** a member invites another person into a room the account is in
+- **THEN** nothing is posted
+
+#### Scenario: Invitation read late
+- **WHEN** the relay reports an invitation of the account from more than 30 minutes ago, as after a backlog or a change of the account on the Mac
+- **THEN** nothing is posted, and the group is known to the service
+
+#### Scenario: Many new groups in a day
+- **WHEN** the account was already greeted into 30 groups in the last 24 hours and is invited into another
+- **THEN** nothing is posted there
+
+#### Scenario: Greeting that would not be answered
+- **WHEN** the account is invited into a group that may not be answered today, or in a deployment whose names do not include the one the greeting gives
+- **THEN** nothing is posted
+
 ### Requirement: Introduction, stop and cancel
-The first post to a newly bound room SHALL be a fixed introduction sent as three short messages, in order and as one post: it names the account, names the host or, for a meeting with no host, names none and says that nobody is shown the answers, states the meeting's purpose, length, range and number of people, gives the shared link alone on its own line with what it collects and who gets the answers, says how the caller changes the terms before anyone answers, and says how anyone can stop it in the room. A replacement's introduction SHALL be sent the same way. The room's messages SHALL NOT carry the privacy notice: the shared link's page SHALL link it. A message from any member that calls the account with only `stop` or `그만` SHALL detach the room: nothing more about the meeting SHALL be posted in the room, and the meeting SHALL stay open on its link. `stop` SHALL NOT cancel a meeting. The host, when the meeting has one, SHALL be told in their linked conversation, where the meeting goes on. A later call from the organizer in that room SHALL re-attach it. Only the organizer SHALL cancel, with the fixed command `<account name> 취소` in the room, which SHALL end the room's start or its meeting that is not booked, a meeting whose booking stopped partway included once the host's calendar shows that nothing was booked: a cancelled meeting's shared link SHALL show that it is closed, its participant requests SHALL close, nothing SHALL be booked, and the room and, when the meeting has a host, the host's linked conversation SHALL be told. When the organizer's user ID maps to the host only by a claimed identity, the cancel SHALL also remove that identity. The account SHALL NOT start a 1:1 chat with any member. A binding whose meeting's date range has passed unbooked SHALL end, so the room can start again, whether the room is attached or detached. The host SHALL be told of a stop at most once an hour for one binding. A room binding SHALL be deleted 30 days after it ends.
+The first post about a meeting to a newly bound room SHALL be a fixed introduction sent as three short messages, in order and as one post: it names the account, names the host or, for a meeting with no host, names none and says that nobody is shown the answers, states the meeting's purpose, length, range and number of people, gives the shared link alone on its own line with what it collects and who gets the answers, says how the caller changes the terms before anyone answers, and says how anyone can stop it in the room. A replacement's introduction SHALL be sent the same way. The room's messages SHALL NOT carry the privacy notice: the shared link's page SHALL link it. A message from any member that calls the account with only `stop` or `그만` SHALL detach the room: nothing more about the meeting SHALL be posted in the room, and the meeting SHALL stay open on its link. `stop` SHALL NOT cancel a meeting. The host, when the meeting has one, SHALL be told in their linked conversation, where the meeting goes on. A later call from the organizer in that room SHALL re-attach it. Only the organizer SHALL cancel, with the fixed command `<account name> 취소` in the room, which SHALL end the room's start or its meeting that is not booked, a meeting whose booking stopped partway included once the host's calendar shows that nothing was booked: a cancelled meeting's shared link SHALL show that it is closed, its participant requests SHALL close, nothing SHALL be booked, and the room and, when the meeting has a host, the host's linked conversation SHALL be told. When the organizer's user ID maps to the host only by a claimed identity, the cancel SHALL also remove that identity. The account SHALL NOT start a 1:1 chat with any member. A binding whose meeting's date range has passed unbooked SHALL end, so the room can start again, whether the room is attached or detached. The host SHALL be told of a stop at most once an hour for one binding. A room binding SHALL be deleted 30 days after it ends.
 
 #### Scenario: The introduction in three messages
 - **WHEN** a call starts a meeting with no host in a room
@@ -419,7 +450,7 @@ The first post to a newly bound room SHALL be a fixed introduction sent as three
 - **THEN** the meeting is cancelled, its link shows that it is closed, the claimed identity is removed, and the organizer's next call posts a new claim link
 
 ### Requirement: Leaving the room
-A whole message `/kickout` from any member of any group SHALL make the account post one fixed goodbye and leave that room, ending any binding as `stop` does and lapsing a start that has no meeting; a host who claimed that start and is still setting up SHALL be told in their linked conversation, if they have one, that it will not start. A `/kickout` while a leave is already queued SHALL do nothing more. Once the leave succeeds, nothing still waiting for the room SHALL be sent, and the group SHALL be treated as left until a member's message posted more than a minute after the leave shows the account was invited back. The account SHALL NOT leave a room on its own, booked or not. A leave that does not succeed SHALL be reported to the host, if there is one.
+A whole message `/kickout` from any member of any group SHALL make the account post one fixed goodbye and leave that room, ending any binding as `stop` does and lapsing a start that has no meeting; a host who claimed that start and is still setting up SHALL be told in their linked conversation, if they have one, that it will not start. A `/kickout` while a leave is already queued SHALL do nothing more. Once the leave succeeds, nothing still waiting for the room SHALL be sent, and the group SHALL be treated as left until a member's message, or the account's own invitation, posted more than a minute after the leave shows the account was invited back. The account SHALL NOT leave a room on its own, booked or not. A leave that does not succeed SHALL be reported to the host, if there is one.
 
 #### Scenario: Any member kicks the account out
 - **WHEN** a member types `/kickout` in a bound room
@@ -430,7 +461,7 @@ A whole message `/kickout` from any member of any group SHALL make the account p
 - **THEN** the account stays in the room
 
 ### Requirement: Confirming the room before posting or leaving
-Before the Mac relay posts in or leaves a group whose name is missing or contained in another room's name, it SHALL open each chat-list row with that room's label in turn and act only in the window that shows the message being answered, with the same sender name and text, and, as the room's database holds them, the two messages before it and every message after it. A post that answers no message SHALL need the window to show the room's three newest messages from the database, in order. When no window or more than one window matches, nothing SHALL be posted or left. A leave in such a group SHALL need the message that asked for it. The Mac relay's check after every send, and its check that only this room left the database after a leave, SHALL still apply. While room meetings are on, a call in a group with no name of its own SHALL be answered as a call in a named group is, and the reply SHALL be posted through the same check, as the answer to that call; while they are off, such a call SHALL stay context.
+Before the Mac relay posts in or leaves a group whose name is missing or contained in another room's name, it SHALL open each chat-list row with that room's label in turn and act only in the window that shows the message being answered, with the same sender name and text, and, as the room's database holds them, the two messages before it and every message after it. A post that answers no message SHALL need the window to show the room's three newest messages from the database, in order. A post to a room whose database holds no text message, such as the greeting just after the account was invited, SHALL need the room to be the only group listed under its label, in the database and in the chat list, and its window to show no text message, and SHALL check again just before the post that exactly one row and one group still carry the label. A group of the same members that appears after that check and before the post can still get the greeting, which the check after the send SHALL then report as landed in another room. A label or row of such a room that the chat list does not show yet SHALL be tried again later rather than failed. When no window or more than one window matches, nothing SHALL be posted or left. A leave in such a group SHALL need the message that asked for it. The Mac relay's check after every send, and its check that only this room left the database after a leave, SHALL still apply. While room meetings are on, a call in a group with no name of its own SHALL be answered as a call in a named group is, and the reply SHALL be posted through the same check, as the answer to that call; while they are off, such a call SHALL stay context.
 
 #### Scenario: Call in an untitled group
 - **WHEN** room meetings are on and a member calls the account in a group with no name of its own, beside another group of the same members
@@ -447,6 +478,10 @@ Before the Mac relay posts in or leaves a group whose name is missing or contain
 #### Scenario: Another room copies the message
 - **WHEN** another group with the same label ends with a copy of the `/kickout` being answered, from a member of the same name
 - **THEN** the relay leaves only the room whose window also shows the messages before that `/kickout` as its database holds them
+
+#### Scenario: Two new groups of the same members
+- **WHEN** the account is invited into two groups with no name of their own and the same members, nobody has written in either, and both are listed before either greeting is posted
+- **THEN** neither greeting is posted
 
 #### Scenario: Leave that fails
 - **WHEN** the leave of a bound room is reported failed

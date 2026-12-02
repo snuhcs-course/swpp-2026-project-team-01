@@ -48,6 +48,10 @@ type Environment = Readonly<Record<string, string | undefined>>;
 export const GROUP_NAMES = ["Thyme", "TimeRabbit", "타임래빗"];
 export const GROUP_DAILY_REPLIES = 30;
 export const GROUPS_DAILY_REPLIES = 300;
+// Greetings when the account is invited, across every group in 24 hours
+// (group-chat-scheduling design 14): anyone can make groups, and each greeting
+// costs the Mac relay seconds of window automation. KAKAOTALK_GREETINGS_DAILY.
+export const GREETINGS_DAILY = 30;
 export const GROUP_CONTEXT_HOURS = 24;
 export const GROUP_CONTEXT_MESSAGES = 30;
 export const GROUP_PREFIX = "[KakaoTalk group]";
@@ -56,6 +60,7 @@ export type GroupSettings = {
   readonly names: readonly string[];
   readonly groupDailyReplies: number;
   readonly groupsDailyReplies: number;
+  readonly greetingsDaily: number;
 };
 
 function count(value: string | undefined, fallback: number) {
@@ -71,6 +76,7 @@ export function groupSettings(env: Environment = process.env): GroupSettings {
   return {
     groupDailyReplies: count(env.KAKAOTALK_GROUP_DAILY_REPLIES, GROUP_DAILY_REPLIES),
     groupsDailyReplies: count(env.KAKAOTALK_GROUPS_DAILY_REPLIES, GROUPS_DAILY_REPLIES),
+    greetingsDaily: count(env.KAKAOTALK_GREETINGS_DAILY, GREETINGS_DAILY),
     names: names.length > 0 ? names : GROUP_NAMES,
   };
 }

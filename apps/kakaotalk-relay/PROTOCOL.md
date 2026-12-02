@@ -228,10 +228,16 @@ Every Mac body (webhook, claim, result and heartbeat) carries `"relay": "mac"`. 
 ### Group events from the Mac
 
 - `void_code` is as above, with `"relay": "mac"` and `eventId` `void:<roomId>:log:<logId>:<k>`.
-- `room_members`, sent for a group's feed message (an invitation, a member leaving) unless the relay's config turns membership events off, carries no names and no text. The service answers `200` and keeps only `activeMembersCount`, which counts the account, on the group's row, if a member's message made that group known ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 2):
+- `room_members`, sent for a group's feed message (an invitation, a member leaving) unless the relay's config turns membership events off, carries no names and no text. The service answers `200` and keeps only `activeMembersCount`, which counts the account, and `isOpenChat` on the group's row, if a member's message made that group known ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 2):
 
 ```json
-{ "relay": "mac", "kind": "room_members", "eventId": "486083613488751:members:3982014812382740481", "roomId": "486083613488751", "memberUserIds": ["93652019"], "activeMembersCount": 5 }
+{ "relay": "mac", "kind": "room_members", "eventId": "486083613488751:members:3982014812382740481", "roomId": "486083613488751", "memberUserIds": ["93652019"], "activeMembersCount": 5, "isOpenChat": false }
+```
+
+- `invited: true` and `postedAt` (optional, [`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 14) mark the feed line that invites the account itself: KakaoTalk's feed JSON with `feedType` 1 and the account's user ID among its `members`. The relay sends nothing else of the line: its text, which names the inviter and the members, stays on the Mac. With `KAKAOTALK_ROOM_MEETINGS=1` the service makes the group known (again, when `postedAt` is more than a minute after the account left it). It also queues one greeting for the room, a room line keyed by the event's log ID so the same event again queues nothing, when `"isOpenChat": false`, `postedAt` is at most 30 minutes old and no more than a minute ahead of its clock, the group's daily replies are not used up, fewer than `KAKAOTALK_GREETINGS_DAILY` groups (30) were greeted in 24 hours, and `Thyme` is among the names that call the account. Anything but `true` is no invitation, and an unreadable `postedAt` is unknown; neither refuses the event:
+
+```json
+{ "relay": "mac", "kind": "room_members", "eventId": "486083613488751:members:3982014812382740481", "roomId": "486083613488751", "memberUserIds": ["93652019"], "activeMembersCount": 2, "isOpenChat": false, "invited": true, "postedAt": "2026-12-02T03:00:00.000Z" }
 ```
 
 - `group_message` ([`kakaotalk-group-conversations`](../../openspec/changes/kakaotalk-group-conversations/design.md)) is one member's text in a group or open chat. It is never sent for the account's own messages, non-text messages, or a message with a link code (that one goes as `void_code` only):
@@ -269,13 +275,14 @@ It is handed out only for a room in `memberRooms`. The phone never receives one.
 A room in `groupRooms` is posted in and left by its title, as above. For any other group the relay never uses the name: it finds the room's chat-list label (the title, or for an untitled group the one label in the chat list that lists exactly its display members' names, joined by `", "`, in any order: KakaoTalk showed them sorted by name on 2026-11-30, not in the database's order), has the helper open each chat-list row with exactly that label, one at a time, and read the messages its window shows, and acts only in the one window that ends with what its own database holds for the room:
 
 - with `answersLogId`: that message of this room, the two text messages before it and every text message after it;
-- without it: the room's three newest text messages.
+- without it: the room's three newest text messages;
+- without it, in a room whose every message the relay read (fewer than 30) and none of them text, as one the account was just invited into: no text message at all. The relay then acts only when no other group in its database is listed under the same names and exactly one chat-list row shows the label, since an empty window is all that tells the room apart ([`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 14).
 
 A message matches by its text and its sender: the account's own show no sender, a member's sender label is one of that member's `NTUser` names. The room's newest message must be the same before and after the scan. The helper then reopens that row, checks that its window still shows exactly what the scan read (a SHA-256 digest of it), and sends the line with the window's Send button or leaves through the window's menu. It opens a row through the row's own menu and posts no keyboard or mouse event (the Mac relay's [README](../kakaotalk-mac-relay/README.md#the-room-check-on-the-mac-mini) records what it reads and presses). The landing check after a post and the database check after a leave apply as for a room addressed by name. A leave of a room outside `groupRooms` needs `answersLogId`. The outcomes:
 
 | Outcome | When |
 |---|---|
-| `failed` | No chat-list label lists the room's members; no window, or more than one, shows the room's messages; a second window might show them (the same texts, with a sender the window does not give); the answered message is not among the room's 30 newest; a leave without `answersLogId`; an open chat; a helper built before the recording, which cannot read a chat window (`unrecorded`). Nothing was posted or left |
+| `failed` | No chat-list label lists the room's members; no window, or more than one, shows the room's messages; a room with no text message whose label another group has, or that more than one row shows; a second window might show them (the same texts, with a sender the window does not give); the answered message is not among the room's 30 newest; a leave without `answersLogId`; an open chat; a helper built before the recording, which cannot read a chat window (`unrecorded`). Nothing was posted or left |
 | `not_started` | The chat list or a window could not be read now, a message arrived in the room during the check, or the window changed between the scan and the post or leave. Nothing was posted or left; the service tries again up to three times |
 | `uncertain`, `accepted` | As for a post or leave by name |
 

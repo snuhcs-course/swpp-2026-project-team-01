@@ -255,12 +255,33 @@ describe("Mac relay events", () => {
 
   it("keeps only a Mac membership event's member count, and refuses a malformed one", () => {
     const members = { activeMembersCount: 5, eventId: "486083613488751:members:3982014812382740481", kind: "room_members", memberUserIds: ["93652019"], relay: "mac", roomId: "486083613488751" };
-    expect(parseKakaoTalkEvent(members)).toEqual({ kind: "room_members", room: { memberCount: 5, openChat: null, roomId: "486083613488751" } });
-    expect(parseKakaoTalkEvent({ ...members, activeMembersCount: 0 })).toEqual({ kind: "room_members", room: { memberCount: null, openChat: null, roomId: "486083613488751" } });
+    expect(parseKakaoTalkEvent(members)).toEqual({ invitation: null, kind: "room_members", room: { memberCount: 5, openChat: null, roomId: "486083613488751" } });
+    expect(parseKakaoTalkEvent({ ...members, activeMembersCount: 0 })).toEqual({
+      invitation: null,
+      kind: "room_members",
+      room: { memberCount: null, openChat: null, roomId: "486083613488751" },
+    });
     expect(parseKakaoTalkEvent({ ...members, activeMembersCount: 2.5 })).toBeNull();
     expect(parseKakaoTalkEvent({ ...members, relay: undefined })).toBeNull();
     expect(parseKakaoTalkEvent({ ...members, memberUserIds: ["Kim"] })).toBeNull();
     expect(parseKakaoTalkEvent({ ...members, roomId: "1" })).toBeNull();
+  });
+
+  it("reads a membership event's open-chat flag, and the account's own invitation by its feed line's log ID and time (group-chat-scheduling design 14)", () => {
+    const members = { activeMembersCount: 3, eventId: "486083613488751:members:3982014812382740481", kind: "room_members", memberUserIds: ["93652019"], relay: "mac", roomId: "486083613488751" };
+    const invited = { ...members, invited: true, isOpenChat: false, postedAt: "2026-12-02T03:00:00.000Z" };
+    expect(parseKakaoTalkEvent(invited)).toEqual({
+      invitation: { logId: "3982014812382740481", postedAt: new Date("2026-12-02T03:00:00.000Z") },
+      kind: "room_members",
+      room: { memberCount: 3, openChat: false, roomId: "486083613488751" },
+    });
+    expect(parseKakaoTalkEvent({ ...members, isOpenChat: true })).toMatchObject({ invitation: null, room: { openChat: true } });
+    // An unreadable time is unknown; anything but true is no invitation; neither refuses the event.
+    expect(parseKakaoTalkEvent({ ...invited, postedAt: "soon" })).toMatchObject({ invitation: { logId: "3982014812382740481", postedAt: null } });
+    for (const value of ["true", 1, false, null]) {
+      expect(parseKakaoTalkEvent({ ...invited, invited: value })).toMatchObject({ invitation: null, room: { openChat: false } });
+    }
+    expect(parseKakaoTalkEvent({ ...invited, isOpenChat: "no" })).toMatchObject({ room: { openChat: null } });
   });
 });
 

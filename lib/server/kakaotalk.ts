@@ -185,6 +185,14 @@ export type KakaoTalkRoomFacts = {
   readonly openChat: boolean | null;
 };
 
+// The account's own invitation into a group, from the Mac relay
+// (group-chat-scheduling design 14): the log ID and time of the feed line
+// that invited it, and nothing else of that line.
+export type KakaoTalkInvitation = {
+  readonly logId: string;
+  readonly postedAt: Date | null;
+};
+
 export type KakaoTalkEvent =
   // A message, stored as a receipt; payloadSha256 covers what identifies it. A
   // 1:1 message from the Mac relay carries its sender's user ID, which the
@@ -198,8 +206,9 @@ export type KakaoTalkEvent =
     }
   // A group or open-chat message, which the relay should never send: nothing is stored.
   | { readonly kind: "group" }
-  // A group's member list changed, from the Mac relay: only its count is kept.
-  | { readonly kind: "room_members"; readonly room: KakaoTalkRoomFacts }
+  // A group's member list changed, from the Mac relay: only its count and
+  // open-chat flag are kept, and the account's own invitation greets the room.
+  | { readonly kind: "room_members"; readonly room: KakaoTalkRoomFacts; readonly invitation: KakaoTalkInvitation | null }
   // A link code seen in a group or open chat, as its HMAC under the inbound secret.
   | { readonly kind: "void_code"; readonly codeHash: string };
 
@@ -243,11 +252,14 @@ function displayName(value: unknown) {
 //   with the receipt, for the host's linked identity) and the log-form event ID;
 //   { kind: "void_code", eventId, codeHash } for a code seen in a group;
 //   { relay: "mac", kind: "room_members", eventId, roomId, memberUserIds,
-//   activeMembersCount } for a group's member list, of which only the count is
-//   kept (host-kakaotalk-mac-relay design 4, group-chat-scheduling design 2);
-//   a group_message from the Mac relay may carry activeMembersCount and
-//   isOpenChat too. A missing or unusable count or flag is unknown, never a
-//   reason to refuse the event, so an older relay build keeps working.
+//   activeMembersCount, isOpenChat?, invited?, postedAt? } for a group's member
+//   list, of which only the count and the flag are kept (host-kakaotalk-mac-relay
+//   design 4, group-chat-scheduling design 2), and invited: true, with the feed
+//   line's time, when the line invites the account itself (design 14); a
+//   group_message from the Mac relay may carry activeMembersCount and
+//   isOpenChat too. A missing or unusable count, flag or time is unknown, and
+//   anything but true is no invitation, never a reason to refuse the event, so
+//   an older relay build keeps working.
 export function parseKakaoTalkEvent(payload: unknown): KakaoTalkEvent | null {
   if (!payload || typeof payload !== "object") return null;
   const event = payload as Record<string, unknown>;
@@ -267,7 +279,16 @@ export function parseKakaoTalkEvent(payload: unknown): KakaoTalkEvent | null {
       members.length <= 1000 &&
       members.every((member) => typeof member === "string" && USER_ID.test(member)) &&
       Number.isInteger(event.activeMembersCount);
-    return valid ? { kind: "room_members", room: { memberCount: memberCount(event.activeMembersCount), openChat: null, roomId: event.roomId as string } } : null;
+    if (!id || !valid) return null;
+    return {
+      invitation: event.invited === true ? { logId: id[2]!, postedAt: postedAt(event.postedAt) } : null,
+      kind: "room_members",
+      room: {
+        memberCount: memberCount(event.activeMembersCount),
+        openChat: typeof event.isOpenChat === "boolean" ? event.isOpenChat : null,
+        roomId: event.roomId as string,
+      },
+    };
   }
   // A member's message in a group chat, from the Mac relay
   // (kakaotalk-group-conversations design 1): the sender is the member's user ID,

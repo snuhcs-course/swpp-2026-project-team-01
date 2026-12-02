@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { cleanPurpose, ROOM_COUNT_MINIMUM, ROOM_HOST_NOTICES, ROOM_LINES } from "./channel-texts";
+import { cleanPurpose, GREETING_NAME, ROOM_COUNT_MINIMUM, ROOM_HOST_NOTICES, ROOM_LINES } from "./channel-texts";
 import { roomOptions, type StoredOption } from "./group-close";
+import { callsAssistant, GROUP_NAMES, groupSettings } from "./kakaotalk-groups";
 
 // Every fixed line the room gets (group-chat-scheduling task 4.1; design 5),
 // rendered from what the service holds about a meeting: participants with
@@ -74,6 +75,7 @@ function everyLine(done: number) {
     doneCount: ROOM_LINES.doneCount(done, 6, LINK),
     everyoneAnswered: ROOM_LINES.everyoneAnswered(),
     goodbye: ROOM_LINES.goodbye(),
+    greeting: ROOM_LINES.greeting(),
     introduction,
     introductionNoHost,
     lapsedUnclaimed: ROOM_LINES.lapsedUnclaimed(FIXTURE.purpose),
@@ -174,6 +176,17 @@ describe("the room's fixed lines", () => {
     expect(ROOM_LINES.replaced(HOSTED)[0]).toBe("조건을 바꿔 새 링크를 만들었고, 이전 링크는 닫혔어요. 박주최님이 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 '스터디 모임' 시간을 정하려고 해요.");
     // The link stands alone on the second message's last line.
     for (const parts of [ROOM_LINES.introduction(HOSTED), ROOM_LINES.introduction(NO_HOST)]) expect(parts[1].split("\n").at(-1)).toBe(LINK);
+  });
+
+  it("greets an invited room in one short message that says how to call the account by a name that calls it (design 14)", () => {
+    expect(ROOM_LINES.greeting()).toBe("안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 'Thyme'이라고 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!");
+    expect(ROOM_LINES.greeting()).toContain(`'${GREETING_NAME}'`);
+    expect(ROOM_LINES.greeting()).not.toMatch(/\n|https?:/);
+    // The name it gives calls the account by default, and as a call's first word.
+    expect(callsAssistant(`${GREETING_NAME} 다음 주 스터디 잡아줘`, GROUP_NAMES)).toBe(true);
+    expect(callsAssistant(GREETING_NAME, groupSettings({ KAKAOTALK_GROUP_NAMES: "Thyme(dev),Thyme,TimeRabbit,타임래빗" }).names)).toBe(true);
+    // A deployment whose names leave it out could not answer it: the webhook then posts no greeting.
+    expect(callsAssistant(GREETING_NAME, groupSettings({ KAKAOTALK_GROUP_NAMES: "Thyme(dev)" }).names)).toBe(false);
   });
 
   it("posts only Google's own Meet link in the confirmation", () => {

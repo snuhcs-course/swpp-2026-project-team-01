@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callsAssistant, contextLine, GROUP_NAMES, groupInput, groupSettings, isGroupChatSession } from "./kakaotalk-groups";
+import { callsAssistant, contextLine, GREETINGS_DAILY, GROUP_NAMES, groupInput, groupSettings, isGroupChatSession } from "./kakaotalk-groups";
 
 // KakaoTalk group chats (kakaotalk-group-conversations designs 3 to 6): when a
 // member's message calls the assistant, how a call reads to the model, the
@@ -50,6 +50,11 @@ describe("calls", () => {
     expect(groupSettings({ KAKAOTALK_GROUP_NAMES: " 비서 , Helper " }).names).toEqual(["비서", "Helper"]);
     expect(callsAssistant("비서야", ["비서"])).toBe(true);
     expect(groupSettings({ KAKAOTALK_GROUP_DAILY_REPLIES: "5", KAKAOTALK_GROUPS_DAILY_REPLIES: "x" })).toMatchObject({ groupDailyReplies: 5, groupsDailyReplies: 300 });
+    // Greetings when the account is invited, across groups (group-chat-scheduling design 14).
+    expect(groupSettings({}).greetingsDaily).toBe(GREETINGS_DAILY);
+    expect(GREETINGS_DAILY).toBe(30);
+    expect(groupSettings({ KAKAOTALK_GREETINGS_DAILY: "0" }).greetingsDaily).toBe(0);
+    expect(groupSettings({ KAKAOTALK_GREETINGS_DAILY: "-1" }).greetingsDaily).toBe(30);
   });
 });
 

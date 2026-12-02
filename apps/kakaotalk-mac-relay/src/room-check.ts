@@ -11,7 +11,11 @@ import type { DbMessage } from "./kakao-db.ts";
 //     messages before it and every one after it;
 //   - a post that answers no message (an introduction after a host's setup is
 //     confirmed, the options when the last member finishes) needs the room's
-//     three newest text messages.
+//     three newest text messages;
+//   - a post to a room with no text message at all, as the greeting when the
+//     account was just invited (design 14), needs a window that shows no text
+//     message, and delivery.ts posts it only in a room that is alone under its
+//     label, in the database and in the chat list.
 // A message matches by its text and its sender: the account's own messages
 // show no sender, and a member's sender label must be one of that member's
 // names. Only text messages count, on both sides. When no window or more than
@@ -43,7 +47,9 @@ const same = (a: string, b: string) => a.normalize("NFC").trim() === b.normalize
 // What the window must end with, from the room's newest messages (oldest
 // first, as KakaoReader.recentMessages gives them), or why there is nothing
 // to check by. A log ID not among this room's newest text messages, one of
-// another room included, checks nothing.
+// another room included, checks nothing. A post that answers no message in a
+// room whose every message was read (fewer than RECENT_MESSAGES) and none of
+// them text gets the empty run: the window must show no text message either.
 export function expectedRun(
   messages: readonly DbMessage[],
   myUserId: string,
@@ -60,16 +66,19 @@ export function expectedRun(
     };
   });
   if (answersLogId === null) {
-    return expected.length > 0 ? { run: expected.slice(-NEWEST_SHOWN) } : { problem: "the room has no message to check by" };
+    if (expected.length > 0) return { run: expected.slice(-NEWEST_SHOWN) };
+    return messages.length > 0 && messages.length < RECENT_MESSAGES ? { run: [] } : { problem: "the room has no message to check by" };
   }
   const at = texts.findIndex((message) => message.logId === answersLogId);
   if (at < 0) return { problem: "the message being answered is not among the room's newest messages" };
   return { run: expected.slice(Math.max(0, at - BEFORE_ANSWERED)) };
 }
 
-// Whether a window's messages end with the run, message for message.
+// Whether a window's messages end with the run, message for message; for the
+// empty run, whether it shows no text message.
 export function windowShows(window: readonly WindowMessage[], run: readonly ExpectedMessage[]) {
-  if (run.length === 0 || window.length < run.length) return false;
+  if (run.length === 0) return window.length === 0;
+  if (window.length < run.length) return false;
   const tail = window.slice(window.length - run.length);
   return tail.every((shown, index) => {
     const wanted = run[index]!;
@@ -86,7 +95,8 @@ export function windowShows(window: readonly WindowMessage[], run: readonly Expe
 // this way and copy the run into another room with the same label, so a
 // window that might be the room's counts against acting in any other.
 export function windowMayShow(window: readonly WindowMessage[], run: readonly ExpectedMessage[]) {
-  if (run.length === 0 || window.length < run.length) return false;
+  if (run.length === 0) return window.length === 0;
+  if (window.length < run.length) return false;
   const tail = window.slice(window.length - run.length);
   return tail.every((shown, index) => {
     const wanted = run[index]!;

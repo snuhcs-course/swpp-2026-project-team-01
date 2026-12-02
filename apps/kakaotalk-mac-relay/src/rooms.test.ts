@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { eventsFor } from "./events.ts";
 import { newRoomMessagesSql, parseMessages, parseRooms, recentMessagesSql, roomKind, roomMessagesSql, type Room } from "./kakao-db.ts";
-import { chatListLabel, chatListName, chatListPicks, checkableGroupRooms, memberRooms, nameIsUnique, sendableGroupRooms, sendableRooms, shownLabel, sortedIds } from "./rooms.ts";
+import {
+  chatListLabel,
+  chatListName,
+  chatListPicks,
+  checkableGroupRooms,
+  memberRooms,
+  nameIsUnique,
+  sameLabelRooms,
+  sendableGroupRooms,
+  sendableRooms,
+  shownLabel,
+  sortedIds,
+} from "./rooms.ts";
 import { codeHash } from "./signer.ts";
 import { RECORDED } from "./testing.ts";
 
@@ -113,6 +125,22 @@ describe("room rules", () => {
     expect(shownLabel(room(RECORDED.hostRoom), users, [])).toBe("Test Host");
   });
 
+  it("finds every group listed under the names of a room's label, in any order, titled or not (group-chat-scheduling design 14)", () => {
+    const users = new Map([[RECORDED.host, ["Test Host"]], ["900000003", ["Kim"]], ["900000004", ["Park"]], ["900000005", ["Lee"]]]);
+    const untitled = parseRooms(RECORDED.rooms().map((row) => (row[0] === RECORDED.group ? [...row.slice(0, 3), "", ...row.slice(4)] : row)), users);
+    const group = untitled.find((candidate) => candidate.chatId === RECORDED.group)!;
+    const ids = (found: readonly Room[]) => found.map((candidate) => candidate.chatId);
+    expect(ids(sameLabelRooms(group, untitled, users))).toEqual([RECORDED.group]);
+    // The same members in another order, a group titled with their names, and an open chat of them all count; other names do not.
+    const twin = { ...group, chatId: "800", memberUserIds: [...group.memberUserIds].reverse() };
+    const titled = { ...group, chatId: "801", chatName: "Test Host, Lee, Kim, Park", memberUserIds: [] };
+    const open = { ...group, chatId: "802", openChat: true };
+    const other = { ...group, chatId: "803", memberUserIds: group.memberUserIds.slice(1) };
+    expect(ids(sameLabelRooms(group, [...untitled, twin, titled, open, other], users))).toEqual([RECORDED.group, "800", "801", "802"]);
+    // A 1:1 room of one of them never counts.
+    expect(ids(sameLabelRooms(room(RECORDED.hostRoom), rooms, users))).toEqual([]);
+  });
+
   it("caps and filters the listed room IDs", () => {
     const many = Array.from({ length: 1600 }, (_, index) => direct(String(index + 1), `Name ${index}`));
     expect(sortedIds(many)).toHaveLength(1500);
@@ -212,17 +240,55 @@ describe("events", () => {
   });
 
   it("sends a group's member IDs for its invitation feed only when membership events are on", () => {
+    // The recorded line is Test Host's invitation of the account (900000001).
     const feed = messages.find((message) => message.type === 0)!;
     expect(eventsFor(feed, room(RECORDED.group), options)).toEqual([]);
     expect(eventsFor(feed, room(RECORDED.group), { ...options, groupEvents: true })).toEqual([
       {
         activeMembersCount: 5,
         eventId: `${RECORDED.group}:members:${feed.logId}`,
+        invited: true,
+        isOpenChat: false,
         kind: "room_members",
         memberUserIds: ["900000003", "900000004", RECORDED.host, "900000005"],
+        postedAt: new Date(feed.sentAt * 1000).toISOString(),
         relay: "mac",
         roomId: RECORDED.group,
       },
     ]);
+  });
+
+  it("says the account was invited, and when, for the recorded feed line that invites it, and nothing of the line's names (group-chat-scheduling design 14)", () => {
+    const feed = messages.find((message) => message.type === 0)!;
+    const on = { ...options, groupEvents: true };
+    const [event] = eventsFor(feed, room(RECORDED.group), on);
+    expect(event).toMatchObject({ invited: true, isOpenChat: false, kind: "room_members", postedAt: new Date(feed.sentAt * 1000).toISOString() });
+    expect(JSON.stringify(event)).not.toMatch(/Test Host|TimeRabbit|nickName|inviter/);
+    // An open chat says so too: the relay reports, and the service greets none.
+    expect(eventsFor(feed, { ...room(RECORDED.group), openChat: true }, on)[0]).toMatchObject({ invited: true, isOpenChat: true });
+    // With members' text off the fact is the same; the service decides what to do with it.
+    expect(eventsFor(feed, room(RECORDED.group), { ...on, groupMessages: false })[0]).toMatchObject({ invited: true });
+  });
+
+  it("says no invitation for a feed line that invites someone else, leaves or cannot be read", () => {
+    const feed = messages.find((message) => message.type === 0)!;
+    const on = { ...options, groupEvents: true, groupMessages: true };
+    const line = (value: unknown) => ({ ...feed, text: JSON.stringify(value) });
+    const member = (userId: unknown) => ({ byLink: false, feedType: 1, inviter: { nickName: "Test Host", userId: 900000002 }, members: [{ nickName: "Kim", userId }] });
+    for (const text of [
+      JSON.stringify(member(900000003)),
+      JSON.stringify({ ...member(900000001), feedType: 2 }),
+      JSON.stringify({ feedType: 1, members: "900000001" }),
+      "not json",
+      "",
+    ]) {
+      expect(eventsFor({ ...feed, text }, room(RECORDED.group), on)[0]).not.toHaveProperty("invited");
+    }
+    // The account's ID as a string counts; a number past what JSON holds exactly matches nothing.
+    expect(eventsFor(line(member("900000001")), room(RECORDED.group), on)[0]).toMatchObject({ invited: true });
+    expect(eventsFor(line(member(2 ** 60)), room(RECORDED.group), { ...on, myUserId: String(2 ** 60) })[0]).not.toHaveProperty("invited");
+    // The account's own feed line gives nothing, and a 1:1 room's line is never a membership event.
+    expect(eventsFor({ ...feed, authorId: RECORDED.account }, room(RECORDED.group), on)).toEqual([]);
+    expect(eventsFor(feed, room(RECORDED.hostRoom), on).map((event) => event.kind)).not.toContain("room_members");
   });
 });
