@@ -10,6 +10,7 @@ import { IMESSAGE_SEND_JOB, outboxSealContext } from "../../lib/server/imessage-
 import { GROUP_NAMES, ROOM_CALL_JOB } from "../../lib/server/kakaotalk-groups";
 import { createRoomCallHandler } from "../../lib/server/kakaotalk-room-call";
 import { kakaotalkUserHash } from "../../lib/server/kakaotalk-identities";
+import { GREETING_CLOCK_SKEW_MINUTES, GREETING_MAX_AGE_MINUTES, greetingsToday } from "../../lib/server/kakaotalk-receiver";
 import { createRoomChoiceHandler, ROOM_CHOICE_JOB, type RoomCommandDependencies } from "../../lib/server/kakaotalk-room-commands";
 import { claimRoomStart, createClaimableStart, createRoomReadyHandler, type RoomMeetingDependencies } from "../../lib/server/kakaotalk-room-meetings";
 import { answeredLogId } from "../../lib/server/kakaotalk-room-posts";
@@ -45,7 +46,12 @@ const saved: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   // Room meetings are on for this suite (kakaotalk-room-switch.ts).
-  for (const [name, value] of Object.entries({ KAKAOTALK_GROUP_DAILY_REPLIES: "1000000", KAKAOTALK_GROUPS_DAILY_REPLIES: "1000000", KAKAOTALK_ROOM_MEETINGS: "1" })) {
+  for (const [name, value] of Object.entries({
+    KAKAOTALK_GREETINGS_DAILY: "1000000",
+    KAKAOTALK_GROUP_DAILY_REPLIES: "1000000",
+    KAKAOTALK_GROUPS_DAILY_REPLIES: "1000000",
+    KAKAOTALK_ROOM_MEETINGS: "1",
+  })) {
     saved[name] = process.env[name];
     process.env[name] = value;
   }
@@ -644,9 +650,10 @@ describe("the greeting when the account is invited (design 14)", () => {
     expect(stillIn(roomId)).toBe(false);
     expect(await groupRow(roomId)).toMatchObject({ left: true });
 
-    // Kim invites the account back a few minutes later: KakaoTalk lists the room again.
+    // Kim invites the account back a few minutes later (the leave moved back three minutes): KakaoTalk lists the room again.
+    await db`update app.kakaotalk_groups set left_at = left_at - interval '3 minutes' where room_hash = ${space(roomId)}`;
     current.kakao.addRoom({ activeMembersCount: 3, chatId: roomId, chatName: "", kind: "group", memberNames: [kim.name, lee.name], memberUserIds: [kim.userId, lee.userId] });
-    const back = invite(roomId, kim, [current.kakao.account], Date.now() / 1000 + 180);
+    const back = invite(roomId, kim);
     await current.relay.watchOnce();
     expect(await groupRow(roomId)).toMatchObject({ left: false });
     const rows = await greetings(roomId);
@@ -669,7 +676,8 @@ describe("the greeting when the account is invited (design 14)", () => {
     expect(await greetings(other)).toEqual([]);
     expect(await groupRow(other)).toBeNull();
     expect(await greetings(open)).toEqual([]);
-    expect(await groupRow(open)).toBeNull();
+    // The invitation still makes the open chat's group known, as a member's message would.
+    expect(await groupRow(open)).toEqual({ left: false, open_chat: true });
 
     // Room meetings off: the invitation is any membership change.
     const off = group("", [kim, member("최우진")]);
@@ -724,6 +732,61 @@ describe("the greeting when the account is invited (design 14)", () => {
     expect(current.ui.scanned).toEqual([]);
     expect(posted(first)).toEqual([]);
     expect(posted(second)).toEqual([]);
+  });
+
+  // The relay's event for an invitation line written `minutes` ago (ahead of
+  // the clock when negative), posted as a relay with a backlog would post it.
+  async function postInvitation(roomId: string, inviter: Member, minutes: number, change: (event: Record<string, unknown>) => Record<string, unknown> = (event) => event) {
+    const feed = invite(roomId, inviter, [current.kakao.account], Date.now() / 1000 - minutes * 60);
+    const room = current.kakao.rooms_.find((candidate) => candidate.chatId === roomId)!;
+    const [event] = eventsFor(feed, room, { groupEvents: true, inboundSecret: RELAY_INBOUND_SECRET, myUserId: current.kakao.account });
+    expect(event).toMatchObject({ invited: true });
+    expect((await mac.post(change(event!))).status).toBe(200);
+  }
+
+  it("greets only an invitation at most 30 minutes old and not ahead of the clock, and still makes an old one's group known", async () => {
+    const kim = member("김민지");
+    const old = group("", [kim, member("이서연")]);
+    await postInvitation(old, kim, GREETING_MAX_AGE_MINUTES + 1);
+    expect(await greetings(old)).toEqual([]);
+    expect(await groupRow(old)).toEqual({ left: false, open_chat: false });
+
+    const ahead = group("", [kim, member("박서준")]);
+    await postInvitation(ahead, kim, -(GREETING_CLOCK_SKEW_MINUTES + 4));
+    expect(await greetings(ahead)).toEqual([]);
+
+    const timeless = group("", [kim, member("최우진")]);
+    await postInvitation(timeless, kim, 0, ({ postedAt: _postedAt, ...event }) => event);
+    expect(await greetings(timeless)).toEqual([]);
+
+    const recent = group("", [kim, member("정하은")]);
+    await postInvitation(recent, kim, GREETING_MAX_AGE_MINUTES - 1);
+    expect(await greetings(recent)).toHaveLength(1);
+  });
+
+  it("an old invitation after a leave still revives the group, and greets nobody", async () => {
+    const kim = member("김민지");
+    const roomId = group("", [kim, member("이서연")]);
+    await known(roomId, kim);
+    await db`update app.kakaotalk_groups set left_at = now() - interval '2 hours' where room_hash = ${space(roomId)}`;
+    await postInvitation(roomId, kim, GREETING_MAX_AGE_MINUTES + 10);
+    expect(await groupRow(roomId)).toMatchObject({ left: false });
+    expect(await greetings(roomId)).toEqual([]);
+  });
+
+  it("greets at most the daily number of groups, across all groups", async () => {
+    const kim = member("김민지");
+    const first = group("", [kim, member("이서연")]);
+    const second = group("", [kim, member("박서준")]);
+    const before = await greetingsToday(db);
+    await withEnv({ KAKAOTALK_GREETINGS_DAILY: String(before + 1) }, async () => {
+      await postInvitation(first, kim, 0);
+      await postInvitation(second, kim, 0);
+    });
+    expect(await greetings(first)).toHaveLength(1);
+    expect(await greetings(second)).toEqual([]);
+    // Over the cap the group is still made known.
+    expect(await groupRow(second)).toEqual({ left: false, open_chat: false });
   });
 });
 

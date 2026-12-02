@@ -396,7 +396,7 @@ The organizer's confirmation, the organizer's `<account name> 마감`, `<account
 - **THEN** the binding stays, and the message is an ordinary group message
 
 ### Requirement: Greeting when the account is invited
-When the account is invited into a group, the room SHALL get one fixed greeting without anyone calling the account: it says hello, tells the room to call the account by a name that calls it in the deployment, and asks for the meeting's name or purpose. The room SHALL be greeted once per invitation: the same invitation reported again SHALL post nothing more, and an invitation back into a room the account left SHALL be greeted again, once the group is treated as invited back. Another member joining or leaving SHALL post nothing. The greeting SHALL NOT be posted in a 1:1 chat, in an open chat or a room the relay has not said is not one, while room meetings are switched off or the phone is the active relay, while the group's calls may not be answered under the daily reply limits, or where the name it gives does not call the account. It SHALL count among the room's lines with no new result and SHALL NOT count toward the daily replies. The relay SHALL tell the service only that the account itself was invited and when, and nothing of the invitation's text, such as the inviter's or the members' names.
+When the account is invited into a group, the room SHALL get one fixed greeting without anyone calling the account: it says hello, tells the room to call the account by a name that calls it in the deployment, and asks for the meeting's name or purpose. The room SHALL be greeted once per invitation: the same invitation reported again SHALL post nothing more, and an invitation back into a room the account left SHALL be greeted again, once the group is treated as invited back. Another member joining or leaving SHALL post nothing. The greeting SHALL NOT be posted for an invitation whose time is unknown, more than 30 minutes old when the service reads it, or more than a minute ahead of its clock; in a 1:1 chat, in an open chat or a room the relay has not said is not one; while room meetings are switched off or the phone is the active relay; while the group's calls may not be answered under the daily reply limits; once 30 groups were greeted in the last 24 hours, across all groups; or where the name it gives does not call the account. With room meetings on, the account's own invitation SHALL still make the group known and revive a group the account left, whether or not it is greeted. The greeting SHALL count among the room's lines with no new result and SHALL NOT count toward the daily replies. When the relay starts signed in to another account, it SHALL NOT report that account's earlier messages or invitations. The relay SHALL tell the service only that the account itself was invited and when, and nothing of the invitation's text, such as the inviter's or the members' names.
 
 #### Scenario: Invited into a group
 - **WHEN** a member invites the account into a group with room meetings on
@@ -413,6 +413,14 @@ When the account is invited into a group, the room SHALL get one fixed greeting 
 #### Scenario: Someone else joins
 - **WHEN** a member invites another person into a room the account is in
 - **THEN** nothing is posted
+
+#### Scenario: Invitation read late
+- **WHEN** the relay reports an invitation of the account from more than 30 minutes ago, as after a backlog or a change of the account on the Mac
+- **THEN** nothing is posted, and the group is known to the service
+
+#### Scenario: Many new groups in a day
+- **WHEN** the account was already greeted into 30 groups in the last 24 hours and is invited into another
+- **THEN** nothing is posted there
 
 #### Scenario: Greeting that would not be answered
 - **WHEN** the account is invited into a group that may not be answered today, or in a deployment whose names do not include the one the greeting gives
@@ -453,7 +461,7 @@ A whole message `/kickout` from any member of any group SHALL make the account p
 - **THEN** the account stays in the room
 
 ### Requirement: Confirming the room before posting or leaving
-Before the Mac relay posts in or leaves a group whose name is missing or contained in another room's name, it SHALL open each chat-list row with that room's label in turn and act only in the window that shows the message being answered, with the same sender name and text, and, as the room's database holds them, the two messages before it and every message after it. A post that answers no message SHALL need the window to show the room's three newest messages from the database, in order. A post to a room whose database holds no text message, such as the greeting just after the account was invited, SHALL need the room to be the only group listed under its label, in the database and in the chat list, and its window to show no text message. When no window or more than one window matches, nothing SHALL be posted or left. A leave in such a group SHALL need the message that asked for it. The Mac relay's check after every send, and its check that only this room left the database after a leave, SHALL still apply. While room meetings are on, a call in a group with no name of its own SHALL be answered as a call in a named group is, and the reply SHALL be posted through the same check, as the answer to that call; while they are off, such a call SHALL stay context.
+Before the Mac relay posts in or leaves a group whose name is missing or contained in another room's name, it SHALL open each chat-list row with that room's label in turn and act only in the window that shows the message being answered, with the same sender name and text, and, as the room's database holds them, the two messages before it and every message after it. A post that answers no message SHALL need the window to show the room's three newest messages from the database, in order. A post to a room whose database holds no text message, such as the greeting just after the account was invited, SHALL need the room to be the only group listed under its label, in the database and in the chat list, and its window to show no text message, and SHALL check again just before the post that exactly one row and one group still carry the label. A group of the same members that appears after that check and before the post can still get the greeting, which the check after the send SHALL then report as landed in another room. A label or row of such a room that the chat list does not show yet SHALL be tried again later rather than failed. When no window or more than one window matches, nothing SHALL be posted or left. A leave in such a group SHALL need the message that asked for it. The Mac relay's check after every send, and its check that only this room left the database after a leave, SHALL still apply. While room meetings are on, a call in a group with no name of its own SHALL be answered as a call in a named group is, and the reply SHALL be posted through the same check, as the answer to that call; while they are off, such a call SHALL stay context.
 
 #### Scenario: Call in an untitled group
 - **WHEN** room meetings are on and a member calls the account in a group with no name of its own, beside another group of the same members
@@ -472,8 +480,8 @@ Before the Mac relay posts in or leaves a group whose name is missing or contain
 - **THEN** the relay leaves only the room whose window also shows the messages before that `/kickout` as its database holds them
 
 #### Scenario: Two new groups of the same members
-- **WHEN** the account is invited into two groups with no name of their own and the same members, and nobody has written in either
-- **THEN** neither greeting is posted, and neither room gets the other's
+- **WHEN** the account is invited into two groups with no name of their own and the same members, nobody has written in either, and both are listed before either greeting is posted
+- **THEN** neither greeting is posted
 
 #### Scenario: Leave that fails
 - **WHEN** the leave of a bound room is reported failed

@@ -132,25 +132,28 @@ async function checkedName(deps: DeliveryDeps, room: Room, rooms: readonly Room[
 // (the account was just invited, group-chat-scheduling design 14) has only an
 // empty window to be known by, which another room's window can also show
 // while it loads, so it is posted in only as the one room under its label,
-// in the database and in the chat list.
+// in the database and in the chat list (`bare`; sendToRoom checks it again
+// just before the post). Its row may not be drawn yet when the claim comes, so
+// a label the list does not show, or a scan that finds no row, is tried again.
 async function checkedWindow(
   deps: DeliveryDeps,
   room: Room,
   rooms: readonly Room[],
   answersLogId: string | null,
-): Promise<{ label: string; index: number; digest: string } | Outcome> {
+): Promise<{ label: string; index: number; digest: string; bare: boolean } | Outcome> {
   const users = await deps.db.users();
   const labels = await deps.ui.chatListNames();
   if (labels === null) return { detail: "chat list unavailable", outcome: "not_started" };
-  const label = shownLabel(room, users, labels);
-  if (!label) return { detail: "no chat-list label", outcome: "failed" };
   const before = await deps.db.recentMessages(room.chatId, RECENT_MESSAGES);
   const expected = expectedRun(before, deps.myUserId, (userId) => users.get(userId) ?? [], answersLogId);
   if ("problem" in expected) return { detail: expected.problem, outcome: "failed" };
   const bare = expected.run.length === 0;
+  const label = shownLabel(room, users, labels);
+  if (!label) return { detail: "no chat-list label", outcome: bare ? "not_started" : "failed" };
   if (bare && sameLabelRooms(room, rooms, users).length !== 1) return { detail: "another room has the label of a room with no message", outcome: "failed" };
   const scan = await deps.ui.scanRooms(label);
   if (scan.status !== "scanned") return { detail: scan.detail, outcome: scan.status === "unavailable" ? "not_started" : "failed" };
+  if (bare && scan.windows.length === 0) return { detail: "no row shows the label of a room with no message yet", outcome: "not_started" };
   if (bare && scan.windows.length !== 1) return { detail: `${scan.windows.length} rows show the label of a room with no message`, outcome: "failed" };
   const matches = matchingWindows(
     scan.windows.map((window) => window.messages),
@@ -169,7 +172,7 @@ async function checkedWindow(
   );
   if (possible.length !== 1) return { detail: `${possible.length} windows might show the room's messages`, outcome: "failed" };
   const index = matches[0]!;
-  return { digest: scan.windows[index]!.digest, index, label };
+  return { bare, digest: scan.windows[index]!.digest, index, label };
 }
 
 export async function sendToRoom(deps: DeliveryDeps, roomId: string, text: string, answersLogId: string | null = null): Promise<Outcome> {
@@ -185,7 +188,20 @@ export async function sendToRoom(deps: DeliveryDeps, roomId: string, text: strin
     if (!group || group.openChat) return { detail: "room not sendable", outcome: "failed" };
     const window = await checkedWindow(deps, group, rooms, answersLogId);
     if ("outcome" in window) return window;
-    send = () => deps.ui.postInRoom(window.label, window.index, window.digest, text);
+    send = async () => {
+      // A group of the same members that came since the scan would show the
+      // same empty window, and might now be the row the helper reopens. This
+      // narrows that moment to the helper's own reopening; it cannot close it.
+      if (window.bare) {
+        const labels = await deps.ui.chatListNames();
+        const alone =
+          labels !== null &&
+          labels.filter((shown) => shown === window.label).length === 1 &&
+          sameLabelRooms(group, await deps.db.rooms(), await deps.db.users()).length === 1;
+        if (!alone) return { detail: "another room took the label of a room with no message", status: "not_started" };
+      }
+      return deps.ui.postInRoom(window.label, window.index, window.digest, text);
+    };
   }
 
   const before = await deps.db.maxLogId();

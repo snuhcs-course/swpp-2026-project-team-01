@@ -61,7 +61,7 @@ async function roomRecipient(tx: Transaction, keys: Pick<RoomPostKeys, "tokenKey
 // never limited.
 export const ROOM_LIMITED_LINES = 3;
 export const ROOM_LIMITED_MINUTES = 10;
-const LIMITED_KEY = "limited:";
+export const LIMITED_KEY = "limited:";
 
 // The limited lines a room was sent in the last ROOM_LIMITED_MINUTES.
 async function limitedLinesSent(q: Queryable, roomHash: string, now: (() => number) | undefined) {

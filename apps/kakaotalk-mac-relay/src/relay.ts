@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type DeliveryDeps, leaveRoom, type Messenger, type Outcome, sendToRoom, type Ui } from "./delivery.ts";
 import { eventsFor } from "./events.ts";
 import { type DbMessage, type KakaoReader, logIdAfter, type Room } from "./kakao-db.ts";
@@ -16,14 +17,24 @@ import { signedHeaders } from "./signer.ts";
 //              check, the groups only it can reach), carry out the claim and
 //              report it; never while the screen is locked.
 //   heartbeat  every 60 s.
-// No message text is kept: the state holds only room marks and the start time.
+// No message text is kept: the state holds only room marks, the start time
+// and a SHA-256 of the account's user ID. Marks belong to the account they
+// were read for: a relay signed in to another account starts over as on its
+// first start, so it never replays that account's history.
 
 export type RelayState = {
   // When the relay first started, in Unix seconds: a room seen later is read from then.
   readonly startedAt: number;
   // The last handled log ID of each room.
   readonly marks: Readonly<Record<string, string>>;
+  // SHA-256 of the account's user ID, hex; missing in a state from before it was kept.
+  readonly account?: string;
 };
+
+// What the state keeps of the account: never its user ID itself.
+export function accountMarker(myUserId: string) {
+  return createHash("sha256").update(myUserId, "utf8").digest("hex");
+}
 
 export interface StateStore {
   load(): Promise<RelayState | null>;
@@ -119,14 +130,25 @@ export class MacRelay {
     this.#deps.log?.(message, fields);
   }
 
-  // Loads the marks, or on the first start marks every room at its last log ID.
+  // Loads the marks, or on the first start marks every room at its last log
+  // ID. Marks saved for another account are dropped and the relay starts over
+  // the same way; a state from before the account was kept takes the current
+  // one's, since it was written for the account the relay already reads.
   async start() {
     this.#myUserId = await this.#deps.db.myUserId();
-    this.#state = await this.#deps.store.load();
-    if (!this.#state) {
+    const account = accountMarker(this.#myUserId);
+    const loaded = await this.#deps.store.load();
+    const otherAccount = loaded?.account !== undefined && loaded.account !== account;
+    if (otherAccount) this.#log("account changed, starting over");
+    if (!loaded || otherAccount) {
       const rooms = await this.#deps.db.rooms();
-      this.#state = { marks: Object.fromEntries(rooms.map((room) => [room.chatId, room.lastLogId])), startedAt: Math.floor(this.#deps.now() / 1000) };
+      this.#state = { account, marks: Object.fromEntries(rooms.map((room) => [room.chatId, room.lastLogId])), startedAt: Math.floor(this.#deps.now() / 1000) };
       await this.#deps.store.save(this.#state);
+    } else if (loaded.account === undefined) {
+      this.#state = { ...loaded, account };
+      await this.#deps.store.save(this.#state);
+    } else {
+      this.#state = loaded;
     }
     this.#lastReadAt = this.#deps.now();
   }

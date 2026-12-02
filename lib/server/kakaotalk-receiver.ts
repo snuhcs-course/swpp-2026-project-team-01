@@ -1,5 +1,5 @@
 import { GREETING_NAME, ROOM_LINES } from "./channel-texts";
-import { database, type Database } from "./database";
+import { database, type Database, type Queryable } from "./database";
 import { codeContext, voidAttempt } from "./imessage-links";
 import {
   codeHashMatches,
@@ -17,7 +17,7 @@ import {
   verifyRelaySignature,
 } from "./kakaotalk";
 import { callsAssistant, groupOfRoom, groupSettings, mayAnswer, recordGroupRoom, reviveGroupRoom } from "./kakaotalk-groups";
-import { postRoomLine } from "./kakaotalk-room-posts";
+import { LIMITED_KEY, postRoomLine, ROOM_LINE_KEY } from "./kakaotalk-room-posts";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { kakaotalkUserHash } from "./kakaotalk-identities";
 import { messagingAdmitted } from "./messaging";
@@ -44,8 +44,8 @@ import { openToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encry
 // and open-chat flag on its group row (group-chat-scheduling design 2), before
 // the message's receipt, so its job reads them. A membership change that is the
 // account's own invitation, with room meetings on, makes the group known (again,
-// after a leave) and greets the room once (greetInvitedRoom, design 14). A 1:1
-// message from the Mac relay
+// after a leave) and, when recent, greets the room once (greetInvitedRoom,
+// design 14). A 1:1 message from the Mac relay
 // keeps its sender's KakaoTalk user ID only as a keyed hash, sealed with the
 // receipt, from which the receipt job learns a bound host's linked identity
 // (group-chat-scheduling design 2); a group message keeps its sender's the same
@@ -162,29 +162,51 @@ export async function voidCodeByHash(deps: RelayDependencies, codeHash: string) 
   return voided;
 }
 
-// The account's own invitation into a group (group-chat-scheduling design 14):
-// with room meetings on (and so the Mac relay active, the only one whose events
-// get here with an invitation), in a room the relay says is no open chat, and
-// where the name the greeting gives calls the account. The invitation revives a
-// group the account left, as a member's message would, makes the group known,
-// keeps its count and flag, and posts the greeting while the group's calls may
-// still be answered today (mayAnswer), as a limited room line keyed by the
-// invitation's log ID: a repeated event, or the same invitation again, finds
-// that row and posts nothing; a new invitation after a leave has a log ID of
-// its own. The greeting runs no model and answers no call, so it does not count
-// toward the daily replies. false when none of this applies, and the event is
-// then any membership change.
-async function greetInvitedRoom(deps: RelayDependencies, facts: KakaoTalkRoomFacts, invitation: KakaoTalkInvitation, settings = groupSettings()) {
-  if (!roomMeetingsEnabled() || facts.openChat !== false || !callsAssistant(GREETING_NAME, settings.names)) return false;
-  await reviveGroupRoom(deps.db, deps.tokenKey, facts.roomId, invitation.postedAt);
-  const group = await groupOfRoom(deps.db, deps.tokenKey, facts.roomId);
-  await recordGroupRoom(deps.db, deps.tokenKey, facts, { create: false });
-  if (!group) return true;
+// The greeting when the account is invited (group-chat-scheduling design 14):
+// only for an invitation at most GREETING_MAX_AGE_MINUTES old by the time the
+// service reads it, and no more than GREETING_CLOCK_SKEW_MINUTES ahead of its
+// clock, so a relay's backlog, another account's history or a replay never
+// greets a room long after the fact.
+export const GREETING_MAX_AGE_MINUTES = 30;
+export const GREETING_CLOCK_SKEW_MINUTES = 1;
+const GREETING_KEY = "greeting:";
+
+// The greetings posted in the last 24 hours across every group: the rows the
+// greeting writes, less those recorded or left suppressed, which never reach
+// the relay.
+export async function greetingsToday(q: Queryable) {
+  const [row] = await q<{ count: number }[]>`
+    select count(*)::int as count from app.imessage_outbox
+    where kind = 'notice' and dedupe_key like ${`${ROOM_LINE_KEY}${LIMITED_KEY}${GREETING_KEY}%`} and state <> 'suppressed'
+      and created_at > now() - interval '24 hours'
+  `;
+  return row?.count ?? 0;
+}
+
+// Greets a group the account was just invited into: in a room the relay says
+// is no open chat, for a recent invitation, where the name the greeting gives
+// calls the account, while the group's calls may be answered today
+// (mayAnswer) and fewer than greetingsDaily groups were greeted in 24 hours.
+// The greeting is a limited room line keyed by the invitation's log ID, so the
+// same invitation reported again within its age finds that row and posts
+// nothing, and a new invitation after a leave has a log ID of its own. It runs
+// no model and answers no call, so it counts toward no daily reply. The count
+// is taken under mayAnswer's lock, so parallel invitations never pass the cap
+// together.
+async function greetInvitedRoom(
+  deps: RelayDependencies,
+  group: { readonly id: string; readonly roomHash: string },
+  facts: KakaoTalkRoomFacts,
+  invitation: KakaoTalkInvitation,
+  settings = groupSettings(),
+) {
+  const age = invitation.postedAt ? (deps.now?.() ?? Date.now()) - invitation.postedAt.getTime() : null;
+  const recent = age !== null && age <= GREETING_MAX_AGE_MINUTES * 60_000 && age >= -GREETING_CLOCK_SKEW_MINUTES * 60_000;
+  if (facts.openChat !== false || !recent || !callsAssistant(GREETING_NAME, settings.names)) return;
   await deps.db.begin(async (tx) => {
-    if (!(await mayAnswer(tx, group, settings))) return;
-    await postRoomLine(tx, deps, group.id, `greeting:${group.id}:${invitation.logId}`, ROOM_LINES.greeting(), { limited: true });
+    if (!(await mayAnswer(tx, group, settings)) || (await greetingsToday(tx)) >= settings.greetingsDaily) return;
+    await postRoomLine(tx, deps, group.id, `${GREETING_KEY}${group.id}:${invitation.logId}`, ROOM_LINES.greeting(), { limited: true });
   });
-  return true;
 }
 
 export async function receiveKakaoTalkWebhook(request: Request, load: () => RelayDependencies = relayDependenciesFromEnvironment): Promise<Response> {
@@ -213,7 +235,17 @@ export async function receiveKakaoTalkWebhook(request: Request, load: () => Rela
       return relayAnswer(200);
     }
     if (event.kind === "room_members") {
-      if (!(event.invitation && (await greetInvitedRoom(deps, event.room, event.invitation)))) {
+      // With room meetings on, the account's own invitation shows it is in the
+      // room, whatever else holds: it revives a group the account left, by the
+      // rule a member's message follows below, and makes the group known, as a
+      // member's message does. Any other membership change updates only a
+      // group already known.
+      if (event.invitation && roomMeetingsEnabled()) {
+        await reviveGroupRoom(deps.db, deps.tokenKey, event.room.roomId, event.invitation.postedAt);
+        const group = await groupOfRoom(deps.db, deps.tokenKey, event.room.roomId);
+        await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: false });
+        if (group) await greetInvitedRoom(deps, group, event.room, event.invitation);
+      } else {
         await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: false });
       }
       return relayAnswer(200);

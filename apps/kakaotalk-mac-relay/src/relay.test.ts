@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fileStore, helperUi, kakaocliQuery, sendAttemptOf } from "./adapters.ts";
 import { leaveRoom, sendToRoom } from "./delivery.ts";
-import { MacRelay, type HttpAnswer, type RelayState } from "./relay.ts";
+import { accountMarker, MacRelay, type HttpAnswer, type RelayState } from "./relay.ts";
 import { FakeKakao, FakeMessenger, FakeUi, RECORDED } from "./testing.ts";
 
 // Sending, leaving and the relay loops (host-kakaotalk-mac-relay designs 3 to
@@ -318,6 +318,47 @@ describe("the room check of a room with no message (design 14)", () => {
     expect(listed.ui.roomPosts).toEqual([]);
   });
 
+  it("posts nothing when a group of the same members appears between the scan and the post, and fails when tried again", async () => {
+    // The reviewer's reproduction: a twin at the top of the chat list after the scan, with the same empty window.
+    const { deps, kakao, ui } = invitedRoom();
+    const feed = kakao.messages_.find((message) => message.chatId === "704")!.text;
+    ui.afterScan = () => {
+      kakao.addRoom({ activeMembersCount: 3, chatId: "706", kind: "group", memberNames: ["김민지", "이서연"], memberUserIds: [KIM, LEE] });
+      kakao.add("706", KIM, feed, 0);
+      kakao.rooms_ = [kakao.rooms_.find((room) => room.chatId === "706")!, ...kakao.rooms_.filter((room) => room.chatId !== "706")];
+    };
+    expect(await sendToRoom(deps, "704", GREETING, null)).toMatchObject({ detail: "another room took the label of a room with no message", outcome: "not_started" });
+    expect(ui.roomPosts).toEqual([]);
+    expect(await sendToRoom(deps, "704", GREETING, null)).toMatchObject({ detail: "another room has the label of a room with no message", outcome: "failed" });
+    expect(ui.roomPosts).toEqual([]);
+  });
+
+  it("checks both the chat list and the database again just before the post", async () => {
+    // The list shows the label twice after the scan, the database still one room.
+    const listed = invitedRoom();
+    const shown = (await listed.ui.chatListNames())!;
+    listed.ui.afterScan = () => void (listed.ui.labels = [...shown, "김민지, 이서연"]);
+    expect(await sendToRoom(listed.deps, "704", GREETING, null)).toMatchObject({ outcome: "not_started" });
+    // The database gains a group of the same members, the list (fixed here) still shows one row.
+    const stored = invitedRoom();
+    stored.ui.labels = await stored.ui.chatListNames();
+    stored.ui.afterScan = () => void stored.kakao.addRoom({ chatId: "707", kind: "group", memberNames: ["김민지", "이서연"], memberUserIds: [KIM, LEE] });
+    expect(await sendToRoom(stored.deps, "704", GREETING, null)).toMatchObject({ outcome: "not_started" });
+    expect([...listed.ui.roomPosts, ...stored.ui.roomPosts]).toEqual([]);
+  });
+
+  it("tries again later when KakaoTalk has not drawn the new room's row yet", async () => {
+    // No label in the chat list for the new room yet.
+    const { deps, ui } = invitedRoom();
+    ui.labels = ["스터디방", "스터디방", "김민지, 박서준"];
+    expect(await sendToRoom(deps, "704", GREETING, null)).toMatchObject({ detail: "no chat-list label", outcome: "not_started" });
+    // The label is listed, but the scan finds no row with it.
+    ui.labels = null;
+    ui.scanRooms = async () => ({ status: "scanned", windows: [] });
+    expect(await sendToRoom(deps, "704", GREETING, null)).toMatchObject({ detail: "no row shows the label of a room with no message yet", outcome: "not_started" });
+    expect(ui.roomPosts).toEqual([]);
+  });
+
   it("tries again later when the first message arrives while the check runs", async () => {
     const { deps, kakao, ui } = invitedRoom();
     kakao.afterRecentRead = () => void kakao.add("704", LEE, "안녕하세요");
@@ -406,6 +447,64 @@ describe("watcher", () => {
     await second.start();
     await second.watchOnce();
     expect(sent).toEqual(["after restart"]);
+  });
+
+  // A relay whose store starts with this state, and the lines it logs.
+  function restarted(state: RelayState, kakao = new FakeKakao()) {
+    let saved: RelayState | null = state;
+    const sent: Record<string, unknown>[] = [];
+    const logged: string[] = [];
+    const instance = new MacRelay({
+      ...quick,
+      config: { groupEvents: false, inboundSecret: "in", outboxSecret: "out" },
+      db: kakao,
+      log: (message, fields) => void logged.push(JSON.stringify([message, fields ?? null])),
+      messenger: new FakeMessenger(kakao),
+      now: () => 1795700000000,
+      post: async (_path, body) => {
+        sent.push(JSON.parse(body) as Record<string, unknown>);
+        return { body: null, status: 200 };
+      },
+      store: { load: async () => saved, save: async (next) => void (saved = next) },
+      ui: new FakeUi(kakao),
+    });
+    return { instance, kakao, logged, saved: () => saved, sent };
+  }
+
+  it("starts over, as on a first start, when its marks are another account's, and logs that without the ID", async () => {
+    // The Mac signed in to another account: the old marks would replay the new account's history.
+    const { instance, kakao, logged, saved, sent } = restarted({ account: accountMarker("900000099"), marks: { [RECORDED.hostRoom]: "1" }, startedAt: 1 });
+    await instance.start();
+    expect(saved()).toEqual({
+      account: accountMarker(RECORDED.account),
+      marks: Object.fromEntries((await kakao.rooms()).map((room) => [room.chatId, room.lastLogId])),
+      startedAt: 1795700000,
+    });
+    expect(await instance.watchOnce()).toBe(0);
+    expect(sent).toEqual([]);
+    expect(logged).toEqual([JSON.stringify(["account changed, starting over", null])]);
+    // The state keeps a SHA-256 of the account's user ID, never the ID itself.
+    expect(JSON.stringify(saved())).not.toContain(RECORDED.account);
+    expect(accountMarker(RECORDED.account)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("keeps the marks of a state from before the account was kept, and of the same account", async () => {
+    // Marks just before the host's recorded "테스트" (fixtures/db), as a relay stopped there left them:
+    // the host's messages after it are still sent.
+    const behind = { [RECORDED.hostRoom]: "3982032822233573377" };
+    // The installed relay's state has no account: it takes the current one's and keeps its marks.
+    const legacy = restarted({ marks: behind, startedAt: 1 });
+    await legacy.instance.start();
+    expect(legacy.saved()).toEqual({ account: accountMarker(RECORDED.account), marks: behind, startedAt: 1 });
+    expect(legacy.logged).toEqual([]);
+    await legacy.instance.watchOnce();
+    expect(legacy.sent.map((event) => event.text)).toContain("테스트");
+    // The same account's marks stand as they are too.
+    const same = restarted({ account: accountMarker(RECORDED.account), marks: behind, startedAt: 1 });
+    await same.instance.start();
+    expect(same.saved()).toEqual({ account: accountMarker(RECORDED.account), marks: behind, startedAt: 1 });
+    await same.instance.watchOnce();
+    expect(same.sent.map((event) => event.text)).toContain("테스트");
   });
 
   it("reads a room first seen after the start from the start time, so a first code message arrives", async () => {
