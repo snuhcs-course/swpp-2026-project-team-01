@@ -99,10 +99,10 @@ describe("the titles cookie", () => {
   const now = Date.parse("2026-12-02T03:00:00Z");
   const valueOf = (set: string) => set.split(";")[0]!;
 
-  it("is HttpOnly, SameSite=Lax, on the member's own view, for two hours, and Secure over https", () => {
+  it("is HttpOnly, SameSite=Lax, on the member's own view, for as long as the marker (60 days), and Secure over https", () => {
     const set = roomTitlesCookie(key, booking.toUpperCase(), "https://findmeatime.com", now);
     expect(set).toMatch(new RegExp(`^${ROOM_TITLES_COOKIE}=\\d+\\.[0-9a-f]{64}; Path=/api/requests/${booking}/room-answer; Max-Age=${ROOM_TITLES_SECONDS}; HttpOnly; SameSite=Lax; Secure$`));
-    expect(ROOM_TITLES_SECONDS).toBe(7200);
+    expect(ROOM_TITLES_SECONDS).toBe(60 * 86_400);
     expect(roomTitlesCookie(key, booking, "http://localhost:3000", now)).not.toContain("Secure");
   });
 
@@ -110,9 +110,10 @@ describe("the titles cookie", () => {
     const cookie = valueOf(roomTitlesCookie(key, booking, "https://findmeatime.com", now));
     expect(roomTitlesAllowed([key], booking, cookie, now)).toBe(true);
     expect(roomTitlesAllowed([key], booking.toUpperCase(), `a=1; ${cookie}`, now + 60_000)).toBe(true);
-    // Another booking, another key, past its two hours, no cookie or a forged one: no titles.
+    // Another booking, another key, past its 60 days, no cookie or a forged one: no titles.
     expect(roomTitlesAllowed([key], "7f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", cookie, now)).toBe(false);
     expect(roomTitlesAllowed([other], booking, cookie, now)).toBe(false);
+    expect(roomTitlesAllowed([key], booking, cookie, now + ROOM_TITLES_SECONDS * 1000 - 60_000)).toBe(true);
     expect(roomTitlesAllowed([key], booking, cookie, now + ROOM_TITLES_SECONDS * 1000)).toBe(false);
     expect(roomTitlesAllowed([key], booking, null, now)).toBe(false);
     const [expires] = cookie.slice(ROOM_TITLES_COOKIE.length + 1).split(".");

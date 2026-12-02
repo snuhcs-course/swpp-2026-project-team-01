@@ -121,6 +121,12 @@ const ko = {
       unavailable: "캘린더 목록을 지금 읽을 수 없어요. 잠시 뒤에 다시 해 주세요.",
       // Beside a calendar whose events could not be read now.
       unreadable: "지금 읽을 수 없음",
+      // Beside a calendar left unread (slow to answer, or past the calendars one view reads): ticked, it is read.
+      unread: "체크하면 읽어요",
+      // A ticked calendar no longer on the member's Google list, by no name of its own.
+      unlisted: "목록에 없는 캘린더",
+      // A tick past the most calendar.select takes.
+      limit: (most: number) => `캘린더는 ${most}개까지 고를 수 있어요.`,
     },
     calendarConnect: "캘린더 연결하기",
     calendarMissing: "캘린더를 읽을 권한이 없어요. 바쁜 시간을 채우려면 구글에서 캘린더 권한을 켜 주세요.",
@@ -154,6 +160,9 @@ const ko = {
     title: "안 되는 시간이 맞나요?",
     // The way back to the titles, on a grid shown without them.
     titlesAgain: "일정 이름을 보려면 구글로 다시 계속해 주세요.",
+    // Forgetting this browser: the room cookies expire, and the answer stays.
+    signOut: "이 브라우저에서 로그아웃",
+    signOutHelp: "누르면 이 브라우저는 내 답을 더 기억하지 않아요. 여럿이 쓰는 기기라면 눌러 주세요.",
     // The name of a calendar event with no title, on its block.
     untitled: "(제목 없음)",
     allDay: "종일",
@@ -205,6 +214,9 @@ const en: RoomCopy = {
       title: "Calendars checked for busy times",
       unavailable: "Your calendar list can't be read right now. Try again in a moment.",
       unreadable: "Can't be read now",
+      unread: "Read once ticked",
+      unlisted: "A calendar no longer in your list",
+      limit: (most) => `You can choose up to ${most} calendars.`,
     },
     calendarConnect: "Connect Calendar",
     calendarMissing: "Calendar access is off. Turn it on with Google to fill in your busy times.",
@@ -239,6 +251,8 @@ const en: RoomCopy = {
     stale: "Your calendar changed meanwhile, so the grid was filled in again. Check it and send again.",
     title: "Are these the times you can't make?",
     titlesAgain: "To see your events' names, continue with Google again.",
+    signOut: "Sign out of this browser",
+    signOutHelp: "This browser then stops remembering your answer. Press it on a device other people use.",
     untitled: "(No title)",
     allDay: "All day",
   },

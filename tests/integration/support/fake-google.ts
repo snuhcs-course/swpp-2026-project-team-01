@@ -31,6 +31,11 @@ export type FakeGoogleFixture = {
   readonly events: Readonly<Record<string, readonly FakeEvent[]>>;
   // Calendars whose events read fails with a server error.
   readonly failingCalendars?: readonly string[];
+  // Calendars whose events read answers only after this many milliseconds.
+  readonly slowCalendars?: Readonly<Record<string, number>>;
+  // Calendars whose events read answers 403 rateLimitExceeded this many times
+  // (per fixture) before it answers.
+  readonly rateLimitedCalendars?: Readonly<Record<string, number>>;
   readonly revoked?: boolean;
   // An events page requested with this page token answers its headers and part of
   // its body, then never finishes, as a stalled Google response does.
@@ -124,6 +129,8 @@ export async function startFakeGoogle(
   const requests: { method: string; path: string }[] = [];
   const abandoned = { count: 0 };
   const fixtureFor = (refreshToken: string) => fixtures.get(refreshToken) ?? options.defaultFixture ?? EMPTY;
+  // How many times each fixture's rate-limited calendars have refused a read.
+  const rateLimited = new WeakMap<FakeGoogleFixture, Map<string, number>>();
   const revocations: string[] = [];
   let consent: FakeConsent = { decision: "approve" };
   const codes = new Map<string, { challenge: string; redirectUri: string; consent: FakeConsent; scopes: string[] }>();
@@ -441,6 +448,17 @@ export async function startFakeGoogle(
 
       if (fixture.failingCalendars?.includes(calendarId)) {
         json(response, 503, { error: { code: 503, message: "Backend Error" } });
+        return;
+      }
+
+      const slow = fixture.slowCalendars?.[calendarId];
+      if (slow) await new Promise((resolve) => setTimeout(resolve, slow));
+
+      const limits = fixture.rateLimitedCalendars?.[calendarId] ?? 0;
+      const refused = rateLimited.get(fixture)?.get(calendarId) ?? 0;
+      if (refused < limits) {
+        rateLimited.set(fixture, new Map(rateLimited.get(fixture)).set(calendarId, refused + 1));
+        json(response, 403, { error: { code: 403, errors: [{ domain: "usageLimits", reason: "rateLimitExceeded" }], message: "Rate Limit Exceeded" } });
         return;
       }
 

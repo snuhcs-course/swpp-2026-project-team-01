@@ -68,7 +68,7 @@ export type RoomProgress = {
 // their chosen calendars show now, with the fingerprint sending names, and
 // events holds the same times one event at a time, so the member can mark a
 // single event as a time they can make. While their browser holds the titles
-// cookie their Google return set (two hours), named is true and each event
+// cookie their Google return set (as long as the marker, until they sign out of the browser), named is true and each event
 // carries the titles of the events it stands for, so they can tell which
 // event a block is; without it, no title is read or sent. The titles go to
 // this member's own page alone and are never stored. Once done, busy is what
@@ -90,20 +90,31 @@ export type RoomAnswerView = {
   // calendar on it (2026-12-02), so a tick redraws the grid on the page at
   // once while the choice is saved behind it; null when the list could not be
   // read, and after the send. events, busy and fingerprint stay the saved
-  // choice's: mergeCalendarEvents of the chosen calendars' events is events.
+  // choice's, read from the ticked calendars alone as the send reads them.
   readonly calendars: readonly RoomCalendar[] | null;
 };
 
 // One calendar on a Google member's list, as their own grid offers it: its
 // events in the range, shaped as RoomAnswerView.events (titles only on a named
-// view), or null when it could not be read now.
+// view), when it was read (state "read"); otherwise events is null and state
+// says why: it could not be read ("failed"), it was not read in time
+// ("late"), or it was past the calendars one view reads ("skipped"). An
+// unticked calendar that is late or skipped is read once ticked. listed is
+// false for a ticked calendar no longer on the member's Google list, so it can
+// still be unticked; its summary is then empty.
 export type RoomCalendar = {
   readonly id: string;
   readonly summary: string;
   readonly primary: boolean;
   readonly selected: boolean;
+  readonly listed: boolean;
+  readonly state: "read" | "failed" | "late" | "skipped";
   readonly events: readonly RoomCalendarEvent[] | null;
 };
+
+// The most calendars a member may tick (calendar.select's own limit), which is
+// also the most one view reads.
+export const ROOM_CALENDAR_LIMIT = 20;
 
 // One block of a Google member's calendar on their grid: the events with this
 // start and end. On a named view it also carries their titles (deduplicated,

@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ROOM_COPY } from "./room-copy";
 import { gridSlots, RoomGrid } from "./room-grid";
-import type { ListedTime } from "@lib/server/group-participants";
+import type { CalendarEvent } from "@lib/server/google-calendar";
+import { unavailableTimes } from "@lib/server/group-participants";
 import { roomEvents } from "@lib/server/group-room-answers";
 import { eventsForChoice, eventUnder, RoomAnswer, RoomMeeting } from "./room-meeting";
 
@@ -195,41 +196,65 @@ describe("the room meeting's link", () => {
     expect(eventUnder("2026-12-11T01:00:00.000Z", [workshop, meeting], new Set())).toBeNull();
   });
 
-  it("draws a tick from the ticked calendars' events exactly as the server merges a saved choice", () => {
-    const time = (start: string, end: string, title: string | null): ListedTime => ({
-      allDay: false,
-      end,
-      endAt: Date.parse(end),
-      place: null,
-      source: "calendar",
-      start,
-      startAt: Date.parse(start),
-      title,
+  it("draws an unsaved tick from the ticked calendars' events as the server reads that choice once saved", () => {
+    const event = (id: string, start: string, end: string, summary: string | null, iCalUID: string | null = null): CalendarEvent => ({
+      attendees: [],
+      calendarId: "c",
+      end: { dateTime: end },
+      hasConferenceLink: false,
+      iCalUID,
+      id,
+      location: null,
+      recurringEventId: null,
+      start: { dateTime: start },
+      status: "confirmed",
+      summary,
+      transparency: null,
+      updated: null,
     });
-    const shared = ["2026-12-07T10:00:00.000Z", "2026-12-07T12:00:00.000Z"] as const;
+    const range = { end: new Date("2026-12-12T00:00:00+09:00"), start: new Date("2026-12-07T00:00:00+09:00") };
+    const shared = ["2026-12-07T19:00:00+09:00", "2026-12-07T21:00:00+09:00"] as const;
     // Two calendars with an event at the same time: titled twice, the second title repeated, and one untitled.
-    const personal = [time(...shared, "동아리 회식"), time(...shared, "스터디"), time("2026-12-08T03:00:00.000Z", "2026-12-08T04:00:00.000Z", null)];
-    const timetable = [time(...shared, "스터디"), time(...shared, null), time("2026-12-09T05:00:00.000Z", "2026-12-09T06:00:00.000Z", "자료구조")];
+    const personal = [event("p1", ...shared, "동아리 회식"), event("p2", ...shared, "스터디"), event("p3", "2026-12-08T12:00:00+09:00", "2026-12-08T13:00:00+09:00", null)];
+    const timetable = [event("t1", ...shared, "스터디"), event("t2", ...shared, null), event("t3", "2026-12-09T14:00:00+09:00", "2026-12-09T15:00:00+09:00", "자료구조")];
     for (const titles of [true, false]) {
-      const calendar = (id: string, events: readonly ListedTime[] | null, selected: boolean) => ({
-        events: events ? roomEvents(events, { titles }) : null,
+      // The server's own path: one busy rule over the calendars' events (readOwnCalendars), then roomEvents.
+      const read = (events: readonly CalendarEvent[]) => roomEvents(unavailableTimes(events, [], { range, selfEmail: null, timezone: "Asia/Seoul", withTitles: titles }), { titles });
+      const calendar = (id: string, events: readonly CalendarEvent[] | null, selected: boolean) => ({
+        events: events ? read(events) : null,
         id,
+        listed: true,
         primary: id === "personal",
         selected,
+        state: events ? ("read" as const) : ("failed" as const),
         summary: id,
       });
       const view = {
         calendars: [calendar("personal", personal, true), calendar("timetable", timetable, false), calendar("broken", null, false)],
-        events: roomEvents(personal, { titles }),
+        events: read(personal),
       };
-      // The server's merge of both calendars' times in one pass, as a saved choice of both gives.
-      const server = roomEvents([...personal, ...timetable].sort((a, b) => a.startAt - b.startAt || a.endAt - b.endAt), { titles });
-      expect(eventsForChoice(view, new Set(["personal", "timetable"]))).toEqual(server);
+      // What the view gives once both are saved.
+      const saved = read([...personal, ...timetable]);
+      expect(eventsForChoice(view, new Set(["personal", "timetable"]))).toEqual(saved);
       // An unreadable calendar adds nothing; the choice the view was read with is the view's own events.
-      expect(eventsForChoice(view, new Set(["personal", "timetable", "broken"]))).toEqual(server);
+      expect(eventsForChoice(view, new Set(["personal", "timetable", "broken"]))).toEqual(saved);
       expect(eventsForChoice(view, new Set(["personal"]))).toBe(view.events);
-      expect(eventsForChoice(view, new Set(["timetable"]))).toEqual(roomEvents(timetable, { titles }));
+      expect(eventsForChoice(view, new Set(["timetable"]))).toEqual(read(timetable));
     }
+    // One event on both calendars (one iCalUID and start, ends that differ) is one busy time once saved, kept as the
+    // first calendar has it; the unsaved drawing shows both until the saved view is read back and takes over.
+    const one = [event("p", ...shared, "회의", "uid-1")];
+    const other = [event("t", shared[0], "2026-12-07T22:00:00+09:00", "회의", "uid-1")];
+    const read = (events: readonly CalendarEvent[]) => roomEvents(unavailableTimes(events, [], { range, selfEmail: null, timezone: "Asia/Seoul", withTitles: true }), { titles: true });
+    expect(read([...one, ...other])).toHaveLength(1);
+    const view = {
+      calendars: [
+        { events: read(one), id: "a", listed: true, primary: true, selected: true, state: "read" as const, summary: "a" },
+        { events: read(other), id: "b", listed: true, primary: false, selected: false, state: "read" as const, summary: "b" },
+      ],
+      events: read(one),
+    };
+    expect(eventsForChoice(view, new Set(["a", "b"]))).toHaveLength(2);
     expect(eventsForChoice({ calendars: null, events: [] }, new Set(["personal", "timetable"]))).toEqual([]);
   });
 

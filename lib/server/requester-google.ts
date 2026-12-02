@@ -408,7 +408,8 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
     // The marker names the member's own link, so the shared link can send this
     // browser there next time with no Google screen (#552). Beside it, the
     // titles cookie lets this browser see the member's event titles on that
-    // own grid for two hours, since this return proved the account (2026-12-02).
+    // own grid for as long as the marker lasts, since this return proved the
+    // account; signing out of the browser expires both (2026-12-02).
     const member = async (response: Response, bookingId: () => Promise<string | null>) => {
       for (const set of await roomGoogleCookies(deps.db, [deps.tokenKey], requestId, origin, bookingId)) response.headers.append("set-cookie", set);
       return response;

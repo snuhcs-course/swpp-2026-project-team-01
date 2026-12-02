@@ -1,6 +1,6 @@
 "use client";
 
-import { mergeCalendarEvents, type RoomAnswerView, type RoomCalendar, type RoomCalendarEvent, type RoomMeetingTerms, type RoomPaintedAnswer, type RoomProgress } from "@lib/contracts/group-meeting";
+import { mergeCalendarEvents, ROOM_CALENDAR_LIMIT, type RoomAnswerView, type RoomCalendar, type RoomCalendarEvent, type RoomMeetingTerms, type RoomPaintedAnswer, type RoomProgress } from "@lib/contracts/group-meeting";
 import { type MsSpan, msSpans, type RoomSpan, slotOverlaps, spansOfSlots } from "@lib/contracts/room-grid";
 import { zoneLabel } from "@lib/contracts/timezone";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -27,7 +27,7 @@ import { browserLanguage, useGuestTimezone } from "./timezone";
 // until then, so the path stays two taps; and a tap on a calendar event's
 // block marks that event as a time the member can make, and another tap
 // turns it back. While the browser holds the titles cookie its Google return
-// set (two hours), each block is named by its event's title, on the grid
+// set (as long as the marker, until the member signs out of this browser), each block is named by its event's title, on the grid
 // itself and in each slot's accessible name, so the member can tell which
 // event it is (2026-12-02); without it the grid is as before, with one quiet
 // line that continues with Google again to bring the titles back. The titles
@@ -459,9 +459,14 @@ function CalendarChoice({
                       }}
                       type="checkbox"
                     />
-                    <span className="room-calendar-name">{calendar.summary}</span>
+                    <span className="room-calendar-name">{calendar.listed ? calendar.summary : words.unlisted}</span>
                     {calendar.primary ? <span className="room-calendar-tag">{words.primary}</span> : null}
-                    {calendar.events ? null : <span className="room-calendar-tag">{words.unreadable}</span>}
+                    {calendar.state === "failed" ? (
+                      <span className="room-calendar-tag">{words.unreadable}</span>
+                    ) : calendar.state === "read" ? null : (
+                      // Left unread (slow, or past the calendars one view reads): it is read once ticked.
+                      <span className="room-calendar-tag">{words.unread}</span>
+                    )}
                   </label>
                 </li>
               ))}
@@ -538,8 +543,13 @@ export function RoomAnswer({
   const [listError, setListError] = useState<string | null>(null);
   const saved = useRef<ReadonlySet<string>>(new Set());
   const wanted = useRef<ReadonlySet<string> | null>(null);
-  const queue = useRef<Promise<void> | null>(null);
+  // Resolves to whether every tick was saved and the view read back after it.
+  const queue = useRef<Promise<boolean> | null>(null);
   const empty = useRef(false);
+  // Reads of the view are numbered, and one older than the last applied is
+  // dropped, so a slow read cannot undo a newer one or a send.
+  const reads = useRef(0);
+  const applied = useRef(0);
   // The latest view, for a send that waited for a save and the read after it.
   const viewRef = useRef<RoomAnswerView | null>(null);
   // Continuing with Google again: the new draft the hidden form starts consent for.
@@ -579,10 +589,13 @@ export function RoomAnswer({
 
   const load = useCallback(async (after?: { readonly error: boolean; readonly text: string } | "already") => {
     setLoading(true);
+    const read = (reads.current += 1);
     try {
       const response = await fetch(`/api/requests/${encodeURIComponent(bookingId)}/room-answer`, { cache: "no-store" });
       if (!response.ok) throw new Error(String(response.status));
       const next = (await response.json()) as RoomAnswerView;
+      if (read < applied.current) return setLoading(false);
+      applied.current = read;
       apply(next);
       // The shared link sent this browser here with no Google screen.
       const already = after === "already" && next.calendar === "read" ? { error: false, text: next.done ? words.alreadyDone : words.alreadyConnected } : null;
@@ -676,6 +689,8 @@ export function RoomAnswer({
   // choice is saved behind it. At least one calendar is read: an empty choice
   // is said, not saved, and the grid keeps the last one.
   function choose(next: ReadonlySet<string>) {
+    // calendar.select takes at most ROOM_CALENDAR_LIMIT: a tick past it is refused here and said.
+    if (next.size > ROOM_CALENDAR_LIMIT) return setListError(words.calendars.limit(ROOM_CALENDAR_LIMIT));
     setChosen(next);
     empty.current = next.size === 0;
     if (next.size === 0) return setListError(words.calendars.none);
@@ -701,22 +716,33 @@ export function RoomAnswer({
     }
   }
 
-  // The view read again with no loading state, so the grid stays usable.
+  // The view read again with no loading state, so the grid stays usable;
+  // whether it was read.
   async function refresh() {
+    const read = (reads.current += 1);
     try {
       const response = await fetch(`/api/requests/${encodeURIComponent(bookingId)}/room-answer`, { cache: "no-store" });
-      if (response.ok) apply((await response.json()) as RoomAnswerView);
+      if (!response.ok) return false;
+      const next = (await response.json()) as RoomAnswerView;
+      if (read >= applied.current) {
+        applied.current = read;
+        apply(next);
+      }
+      return true;
     } catch {
-      // The page keeps what it shows; a send it no longer matches is told to read again.
+      // The page keeps what it shows; a send it no longer matches is held back (send).
+      return false;
     }
   }
 
   // Saves the latest tick, and any made meanwhile, the latest only; once all
   // are saved, reads the view again quietly, which is then the truth. A save
   // that fails ticks the boxes back to the last choice saved, redraws, and
-  // says so in the list.
+  // says so in the list. Resolves to whether the last tick was saved and the
+  // view read back, which a send waiting on it needs (send).
   async function drain() {
     setSaving(true);
+    let ok = true;
     while (wanted.current) {
       let changed = false;
       let failed = false;
@@ -729,17 +755,20 @@ export function RoomAnswer({
           failed = false;
         } else failed = true;
       }
+      ok = !failed;
       if (failed) {
         setListError(words.calendars.failed);
+        empty.current = false;
         setChosen(saved.current);
         setDrawn(saved.current);
       }
       if (changed) {
-        await refresh();
-        if (!failed && !wanted.current) setStatus({ error: false, text: words.calendars.saved });
+        if (!(await refresh())) ok = false;
+        else if (!failed && !wanted.current) setStatus({ error: false, text: words.calendars.saved });
       }
     }
     setSaving(false);
+    return ok;
   }
 
   // The titles' way back: a new start on the shared link, then Google, whose
@@ -780,13 +809,26 @@ export function RoomAnswer({
 
   async function send() {
     if (!view) return;
+    // The calendars the grid showed when 이대로 보내기 was pressed.
+    const shownChoice = drawn;
     setBusy(true);
     setStatus({ error: false, text: words.sending });
     try {
       // A tick still being saved, and the view read after it, come first, so
-      // the send names the saved choice's fingerprint.
-      if (queue.current) await queue.current;
+      // the send names the saved choice's fingerprint. A tick that could not
+      // be saved sends nothing: the boxes are back on the saved choice, which
+      // the member can look at and send.
+      if (queue.current && !(await queue.current)) {
+        setStatus({ error: true, text: words.calendars.failed });
+        return;
+      }
       const current = viewRef.current ?? view;
+      // The grid showed another choice than the view was read with (a read
+      // after a save that did not come back): read it again, send nothing.
+      if (!current.done && current.calendars && shownChoice && !sameSet(shownChoice, selectedOf(current.calendars))) {
+        await load({ error: false, text: words.stale });
+        return;
+      }
       let { body, response } = await post(current);
       // An answer changes at most every few seconds: wait, then once more.
       if (body?.error?.reason === "answer_changed_recently") {
@@ -804,6 +846,8 @@ export function RoomAnswer({
           fingerprint: null,
           progress: body.result.progress,
         };
+        // A read still on its way is older than this answer.
+        applied.current = reads.current += 1;
         viewRef.current = sent;
         setView(sent);
         setFreed(new Set());
@@ -818,8 +862,9 @@ export function RoomAnswer({
       }
     } catch {
       setStatus({ error: true, text: words.failed });
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   if (view && !view.progress.open) {
@@ -925,6 +970,13 @@ export function RoomAnswer({
               </a>
             ) : null}
           </div>
+          {/* Forgets this browser: its room cookies expire and it goes to the shared link; the answer stays. */}
+          <form action={`/api/requests/${encodeURIComponent(bookingId)}/room-sign-out`} className="room-sign-out" method="post">
+            <button className="link-btn faint" type="submit">
+              {words.signOut}
+            </button>
+            <p className="fine">{words.signOutHelp}</p>
+          </form>
         </div>
       </section>
     </RoomFrame>
