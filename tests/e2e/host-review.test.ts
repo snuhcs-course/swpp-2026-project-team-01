@@ -46,8 +46,13 @@ for (const width of [390, 1280]) {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: "Booking in progress" })).toBeVisible();
     expect(await runBookings(db, request.requestId, baseURL!)).toBe(1);
-    await page.getByRole("button", { name: "Check booking status" }).click();
-    await expect(page.getByRole("heading", { name: "Booked" })).toBeVisible();
+    // While booking settles the card also reads the request every 3 seconds,
+    // so it can turn to Booked on its own before Check booking status is pressed.
+    const booked = page.getByRole("heading", { name: "Booked" });
+    await expect(async () => {
+      if (!(await booked.isVisible())) await page.getByRole("button", { name: "Check booking status" }).click({ timeout: 1_000 });
+      await expect(booked).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
     await expect(page.getByRole("link", { name: "Join meeting" })).toHaveAttribute("href", /^https:\/\/meet\.google\.com\//);
     await expect(page.getByRole("link", { name: "Open in Google Calendar" })).toBeVisible();
     expect(await hasNoHorizontalScroll(page)).toBe(true);
