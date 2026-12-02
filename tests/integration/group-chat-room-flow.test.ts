@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { RoomAnswerView } from "../../lib/contracts/group-meeting";
+import { mergeCalendarEvents, type RoomAnswerView } from "../../lib/contracts/group-meeting";
 import { MAX_ROOM_SPANS } from "../../lib/contracts/room-grid";
 import { createGroupCloseHandler, readOptions } from "../../lib/server/group-close";
 import { chooseGroupOptionForTool, closeGroupForTool, groupProgressForTool } from "../../lib/server/group-host-tools";
@@ -26,7 +26,7 @@ import { readRequesterView } from "../../lib/server/requester-routes";
 import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
 import { sourceHash } from "../../lib/server/signup-limits";
 import type { FakeConsent, FakeEvent, FakeGoogle } from "./support/fake-google";
-import { ALL_SCOPES, at, day, groupMeetingHarness, type Joined, PEOPLE, type Person } from "./support/group-meetings";
+import { ALL_SCOPES, at, day, fakeEvent, groupMeetingHarness, type Joined, PEOPLE, type Person } from "./support/group-meetings";
 import { call, ORIGIN } from "./support/guests";
 import { textOf } from "./support/imessage";
 import { jobFor, runJob, testNotices, testTokenKey } from "./support/requests";
@@ -197,7 +197,7 @@ describe("the two-tap Google path of a room meeting", () => {
 
     // Opening their link again shows what they sent and the done count.
     const again = await roomView(joined.bookingId);
-    expect(again.body).toEqual({ ...shown.body, done: true, events: [], fingerprint: null, progress: { done: 1, open: true, participants: 3 }, unavailable: [{ end: at(0, "20:00"), start: at(0, "19:00") }] });
+    expect(again.body).toEqual({ ...shown.body, calendars: null, done: true, events: [], fingerprint: null, progress: { done: 1, open: true, participants: 3 }, unavailable: [{ end: at(0, "20:00"), start: at(0, "19:00") }] });
     const changed = await send(joined.bookingId, null, [{ end: at(3, "12:00"), start: at(3, "10:00") }]);
     expect(changed.status).toBe(200);
     expect((await times(joined.requestId)).filter((time) => time.source === "stated")).toEqual([{ end: at(3, "12:00"), place: null, source: "stated", start: at(3, "10:00") }]);
@@ -321,7 +321,11 @@ describe("event titles on a Google member's own grid (2026-12-02)", () => {
       // No title: the block carries none, and the page says so.
       { day: 3, end: "12:00", start: "11:00", title: "" },
     ]);
-    google.setFixture(joined.refreshToken, fixture({ ...joined.calendarIds }));
+    // Another secret in a calendar not ticked: it reaches this member's own page with the list, and nothing else.
+    const unticked = `비밀 상담 ${randomUUID().slice(0, 8)}`;
+    const both = fixture({ ...joined.calendarIds });
+    both.events[joined.calendarIds["수업 시간표"]!]!.push(fakeEvent({ day: 4, end: "15:00", start: "14:00", title: unticked }, joined.email));
+    google.setFixture(joined.refreshToken, both);
     const reported: unknown[] = [];
     setAnalyticsSinkForTests({ capture: (message) => reported.push(message), flush: () => Promise.resolve() });
     const logged = (["debug", "error", "info", "log", "warn"] as const).map((level) => vi.spyOn(console, level));
@@ -333,7 +337,11 @@ describe("event titles on a Google member's own grid (2026-12-02)", () => {
         { end: at(2, "21:00"), more: 0, start: at(2, "19:00"), titles: ["밴드 동아리"] },
         { end: at(3, "12:00"), more: 1, start: at(3, "11:00"), titles: [] },
       ]);
-      expect(JSON.stringify({ ...shown.body, events: [] })).not.toContain(secret);
+      expect(JSON.stringify({ ...shown.body, calendars: null, events: [] })).not.toContain(secret);
+      // The list carries every calendar's events with their titles, ticked or not.
+      const listed = shown.body.calendars!;
+      expect(listed.find((calendar) => calendar.selected)!.events).toEqual(shown.body.events);
+      expect(listed.find((calendar) => calendar.summary === "수업 시간표")!.events).toContainEqual({ end: at(4, "15:00"), more: 0, start: at(4, "14:00"), titles: [unticked] });
 
       // The send names the shift's block free as a page would, the whole entry
       // with its titles: the times count and the rest is dropped, never kept.
@@ -356,12 +364,13 @@ describe("event titles on a Google member's own grid (2026-12-02)", () => {
       const progress = await groupProgressForTool(toolDeps(), await hostSays(host, "몇 명 했어?"));
       expect(JSON.stringify(progress)).not.toContain(secret);
       expect(await tablesHolding(secret)).toEqual([]);
+      expect(await tablesHolding(unticked)).toEqual([]);
       // The same scan finds what is stored, such as the member's address.
       expect(await tablesHolding(joined.email)).toContain("requests");
       // Analytics got the send's events (the sink works) and none of them holds a title.
       expect(reported.length).toBeGreaterThan(0);
-      expect(JSON.stringify(reported)).not.toContain(secret);
-      for (const spy of logged) expect(inspect(spy.mock.calls, { depth: 10 })).not.toContain(secret);
+      expect(JSON.stringify(reported)).not.toMatch(new RegExp(`${secret}|${unticked}`));
+      for (const spy of logged) expect(inspect(spy.mock.calls, { depth: 10 })).not.toMatch(new RegExp(`${secret}|${unticked}`));
     } finally {
       for (const spy of logged) spy.mockRestore();
       setAnalyticsSinkForTests(undefined);
@@ -403,14 +412,18 @@ describe("event titles on a Google member's own grid (2026-12-02)", () => {
     expect(body).toMatchObject({ calendar: "read", done: false, named: false });
     expect(body.events).toHaveLength(2);
     for (const event of body.events) expect(Object.keys(event).sort()).toEqual(["end", "start"]);
-    expect(text).not.toMatch(/카페 알바|밴드 동아리|titles/);
+    // Every calendar on the list comes with its events, and none with a title.
+    expect(body.calendars).toHaveLength(3);
+    for (const event of body.calendars!.flatMap((calendar) => calendar.events ?? [])) expect(Object.keys(event).sort()).toEqual(["end", "start"]);
+    expect(text).not.toMatch(/카페 알바|밴드 동아리|자료구조|기념일|titles/);
     // The calendar was read with no title asked for, and the grid can still be sent.
     expect(body.fingerprint).toBe((await roomView(mine.bookingId, titlesCookie(mine.setCookies))).body.fingerprint);
 
     // The other member's titles cookie names their booking, not this one.
     const crossed = await roomView(mine.bookingId, titlesCookie(other.setCookies));
     expect(crossed.body.named).toBe(false);
-    expect(JSON.stringify(crossed.body)).not.toMatch(/카페 알바|밴드 동아리|데일리 스탠드업/);
+    expect(crossed.body.calendars).toHaveLength(3);
+    expect(JSON.stringify(crossed.body)).not.toMatch(/카페 알바|밴드 동아리|자료구조|기념일|데일리 스탠드업|titles/);
     // A cookie whose HMAC or expiry was changed names nothing either.
     const forged = titlesCookie(mine.setCookies).replace(/\.[0-9a-f]{64}$/, `.${"0".repeat(64)}`);
     expect((await roomView(mine.bookingId, forged)).body.named).toBe(false);
@@ -430,6 +443,79 @@ describe("event titles on a Google member's own grid (2026-12-02)", () => {
     const someoneElse = await googleReturnWith(token, consentOf(`room-${randomUUID().slice(0, 8)}@example.test`));
     expect(someoneElse.back.headers.get("location")).toBe(`${ORIGIN}/booking/${someoneElse.bookingId}?google=identified`);
     expect((await roomView(mine.bookingId, titlesCookie(someoneElse.back.headers.getSetCookie()))).body.named).toBe(false);
+  });
+});
+
+const listReads = () => google.requests.filter((entry) => entry.method === "GET" && entry.path.endsWith("/users/me/calendarList")).length;
+
+describe("one read of a Google member's calendars (2026-12-02)", () => {
+  it("lists every calendar with its events, so the page draws a tick that the saved choice then matches", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const cookie = titlesCookie(joined.setCookies);
+    const [lists, reads] = [listReads(), eventReads()];
+    const shown = await roomView(joined.bookingId, cookie);
+    // One list and one events read per calendar on it, in the one view.
+    expect([listReads() - lists, eventReads() - reads]).toEqual([1, 3]);
+    const calendars = shown.body.calendars!;
+    expect(calendars.map(({ id, primary, selected, summary }) => ({ id, primary, selected, summary }))).toEqual([
+      { id: joined.calendarIds["개인"], primary: true, selected: true, summary: "개인" },
+      { id: joined.calendarIds["수업 시간표"], primary: false, selected: false, summary: "수업 시간표" },
+      { id: joined.calendarIds["대한민국 공휴일"], primary: false, selected: false, summary: "대한민국 공휴일" },
+    ]);
+    // events, busy and the fingerprint are still the saved choice's: the primary calendar.
+    expect(shown.body.events).toEqual(calendars[0]!.events);
+    expect(shown.body.busy).toHaveLength(2);
+    expect(calendars[1]!.events).toHaveLength(10);
+    expect(calendars[1]!.events![0]).toMatchObject({ more: 0, titles: ["자료구조"] });
+
+    // A tick of the timetable: the page draws the two calendars merged at once.
+    const drawn = mergeCalendarEvents([calendars[0]!.events!, calendars[1]!.events!]);
+    expect((await command(joined.bookingId, "calendar.select", { calendarIds: [calendars[0]!.id, calendars[1]!.id] })).status).toBe(200);
+    const saved = await roomView(joined.bookingId, cookie);
+    // What the server gives for the saved choice is what the page drew, and it sends.
+    expect(saved.body.calendars!.map((calendar) => calendar.selected)).toEqual([true, true, false]);
+    expect(saved.body.events).toEqual(drawn);
+    expect(saved.body.fingerprint).not.toBe(shown.body.fingerprint);
+    expect((await send(joined.bookingId, shown.body.fingerprint)).status).toBe(409);
+    expect((await send(joined.bookingId, saved.body.fingerprint)).status).toBe(200);
+    expect((await times(joined.requestId)).filter((time) => time.source === "calendar")).toHaveLength(12);
+  });
+
+  it("lists a calendar it cannot read with no events, and keeps the list when a chosen one cannot be read", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    const { fixture } = fixtureOf(PEOPLE[0]!, joined.email);
+    google.setFixture(joined.refreshToken, { ...fixture({ ...joined.calendarIds }), failingCalendars: [joined.calendarIds["수업 시간표"]!] });
+
+    const shown = await roomView(joined.bookingId);
+    expect(shown.body).toMatchObject({ calendar: "read", done: false });
+    expect(shown.body.calendars!.map((calendar) => [calendar.summary, calendar.events === null])).toEqual([
+      ["개인", false],
+      ["수업 시간표", true],
+      ["대한민국 공휴일", false],
+    ]);
+    // The unreadable calendar is not chosen, so the grid still sends.
+    expect((await send(joined.bookingId, shown.body.fingerprint)).status).toBe(200);
+  });
+
+  it("says the calendar cannot be read when a chosen one fails, with the list kept so it can be unticked", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[0]!);
+    expect((await command(joined.bookingId, "calendar.select", { calendarIds: [joined.calendarIds["개인"]!, joined.calendarIds["수업 시간표"]!] })).status).toBe(200);
+    const { fixture } = fixtureOf(PEOPLE[0]!, joined.email);
+    google.setFixture(joined.refreshToken, { ...fixture({ ...joined.calendarIds }), failingCalendars: [joined.calendarIds["수업 시간표"]!] });
+
+    const shown = await roomView(joined.bookingId);
+    expect(shown.body).toMatchObject({ calendar: "unavailable", events: [], fingerprint: null });
+    expect(shown.body.calendars!.map((calendar) => [calendar.summary, calendar.selected, calendar.events === null])).toEqual([
+      ["개인", true, false],
+      ["수업 시간표", true, true],
+      ["대한민국 공휴일", false, false],
+    ]);
+    // Unticking it brings the grid back.
+    expect((await command(joined.bookingId, "calendar.select", { calendarIds: [joined.calendarIds["개인"]!] })).status).toBe(200);
+    expect((await roomView(joined.bookingId)).body).toMatchObject({ calendar: "read" });
   });
 });
 

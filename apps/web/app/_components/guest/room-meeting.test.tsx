@@ -2,7 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ROOM_COPY } from "./room-copy";
 import { gridSlots, RoomGrid } from "./room-grid";
-import { eventUnder, RoomAnswer, RoomMeeting } from "./room-meeting";
+import type { ListedTime } from "@lib/server/group-participants";
+import { roomEvents } from "@lib/server/group-room-answers";
+import { eventsForChoice, eventUnder, RoomAnswer, RoomMeeting } from "./room-meeting";
 
 const TOKEN = "t".repeat(43);
 
@@ -191,6 +193,44 @@ describe("the room meeting's link", () => {
     expect(eventUnder(inside, [workshop, meeting], new Set(["meeting", "workshop"]))).toEqual({ event: meeting, frees: false });
     expect(eventUnder("2026-12-10T01:00:00.000Z", [workshop, meeting], new Set())).toEqual({ event: workshop, frees: true });
     expect(eventUnder("2026-12-11T01:00:00.000Z", [workshop, meeting], new Set())).toBeNull();
+  });
+
+  it("draws a tick from the ticked calendars' events exactly as the server merges a saved choice", () => {
+    const time = (start: string, end: string, title: string | null): ListedTime => ({
+      allDay: false,
+      end,
+      endAt: Date.parse(end),
+      place: null,
+      source: "calendar",
+      start,
+      startAt: Date.parse(start),
+      title,
+    });
+    const shared = ["2026-12-07T10:00:00.000Z", "2026-12-07T12:00:00.000Z"] as const;
+    // Two calendars with an event at the same time: titled twice, the second title repeated, and one untitled.
+    const personal = [time(...shared, "동아리 회식"), time(...shared, "스터디"), time("2026-12-08T03:00:00.000Z", "2026-12-08T04:00:00.000Z", null)];
+    const timetable = [time(...shared, "스터디"), time(...shared, null), time("2026-12-09T05:00:00.000Z", "2026-12-09T06:00:00.000Z", "자료구조")];
+    for (const titles of [true, false]) {
+      const calendar = (id: string, events: readonly ListedTime[] | null, selected: boolean) => ({
+        events: events ? roomEvents(events, { titles }) : null,
+        id,
+        primary: id === "personal",
+        selected,
+        summary: id,
+      });
+      const view = {
+        calendars: [calendar("personal", personal, true), calendar("timetable", timetable, false), calendar("broken", null, false)],
+        events: roomEvents(personal, { titles }),
+      };
+      // The server's merge of both calendars' times in one pass, as a saved choice of both gives.
+      const server = roomEvents([...personal, ...timetable].sort((a, b) => a.startAt - b.startAt || a.endAt - b.endAt), { titles });
+      expect(eventsForChoice(view, new Set(["personal", "timetable"]))).toEqual(server);
+      // An unreadable calendar adds nothing; the choice the view was read with is the view's own events.
+      expect(eventsForChoice(view, new Set(["personal", "timetable", "broken"]))).toEqual(server);
+      expect(eventsForChoice(view, new Set(["personal"]))).toBe(view.events);
+      expect(eventsForChoice(view, new Set(["timetable"]))).toEqual(roomEvents(timetable, { titles }));
+    }
+    expect(eventsForChoice({ calendars: null, events: [] }, new Set(["personal", "timetable"]))).toEqual([]);
   });
 
   it("says which event a press changed by its first title, isolated, and how many more, and promises a turn back only when there is one", () => {

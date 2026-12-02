@@ -6,6 +6,8 @@ import {
   ROOM_EVENT_TITLE_LENGTH,
   ROOM_EVENT_TITLE_LIMIT,
   type RoomAnswerView,
+  mergeCalendarEvents,
+  type RoomCalendar,
   type RoomCalendarEvent,
   type RoomMeetingTerms,
   type RoomPaintedAnswer,
@@ -30,7 +32,18 @@ import {
   seatedCount,
 } from "./group-meetings";
 import { roomMemberFinished } from "./kakaotalk-room-progress";
-import { fingerprintOf, groupRange, type GroupReviewDependencies, type ListedTime, listTimes, readParticipant } from "./group-participants";
+import { type CalendarEvent, createGoogleCalendarClient } from "./google-calendar";
+import {
+  fingerprintOf,
+  groupRange,
+  type GroupReviewDependencies,
+  type ListedTime,
+  listTimes,
+  type ParticipantRow,
+  readParticipant,
+  unavailableTimes,
+} from "./group-participants";
+import { readRequesterCalendarGrant } from "./requester-calendar";
 import { captureServerEvent } from "./product-analytics";
 import { admitCreation, insertDraftRequest, NETWORK_CREATION_LIMITS, openRequestBookingId } from "./request-start";
 import { assertIdentified, hostAcceptsRequests, lockOpenParticipation } from "./request-guard";
@@ -321,12 +334,70 @@ export function roomTitlesAllowed(keys: readonly TokenKey[], bookingId: string, 
   });
 }
 
+// The most calendars read for a member's own page: the chosen ones first,
+// then the rest of their list in its order (calendar.select's own limit).
+export const ROOM_CALENDAR_READS = 20;
+
+// A member's whole calendar list with the events of each calendar, read with
+// the request's own grant in one go before they send (2026-12-02): the list,
+// then every calendar on it together, so a tick can redraw the grid on the
+// page with no round trip. A calendar that cannot be read is listed with no
+// events. The saved choice's times (for busy and the fingerprint, read as the
+// send reads them) are null when one of its calendars could not be read.
+// Null when the list itself cannot be read, so the caller reads the choice
+// alone. Nothing here is stored; titles are kept only when named.
+async function readOwnCalendars(q: Queryable, deps: GroupReviewDependencies, group: GroupRow, participant: ParticipantRow, named: boolean) {
+  const grant = await readRequesterCalendarGrant(q, deps.tokenKeys, participant.request_id);
+  if (!grant) throw new CommandError("invalid_input", { reason: "calendar_required" });
+  const client = createGoogleCalendarClient(deps.requesterCalendar, grant.refreshToken, async () => {});
+  const listed = await client.listCalendars().then(
+    (result) => result.calendars,
+    () => null,
+  );
+  if (!listed) return null;
+
+  const primary = listed.find((calendar) => calendar.primary)?.id;
+  const chosen = [...new Set(grant.calendarIds.map((id) => (id === "primary" && primary ? primary : id)))];
+  const reads = [...new Set([...chosen, ...listed.map((calendar) => calendar.id)])].slice(0, Math.max(ROOM_CALENDAR_READS, chosen.length));
+  const range = groupRange(group);
+  const read = new Map<string, CalendarEvent[] | null>(
+    await Promise.all(reads.map(async (id) => [id, await client.listEvents(id, range).catch(() => null)] as const)),
+  );
+  const timesOf = (events: readonly CalendarEvent[], commitments: ParticipantRow["commitments"]) =>
+    unavailableTimes(events, commitments, { range, selfEmail: grant.email, timezone: participant.timezone, withTitles: named });
+  const eventsOf = (id: string) => {
+    const events = read.get(id);
+    return events ? roomEvents(timesOf(events, []), { titles: named }) : null;
+  };
+
+  const calendars: RoomCalendar[] = listed.map((calendar) => ({
+    events: eventsOf(calendar.id),
+    id: calendar.id,
+    primary: calendar.primary === true,
+    selected: chosen.includes(calendar.id),
+    summary: calendar.summary,
+  }));
+  // The choice's own events in the list's order, as the page merges a tick's;
+  // a chosen calendar no longer on the list comes last.
+  const ordered = [...calendars.filter((calendar) => calendar.selected).map((calendar) => calendar.id), ...chosen.filter((id) => !listed.some((calendar) => calendar.id === id))];
+  const chosenEvents = chosen.map((id) => read.get(id) ?? null);
+  if (chosenEvents.some((events) => !events)) return { calendars, events: [], times: null };
+  return {
+    calendars,
+    events: mergeCalendarEvents(ordered.map((id) => eventsOf(id)!)),
+    // Read in the choice's order, as listTimes reads them for the send.
+    times: timesOf(chosenEvents.flatMap((events) => events!), participant.commitments),
+  };
+}
+
 // The grid of a room meeting's Google member, or null for any other request.
-// Before they send, it reads their calendar with this request's own grant;
-// with titles (the browser holds the member's titles cookie, which the route
-// checks), its events carry their titles for this member's own page, and
-// without, they carry none and the calendar is read with none. Once done, it
-// shows what they sent, which holds no title, and reads nothing.
+// Before they send, it reads their calendar with this request's own grant:
+// the saved choice's times (busy, events, fingerprint) and their whole
+// calendar list with each calendar's events (readOwnCalendars). With titles
+// (the browser holds the member's titles cookie, which the route checks), the
+// events carry their titles for this member's own page, and without, they
+// carry none and the calendar is read with none. Once done, it shows what
+// they sent, which holds no title, and reads nothing.
 export async function readRoomAnswerView(
   q: Queryable,
   deps: GroupReviewDependencies,
@@ -341,14 +412,39 @@ export async function readRoomAnswerView(
 
   if (participant.done_at) {
     const stored = await storedTimes(q, requestId);
-    return { busy: isoSpans(mergeSpans(stored.calendar)), calendar: "read", done: true, events: [], fingerprint: null, named: false, progress, unavailable: isoSpans(stored.stated) };
+    return {
+      busy: isoSpans(mergeSpans(stored.calendar)),
+      calendar: "read",
+      calendars: null,
+      done: true,
+      events: [],
+      fingerprint: null,
+      named: false,
+      progress,
+      unavailable: isoSpans(stored.stated),
+    };
   }
   try {
-    const times = await listTimes(q, deps, group, participant, { withTitles: named });
-    return { busy: calendarSpans(times), calendar: "read", done: false, events: roomEvents(times, { titles: named }), fingerprint: fingerprintOf(times), named, progress, unavailable: [] };
+    const own = await readOwnCalendars(q, deps, group, participant, named);
+    if (own && !own.times) {
+      // A chosen calendar cannot be read now: the list stays, so it can be unticked.
+      return { busy: [], calendar: "unavailable", calendars: own.calendars, done: false, events: [], fingerprint: null, named, progress, unavailable: [] };
+    }
+    const times = own?.times ?? (await listTimes(q, deps, group, participant, { withTitles: named }));
+    return {
+      busy: calendarSpans(times),
+      calendar: "read",
+      calendars: own?.calendars ?? null,
+      done: false,
+      events: own ? own.events : roomEvents(times, { titles: named }),
+      fingerprint: fingerprintOf(times),
+      named,
+      progress,
+      unavailable: [],
+    };
   } catch (error) {
     const missing = error instanceof CommandError && error.reason === "calendar_required";
-    return { busy: [], calendar: missing ? "missing" : "unavailable", done: false, events: [], fingerprint: null, named: false, progress, unavailable: [] };
+    return { busy: [], calendar: missing ? "missing" : "unavailable", calendars: null, done: false, events: [], fingerprint: null, named: false, progress, unavailable: [] };
   }
 }
 

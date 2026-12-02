@@ -8,7 +8,8 @@ import { expect as baseExpect, test } from "./support/session";
 // in the browser against the local stack: two taps to done with Google, a
 // member who comes back, with no second Google screen, and changes their
 // answer, a member who chooses calendars and marks an event free before
-// sending (#552), each block named by its event's title with a status line
+// sending (#552), a tick drawn before its save returns, with the list kept in
+// view beside the grid (2026-12-02), each block named by its event's title with a status line
 // that names the event changed (2026-12-02), a painted answer on a phone
 // by touch, the same device's second answer replacing its first, a change
 // from another device refused, painted answers reaching the number without
@@ -302,6 +303,98 @@ test("before sending, a member chooses which calendars are checked and marks one
     [seoulAt(0, "19:30"), seoulAt(0, "20:30")],
     [seoulAt(2, "09:00"), seoulAt(2, "09:30")],
   ]);
+});
+
+test("a tick redraws the grid before its save returns, the list stays in view beside the grid, and a send waits for the save", async ({ db, page }) => {
+  test.setTimeout(150_000);
+  const { groupId, token } = await roomMeeting(db, 3);
+  const member = await googleAccount("김민지", []);
+  await calendarsOf(member, [
+    { events: [{ end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" }], name: "개인" },
+    { events: [{ end: seoulAt(1, "11:00"), start: seoulAt(1, "10:00"), title: "자료구조" }], name: "수업 시간표" },
+    { events: [{ end: seoulAt(2, "15:00"), start: seoulAt(2, "14:00"), title: "동아리 회의" }], name: "동아리" },
+  ]);
+  await consentAs(member);
+  // Calendar choices wait here until the test lets each one through.
+  let release: () => void = () => {};
+  const choices: string[][] = [];
+  await page.route("**/api/requests/*/commands", async (route) => {
+    const body = route.request().postDataJSON() as { operation?: string; input?: { calendarIds?: string[] } };
+    if (body.operation !== "calendar.select") return route.continue();
+    choices.push(body.input?.calendarIds ?? []);
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await route.continue();
+  });
+
+  await page.goto(`/g/${token}`);
+  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
+  // The list comes with the grid, in the same read.
+  await expect(page.getByRole("checkbox", { name: "개인 기본" })).toBeChecked();
+  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-locked/);
+  await expect(slot(page, 1, "10:00")).toHaveClass(/rg-free/);
+
+  // A tick shows the timetable's class on the grid while its save is still held, and the grid stays usable.
+  await page.getByRole("checkbox", { name: "수업 시간표" }).check();
+  await expect(slot(page, 1, "10:00")).toHaveClass(/rg-locked/);
+  await expect(slot(page, 1, "10:00").locator(".rg-title")).toHaveText("자료구조");
+  await expect(page.locator(".rg-table[data-disabled]")).toHaveCount(0);
+  await expect(page.getByText("저장하는 중…")).toBeVisible();
+  expect(choices).toHaveLength(1);
+  await slot(page, 2, "09:00").click();
+  await expect(slot(page, 2, "09:00")).toHaveAttribute("aria-selected", "true");
+
+  // From 960px the list stands beside the grid and stays in view, below the site header, while the page scrolls to the grid's bottom.
+  await page.locator(".room-actions").scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const list = (await page.locator(".room-calendars").boundingBox())!;
+  const header = (await page.locator(".site-header").boundingBox())!;
+  const board = (await page.locator(".rg-board").boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(board.y + board.height).toBeLessThanOrEqual(viewport.height);
+  expect(list.y).toBeGreaterThanOrEqual(header.y + header.height);
+  expect(list.y + list.height).toBeLessThanOrEqual(viewport.height);
+  expect(list.x).toBeGreaterThan(board.x + board.width);
+  // A list taller than the window would scroll inside itself.
+  expect(await page.locator(".room-calendars").evaluate((node) => getComputedStyle(node).overflowY)).toBe("auto");
+
+  // 이대로 보내기 waits for the held save and the read after it, so it sends the saved choice.
+  await page.getByRole("button", { name: "이대로 보내기" }).click();
+  await expect(page.getByRole("heading", { name: "보냈어요" })).toHaveCount(0);
+  release();
+  await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
+  const [done] = await participants(db, groupId);
+  expect(await stated(db, done!.id, "calendar")).toEqual([
+    [seoulAt(0, "19:00"), seoulAt(0, "20:00")],
+    [seoulAt(1, "10:00"), seoulAt(1, "11:00")],
+  ]);
+  expect(await stated(db, done!.id)).toEqual([[seoulAt(2, "09:00"), seoulAt(2, "09:30")]]);
+});
+
+test("a calendar choice that cannot be saved ticks its box back and says so", async ({ db, page }) => {
+  test.setTimeout(120_000);
+  const { token } = await roomMeeting(db, 3);
+  const member = await googleAccount("김민지", []);
+  await calendarsOf(member, [
+    { events: [{ end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" }], name: "개인" },
+    { events: [{ end: seoulAt(1, "11:00"), start: seoulAt(1, "10:00"), title: "자료구조" }], name: "수업 시간표" },
+  ]);
+  await consentAs(member);
+  await page.route("**/api/requests/*/commands", async (route) => {
+    const body = route.request().postDataJSON() as { operation?: string };
+    if (body.operation !== "calendar.select") return route.continue();
+    await route.fulfill({ body: JSON.stringify({ error: { category: "unavailable" }, ok: false }), contentType: "application/json", status: 503 });
+  });
+  await page.goto(`/g/${token}`);
+  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await expect(page.getByRole("checkbox", { name: "개인 기본" })).toBeChecked();
+  await page.getByRole("checkbox", { name: "수업 시간표" }).check();
+  await expect(page.locator(".room-calendars").getByRole("status").filter({ hasText: "캘린더를 바꾸지 못했어요. 다시 해 주세요." })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "수업 시간표" })).not.toBeChecked();
+  await expect(slot(page, 1, "10:00")).toHaveClass(/rg-free/);
+  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-locked/);
 });
 
 test("without the titles cookie the grid names nothing, and one line brings the titles back through Google", async ({ db, page }) => {

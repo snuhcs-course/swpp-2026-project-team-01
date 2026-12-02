@@ -39,10 +39,22 @@
 .ink .room-calendars-saving:empty { display: none; }
 .ink .room-calendars.is-closed .room-calendars-open { display: inline-flex; }
 .ink .room-calendars.is-closed .room-calendars-panel { display: none; }
+/* the card's head (heading and lede) and body (the rest) are boxes only from 960px; below it they are not, so the
+   card lays out their children as one column, as before */
+.ink .room-head, .ink .room-body { display: contents; }
 @media (min-width: 960px) {
   .ink .room:has(.room-calendars) { max-width: 1064px; }
-  .ink .room-card:has(> .room-calendars) { position: relative; box-sizing: border-box; padding-right: 304px; min-height: 420px; }
-  .ink .room-card > .room-calendars { position: absolute; top: 0; right: 0; width: 280px; max-width: none; }
+  /* the list stands in its own column beside the head and the body, and sticks below the site header (76px, then a
+     16px gap) while the page scrolls down the grid; a list taller than the window scrolls inside itself */
+  .ink .room-card:has(> .room-calendars) {
+    display: grid; grid-template-columns: minmax(0, 1fr) 280px; grid-template-areas: "head side" "body side"; gap: 14px 24px; align-items: start;
+  }
+  .ink .room-card:has(> .room-calendars) > .room-head { grid-area: head; display: flex; flex-direction: column; gap: 14px; }
+  .ink .room-card:has(> .room-calendars) > .room-body { grid-area: body; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .ink .room-card > .room-calendars {
+    grid-area: side; position: sticky; top: 92px; width: 280px; max-width: none; max-height: calc(100dvh - 108px);
+    overflow-y: auto; overscroll-behavior: contain; border-radius: 16px;
+  }
   .ink .room-calendars.is-closed .room-calendars-open { display: none; }
   .ink .room-calendars.is-closed .room-calendars-panel { display: flex; }
   /* beside the grid nothing folds, so there is no button to fold with */
