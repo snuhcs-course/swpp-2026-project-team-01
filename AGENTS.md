@@ -19,6 +19,31 @@ The shared Supabase project is `anelszynxtvxoxqvzgqt`; it holds the migration ch
 - `openspec/changes/`: proposed behavior changes and archived implementation records.
 - `supabase/`: local Supabase configuration, the desired schema, the reviewed migration chain and database tests.
 
+## Changing KakaoTalk behavior
+
+KakaoTalk has three layers. What the account says and does is decided in the agent and the service, which deploy with every merge to `main`. The relay only connects KakaoTalk to the service: change behavior in the first two, and leave the relay alone.
+
+| To change | Edit |
+|---|---|
+| How Thyme talks in a group chat, and what it may offer there | `agent/instructions/group-chat.ts` |
+| How Thyme talks to a linked host in a 1:1 chat (messages marked `[KakaoTalk]`) | `agent/instructions/host-imessage.ts` |
+| What Thyme can do in a group: its tools | `agent/tools/group-chat.ts` and `lib/server/kakaotalk-room-tools.ts` |
+| When Thyme answers in a group: the names that call it and the daily limits | `callsAssistant` and `groupSettings` in `lib/server/kakaotalk-groups.ts`, and the `KAKAOTALK_GROUP_*` variables in `.env.example` |
+| A room's fixed commands, which run without the model | `lib/server/kakaotalk-room-commands.ts` |
+| How a room meeting starts, proceeds and ends | `lib/server/kakaotalk-room-call.ts` and `lib/server/kakaotalk-room-meetings.ts` |
+| The fixed lines Thyme posts in a room or sends a host | `ROOM_LINES` and `ROOM_HOST_NOTICES` in `lib/server/channel-texts.ts` |
+| What an incoming event does, and what is handed to the relay to send | `lib/server/kakaotalk-receiver.ts` and `lib/server/kakaotalk-outbox.ts` |
+
+The relay is `apps/kakaotalk-mac-relay/`, a daemon on the team's Mac mini beside KakaoTalk for Mac; `apps/kakaotalk-relay/` is the standby phone relay. It reads KakaoTalk's database and posts each new message or membership change as a signed event, types what the outbox hands it, and reports its health, all as [`PROTOCOL.md`](apps/kakaotalk-relay/PROTOCOL.md) describes.
+
+- **The relay reports facts and never decides.** It does not decide whether to answer, what to say or when. Its only rules of its own are the checks that must hold before text leaves the Mac or is typed into a room: a link code seen in a group leaves only as a hash, a message is typed only in the room it was claimed for, and nothing is claimed while the screen is locked.
+- **A behavior that needs something the relay does not report yet** gets a new field on the event, described in `PROTOCOL.md`, and the decision that uses it stays in `lib/server/`.
+- **A merge does not deploy the relay.** It runs from a copy installed on the Mac mini, which the owner replaces by hand ([relay README](apps/kakaotalk-mac-relay/README.md)). Say in the pull request when a change needs that. The helper `helper/KakaoAX.swift` also needs its Accessibility and Full Disk Access grants again after a rebuild.
+
+You do not need the Mac mini to test a behavior change. Unit tests live beside each module, and `tests/integration/group-chat-*.test.ts` and `tests/integration/kakaotalk-*.test.ts` send the webhook events and claim the outbox as the relay does. The evals in `evals/group-chat/` call a paid model: run them only on the owner's word.
+
+The behavior is specified in the `host-kakaotalk-channel`, `host-kakaotalk-mac-relay`, `kakaotalk-group-conversations` and `group-chat-scheduling` changes under `openspec/changes/`. A change in what people see needs its delta there, as [Documentation and specifications](#documentation-and-specifications) says.
+
 ## Tooling prerequisites
 
 Use Node.js 24 and npm. Install with `npm ci`, then run the checks CI runs:

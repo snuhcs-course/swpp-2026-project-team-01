@@ -21,6 +21,31 @@
 - `openspec/changes/`: 제안된 동작 변경과 보관된 구현 기록입니다.
 - `supabase/`: 로컬 Supabase 설정, 원하는 스키마, 검토를 마친 마이그레이션 체인, 데이터베이스 테스트입니다.
 
+## 카카오톡 동작 변경하기
+
+카카오톡은 세 계층으로 이루어져 있습니다. 계정이 무엇을 말하고 하는지는 에이전트와 서비스에서 결정하며, 둘 다 `main`에 병합될 때마다 배포됩니다. 릴레이는 카카오톡과 서비스를 이어 줄 뿐입니다. 동작은 앞의 두 계층에서 바꾸고, 릴레이는 건드리지 마십시오.
+
+| 바꾸려는 것 | 수정할 곳 |
+|---|---|
+| 그룹 채팅에서 Thyme가 말하는 방식과 그곳에서 제안할 수 있는 것 | `agent/instructions/group-chat.ts` |
+| 연결된 호스트와의 1:1 채팅(`[KakaoTalk]`로 표시된 메시지)에서 Thyme가 말하는 방식 | `agent/instructions/host-imessage.ts` |
+| 그룹에서 Thyme가 할 수 있는 일: 도구 | `agent/tools/group-chat.ts`와 `lib/server/kakaotalk-room-tools.ts` |
+| 그룹에서 Thyme가 답하는 때: 호출하는 이름과 일일 한도 | `lib/server/kakaotalk-groups.ts`의 `callsAssistant`와 `groupSettings`, 그리고 `.env.example`의 `KAKAOTALK_GROUP_*` 변수 |
+| 모델 없이 실행되는 방의 고정 명령 | `lib/server/kakaotalk-room-commands.ts` |
+| 방 미팅이 시작되고 진행되고 끝나는 방식 | `lib/server/kakaotalk-room-call.ts`와 `lib/server/kakaotalk-room-meetings.ts` |
+| Thyme가 방에 올리거나 호스트에게 보내는 고정 문구 | `lib/server/channel-texts.ts`의 `ROOM_LINES`와 `ROOM_HOST_NOTICES` |
+| 들어온 이벤트가 하는 일과 릴레이에 전달해 보낼 내용 | `lib/server/kakaotalk-receiver.ts`와 `lib/server/kakaotalk-outbox.ts` |
+
+릴레이는 `apps/kakaotalk-mac-relay/`로, 팀의 Mac mini에서 Mac용 카카오톡 옆에 상주하는 데몬입니다. `apps/kakaotalk-relay/`는 대기용 휴대전화 릴레이입니다. 릴레이는 카카오톡의 데이터베이스를 읽어 새 메시지나 멤버 변경마다 서명된 이벤트로 올리고, 아웃박스가 넘겨 준 텍스트를 입력하며, 자신의 상태를 보고합니다. 모두 [`PROTOCOL.md`](apps/kakaotalk-relay/PROTOCOL.md)가 설명하는 대로입니다.
+
+- **릴레이는 사실만 보고하고 결정하지 않습니다.** 답할지, 무엇을 말할지, 언제 말할지를 정하지 않습니다. 릴레이 자체의 규칙은 텍스트가 Mac을 떠나거나 방에 입력되기 전에 반드시 지켜져야 하는 검사뿐입니다. 그룹에서 본 연결 코드는 해시로만 내보내고, 메시지는 그 메시지를 맡은 방에서만 입력하며, 화면이 잠겨 있는 동안에는 아무것도 맡지 않습니다.
+- **릴레이가 아직 보고하지 않는 정보가 필요한 동작**은 이벤트에 새 필드를 추가하고 `PROTOCOL.md`에 설명합니다. 그 필드를 쓰는 결정은 계속 `lib/server/`에 둡니다.
+- **병합해도 릴레이는 배포되지 않습니다.** 릴레이는 Mac mini에 설치된 사본에서 실행되며, 소유자가 직접 교체합니다([릴레이 README](apps/kakaotalk-mac-relay/README.md)). 변경에 이 작업이 필요하면 풀 리퀘스트에 적습니다. 헬퍼 `helper/KakaoAX.swift`도 다시 빌드한 뒤에는 손쉬운 사용과 전체 디스크 접근 권한을 다시 부여해야 합니다.
+
+동작 변경을 테스트하는 데 Mac mini는 필요하지 않습니다. 단위 테스트는 각 모듈 옆에 있고, `tests/integration/group-chat-*.test.ts`와 `tests/integration/kakaotalk-*.test.ts`는 웹훅 이벤트를 보내고 릴레이처럼 아웃박스를 맡아 갑니다. `evals/group-chat/`의 평가는 유료 모델을 호출하므로 소유자가 말할 때만 실행하십시오.
+
+이 동작은 `openspec/changes/` 아래의 `host-kakaotalk-channel`, `host-kakaotalk-mac-relay`, `kakaotalk-group-conversations`, `group-chat-scheduling` 변경에 명세되어 있습니다. 사람들에게 보이는 내용이 바뀌면 [문서와 명세](#문서와-명세)가 말하는 대로 그곳에 변경분을 작성해야 합니다.
+
 ## 도구 사전 요구사항
 
 Node.js 24와 npm을 사용합니다. `npm ci`로 설치한 뒤, CI가 실행하는 검사를 실행하십시오.
