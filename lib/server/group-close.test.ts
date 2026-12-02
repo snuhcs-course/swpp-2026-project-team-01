@@ -65,6 +65,10 @@ describe("group terms", () => {
     const token = "a".repeat(43);
     expect(isGroupToken(token)).toBe(true);
     expect(isGroupToken("short")).toBe(false);
+    // A link made since 2026-12-02 carries 16 characters; nothing in between passes.
+    expect(isGroupToken("b".repeat(16))).toBe(true);
+    expect(isGroupToken("b".repeat(17))).toBe(false);
+    expect(isGroupToken("b".repeat(42))).toBe(false);
     expect(hashGroupToken(token)).toMatch(/^[0-9a-f]{64}$/);
     expect(hashGroupToken(token)).not.toContain(token);
   });

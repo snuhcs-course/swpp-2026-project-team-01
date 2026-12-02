@@ -33,8 +33,14 @@ export const GROUP_LINK_LIFETIME_DAYS = 30;
 export const MAX_GROUP_PARTICIPANTS = 20;
 export const MAX_GROUP_RANGE_DAYS = 31;
 
-// The shared link's token: 32 random bytes in base64url. Lookup uses its SHA-256.
-const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+// The shared link's token: 12 random bytes in base64url, 16 characters, so the
+// link people paste into a chat stays short (owner, 2026-12-02). 96 bits cannot
+// be guessed, and the link only shows a meeting's terms and lets a signed-in
+// person answer. Links made before that carry 32 bytes (43 characters) and
+// keep working, as do claim tokens, which stay 32 bytes. Lookup uses the
+// token's SHA-256.
+export const GROUP_TOKEN_BYTES = 12;
+const TOKEN = /^(?:[A-Za-z0-9_-]{16}|[A-Za-z0-9_-]{43})$/;
 
 export function isGroupToken(value: string) {
   return TOKEN.test(value);
@@ -162,7 +168,7 @@ export async function insertGroupMeeting(
   },
 ) {
   const id = randomUUID();
-  const token = randomBytes(32).toString("base64url");
+  const token = randomBytes(GROUP_TOKEN_BYTES).toString("base64url");
   const sealed = sealToken(group.tokenKey, token, groupLinkContext(id));
   await tx`
     insert into app.group_meetings
