@@ -217,9 +217,10 @@ describe("declining in words", () => {
 
 describe("the sample tutorial in words", () => {
   // The sample books nothing, so "approve the sample" needs neither its ref
-  // nor the sample requester's exact name; a real request still does.
+  // nor the sample requester's exact name. Which request the words mean is the
+  // assistant's to resolve (#623), so the real request is not decided here.
   it("finishes the sample for a message that names neither its ref nor its requester", async () => {
-    const { account, request, sender } = await reviewerWrote("I can't take {ref}, decline it");
+    const { request, sender } = await reviewerWrote("I can't take {ref}, decline it");
     await db`update app.host_settings set tutorial_offered = true where host_account_id = ${request.hostAccountId}`;
     const started = await asHost(db, request.hostAccountId, request.hostAccountId, chooseTutorialCommand("ko"), { start: true });
     expect(started).toMatchObject({ ok: true });
@@ -227,13 +228,12 @@ describe("the sample tutorial in words", () => {
     expect((await im.deliver({ sender, text: "샘플 요청 승인해줘" })).outcome).toBe("forwarded");
     const session = await sessionFor(request.hostAccountId, "host_setup", null);
 
-    expect(await decide({ ...account, ...session.call }, requestRef(request.requestId), "approve", 1, request.requestId)).not.toMatchObject({ ok: true });
-    expect(await stateOf(request.requestId)).toBe("awaiting_host_approval");
     expect(await decide({ ...session.call, callId: randomUUID() }, requestRef(sampleId), "approve", 1, sampleId))
       .toMatchObject({ ok: true, result: { sample: true, finished: true } });
     const [sample] = await db<{ closed: boolean }[]>`select closed_at is not null as closed from app.requests where id = ${sampleId}`;
     expect(sample!.closed).toBe(true);
     expect(await db`select id from app.bookings where request_id = ${sampleId}`).toEqual([]);
+    expect(await stateOf(request.requestId)).toBe("awaiting_host_approval");
   });
 });
 

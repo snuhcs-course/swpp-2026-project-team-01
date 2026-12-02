@@ -83,24 +83,24 @@ export const batchDecisionsInput = z.object({ items: z.array(accountDecisionItem
 const hostWords = (message: string) => stripChannelMarkers(message).trim();
 
 export function unqualifiedAnswer(message: string) {
-  return /^(?:yes|yep|yeah|ok|okay|sure|네|예|응|좋아|좋아요|넵|ㅇㅇ|👍)[.!\s]*$/iu.test(hostWords(message));
+  return /^(?:yes|yep|yeah|ok|okay|sure|go ahead|네|예|응|그래|좋아|좋아요|넵|ㅇㅇ|ㅇㅋ|👍)[.!\s]*$/iu.test(hostWords(message));
 }
 
-// A decision names its target when the host's own message carries the
-// request's ref or the other person's exact name. Anything else ("그래", "ㅇㅋ",
-// "go ahead", "yes, but at 11") is an answer to the pending question, so it
-// decides only the request that question was about.
-export function namesTarget(message: string, ref: string, names: readonly (string | null | undefined)[] = []) {
-  const words = hostWords(message).toLowerCase();
-  if (words.includes(ref.toLowerCase())) return true;
-  return names.some((name) => {
-    const exact = name?.trim().toLowerCase();
-    return !!exact && exact.length >= 2 && words.includes(exact);
-  });
-}
+// Words that carry no target or context of their own: assent, a decision verb
+// and fillers. A message made only of these ("approve it", "응 승인할게",
+// "decline") is a bare answer.
+const BARE_WORD = /^(?:yes|yep|yeah|ok|okay|sure|go|ahead|please|it|this|that|approve|aprove|accept|decline|reject|cancel|withdraw|네|예|응|그래|좋아|좋아요|넵|ㅇㅇ|ㅇㅋ|👍|그거|이거|그걸|이걸|(?:승인|수락|거절|취소)(?:해|해요|해줘|해주세요|할게|할게요|합니다|하자|요)?|해|해줘|줘|주세요)$/iu;
 
-export function needsPendingQuestion(message: string, ref: string, names: readonly (string | null | undefined)[] = []) {
-  return unqualifiedAnswer(message) || !namesTarget(message, ref, names);
+// A bare answer has no target of its own, so it decides only the target of
+// the pending question (or, for a received request, the one waiting request:
+// bare-approve-decline); a notice that arrives just before it cannot redirect
+// it. A message that says anything more (a ref, a name with a typo, "둘다",
+// "방금 보낸 미팅") is resolved by the assistant with the request tools, and the
+// command's revision and version checks guard the target it chose.
+export function needsPendingQuestion(message: string) {
+  if (unqualifiedAnswer(message)) return true;
+  const words = hostWords(message).split(/[\s.,!?~…]+/u).filter(Boolean);
+  return words.length > 0 && words.every(word => BARE_WORD.test(word));
 }
 
 export function pendingQuestionMatches(content: unknown, direction: "received" | "sent", ref: string, version: number | null, revision: number | null, action?: string) {
@@ -119,7 +119,7 @@ export async function assertSentAnswer(db: Database, call: RequestToolCall, acti
   if (turn.channel === "sms" && !namesReference(turn.message, requestRef(call.requesterRequestId!))) {
     throw new Error(`By SMS this needs the reference, so nothing changed. Tell the host to send their answer with ${requestRef(call.requesterRequestId!)} in it.`);
   }
-  if (!needsPendingQuestion(turn.message, requestRef(call.requesterRequestId!))) return;
+  if (!needsPendingQuestion(turn.message)) return;
   const [state] = await db<{ revision: number; version: number | null }[]>`
     select r.revision, (select max(p.version) from app.proposals p where p.request_id = r.id) as version
     from app.requests r where r.id = ${call.requesterRequestId!}
@@ -158,9 +158,9 @@ function decisionCommand(call: HostReviewToolCall): CommandDefinition<z.infer<ty
       if (!turn || actor.id !== context.actor.id) throw new CommandError("forbidden");
       const view = await readHostRequest(tx, actor.id, context.resourceId);
       if (!view) throw new CommandError("forbidden");
-      // A sample books nothing and a host has one at a time, so "approve the
-      // sample" needs neither its ref nor "김하늘 (샘플)" spelled out.
-      if (!view.sample && needsPendingQuestion(turn.message, requestRef(view.requestId), [view.requester.name])) {
+      // A sample books nothing and a host has one at a time, so even a bare
+      // "approve" finishes it without a pending question.
+      if (!view.sample && needsPendingQuestion(turn.message)) {
         const questions = await tx<{ content: unknown }[]>`
           select content from app.host_assistant_context where host_account_id = ${actor.id}
             and kind = 'question' and entry_key = 'latest' and confirmed and forgotten_at is null
