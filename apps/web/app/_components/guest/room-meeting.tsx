@@ -402,6 +402,11 @@ function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly booki
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Open from the start. On a phone the list sits above the grid and folds
+  // away when the choice is confirmed, leaving one line that opens it again;
+  // beside the grid on a wide screen it always shows (room-grid.css).
+  const [open, setOpen] = useState(true);
+  const root = useRef<HTMLDivElement>(null);
 
   async function show() {
     setCalendars(null);
@@ -437,6 +442,11 @@ function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly booki
       });
       const body = (await response.json().catch(() => null)) as { ok?: boolean } | null;
       if (!response.ok || !body?.ok) throw new Error(String(response.status));
+      setOpen(false);
+      // Where the list was above the grid, the grid comes into view in its place.
+      if (root.current && getComputedStyle(root.current).position !== "absolute") {
+        root.current.closest(".room-card")?.querySelector(".rg-board")?.scrollIntoView({ block: "start" });
+      }
       onSaved();
     } catch {
       setError(words.failed);
@@ -445,7 +455,10 @@ function CalendarChoice({ bookingId, copy, disabled, onSaved }: { readonly booki
   }
 
   return (
-    <div className="room-calendars">
+    <div className={`room-calendars${open ? "" : " is-closed"}`} ref={root}>
+        <button aria-controls={`${id}-panel`} aria-expanded={open} className="link-btn room-calendars-open" disabled={disabled} onClick={() => setOpen(true)} type="button">
+          {words.open}
+        </button>
         <fieldset className="room-calendars-panel" id={`${id}-panel`}>
           <legend>{words.title}</legend>
           <p className="fine">{words.help}</p>
@@ -538,10 +551,10 @@ export function RoomAnswer({
       const next = (await response.json()) as RoomAnswerView;
       setView(next);
       // Before the first send the painted times are the page's own: a reload
-      // (new calendars, a changed calendar) keeps them, less any slot an event
-      // now covers. After it, they are what was sent.
-      const taken = covered(slots, next.events);
-      setPainted((before) => (next.done ? covered(slots, next.unavailable) : new Set([...before].filter((slot) => !taken.has(slot)))));
+      // (new calendars, a changed calendar) keeps them, and a slot an event
+      // now covers shows and is sent as the event while it counts as busy.
+      // After it, they are what was sent.
+      setPainted((before) => (next.done ? covered(slots, next.unavailable) : before));
       // An event marked free stays so while the calendar still shows it.
       const shown = new Set(next.events.map(eventKey));
       setFreed((before) => new Set([...before].filter((key) => shown.has(key))));
@@ -644,7 +657,8 @@ export function RoomAnswer({
         expectedRevision: null,
         input: {
           fingerprint: current.done ? null : current.fingerprint,
-          unavailable: spansOfSlots([...painted].filter((slot) => !locked.has(slot) && !freedSlots.has(slot))),
+          // A slot painted over an event marked free is a time they can't make.
+          unavailable: spansOfSlots([...painted].filter((slot) => !locked.has(slot))),
           // Only the freed events' times: their titles never leave the page.
           ...(current.done ? {} : { free: current.events.filter((event) => freed.has(eventKey(event))).map(({ end, start }) => ({ end, start })) }),
         },

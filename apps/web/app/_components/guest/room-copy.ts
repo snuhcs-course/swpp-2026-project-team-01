@@ -112,7 +112,8 @@ const ko = {
       loading: "캘린더 목록을 불러오는 중…",
       none: "캘린더를 하나 이상 골라 주세요.",
       primary: "기본",
-      save: "이 캘린더로 다시 채우기",
+      open: "확인할 캘린더 고르기",
+      save: "확인",
       saved: "고른 캘린더로 다시 채웠어요.",
       saving: "채우는 중…",
       title: "바쁜 시간을 확인할 캘린더",
@@ -132,7 +133,7 @@ const ko = {
     // not so when it lies inside a longer event still busy.
     eventBusy: (event: EventName | null): string => `${koEventName(event)} 다시 안 되는 시간으로 돌렸어요.`,
     eventFreed: (event: EventName | null, undo: boolean): string => `${koEventName(event)} 되는 시간으로 바꿨어요.${undo ? " 다시 누르면 되돌려요." : ""}`,
-    eventHint: "이 색 칸은 내 캘린더 일정이에요. 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.",
+    eventHint: "캘린더 일정을 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요. 되는 시간으로 바꾼 일정은 길게 누른 채(마우스는 누른 채) 끌어 일부만 다시 칠할 수 있어요.",
     failed: "보내지 못했어요. 다시 해 주세요.",
     legendFree: "되는 시간",
     legendFreed: "되는 시간으로 바꾼 캘린더 일정",
@@ -194,7 +195,8 @@ const en: RoomCopy = {
       loading: "Loading your calendars…",
       none: "Choose at least one calendar.",
       primary: "Primary",
-      save: "Fill in from these calendars",
+      open: "Choose calendars to check",
+      save: "Confirm",
       saved: "Filled in again from the calendars you chose.",
       saving: "Filling in…",
       title: "Calendars checked for busy times",
@@ -216,7 +218,7 @@ const en: RoomCopy = {
       const { name, verb } = enEventName(event);
       return `${name} now ${verb} as a time you can make.${undo ? " Press again to undo." : ""}`;
     },
-    eventHint: "Blocks in this colour are your calendar's events. Press one to mark that event as a time you can make, and press again to undo.",
+    eventHint: "Press a calendar event to mark it as a time you can make, and press again to undo. On an event marked that way, press and hold, then drag (or drag with a mouse), to paint part of it again.",
     failed: "That didn't go through. Try again.",
     legendFree: "Free",
     legendFreed: "A calendar event marked as free",

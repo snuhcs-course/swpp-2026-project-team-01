@@ -108,8 +108,8 @@ test("a member is done in two taps with Google, their busy times already on the 
   await expect(slot(page, 0, "19:30")).toHaveClass(/rg-locked/);
   await expect(slot(page, 0, "20:00")).toHaveClass(/rg-free/);
   // What a press on a block does is its own line right above the grid, kept out of analytics.
-  await expect(page.getByText("이 색 칸은 내 캘린더 일정이에요. 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.")).toBeVisible();
-  await expect(page.getByText("이 색 칸은 내 캘린더 일정이에요.")).toHaveClass(/ph-no-capture/);
+  await expect(page.getByText("캘린더 일정을 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.")).toBeVisible();
+  await expect(page.getByText("캘린더 일정을 누르면 그 일정을 되는 시간으로 바꾸고")).toHaveClass(/ph-no-capture/);
   // The browser holds the titles cookie its Google return set, so no way back to them is offered.
   await expect(page.getByRole("button", { name: "일정 이름을 보려면 구글로 다시 계속해 주세요." })).toHaveCount(0);
   await page.getByRole("button", { name: "이대로 보내기" }).click();
@@ -211,7 +211,7 @@ test("before sending, a member chooses which calendars are checked and marks one
   await expect(page.getByRole("checkbox", { name: "개인 기본" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "수업 시간표" })).not.toBeChecked();
   await page.getByRole("checkbox", { name: "수업 시간표" }).check();
-  await page.getByRole("button", { name: "이 캘린더로 다시 채우기" }).click();
+  await page.getByRole("button", { name: "확인", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "고른 캘린더로 다시 채웠어요." })).toBeVisible();
   // The list stays, with the choice kept.
   await expect(page.getByRole("checkbox", { name: "수업 시간표" })).toBeChecked();
@@ -236,14 +236,27 @@ test("before sending, a member chooses which calendars are checked and marks one
   await slot(page, 0, "19:00").focus();
   await page.keyboard.press("Space");
   await expect(slot(page, 0, "19:30")).toHaveClass(/rg-freed/);
-  // A freed event's slots are not painted: a drag across them paints only the free ones.
+  // A freed event takes paint: a drag across it paints its slots too, and a painted slot clears with a click.
   await slot(page, 0, "18:30").hover();
   await page.mouse.down();
   await slot(page, 0, "20:00").hover();
   await page.mouse.up();
   await expect(slot(page, 0, "18:30")).toHaveAttribute("aria-selected", "true");
-  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-freed/);
+  await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-selected", "true");
   await expect(slot(page, 0, "20:00")).toHaveAttribute("aria-selected", "true");
+  await slot(page, 0, "19:00").click();
+  await slot(page, 0, "19:30").click();
+  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-freed/);
+  await expect(slot(page, 0, "19:30")).toHaveClass(/rg-freed/);
+  // A drag that starts on the freed event paints part of it and leaves the event free; the rest keeps its block.
+  await slot(page, 0, "19:30").hover();
+  await page.mouse.down();
+  await slot(page, 0, "20:00").hover();
+  await slot(page, 0, "19:30").hover();
+  await page.mouse.up();
+  await expect(slot(page, 0, "19:30")).toHaveAttribute("aria-selected", "true");
+  await expect(slot(page, 0, "19:00")).toHaveClass(/rg-freed/);
+  await expect(slot(page, 0, "19:00").locator(".rg-block")).toHaveCount(1);
 
   // One press frees one event, the shortest: the meeting inside the workshop
   // is named where a press picks it, goes, and its slot stays busy under the
@@ -278,7 +291,8 @@ test("before sending, a member chooses which calendars are checked and marks one
   ]);
   expect(await stated(db, done!.id)).toEqual([
     [seoulAt(0, "18:30"), seoulAt(0, "19:00")],
-    [seoulAt(0, "20:00"), seoulAt(0, "20:30")],
+    // The half of the freed shift they painted back, with the slot after it.
+    [seoulAt(0, "19:30"), seoulAt(0, "20:30")],
     [seoulAt(2, "09:00"), seoulAt(2, "09:30")],
   ]);
 });
@@ -320,6 +334,7 @@ test.describe("on a phone", () => {
 
   test("a tap on a calendar event marks it free, and the send leaves it out", async ({ db, page }) => {
     const shot = process.env.ROOM_SHOT?.replace("desktop", "phone");
+    const folded = process.env.ROOM_SHOT?.replace("desktop", "phone-calendars");
     test.setTimeout(120_000);
     const { groupId, token } = await roomMeeting(db, 3);
     const member = await googleAccount("김민지", [
@@ -330,6 +345,13 @@ test.describe("on a phone", () => {
     await consentAs(member);
     await page.goto(`/g/${token}`);
     await page.getByRole("button", { name: "구글로 계속하기" }).tap();
+    await expect(page.getByRole("button", { name: "이대로 보내기" })).toBeEnabled();
+    // On a phone the calendar list is open above the grid, and 확인 folds it to one line that opens it again.
+    await expect(page.getByRole("checkbox").first()).toBeVisible();
+    if (folded) await page.screenshot({ path: folded });
+    await page.getByRole("button", { name: "확인", exact: true }).tap();
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "확인할 캘린더 고르기" })).toBeVisible();
     await expect(page.getByRole("button", { name: "이대로 보내기" })).toBeEnabled();
     await slot(page, 1, "12:00").scrollIntoViewIfNeeded();
     await expect(slot(page, 1, "12:00").locator(".rg-title")).toHaveText("점심");
