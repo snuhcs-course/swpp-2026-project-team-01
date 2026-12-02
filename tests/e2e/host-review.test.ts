@@ -21,11 +21,10 @@ for (const width of [390, 1280]) {
     await readyReviewHost(db, host.hostAccountId);
     const request = await agreedReviewRequest(db, host.hostAccountId);
 
-    // The inbox, from the menu, by keyboard.
+    // The inbox, from the header's Requests control, by keyboard.
     await page.goto("/app");
-    await page.getByRole("button", { name: "Open menu" }).focus();
+    await page.getByRole("button", { name: /^Requests/ }).focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("menuitem", { name: "Requests" }).click();
     await expect(page.getByRole("heading", { name: "Requests" })).toBeVisible();
     const card = page.getByRole("button", { name: /Grace Hopper/ });
     await expect(card).toContainText("Needs your decision");

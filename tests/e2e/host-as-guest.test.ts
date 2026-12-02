@@ -36,8 +36,7 @@ test("a signed-in host books another host with the same account and returns to t
   await expect(back).toHaveAttribute("href", "/app");
   await back.click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole("button", { name: "Open menu" }).click();
-  await page.getByRole("menuitem", { name: "Requests" }).click();
+  await page.getByRole("button", { name: /^Requests/ }).click();
   await expect(page.getByRole("heading", { name: "Requests" })).toBeVisible();
   // A sent request is a link to its guest page.
   await expect(page.getByRole("link", { name: /Barbara Liskov/ })).toContainText("Sent request");
