@@ -58,11 +58,17 @@ export function roomKind(type: number, linkId: string): RoomKind {
   return "other";
 }
 
+// A room's newest log ID is the larger of NTChatRoom.lastLogId and its newest
+// stored message: a group the account was invited back into holds only the
+// invitation's feed line, and its lastLogId stays 0 until someone writes
+// (seen on 2026-12-03), so lastLogId alone would hide the invitation from the
+// watch until then.
 // A group's title is not in NTChatRoom.chatName (empty on 2026-11-26) but in
 // NTChatMeta with type 3, whose content is the title text.
 export const ROOMS_SQL = `SELECT CAST(r.chatId AS TEXT), CAST(r.linkId AS TEXT), r.type, COALESCE(NULLIF(r.chatName, ''), t.content, ''),
   COALESCE(u.displayName, ''), COALESCE(u.friendNickName, ''), COALESCE(u.nickName, ''),
-  CAST(r.directChatMemberUserId AS TEXT), COALESCE(hex(r.displayMemberIds), ''), r.activeMembersCount, CAST(r.lastLogId AS TEXT),
+  CAST(r.directChatMemberUserId AS TEXT), COALESCE(hex(r.displayMemberIds), ''), r.activeMembersCount,
+  CAST(MAX(COALESCE(r.lastLogId, 0), COALESCE((SELECT MAX(m.logId) FROM NTChatMessage m WHERE m.chatId = r.chatId), 0)) AS TEXT),
   EXISTS (SELECT 1 FROM NTChatMessage m WHERE m.chatId = r.chatId AND r.directChatMemberUserId <> 0 AND m.authorId = r.directChatMemberUserId)
 FROM NTChatRoom r
 LEFT JOIN NTUser u ON u.userId = r.directChatMemberUserId AND u.linkId = 0
