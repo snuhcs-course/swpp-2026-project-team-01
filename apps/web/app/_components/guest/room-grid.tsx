@@ -444,6 +444,8 @@ export function RoomGrid({
                       else cells.current.delete(`${row}:${column}`);
                     }}
                     role="gridcell"
+                    // The whole name and time on a pointer's hover, for a block too short to show them.
+                    title={event ? `${event.titles.length ? event.titles.join(", ") : labels.answer.untitled}${moreText(event)}${event.time ? ` ${event.time}` : ""}` : undefined}
                     // The run's length, for the block's height and the room its label may take.
                     style={blocks.has(slot) ? ({ "--rg-span": blocks.get(slot) } as CSSProperties) : undefined}
                     tabIndex={focus.row === row && focus.column === column ? 0 : -1}
