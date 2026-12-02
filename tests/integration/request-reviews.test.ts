@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CLARIFICATION_QUESTIONS } from "../../lib/contracts/clarifications";
 import { applyReviewCommand, dismissReviewCommand, draftReviewCommand, updateDetailsCommand } from "../../lib/server/request-reviews";
 import { draftRequestReviewForTool } from "../../lib/server/request-tools";
-import { testDatabase } from "./support/database";
+import { clearConfirmationWindow, testDatabase } from "./support/database";
 import { type FakeGoogle, startFakeGoogle } from "./support/fake-google";
 import { ORIGIN } from "./support/guests";
 import { testTokenKey } from "./support/requests";
@@ -20,6 +20,7 @@ const contact = { origin: ORIGIN, tokenKey: testTokenKey };
 let google: FakeGoogle;
 
 beforeAll(async () => {
+  await clearConfirmationWindow(db);
   // draft_request_review applies what the guest stated (#411), which needs the
   // app origin and token key as the requester tool runs in production.
   vi.stubEnv("APP_ORIGIN", ORIGIN);

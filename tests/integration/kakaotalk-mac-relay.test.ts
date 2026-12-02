@@ -6,6 +6,7 @@ import { KAKAOTALK_PREFIX } from "../../lib/contracts/messaging-channel";
 import { runCommand } from "../../lib/server/commands";
 import { calendarConnectUrl, imessageCommands, LINK_TEXTS, readImessageStatus } from "../../lib/server/imessage-links";
 import { IMESSAGE_SEND_JOB, recordOutbound } from "../../lib/server/imessage-outbox";
+import { ROOM_CALL_JOB } from "../../lib/server/kakaotalk-groups";
 import { queueKakaoTalkLeave, receiveKakaoTalkClaim, receiveKakaoTalkHeartbeat, receiveKakaoTalkResult } from "../../lib/server/kakaotalk-outbox";
 import { receiveKakaoTalkWebhook } from "../../lib/server/kakaotalk-receiver";
 import { channelHash } from "../../lib/server/photon-receiver";
@@ -332,8 +333,11 @@ describe("a group chat on the Mac relay", () => {
   beforeEach(async () => {
     await db`delete from app.kakaotalk_groups where room_hash = ${groupHash}`;
     await db`delete from app.imessage_receipts where message_id like ${`kakaotalk:${RECORDED.group}:log:%`}`;
-    // Each test starts the day's count of group replies again.
+    // Each test starts the day's count of group replies again. Room-meeting
+    // starts count toward it too, and other suites leave theirs behind; after
+    // a few runs in a day they alone pass the limit across groups.
     await db`delete from app.imessage_outbox where channel = 'kakaotalk' and kind = 'turn' and binding_id is null and host_account_id is null`;
+    await db`delete from app.jobs where kind = ${ROOM_CALL_JOB}`;
   });
 
   it("keeps members' messages as context, answers a call in the group, and sends the reply there", async () => {

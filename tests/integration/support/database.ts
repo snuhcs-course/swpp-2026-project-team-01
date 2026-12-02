@@ -35,3 +35,23 @@ export async function clearServiceWindow(db: ReturnType<typeof testDatabase>) {
 export async function clearCreationWindow(db: ReturnType<typeof testDatabase>) {
   await db`delete from app.request_creations where created_at < now() - interval '10 minutes'`;
 }
+
+// A full integration run alone makes more requests than that bound, so a suite
+// that creates requests through a path with no injectable limits (the MCP
+// requester tools) and counts no creations frees the whole window. Files run
+// one at a time, so no other suite is between its count and its check.
+export async function freeCreationWindow(db: ReturnType<typeof testDatabase>) {
+  await db`delete from app.request_creations`;
+}
+
+// The same for creation emails (CONFIRMATION_LIMITS.serviceDay, 1000 a day):
+// every full run sends a few hundred, so a few runs in one day leave every
+// further one limited. Suites that expect a creation email to be sent first
+// move the earlier records older than ten minutes out of the 24-hour window;
+// the rows stay, so nothing that refers to them breaks.
+export async function clearConfirmationWindow(db: ReturnType<typeof testDatabase>) {
+  await db`
+    update app.email_deliveries set created_at = created_at - interval '24 hours'
+    where kind = 'request_creation' and created_at > now() - interval '24 hours' and created_at < now() - interval '10 minutes'
+  `;
+}

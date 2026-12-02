@@ -221,11 +221,13 @@ describe("imessage_send on SMS", () => {
   });
 
   it("parks a send at the phone's hourly cap and sends it when a slot frees, spending no attempt", async () => {
-    const [{ sent }] = (await db<{ sent: number }[]>`
-      select count(*)::int as sent from app.imessage_outbox
-      where channel = 'sms' and dispatched_at > now() - interval '1 hour' and state in ('dispatching', 'accepted', 'uncertain')
-    `) as unknown as [{ sent: number }];
-    const env = { SMS_PHONE_HOURLY_LIMIT: String(sent + 1) };
+    // Earlier sends in the window (other tests, the browser suite) would free
+    // a slot before this test's own send does, so they leave the window first.
+    await db`
+      update app.imessage_outbox set dispatched_at = dispatched_at - interval '61 minutes'
+      where channel = 'sms' and dispatched_at > now() - interval '1 hour'
+    `;
+    const env = { SMS_PHONE_HOURLY_LIMIT: "1" };
     const first = await queue("One");
     expect(await run(first.id, deps(env))).toBe("completed");
     const waiting = await queue("Two");
