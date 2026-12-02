@@ -132,7 +132,7 @@ const ko = {
     // not so when it lies inside a longer event still busy.
     eventBusy: (event: EventName | null): string => `${koEventName(event)} 다시 안 되는 시간으로 돌렸어요.`,
     eventFreed: (event: EventName | null, undo: boolean): string => `${koEventName(event)} 되는 시간으로 바꿨어요.${undo ? " 다시 누르면 되돌려요." : ""}`,
-    eventHint: "줄무늬 칸은 내 캘린더 일정이에요. 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.",
+    eventHint: "이 색 칸은 내 캘린더 일정이에요. 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.",
     failed: "보내지 못했어요. 다시 해 주세요.",
     legendFree: "되는 시간",
     legendFreed: "되는 시간으로 바꾼 캘린더 일정",
@@ -216,7 +216,7 @@ const en: RoomCopy = {
       const { name, verb } = enEventName(event);
       return `${name} now ${verb} as a time you can make.${undo ? " Press again to undo." : ""}`;
     },
-    eventHint: "Striped blocks are your calendar's events. Press one to mark that event as a time you can make, and press again to undo.",
+    eventHint: "Blocks in this colour are your calendar's events. Press one to mark that event as a time you can make, and press again to undo.",
     failed: "That didn't go through. Try again.",
     legendFree: "Free",
     legendFreed: "A calendar event marked as free",
