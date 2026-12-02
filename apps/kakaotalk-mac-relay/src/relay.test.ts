@@ -520,9 +520,27 @@ describe("adapters", () => {
     expect(await ui.probe()).toEqual({ kakaoRunning: true, kakaoVersion: "26.10.0", locked: true, roomCheck: false, trusted: true });
     expect(await ui.chatListNames()).toEqual(["Test Host", "테스트 그룹", "카카오계정"]);
     expect(await ui.leave("테스트 그룹")).toEqual({ detail: "pressed", stage: "pressed" });
-    const broken = helperUi("/bin/kakao-ax", async () => ({ code: 2, stderr: "", stdout: '{"available":false,"names":null}', timedOut: false }));
+    const broken = helperUi("/bin/kakao-ax", async () => ({ code: 2, stderr: "", stdout: '{"available":false,"names":null}', timedOut: false }), async () => {});
     expect(await broken.chatListNames()).toBeNull();
     expect((await broken.probe()).locked).toBe(true);
+  });
+
+  it("opens KakaoTalk and reads the chat list once more when its window is closed", async () => {
+    const calls: string[] = [];
+    let opened = false;
+    const ui = helperUi(
+      "/bin/kakao-ax",
+      async (file, args) => {
+        calls.push(file === "/usr/bin/open" ? "open" : args[0]!);
+        if (file === "/usr/bin/open") opened = true;
+        return opened && file !== "/usr/bin/open"
+          ? { code: 0, stderr: "", stdout: JSON.stringify(RECORDED.rows()), timedOut: false }
+          : { code: file === "/usr/bin/open" ? 0 : 2, stderr: "", stdout: '{"available":false,"names":null}', timedOut: false };
+      },
+      async () => {},
+    );
+    expect(await ui.chatListNames()).toEqual(["Test Host", "테스트 그룹", "카카오계정"]);
+    expect(calls).toEqual(["rows", "open", "rows"]);
   });
 
   it("reads the helper's room check answers, and fails closed on anything else", async () => {

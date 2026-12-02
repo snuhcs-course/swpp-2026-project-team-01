@@ -89,13 +89,27 @@ function scannedWindow(value: unknown): ScannedWindow | null {
 const detailOf = (answer: Record<string, unknown> | null, fallback: string) => (typeof answer?.detail === "string" ? answer.detail : fallback);
 
 // The kakao-ax helper's read and leave commands (helper/KakaoAX.swift).
-export function helperUi(bin: string, runner: Run = run): Ui {
+export function helperUi(bin: string, runner: Run = run, wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))): Ui {
+  const open = async () => {
+    await runner("/usr/bin/open", ["-a", "/Applications/KakaoTalk.app"], 15_000);
+  };
+  const rows = async () => {
+    const result = await runner(bin, ["rows"], 20_000);
+    const answer = parseJson(result.stdout);
+    if (result.code !== 0 || !answer || !Array.isArray(answer.names)) return null;
+    return answer.names.filter((name): name is string => typeof name === "string");
+  };
   return {
+    // KakaoTalk with its main window closed shows the helper no chat list
+    // (2026-12-02: every send ended "chat list unavailable" until someone
+    // opened the window). Opening the running app brings the window back, so
+    // an unreadable list is read once more after that.
     async chatListNames() {
-      const result = await runner(bin, ["rows"], 20_000);
-      const answer = parseJson(result.stdout);
-      if (result.code !== 0 || !answer || !Array.isArray(answer.names)) return null;
-      return answer.names.filter((name): name is string => typeof name === "string");
+      const names = await rows();
+      if (names) return names;
+      await open();
+      await wait(3_000);
+      return rows();
     },
     async leave(name) {
       const result = await runner(bin, ["leave", "--name", name], 40_000);
@@ -106,9 +120,7 @@ export function helperUi(bin: string, runner: Run = run): Ui {
         ? { detail: typeof answer?.detail === "string" ? answer.detail : String(stage), stage: stage as LeaveAttempt["stage"] }
         : { detail: `helper leave exit ${result.code}`, stage: "no_menu" };
     },
-    async open() {
-      await runner("/usr/bin/open", ["-a", "/Applications/KakaoTalk.app"], 15_000);
-    },
+    open,
     async probe(): Promise<Probe> {
       const answer = parseJson((await runner(bin, ["probe"], 10_000)).stdout);
       return {
