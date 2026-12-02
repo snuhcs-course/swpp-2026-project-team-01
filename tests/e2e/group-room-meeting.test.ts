@@ -97,12 +97,19 @@ test("a member is done in two taps with Google, their busy times already on the 
   await expect(slot(page, 0, "19:00").locator(".rg-title")).toBeVisible();
   // Under the title the block says the event's own time.
   await expect(slot(page, 0, "19:00").locator(".rg-time")).toHaveText("19:00–20:00");
+  // The label stays inside its block, however short the event is.
+  const inside = await slot(page, 0, "19:00").evaluate((cell) => {
+    const block = cell.querySelector(".rg-block")!.getBoundingClientRect();
+    const label = cell.querySelector(".rg-label")!.getBoundingClientRect();
+    return label.bottom <= block.bottom && label.right <= block.right;
+  });
+  expect(inside).toBe(true);
   await expect(page.locator(".rg-title")).toHaveCount(1);
   await expect(slot(page, 0, "19:30")).toHaveClass(/rg-locked/);
   await expect(slot(page, 0, "20:00")).toHaveClass(/rg-free/);
   // What a press on a block does is its own line right above the grid, kept out of analytics.
-  await expect(page.getByText("줄무늬 칸은 내 캘린더 일정이에요. 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.")).toBeVisible();
-  await expect(page.getByText("줄무늬 칸은 내 캘린더 일정이에요.")).toHaveClass(/ph-no-capture/);
+  await expect(page.getByText("이 색 칸은 내 캘린더 일정이에요. 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.")).toBeVisible();
+  await expect(page.getByText("이 색 칸은 내 캘린더 일정이에요.")).toHaveClass(/ph-no-capture/);
   // The browser holds the titles cookie its Google return set, so no way back to them is offered.
   await expect(page.getByRole("button", { name: "일정 이름을 보려면 구글로 다시 계속해 주세요." })).toHaveCount(0);
   await page.getByRole("button", { name: "이대로 보내기" }).click();
@@ -318,6 +325,7 @@ test.describe("on a phone", () => {
     const member = await googleAccount("김민지", [
       { end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" },
       { end: seoulAt(1, "13:00"), start: seoulAt(1, "12:00"), title: "점심" },
+      { end: seoulAt(2, "10:30"), start: seoulAt(2, "10:00"), title: "아주 긴 제목이 붙은 삼십 분짜리 일정" },
     ]);
     await consentAs(member);
     await page.goto(`/g/${token}`);
@@ -330,11 +338,24 @@ test.describe("on a phone", () => {
     await expect(slot(page, 1, "12:30")).toHaveClass(/rg-freed/);
     await expect(page.getByRole("status").filter({ hasText: `${quoted("점심")} 일정을 되는 시간으로 바꿨어요.` })).toBeVisible();
     await expect(page.getByText("되는 시간으로 바꾼 캘린더 일정")).toBeVisible();
+    // No label spills out of its block, even on a half-hour event with a long title in a phone's narrow column.
+    await slot(page, 2, "10:00").scrollIntoViewIfNeeded();
+    const spills = await page.locator(".rg-label").evaluateAll((labels) =>
+      labels.filter((label) => {
+        const block = label.parentElement!.querySelector(".rg-block")!.getBoundingClientRect();
+        const box = label.getBoundingClientRect();
+        return box.bottom > block.bottom + 0.5 || box.right > block.right + 0.5;
+      }).length,
+    );
+    expect(spills).toBe(0);
     if (shot) await page.screenshot({ path: shot });
     await page.getByRole("button", { name: "이대로 보내기" }).tap();
     await expect(page.getByRole("heading", { name: "보냈어요" })).toBeVisible();
     const [done] = await participants(db, groupId);
-    expect(await stated(db, done!.id, "calendar")).toEqual([[seoulAt(0, "19:00"), seoulAt(0, "20:00")]]);
+    expect(await stated(db, done!.id, "calendar")).toEqual([
+      [seoulAt(0, "19:00"), seoulAt(0, "20:00")],
+      [seoulAt(2, "10:00"), seoulAt(2, "10:30")],
+    ]);
   });
 
   test("a member without Google paints Friday evening by touch and sends, as an answer with no email", async ({ context, db, page }) => {

@@ -140,7 +140,7 @@ describe("the room meeting's link", () => {
     expect(html).toContain('class="rg-cell rg-locked rg-toggle" data-column="0" data-row="23"');
     expect(html).toContain('<span class="rg-title"><bdi>동아리 회식</bdi></span>');
     // The dinner's two slots are one block, drawn from its first slot.
-    expect(html).toContain('<span aria-hidden="true" class="rg-block rg-block-locked" style="--rg-span:2"></span>');
+    expect(html).toContain('style="--rg-span:2" tabindex="-1"><span aria-hidden="true" class="rg-block rg-block-locked"></span>');
     expect(html.match(/class="rg-block rg-block-/g)).toHaveLength(4);
     expect(html).toContain('<span class="rg-title">(제목 없음) +1</span>');
     expect(html).toContain('<span class="rg-title"><bdi>회의</bdi>, <bdi>스터디</bdi> +1</span>');

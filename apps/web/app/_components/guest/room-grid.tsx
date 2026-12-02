@@ -11,7 +11,7 @@ import "./room-grid.css";
 // ScheduleComponent.tsx): the range's days as columns, 30-minute rows from
 // 08:00 to midnight in the meeting's time zone, a sticky day header and hour
 // axis, and every slot one of three states told apart by fill and pattern as
-// well as colour: locked (a calendar busy time, striped), painted (ink blue)
+// well as colour: locked (a calendar busy time, a slate tint with a left bar), painted (ink blue)
 // and free.
 //
 // It is a phone first: a tap toggles one slot; pressing and holding a slot,
@@ -35,7 +35,7 @@ import "./room-grid.css";
 // The page may also name each calendar slot's event (events): the one a press
 // there would flip, with its titles. The first slot of each run of one event
 // in a day's column shows them on one line, cut with an ellipsis, on a chip
-// over the stripes or the ring that stays inside that slot, so it never hides
+// over the tint or the ring that stays inside that slot, so it never hides
 // the next slot's focus outline or ring; it takes no pointer, no focus and no
 // room, so painting, scrolling, the keyboard and the slot sizes are as before.
 // Each slot's name says the titles before its state.
@@ -434,10 +434,12 @@ export function RoomGrid({
                       else cells.current.delete(`${row}:${column}`);
                     }}
                     role="gridcell"
+                    // The run's length, for the block's height and the room its label may take.
+                    style={blocks.has(slot) ? ({ "--rg-span": blocks.get(slot) } as CSSProperties) : undefined}
                     tabIndex={focus.row === row && focus.column === column ? 0 : -1}
                   >
                     {blocks.has(slot) ? (
-                      <span aria-hidden className={`rg-block rg-block-${state}`} style={{ "--rg-span": blocks.get(slot) } as CSSProperties} />
+                      <span aria-hidden className={`rg-block rg-block-${state}`} />
                     ) : null}
                     {event && named ? (
                       // Each title isolated, so one written right to left cannot reorder the others.
