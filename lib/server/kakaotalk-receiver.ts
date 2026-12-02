@@ -236,12 +236,12 @@ export async function receiveKakaoTalkWebhook(request: Request, load: () => Rela
     }
     if (event.kind === "room_members") {
       // With room meetings on, the account's own invitation shows it is in the
-      // room, whatever else holds: it revives a group the account left, by the
-      // rule a member's message follows below, and makes the group known, as a
+      // room, whatever else holds: it revives a group the account left, however
+      // soon after the leave it was posted, and makes the group known, as a
       // member's message does. Any other membership change updates only a
       // group already known.
       if (event.invitation && roomMeetingsEnabled()) {
-        await reviveGroupRoom(deps.db, deps.tokenKey, event.room.roomId, event.invitation.postedAt);
+        await reviveGroupRoom(deps.db, deps.tokenKey, event.room.roomId, event.invitation.postedAt, { invited: true });
         const group = await groupOfRoom(deps.db, deps.tokenKey, event.room.roomId);
         await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: false });
         if (group) await greetInvitedRoom(deps, group, event.room, event.invitation);

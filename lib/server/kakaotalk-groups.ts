@@ -610,12 +610,24 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
 // which KakaoTalk's clock and the database's may differ.
 export const REVIVE_AFTER_MINUTES = 1;
 
-export async function reviveGroupRoom(db: Queryable, tokenKey: TokenKey, roomId: string, postedAt: Date | null) {
+// The account's own invitation needs no such minute (`invited`): a member
+// invites it back seconds after a /kickout, and the invitation is posted after
+// the leave was accepted, while one from before the leave, delivered late, is
+// older than the leave and still changes nothing. A clock a few seconds off can
+// at worst revive a group the account just left, whose greeting then fails the
+// relay's room check and posts nowhere.
+export async function reviveGroupRoom(
+  db: Queryable,
+  tokenKey: TokenKey,
+  roomId: string,
+  postedAt: Date | null,
+  options: { readonly invited?: boolean } = {},
+) {
   if (!postedAt) return false;
   const revived = await db`
     update app.kakaotalk_groups set left_at = null
     where room_hash = ${channelHash(tokenKey, "kakaotalk", "space", roomId)} and left_at is not null
-      and left_at + make_interval(mins => ${REVIVE_AFTER_MINUTES}) < ${postedAt}
+      and left_at + make_interval(mins => ${options.invited ? 0 : REVIVE_AFTER_MINUTES}) < ${postedAt}
   `;
   return revived.count > 0;
 }
