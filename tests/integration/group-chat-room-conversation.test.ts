@@ -23,7 +23,6 @@ import {
   createClaimableStart,
   createRoomHostlessEndHandler,
   DEFAULT_DURATION_MINUTES,
-  defaultRange,
   DETACH_NOTICE_MINUTES,
   ORGANIZER_DAILY_STARTS,
   ORGANIZER_LIMIT,
@@ -41,7 +40,7 @@ import { createRoomProgressHandler, PROGRESS_INTERVAL_MINUTES, ROOM_PROGRESS_JOB
 import type { CallTerms, ExtractedCall } from "../../lib/server/kakaotalk-room-terms";
 import { groupMeetingLinkForTool, groupMeetingStatusForTool, type RoomToolCall, type RoomToolDependencies, startGroupMeetingForTool } from "../../lib/server/kakaotalk-room-tools";
 import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
-import { roomRangeText, roomTimeText } from "../../lib/server/channel-texts";
+import { ROOM_LINES, roomRangeText, roomTimeText } from "../../lib/server/channel-texts";
 import { channelHash } from "../../lib/server/photon-receiver";
 import { openToken } from "../../lib/server/token-encryption";
 import { type FakeEvent } from "./support/fake-google";
@@ -189,6 +188,7 @@ function readCall(message: string): ExtractedCall {
   const hours = /(\d+)\s*시간/.exec(message);
   const people = /(\d+)\s*명/.exec(message);
   return {
+    asksSomethingElse: /알려\s*줘|무슨 뜻/.test(message),
     asksToSchedule: /잡아\s*줘/.test(message),
     durationMinutes: hours ? Number(hours[1]) * 60 : null,
     participants: people ? Number(people[1]) : null,
@@ -538,14 +538,17 @@ describe("starting a meeting from a call (task 3.2)", () => {
     const room = newRoom();
     const far = addDays(localDate(new Date(), "Asia/Seoul"), ROOM_HORIZON_DAYS + 30);
     await say(room, member("앞사람"), `${far} 2시간 스터디 하자`);
-    const called = await callAccount(room, member("부름"), "Thyme, 1시간 잡아줘");
+    // The room's dates are past the horizon: dropped, so the call is asked for dates, not refused.
+    const asked = await callAccount(room, member("부름"), "Thyme, 잡아줘");
+    expect(asked.tool).toMatchObject({ outcome: "no_dates", started: false });
+    expect(await texts(room)).toEqual([ROOM_LINES.askDates()]);
+    const called = await callAccount(room, member("부름"), `Thyme, ${day(2)} 1시간 잡아줘`);
     expect(called.tool).toMatchObject({ outcome: "created" });
-    const range = defaultRange();
     expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!).toMatchObject({
       duration_minutes: 60,
       purpose: "스터디",
-      range_end: range.rangeEnd,
-      range_start: range.rangeStart,
+      range_end: day(2),
+      range_start: day(2),
     });
     // A calling message that states every term reads no context, and still consumes it.
     const full = newRoom();
@@ -595,7 +598,7 @@ describe("starting a meeting from a call (task 3.2)", () => {
       organizerName: organizer.name,
       receiptId: other,
       stated: NO_TERMS,
-      terms: NO_TERMS,
+      terms: { ...NO_TERMS, rangeEnd: day(1), rangeStart: day(1) },
     });
     expect(opened).toMatchObject({ outcome: "created" });
     expect(await runOne(ROOM_CALL_JOB, queued.receiptId, createRoomCallHandler(() => callStartDeps()))).toBe("completed");
@@ -642,24 +645,59 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect([first, second]).toEqual(["created", "limit"]);
   });
 
-  it("starts at once with the defaults for every term the call leaves out, and says which it used", async () => {
+  it("starts at once with the defaults for the length, the people and the purpose the call leaves out, and says which it used", async () => {
     const room = newRoom({ members: 8 });
-    const asked = await callAccount(room, member("기본값"), "Thyme, 저녁 잡아줘", start());
+    const asked = await callAccount(room, member("기본값"), `Thyme, ${day(1)}부터 ${day(3)}까지 저녁 잡아줘`, start());
     expect(asked.tool).toMatchObject({ outcome: "created" });
-    const range = defaultRange();
     const group = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
-    expect(group).toMatchObject({ duration_minutes: DEFAULT_DURATION_MINUTES, participant_limit: 7, purpose: "저녁", range_end: range.rangeEnd, range_start: range.rangeStart });
-    expect((await texts(room))[0]).toContain(`${roomRangeText(range.rangeStart, range.rangeEnd)} 중 1시간, 7명 기준으로 '저녁' 시간을 정할게요.`);
+    expect(group).toMatchObject({ duration_minutes: DEFAULT_DURATION_MINUTES, participant_limit: 7, purpose: "저녁", range_end: day(3), range_start: day(1) });
+    expect((await texts(room))[0]).toContain(`${roomRangeText(day(1), day(3))} 중 1시간, 7명 기준으로 '저녁' 시간을 정할게요.`);
 
     // A number the call gives counts the people besides the writer, who answers too.
     const counted = newRoom();
-    await callAccount(counted, member("넷더"), "Thyme, 4명 잡아줘", start({ participants: 4 }));
+    await callAccount(counted, member("넷더"), `Thyme, ${day(1)} 4명 잡아줘`, start({ participants: 4 }));
     expect((await readGroup(db, (await roomRow(counted))!.group_meeting_id!))!).toMatchObject({ participant_limit: 5, purpose: "모임" });
 
-    // A range that cannot be searched takes the default.
-    const past = newRoom();
-    await callAccount(past, member("지난날"), "Thyme, 2020-01-01 1시간 잡아줘", start({ rangeEnd: "2020-01-01", rangeStart: "2020-01-01" }));
-    expect((await readGroup(db, (await roomRow(past))!.group_meeting_id!))!).toMatchObject({ range_end: range.rangeEnd, range_start: range.rangeStart });
+  });
+
+  it("asks for the dates, and starts nothing, when the call and the room give none or only dates that cannot be searched (design 15)", async () => {
+    for (const text of ["@Thyme(dev) hi", "Thyme, 2시간 회식 잡아줘", "Thyme, 2020-01-01 1시간 잡아줘"]) {
+      const room = newRoom();
+      const asked = await say(room, member("날짜없음"), text, { ...rooms, names: ["Thyme(dev)", "Thyme", "TimeRabbit", "타임래빗"] });
+      expect(asked.started, text).toMatchObject({ outcome: "no_dates", started: false });
+      expect(asked.turn, text).toBeNull();
+      expect(await roomRow(room), text).toBeNull();
+      expect(await texts(room), text).toEqual([ROOM_LINES.askDates()]);
+    }
+    // The call asked for its dates stays as context: the call that gives them finds what was said before.
+    const room = newRoom();
+    await say(room, member("앞사람"), "다들 언제 돼?");
+    const first = await say(room, member("부름"), "Thyme, 2시간 회식 잡아줘");
+    expect(first.started).toMatchObject({ outcome: "no_dates" });
+    expect(await db`select 1 from app.kakaotalk_group_messages where group_id = ${await groupIdOf(room)}`).toHaveLength(2);
+    const second = await say(room, member("부름"), `Thyme ${day(2)}`);
+    expect(second.started).toMatchObject({ outcome: "created", started: true });
+    expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!).toMatchObject({ duration_minutes: 120, purpose: "회식", range_end: day(2), range_start: day(2) });
+    expect(await db`select 1 from app.kakaotalk_group_messages where group_id = ${await groupIdOf(room)}`).toHaveLength(0);
+  });
+
+  it("hands a question about something else to the conversation, with no meeting and no line of its own (design 15)", async () => {
+    const room = newRoom();
+    const asked = await say(room, member("궁금"), "Thyme 니가 뭘 할수있는지 상세하게 나한테 알려줘");
+    expect(asked.started).toMatchObject({ outcome: "other", started: false });
+    expect(asked.turn).not.toBeNull();
+    await im.endTurn(asked.turn!.inputId, "약속 시간을 찾아 드려요.");
+    expect(await roomRow(room)).toBeNull();
+    expect(await texts(room)).not.toContain(ROOM_LINES.askDates());
+    // It counts once toward the day's replies: by its reply, not by its job too.
+    const [counted] = await db<{ jobs: number }[]>`
+      select count(*)::int as jobs from app.jobs
+      where kind = ${ROOM_CALL_JOB} and payload ->> 'groupId' = ${await groupIdOf(room)} and (outcome ->> 'forwarded') is distinct from 'forwarded'
+    `;
+    expect(counted!.jobs).toBe(0);
+    // One that also states a term is a call for a meeting.
+    const stated = newRoom();
+    expect((await say(stated, member("둘다"), `Thyme ${day(1)} 되는지 알려줘`)).started).toMatchObject({ outcome: "created" });
   });
 
   it("takes the most a meeting holds when the room's count is unknown, and one in a room of the caller alone", async () => {
@@ -680,7 +718,7 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect(await claimRoomStart(roomDeps, token, hostAccountId)).toMatchObject({ created: false, outcome: "claimed" });
 
     // Any call replaces it, one that only gives terms included: the room has no live meeting (design 13).
-    const called = await callAccount(room, member("시간만"), "Thyme, 2시간");
+    const called = await callAccount(room, member("시간만"), `Thyme, ${day(1)} 2시간`);
     expect(called.tool).toMatchObject({ outcome: "created" });
     expect(await claimIsLive(db, token)).toBe(false);
     expect(await readClaimView(db, roomDeps, token, null)).toEqual({ state: "closed" });
@@ -1218,7 +1256,7 @@ describe("the room meetings switch (review 0)", () => {
     expect(await facts(called.receiptId)).toHaveLength(0);
     expect((await say(room, member("누구"), "Thyme 그만")).outcome).toBe("command");
     // A call that starts a meeting before the model keeps its facts only until its job is done.
-    const started = await say(newRoom(), member("새방"), "Thyme, 안녕");
+    const started = await say(newRoom(), member("새방"), `Thyme, ${day(1)} 안녕`);
     expect(started.started).toMatchObject({ outcome: "created" });
     expect(await facts(started.receiptId)).toHaveLength(0);
   });
@@ -1903,6 +1941,12 @@ describe("starting with no host, after review (design 12)", () => {
     expect((await readGroup(db, stale))!.state).toBe("cancelled");
     const next = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
     expect(next).toMatchObject({ duration_minutes: 120, host_account_id: null, organizer_hash: newcomer.hash, purpose: "회식" });
+    // A takeover with no dates is asked for them, and takes nothing over (design 15).
+    await db`update app.group_meetings set created_at = now() - interval '25 hours' where id = ${next.id}`;
+    const dateless = await callAccount(room, member("날짜없이"), "Thyme, 3시간 잡아줘", start());
+    expect(dateless.tool).toMatchObject({ outcome: "no_dates", started: false });
+    expect((await texts(room)).at(-1)).toBe(ROOM_LINES.askDates());
+    expect((await readGroup(db, next.id))!).toMatchObject({ organizer_hash: newcomer.hash, state: "collecting" });
     // Once someone has answered, nobody else takes it over.
     await paintMember(openGroupToken([testTokenKey], next), "답함");
     await db`update app.group_meetings set created_at = now() - interval '25 hours' where id = ${next.id}`;
@@ -1917,7 +1961,7 @@ describe("a call starts the meeting (design 13)", () => {
   const production = ["Thyme(dev)", "Thyme", "TimeRabbit", "타임래빗"];
 
   it("starts at a call by the account's earlier names, and reads a deployment's suffixed name only when it lists it", async () => {
-    for (const text of ["타임래빗, 잡아줘", "TimeRabbit hi", "타임래빗아 안녕"]) {
+    for (const text of [`타임래빗, ${day(1)} 잡아줘`, `TimeRabbit ${day(1)}`, `타임래빗아 ${day(1)} 안녕`]) {
       const room = newRoom();
       expect((await callAccount(room, member("옛이름"), text)).tool).toMatchObject({ outcome: "created" });
     }
@@ -1925,7 +1969,7 @@ describe("a call starts the meeting (design 13)", () => {
     const organizer = member("데브");
     const room = newRoom();
     const commands = { ...rooms, names: production };
-    expect((await say(room, organizer, "@Thyme(dev) hi", commands)).started).toMatchObject({ outcome: "created" });
+    expect((await say(room, organizer, `@Thyme(dev) ${day(1)}`, commands)).started).toMatchObject({ outcome: "created" });
     expect((await say(room, organizer, "@Thyme(dev) 마감", commands)).outcome).toBe("command");
     expect((await texts(room)).at(-1)).toBe("아직 답한 사람이 없어서 마감하지 않았어요.");
     expect((await say(room, organizer, "@Thyme(dev) 취소", commands)).outcome).toBe("command");
@@ -1951,7 +1995,7 @@ describe("a call starts the meeting (design 13)", () => {
     try {
       const limits = { ...rooms, replyLimits: { groupDailyReplies: 1, groupsDailyReplies: 1_000_000 } };
       const room = newRoom();
-      expect((await say(room, member("첫호출"), "Thyme, 1시간 잡아줘", limits)).started).toMatchObject({ outcome: "created" });
+      expect((await say(room, member("첫호출"), `Thyme, ${day(1)} 1시간 잡아줘`, limits)).started).toMatchObject({ outcome: "created" });
       // The start was the day's one reply: the next call, to the meeting's conversation, is kept as context.
       const next = await say(room, member("다음호출"), "Thyme, 안녕", limits);
       expect(next).toMatchObject({ outcome: "ignored", started: null, turn: null });
@@ -1986,7 +2030,7 @@ describe("a call starts the meeting (design 13)", () => {
       const rows = await db<{ receipt_id: string }[]>`select receipt_id from app.kakaotalk_group_messages where group_id = ${await groupIdOf(room)}`;
       expect(rows).toHaveLength(2);
       expect(rows.some((row) => row.receipt_id === said.receiptId)).toBe(true);
-      const next = await say(room, member("다시"), "Thyme 잡아줘");
+      const next = await say(room, member("다시"), `Thyme ${day(1)} 잡아줘`);
       expect(next.started).toMatchObject({ outcome: "created" });
       expect(contextRead.at(-1)).toEqual([expect.stringContaining("앞사람: 3시간 하자"), expect.stringContaining("늦게: Thyme 잡아줘")]);
     }
@@ -2034,10 +2078,10 @@ describe("calls after the review of design 13", () => {
       expect(await roomRow(room), text).toBeNull();
     }
     const mentioned = newRoom();
-    expect((await say(mentioned, member("멘션"), "우리 다음 주에 보자 @Thyme 잡아줘")).started).toMatchObject({ outcome: "created" });
+    expect((await say(mentioned, member("멘션"), `우리 ${day(1)}에 보자 @Thyme 잡아줘`)).started).toMatchObject({ outcome: "created" });
     // A zero-width or no-break space a mention may carry changes nothing.
     const invisible = newRoom();
-    expect((await say(invisible, member("보이지않음"), "@Thyme\u200b\u00a0잡아줘")).started).toMatchObject({ outcome: "created" });
+    expect((await say(invisible, member("보이지않음"), `@Thyme\u200b\u00a0${day(1)} 잡아줘`)).started).toMatchObject({ outcome: "created" });
   });
 
   it("hands a call that states no term within 12 hours of a booking to the conversation, drops the kept context at the booking, and still starts a call that states one", async () => {
@@ -2063,7 +2107,7 @@ describe("calls after the review of design 13", () => {
     await im.endTurn(thanks.turn!.inputId, "천만에요!");
     expect(await meetingsOf(room)).toHaveLength(1);
     // A call that states a term starts a new meeting all the same.
-    const next = await say(room, member("다음모임"), "Thyme, 2시간 잡아줘");
+    const next = await say(room, member("다음모임"), `Thyme, ${day(1)} 2시간 잡아줘`);
     expect(next.started).toMatchObject({ outcome: "created" });
     expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!).toMatchObject({ duration_minutes: 120, purpose: "모임" });
   });
@@ -2078,19 +2122,22 @@ describe("calls after the review of design 13", () => {
       const room = newRoom();
       await say(room, member("앞사람"), "안녕");
       const deps = callStartDeps({ contextExtractor: () => async () => ({ ...NO_TERMS, purpose }) });
-      expect((await say(room, member("부름"), "Thyme 잡아줘", rooms, deps)).started, purpose).toMatchObject({ outcome: "created" });
+      expect((await say(room, member("부름"), `Thyme ${day(1)} 잡아줘`, rooms, deps)).started, purpose).toMatchObject({ outcome: "created" });
       expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!.purpose, purpose).toBe(expected);
     }
   });
 
-  it("reads no context when the calling message could not be read, and starts with the defaults", async () => {
+  it("starts nothing when the calling message could not be read: no context is read, the room is told, and the call is kept", async () => {
     const room = newRoom();
-    await say(room, member("앞사람"), "3시간 회식 하자");
+    await say(room, member("앞사람"), `${day(1)} 3시간 회식 하자`);
     const before = contextRead.length;
     const deps = callStartDeps({ callExtractor: () => async () => null });
-    expect((await say(room, member("못읽음"), "Thyme, 1시간 잡아줘", rooms, deps)).started).toMatchObject({ outcome: "created" });
+    expect((await say(room, member("못읽음"), `Thyme, ${day(2)} 1시간 잡아줘`, rooms, deps)).started).toMatchObject({ outcome: "unread", started: false });
     expect(contextRead).toHaveLength(before);
-    expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!).toMatchObject({ duration_minutes: DEFAULT_DURATION_MINUTES, purpose: "모임" });
+    expect(await roomRow(room)).toBeNull();
+    // Not asked for dates it gave: told that nothing started.
+    expect(await texts(room)).toEqual([ROOM_LINES.startFailed()]);
+    expect(await db`select 1 from app.kakaotalk_group_messages where group_id = ${await groupIdOf(room)}`).toHaveLength(2);
   });
 
   it("starts nothing for a queued call after a stop, a /kickout or its caller's 취소, and nothing for one being read when they come", async () => {
@@ -2098,14 +2145,14 @@ describe("calls after the review of design 13", () => {
     for (const [withdraw, by] of [["Thyme 그만", "other"], ["/kickout", "other"], ["Thyme 취소", "caller"]] as const) {
       const room = newRoom();
       const caller = member("부른이");
-      const queued = await say(room, caller, "Thyme 잡아줘", rooms, null);
+      const queued = await say(room, caller, `Thyme ${day(1)} 잡아줘`, rooms, null);
       expect((await say(room, by === "caller" ? caller : member("말린이"), withdraw)).outcome, withdraw).toBe("command");
       expect(await runOne(ROOM_CALL_JOB, queued.receiptId, createRoomCallHandler(() => callStartDeps())), withdraw).toBe("completed");
       expect(await meetingsOf(room), withdraw).toHaveLength(0);
     }
     // Another member's 취소 withdraws nobody's call.
     const kept = newRoom();
-    const queued = await say(kept, member("부른이"), "Thyme 잡아줘", rooms, null);
+    const queued = await say(kept, member("부른이"), `Thyme ${day(1)} 잡아줘`, rooms, null);
     await say(kept, member("남의취소"), "Thyme 취소");
     expect(await runOne(ROOM_CALL_JOB, queued.receiptId, createRoomCallHandler(() => callStartDeps()))).toBe("completed");
     expect(await meetingsOf(kept)).toHaveLength(1);
@@ -2113,7 +2160,7 @@ describe("calls after the review of design 13", () => {
     // Running: the stop comes while the job reads the calling message.
     for (const withdraw of ["Thyme 그만", "/kickout"]) {
       const room = newRoom();
-      const reading = await say(room, member("부른이"), "Thyme 잡아줘", rooms, null);
+      const reading = await say(room, member("부른이"), `Thyme ${day(1)} 잡아줘`, rooms, null);
       const deps = callStartDeps({
         callExtractor: () => async (message) => {
           expect((await say(room, member("말린이"), withdraw)).outcome).toBe("command");
@@ -2129,15 +2176,15 @@ describe("calls after the review of design 13", () => {
     // A call after a /kickout whose leave is still open starts nothing.
     const leaving = newRoom();
     await say(leaving, member("내보냄"), "/kickout");
-    const late = await say(leaving, member("늦게옴"), "Thyme 잡아줘");
+    const late = await say(leaving, member("늦게옴"), `Thyme ${day(1)} 잡아줘`);
     expect(late.started).toMatchObject({ outcome: "room_left", started: false });
     expect(await meetingsOf(leaving)).toHaveLength(0);
   });
 
   it("starts one meeting for two calls racing in a room with none, and gives the second its link", async () => {
     const room = newRoom();
-    const first = await say(room, member("먼저"), "Thyme, 1시간 잡아줘", rooms, null);
-    const second = await say(room, member("나중"), "Thyme, 2시간 잡아줘", rooms, null);
+    const first = await say(room, member("먼저"), `Thyme, ${day(1)} 1시간 잡아줘`, rooms, null);
+    const second = await say(room, member("나중"), `Thyme, ${day(1)} 2시간 잡아줘`, rooms, null);
     const groupId = await groupIdOf(room);
     const startJob = (receiptId: string) => async () => {
       expect(await runOne(ROOM_CALL_JOB, receiptId, createRoomCallHandler(() => callStartDeps()))).toBe("completed");
@@ -2156,11 +2203,11 @@ describe("calls after the review of design 13", () => {
     const organizer = member("다섯번");
     for (let index = 0; index < ORGANIZER_DAILY_STARTS; index += 1) {
       const room = newRoom();
-      expect((await say(room, organizer, "Thyme 잡아줘")).started).toMatchObject({ outcome: "created" });
+      expect((await say(room, organizer, `Thyme ${day(1)} 잡아줘`)).started).toMatchObject({ outcome: "created" });
       expect((await say(room, organizer, "Thyme 취소")).outcome).toBe("command");
     }
     const room = newRoom();
-    expect((await say(room, organizer, "Thyme 잡아줘")).started).toMatchObject({ outcome: "starts_today" });
+    expect((await say(room, organizer, `Thyme ${day(1)} 잡아줘`)).started).toMatchObject({ outcome: "starts_today" });
     expect(await texts(room)).toEqual(["다섯번님은 최근 하루 동안 모임을 다섯 번 시작해서 지금은 더 시작할 수 없어요. 나중에 다시 불러 주세요."]);
     expect(await meetingsOf(room)).toHaveLength(0);
   });

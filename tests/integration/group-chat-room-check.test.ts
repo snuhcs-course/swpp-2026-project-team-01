@@ -136,11 +136,11 @@ async function say(roomId: string, who: Member, text: string) {
 
 // A call in a room with no meeting starts one before the model
 // (group-chat-scheduling design 13): its job, with readings that state
-// nothing, so the defaults hold.
+// only the dates a new meeting needs (design 15), so the defaults hold for the rest.
 async function runCallStart(receiptId: string) {
   const job = await jobFor(db, ROOM_CALL_JOB, receiptId);
   expect(job).not.toBeNull();
-  const deps = { ...roomDeps, activeRelay: "mac" as const, callExtractor: () => async () => null, contextExtractor: () => async () => null, conversation: im.receiptDeps().conversation, enabled: true };
+  const deps = { ...roomDeps, activeRelay: "mac" as const, callExtractor: () => async () => ({ asksSomethingElse: false, asksToSchedule: true, durationMinutes: null, participants: null, purpose: null, rangeEnd: day(4), rangeStart: day(0) }), contextExtractor: () => async () => null, conversation: im.receiptDeps().conversation, enabled: true };
   expect(await runJob(db, job!.id, createRoomCallHandler(() => deps))).toBe("completed");
 }
 

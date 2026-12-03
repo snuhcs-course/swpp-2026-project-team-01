@@ -70,7 +70,7 @@ import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./
 export const CLAIM_LINK_HOURS = 24;
 export const CLAIMED_START_DAYS = 7;
 export const ROOM_LAPSE_JOB = "kakaotalk_room_lapse";
-// The zone a start's date range, and a call's default dates, are read in
+// The zone a start's date range is read in
 // before it has a host: the rooms are KakaoTalk groups in Korea. A meeting
 // with a host then uses its host's own zone, one with no host this one.
 export const ROOM_TIMEZONE = HOSTLESS_TIMEZONE;
@@ -542,8 +542,8 @@ export const TAKEOVER_HOURS = 24;
 // The job that ends a meeting with no host whose range passed unbooked.
 export const ROOM_HOSTLESS_END_JOB = "kakaotalk_room_hostless_end";
 // The defaults of a term the call leaves out (design 12).
+// The dates have none (design 15): a call that gives no dates is asked for them.
 export const DEFAULT_DURATION_MINUTES = 60;
-export const DEFAULT_RANGE_DAYS = 14;
 export const DEFAULT_PURPOSE = "모임";
 
 export type RoomCall = {
@@ -567,8 +567,11 @@ export type RoomCall = {
   readonly stated: CallTerms;
   // The terms a new meeting takes: the stated ones, and for a call that starts
   // before the model those read from the room's kept context for the terms it
-  // left out (design 13). The defaults fill the rest.
+  // left out (design 13). The defaults fill the rest, the dates excepted.
   readonly terms: CallTerms;
+  // The calling message could not be read (design 15): with no dates, the
+  // room is told that nothing started, not asked for dates it may have given.
+  readonly unread?: boolean;
 };
 
 export type StartOutcome =
@@ -587,7 +590,13 @@ export type StartOutcome =
   | "answered"
   | "not_asked"
   | "withdrawn"
-  | "starts_today";
+  | "starts_today"
+  // A new meeting whose call gives no dates that can be searched: the room is
+  // asked for them, and nothing starts (design 15).
+  | "no_dates"
+  // The same for a calling message that could not be read: the room is told
+  // that nothing started.
+  | "unread";
 
 const atBounds = (count: number) => Math.min(MAX_GROUP_PARTICIPANTS, Math.max(1, count));
 
@@ -603,13 +612,6 @@ export function defaultParticipants(memberCount: number | null, hosted: boolean)
 // (kakaotalk-room-terms.ts): a meeting with no host takes the writer too.
 export function givenParticipants(others: number, hosted: boolean) {
   return atBounds(hosted ? others : others + 1);
-}
-
-// The default dates: the DEFAULT_RANGE_DAYS local dates that start tomorrow in
-// the rooms' zone.
-export function defaultRange(now: Date = new Date()) {
-  const today = localDate(now, ROOM_TIMEZONE);
-  return { rangeEnd: addDays(today, DEFAULT_RANGE_DAYS), rangeStart: addDays(today, 1) };
 }
 
 // The meetings an organizer started in the last 24 hours, whatever became of them.
@@ -777,6 +779,20 @@ function callTerms(given: CallTerms, base: MeetingTerms, hosted: boolean): Meeti
     rangeEnd: usable?.rangeEnd ?? base.rangeEnd,
     rangeStart: usable?.rangeStart ?? base.rangeStart,
   };
+}
+
+// The terms of a new meeting (design 15): the dates are the call's own, or
+// those read from the room for it, and have no default. "no_dates" for a call
+// that gives none, or only dates that cannot be searched; the rest is
+// callTerms over the defaults.
+function freshTerms(given: CallTerms, defaults: Omit<MeetingTerms, "rangeStart" | "rangeEnd">, hosted: boolean): MeetingTerms | "invalid" | "too_far" | "no_dates" {
+  if (given.purpose && !cleanPurpose(given.purpose)) return "invalid";
+  if (!given.rangeStart || !given.rangeEnd) return "no_dates";
+  const range = { rangeEnd: given.rangeEnd, rangeStart: given.rangeStart };
+  const today = localDate(new Date(), ROOM_TIMEZONE);
+  if (range.rangeStart > addDays(today, ROOM_HORIZON_DAYS)) return "too_far";
+  if (groupTermsProblem(range, today)) return "no_dates";
+  return callTerms(given, { ...defaults, ...range }, hosted);
 }
 
 const sameTerms = (a: MeetingTerms, b: MeetingTerms) =>
@@ -1002,7 +1018,7 @@ export async function startFromCall(
         };
         return callTerms(call.stated, base, hosted);
       }
-      return callTerms(call.terms, { ...defaultRange(), durationMinutes: DEFAULT_DURATION_MINUTES, participants: defaultParticipants(room.member_count, hosted), purpose: DEFAULT_PURPOSE }, hosted);
+      return freshTerms(call.terms, { durationMinutes: DEFAULT_DURATION_MINUTES, participants: defaultParticipants(room.member_count, hosted), purpose: DEFAULT_PURPOSE }, hosted);
     };
     let host = recognized;
     let terms = termsFor(host !== null);
@@ -1014,6 +1030,16 @@ export async function startFromCall(
     if (terms === "too_far") {
       await refuse("far", ROOM_LINES.tooFarAhead(ROOM_HORIZON_DAYS));
       return { outcome: "too_far" as const };
+    }
+    // No dates to search: the room is asked for them, and whatever the call
+    // would have replaced stays as it is.
+    if (terms === "no_dates") {
+      if (call.unread) {
+        await refuse("failed", ROOM_LINES.startFailed());
+        return { outcome: "unread" as const };
+      }
+      await refuse("dates", ROOM_LINES.askDates());
+      return { outcome: "no_dates" as const };
     }
     if (!host && groupTermsProblem(terms, localDate(new Date(), ROOM_TIMEZONE))) return hint("invalid_terms");
 

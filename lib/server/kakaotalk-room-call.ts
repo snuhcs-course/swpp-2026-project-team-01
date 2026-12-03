@@ -7,6 +7,7 @@ import { internalSigningKey } from "./internal-bearer";
 import type { JobHandler } from "./jobs";
 import { activeRelayOf, type RelayKind } from "./kakaotalk";
 import {
+  callKept,
   consumeCallContext,
   keepCallAsContext,
   readCallContext,
@@ -22,17 +23,19 @@ import { type CallExtractor, type CallTerms, CONTEXT_CHARACTERS, type ContextExt
 import type { Principal } from "./model-limits";
 import { redactCredentials } from "./redaction";
 
-// kakaotalk_room_call (group-chat-scheduling design 13): a call in a room with
-// no live meeting starts one, before and without the group conversation. The
-// receipt job kept the call's facts and queued this job
+// kakaotalk_room_call (group-chat-scheduling design 13 and 15): a call in a
+// room with no live meeting starts one, before and without the group
+// conversation. The receipt job kept the call's facts and queued this job
 // (kakaotalk-room-commands.ts); here
 //   1. the calling message alone is read for its terms, as a tool call's is;
-//      a failed reading states nothing, and the call starts with the defaults
-//      and reads no context, so earlier messages never stand in for what the
-//      caller may have said;
-//   2. within 12 hours of the room's meeting being booked, a call that states
-//      no term itself ("Thyme 고마워") is handed to the group conversation
-//      instead of starting a copy of the meeting just booked;
+//      a failed reading states nothing and reads no context, so earlier
+//      messages never stand in for what the caller may have said: the room
+//      is told that nothing started, and the call is kept as context;
+//   2. a call that asks the account something that is not arranging a meeting
+//      ("뭘 할 수 있어?") and states no term, and, within 12 hours of the
+//      room's meeting being booked, a call that states no term itself
+//      ("Thyme 고마워"), are handed to the group conversation instead of
+//      starting a meeting nobody asked for;
 //   3. only when the reading left a term out, the room's kept messages up to
 //      the call are read for the terms the group was arranging, as data,
 //      through the same bounded fields; a term read there that fails a bound
@@ -42,11 +45,16 @@ import { redactCredentials } from "./redaction";
 //      put another member's words in its line;
 //   4. startFromCall starts the meeting with what the call states, then what
 //      the context gave, then the defaults, in this job's transaction, and its
-//      introduction states the terms used;
+//      introduction states the terms used. The dates have no default: with
+//      none from the call or the room, it asks the room for them in one line
+//      and starts nothing;
 //   5. the call's facts and the context up to it are consumed with the start,
 //      whatever it did, so a retry finds nothing to do and no later reading
-//      sees the same messages. A call a stop, a /kickout or its caller's 취소
-//      withdrew meanwhile starts nothing.
+//      sees the same messages. A call asked for its dates is kept as a line of
+//      context instead, with the context it read, so the call that answers
+//      with the dates still finds the purpose or the length said before it. A
+//      call a stop, a /kickout or its caller's 취소 withdrew meanwhile starts
+//      nothing.
 
 export { ROOM_CALL_JOB };
 
@@ -165,8 +173,12 @@ export function createRoomCallHandler(load: () => RoomCallDependencies = roomCal
     const read = await (deps.callExtractor ?? modelCallExtractor)(principal, receiptId)(redactCredentials(call.text, { bareUuids: true }), today);
     const stated = read ? termsOf(read) : NO_TERMS;
 
-    // A thank-you after a booking is the conversation's, not a new meeting.
-    if (!statesTerm(stated) && (await justBooked(tx, groupId))) {
+    // A question about something else, and a thank-you after a booking, are
+    // the conversation's, not a new meeting.
+    const other = read?.asksSomethingElse === true && !read.asksToSchedule;
+    if (!statesTerm(stated) && (other || (await justBooked(tx, groupId)))) {
+      // A stop, a /kickout or the caller's 취소 since the call withdrew it.
+      if (!(await callKept(tx, receiptId))) return { outcome: "withdrawn", started: false };
       const roomId = await roomIdOf(tx, deps, groupId);
       if (!roomId) return { started: false };
       const forwarded = await receiveGroupMessage(
@@ -174,11 +186,11 @@ export function createRoomCallHandler(load: () => RoomCallDependencies = roomCal
         { conversation: deps.conversation, roomMeetings: true, tokenKey: deps.tokenKey, tokenKeys: deps.tokenKeys },
         { counted: true, receiptId, roomId, roomName: call.roomName, senderHash: call.userHash, senderName: call.name, sentAt: null, text: call.text },
       );
-      return { forwarded, outcome: "after_booking", started: false };
+      return { forwarded, outcome: other ? "other" : "after_booking", started: false };
     }
 
     const context = await readCallContext(tx, deps.tokenKeys, groupId, receiptId);
-    // A failed reading reads no context: the defaults hold.
+    // A failed reading reads no context, and starts nothing.
     const lines = read && missesTerms(stated) ? contextLines(context) : [];
     const fromContext = lines.length > 0 ? await (deps.contextExtractor ?? modelContextExtractor)(principal, receiptId)(lines, today) : null;
 
@@ -193,11 +205,15 @@ export function createRoomCallHandler(load: () => RoomCallDependencies = roomCal
         receiptId,
         stated,
         terms: filled(stated, boundedContext(fromContext, today)),
+        unread: read === null,
       },
       tx,
     );
+    // A call asked for its dates, or one that could not be read, stays as
+    // context, with what it read, for the call that comes next.
+    if (result.outcome === "no_dates" || result.outcome === "unread") await keepCallAsContext(tx, deps.tokenKey, groupId, receiptId, call);
     // A call withdrawn while it was read leaves the context for the next one.
-    if (result.outcome !== "withdrawn") {
+    else if (result.outcome !== "withdrawn") {
       await consumeCallContext(
         tx,
         groupId,

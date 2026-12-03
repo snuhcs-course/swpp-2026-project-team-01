@@ -6,8 +6,9 @@ describe("parseExtraction", () => {
   it("keeps what the extraction read, and drops what is not a term", () => {
     expect(
       parseExtraction({ asksToSchedule: true, durationMinutes: 120, participants: 5, purpose: "저녁", rangeEnd: "2026-12-11", rangeStart: "2026-12-11" }),
-    ).toEqual({ asksToSchedule: true, durationMinutes: 120, participants: 5, purpose: "저녁", rangeEnd: "2026-12-11", rangeStart: "2026-12-11" });
+    ).toEqual({ asksSomethingElse: false, asksToSchedule: true, durationMinutes: 120, participants: 5, purpose: "저녁", rangeEnd: "2026-12-11", rangeStart: "2026-12-11" });
     expect(parseExtraction({ asksToSchedule: true, durationMinutes: 2, participants: 99, purpose: "", rangeEnd: "soon", rangeStart: "2026-12-11" })).toEqual({
+      asksSomethingElse: false,
       asksToSchedule: true,
       durationMinutes: null,
       participants: null,
@@ -15,6 +16,14 @@ describe("parseExtraction", () => {
       rangeEnd: null,
       rangeStart: null,
     });
+  });
+
+  it("reads a question about something else only from a boolean that says so", () => {
+    const base = { asksToSchedule: false, durationMinutes: null, participants: null, purpose: null, rangeEnd: null, rangeStart: null };
+    expect(parseExtraction({ ...base, asksSomethingElse: true })!.asksSomethingElse).toBe(true);
+    expect(parseExtraction({ ...base, asksSomethingElse: "yes" })!.asksSomethingElse).toBe(false);
+    expect(parseExtraction(base)!.asksSomethingElse).toBe(false);
+    expect(extractionInstructions(["Thyme"])).toContain("A bare call, a greeting, thanks, and anything about arranging a meeting or its terms are false");
   });
 
   it("reads anything that is not an answer as none, so nothing starts", () => {
@@ -59,7 +68,7 @@ describe("parseContextExtraction", () => {
     expect(parseContextExtraction({ durationMinutes: null, participants: 22, purpose: null, rangeEnd: null, rangeStart: null })?.participants).toBeNull();
   });
 
-  it("reads anything that is not an answer as none, so the defaults hold", () => {
+  it("reads anything that is not an answer as none", () => {
     expect(parseContextExtraction(null)).toBeNull();
     expect(parseContextExtraction("3시간")).toBeNull();
   });
