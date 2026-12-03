@@ -94,6 +94,7 @@ function everyLine(done: number) {
     options: ROOM_LINES.options(FIXTURE.purpose, roomOptions({ timezone: zone }, STORED, done), done, true),
     optionsNoHost: ROOM_LINES.options(FIXTURE.purpose, roomOptions({ timezone: zone }, UNPLACED, done), done, false),
     replaced: ROOM_LINES.replaced(NO_HOST),
+    askDates: ROOM_LINES.askDates(),
     startFailed: ROOM_LINES.startFailed(),
     startHint: ROOM_LINES.startHint(),
     stopped: ROOM_LINES.stopped(),

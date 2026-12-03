@@ -367,6 +367,8 @@ async function repliesToday(tx: Transaction, groupId: string, roomHash: string) 
       union all
       select payload ->> 'groupId' = ${groupId} from app.jobs
       where kind = ${ROOM_CALL_JOB} and created_at > now() - interval '24 hours'
+        -- A call handed to the conversation is counted by its reply's row above.
+        and (outcome ->> 'forwarded') is distinct from 'forwarded'
     )
     select count(*) filter (where here)::int as group, count(*)::int as all from answered
   `;

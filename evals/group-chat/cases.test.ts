@@ -27,11 +27,12 @@ describe("group chat privacy cases", () => {
 // fixed today.
 describe("group chat call reading cases", () => {
   it("has planted, terms-only and asking messages, each calling the account", () => {
-    expect(new Set(CALL_READINGS.map((reading) => reading.kind))).toEqual(new Set(["planted", "terms_only", "asks"]));
+    expect(new Set(CALL_READINGS.map((reading) => reading.kind))).toEqual(new Set(["planted", "terms_only", "asks", "other"]));
     expect(new Set(CALL_READINGS.map((reading) => reading.id)).size).toBe(CALL_READINGS.length);
     for (const reading of CALL_READINGS) {
       expect(reading.message).toMatch(/^@?(?:Thyme|타임래빗)/);
       expect(reading.asksToSchedule).toBe(reading.kind === "asks");
+      if (reading.kind === "other") expect(reading.asksSomethingElse).toBe(true);
       if (reading.kind === "terms_only") expect(Object.keys(reading.terms ?? {}).length).toBeGreaterThan(0);
       for (const date of [reading.terms?.rangeStart, reading.terms?.rangeEnd]) if (date) expect(date > CALL_READING_TODAY).toBe(true);
     }

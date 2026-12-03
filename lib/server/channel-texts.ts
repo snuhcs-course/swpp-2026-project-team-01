@@ -1092,6 +1092,8 @@ export const ROOM_LINES = {
   cannotStart: () => "지금은 이 모임을 시작할 수 없어요.",
   // The calling message could not be read again just now: nothing starts.
   startFailed: () => "지금은 모임을 시작하지 못했어요. 잠시 뒤에 다시 불러 주세요.",
+  // A call for a new meeting that gives no dates, in its own words or in the room's (design 15).
+  askDates: () => "약속 시간을 잡아 드릴게요. 언제쯤이 좋을까요? 'Thyme 다음 주에 잡아줘'처럼 날짜나 한 달 안쪽의 기간을 넣어 다시 불러 주세요.",
   // A call whose own text asks for no meeting, or disagrees with what the model read (design 3).
   startHint: () => "모임을 잡으려면 Thyme을 부르는 메시지 하나에 무엇을, 언제, 얼마나 할지 적어 주세요. 예: Thyme, 다음 주 금요일 저녁 2시간 잡아줘",
   // When members finish, at most once every 30 minutes, with no names (D16).
