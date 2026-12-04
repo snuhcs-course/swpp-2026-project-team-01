@@ -80,7 +80,6 @@ function everyLine(done: number) {
     introductionNoHost,
     lapsedUnclaimed: ROOM_LINES.lapsedUnclaimed(FIXTURE.purpose),
     lapsedWaiting: ROOM_LINES.lapsedWaiting(FIXTURE.purpose),
-    limitReached: ROOM_LINES.limitReached(FIXTURE.caller),
     startsToday: ROOM_LINES.startsToday(FIXTURE.caller),
     meetingLapsed: ROOM_LINES.meetingLapsed(FIXTURE.purpose),
     meetingLink: ROOM_LINES.meetingLink(FIXTURE.host.displayName, FIXTURE.purpose, LINK),

@@ -523,14 +523,14 @@ async function lapseStart(tx: Transaction, deps: Pick<RoomMeetingDependencies, "
 //     call with other terms replaces a bound meeting nobody has answered;
 //   - a start from before (a claim link, a waiting start, a start missing
 //     terms) is replaced by the call, and a host it waited for is told;
-//   - a caller who organizes three live starts and meetings gets nothing more;
+//   - a caller may organize any number of live meetings (the owner's decision
+//     of 2026-12-04, design 16); only the starts in 24 hours are bounded;
 //   - every term the call leaves out takes its default, and the introduction
 //     says which terms it used;
 //   - a caller recognized as a host who can take requests gets the meeting on
 //     their account; a suspended one gets a neutral line; anyone else gets a
 //     meeting with no host.
 
-export const ORGANIZER_LIMIT = 3;
 // The most meetings one organizer starts in 24 hours, cancelled and replaced
 // ones included (design 13), so calls cannot churn out new links.
 export const ORGANIZER_DAILY_STARTS = 5;
@@ -581,7 +581,6 @@ export type StartOutcome =
   | "bound"
   | "detached"
   | "reattached"
-  | "limit"
   | "too_far"
   | "cannot_start"
   | "invalid_terms"
@@ -632,21 +631,6 @@ async function leavingRoom(q: Queryable, roomHash: string) {
 
 async function lockOrganizer(tx: Transaction, organizerHash: string) {
   await tx`select pg_advisory_xact_lock(hashtextextended(${`app.kakaotalk_room_organizer:${organizerHash}`}, 0))`;
-}
-
-// The live starts and meetings a caller organizes: starts that have not
-// lapsed and meetings that are not booked or cancelled and whose range has
-// not ended, bound or detached, with a host or none, so stale meetings never
-// hold a caller back (design 12).
-export async function organizerLoad(q: Queryable, organizerHash: string) {
-  const [row] = await q<{ count: number }[]>`
-    select (select count(*) from app.kakaotalk_room_meetings
-            where organizer_hash = ${organizerHash} and group_meeting_id is null and expires_at > now())::int
-         + (select count(*) from app.group_meetings
-            where organizer_hash = ${organizerHash} and state in ('collecting', 'closed', 'booking')
-              and range_end >= (now() at time zone timezone)::date)::int as count
-  `;
-  return row?.count ?? 0;
 }
 
 // The room's start or binding that is not over.
@@ -906,8 +890,8 @@ export async function startFromCall(
       return { outcome };
     };
     // The caller first, then the room's group row, then its start or binding,
-    // then its meeting: three live starts per caller hold across rooms, one
-    // per room across callers, and one fixed line per call.
+    // then its meeting: a caller's starts in 24 hours hold across rooms, one
+    // meeting per room across callers, and one fixed line per call.
     await lockOrganizer(tx, call.organizerHash);
     const room = await lockRoom(tx, call.groupId);
     if (!room) return { outcome: "room_left" as const };
@@ -985,14 +969,6 @@ export async function startFromCall(
       return { groupMeetingId: plan.group.id, outcome: "bound" as const };
     }
 
-    // The caller's live starts and meetings, less the one this call replaces
-    // when it is theirs.
-    const ownReplaced =
-      plan.kind === "replace" ? !plan.takeover : plan.oldStart !== null && plan.oldStart.organizer_hash === call.organizerHash && !plan.oldStart.expired;
-    if ((await organizerLoad(tx, call.organizerHash)) - (ownReplaced ? 1 : 0) >= ORGANIZER_LIMIT) {
-      await refuse("limit", ROOM_LINES.limitReached(call.organizerName));
-      return { outcome: "limit" as const };
-    }
     if ((await startsToday(tx, call.organizerHash)) >= ORGANIZER_DAILY_STARTS) {
       await refuse("starts", ROOM_LINES.startsToday(call.organizerName));
       return { outcome: "starts_today" as const };

@@ -74,7 +74,7 @@ CREATE TABLE "app"."group_meetings" (
 
 CREATE INDEX "group_meetings_host_idx" ON "app"."group_meetings" ("host_account_id", "created_at" DESC);
 
--- A caller's live room meetings, for the limit of three per caller.
+-- A caller's room meetings, for the starts in 24 hours per caller.
 CREATE INDEX "group_meetings_organizer_idx" ON "app"."group_meetings" ("organizer_hash") WHERE "organizer_hash" IS NOT NULL;
 
 ALTER TABLE "app"."group_meetings" ENABLE ROW LEVEL SECURITY;
