@@ -7,7 +7,8 @@ import { smsGateSignature } from "../../../lib/server/sms-gate";
 // tests and local runs drive the real client, outbox and webhook script with
 // SMSGATE_API_URL pointed here. It answers:
 //   - POST /3rdparty/v1/message with 202 { id, state: "Pending" }, keeping our id,
-//     and records each message with the Basic credentials it named;
+//     and records each message, SMS or text-only MMS, with the Basic
+//     credentials it named;
 //   - GET and POST /3rdparty/v1/webhooks, keeping the registrations.
 // The next send can be told to answer a status (400 with a message, 401, 429,
 // 5xx) or to drop its answer after recording it. smsGateEvents builds signed
@@ -16,6 +17,7 @@ import { smsGateSignature } from "../../../lib/server/sms-gate";
 
 export type FakeSmsMessage = {
   readonly id: string;
+  readonly kind: "sms" | "mms";
   readonly text: string;
   readonly phoneNumbers: readonly string[];
   readonly withDeliveryReport: boolean;
@@ -64,17 +66,20 @@ export async function startFakeSmsGate(options: { readonly port?: number } = {})
         const body = JSON.parse(raw || "{}") as {
           id?: string;
           textMessage?: { text?: string };
+          mmsMessage?: { text?: string };
           phoneNumbers?: string[];
           withDeliveryReport?: boolean;
           isEncrypted?: boolean;
         };
         const id = body.id ?? randomUUID();
+        if (body.textMessage && body.mmsMessage) return json(response, 400, { message: "only one of textMessage and mmsMessage" });
         messages.push({
           authorization,
           id,
           isEncrypted: body.isEncrypted === true,
+          kind: body.mmsMessage ? "mms" : "sms",
           phoneNumbers: body.phoneNumbers ?? [],
-          text: body.textMessage?.text ?? "",
+          text: body.mmsMessage?.text ?? body.textMessage?.text ?? "",
           withDeliveryReport: body.withDeliveryReport === true,
         });
         const behavior = queue.shift();

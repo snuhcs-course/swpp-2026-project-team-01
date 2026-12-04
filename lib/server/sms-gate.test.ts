@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   encryptForSmsGate,
   failureEndsBinding,
+  fitsOneSms,
   normalizeSmsNumber,
   parseSmsGateEvent,
+  sendsAsMms,
   smsConfigured,
   smsGateClient,
   smsGateConfig,
@@ -172,6 +174,44 @@ describe("smsGateClient", () => {
   });
 });
 
+describe("long texts (LMS)", () => {
+  const KOREAN = "+821012345678";
+  const US = "+12025550123";
+  const plain = { deviceId: "", encryptionPassphrase: "" };
+
+  it("counts 70 characters for Korean and 160 for GSM-7, extension characters as two", () => {
+    expect(fitsOneSms("가".repeat(70))).toBe(true);
+    expect(fitsOneSms("가".repeat(71))).toBe(false);
+    expect(fitsOneSms("a".repeat(160))).toBe(true);
+    expect(fitsOneSms("a".repeat(161))).toBe(false);
+    expect(fitsOneSms(`${"a".repeat(158)}€`)).toBe(true);
+    expect(fitsOneSms(`${"a".repeat(159)}€`)).toBe(false);
+    expect(fitsOneSms(`${"a".repeat(69)}✓`)).toBe(true);
+    expect(fitsOneSms(`${"a".repeat(70)}✓`)).toBe(false);
+  });
+
+  it("sends a text that fits one SMS as SMS with a delivery report", () => {
+    expect(smsGateMessage(plain, ROW, KOREAN, "가".repeat(70))).toEqual({ id: ROW, phoneNumbers: [KOREAN], textMessage: { text: "가".repeat(70) }, withDeliveryReport: true });
+  });
+
+  it("sends a longer text to a Korean number as one text-only MMS", () => {
+    const text = "가".repeat(71);
+    expect(smsGateMessage({ deviceId: "dev", encryptionPassphrase: "" }, ROW, KOREAN, text)).toEqual({ deviceId: "dev", id: ROW, mmsMessage: { text }, phoneNumbers: [KOREAN] });
+  });
+
+  it("keeps a long text to a number abroad as multipart SMS", () => {
+    const text = "a".repeat(400);
+    expect(sendsAsMms(US, text)).toBe(false);
+    expect(smsGateMessage(plain, ROW, US, text)).toMatchObject({ textMessage: { text }, withDeliveryReport: true });
+  });
+
+  it("encrypts an MMS text with the passphrase", () => {
+    const message = smsGateMessage({ deviceId: "", encryptionPassphrase: "secret phrase" }, ROW, KOREAN, "가".repeat(100));
+    expect(message.isEncrypted).toBe(true);
+    expect(message.mmsMessage?.text.startsWith("$aes-256-cbc/pbkdf2-sha1$")).toBe(true);
+  });
+});
+
 describe("configuration and end-to-end encryption (D11)", () => {
   it("counts as configured only with the number, credentials and signing key", () => {
     const env = { SMS_NUMBER: "010-0000-0001", SMSGATE_PASSWORD: "p", SMSGATE_USERNAME: "u", SMSGATE_WEBHOOK_KEY: KEY };
@@ -184,7 +224,7 @@ describe("configuration and end-to-end encryption (D11)", () => {
     const message = smsGateMessage({ deviceId: "dev", encryptionPassphrase: "secret phrase" }, ROW, "+821012345678", "안녕하세요");
     expect(message.isEncrypted).toBe(true);
     expect(message.deviceId).toBe("dev");
-    const [, scheme, iterations, salt, data] = message.textMessage.text.split("$");
+    const [, scheme, iterations, salt, data] = (message.textMessage?.text ?? "").split("$");
     expect(scheme).toBe("aes-256-cbc/pbkdf2-sha1");
     expect(iterations).toBe("i=75000");
     const saltBytes = Buffer.from(salt!, "base64");

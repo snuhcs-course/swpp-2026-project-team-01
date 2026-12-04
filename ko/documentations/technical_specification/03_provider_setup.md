@@ -245,6 +245,7 @@ iMessage 채널에 대한 Photon과 eve 문서입니다. Phase 6은 Spectrum SDK
 - **앱.** [GitHub 릴리스](https://github.com/capcom6/android-sms-gateway/releases/latest)의 APK로 설치했으며 Google Play에는 없습니다. 삼성의 **Auto Blocker**를 끄기 전에는 설치가 거부되므로 끄고 설치한 뒤 다시 켜십시오.
 - **설정.** 클라우드 서버 켬, **Start on boot** 켬, 배터리 사용 제한 없음입니다. 웹훅 서명 키와 종단 간 암호문(passphrase)을 설정했습니다. **Content Provider Monitoring**(받은 메시지함 감시)은 켜져 있습니다. 하트비트는 5분마다 도착했습니다.
 - **자격 증명.** 클라우드 사용자 이름, 비밀번호, 기기 ID는 앱의 홈 화면에 표시됩니다. 이를 사용한 `GET /3rdparty/v1/devices`는 기기 하나를 나열하며, 그 `id`가 `SMSGATE_DEVICE_ID`입니다.
+- **버전.** 긴 답장은 텍스트만 담은 MMS로 나가며, 이는 SMS Gate 1.74.0 이상이 필요합니다([긴 답장](#긴-답장-2026-12-04)).
 - **아직 기록하지 않음:** 요금제의 일일 전송 한도와 국제 SMS 지원 범위, SMS Gate의 로컬 기록 설정, 메시지 앱의 오래된 대화 삭제(작업 1.2).
 
 ### 스파이크, 2026-11-30
@@ -261,6 +262,10 @@ iMessage 채널에 대한 Photon과 eve 문서입니다. Phase 6은 Spectrum SDK
 - **로그.** 클라우드 모드에서 `GET /3rdparty/v1/logs`는 `501`로 응답합니다.
 
 **아직 열려 있음:** 다른 번호에서 온 문자, 미국 번호로의 전송, `sms:failed` 사유, 반복된 메시지 `id`, 폰이 꺼져 있는 동안 클라우드가 메시지를 얼마나 보관하는지.
+
+### 긴 답장, 2026-12-04
+
+실제 폰에서 SMS 한 통보다 긴 답장이 잘려서 도착했습니다. 게이트웨이가 이를 멀티파트 SMS로 나누었고, 그 조각들이 한국 폰이 보내는 자체 긴 문자처럼 하나로 합쳐지지 않았습니다. 그 뒤로는 SMS 한 통에 들어가지 않는 답장(한국어는 70자, 일반 라틴 문자 텍스트는 160자)을 `+82` 번호로 텍스트만 담은 MMS로 보내며, `POST /3rdparty/v1/message`에 `{ id, mmsMessage: { text }, phoneNumbers }`를 사용합니다. 폰에는 이것이 LMS 하나로 표시됩니다([설계](../../openspec/changes/sms-channel/design.md#9-sms-limits)). 이를 위해 폰에 SMS Gate **1.74.0** 이상이 필요합니다. SMS Gate의 README에 따르면 MMS 전송은 앱이 폰의 **기본 SMS 앱**일 때만 대부분의 통신사에서 안정적이므로, 긴 답장이 실패하면 이를 설정하십시오. MMS 전송은 `sms:sent` 또는 `sms:failed`를 받지만 전달 보고는 없으며, LMS 한 통마다 요금제의 MMS 요금이 부과됩니다. 해외 번호는 계속 멀티파트 SMS로 보냅니다.
 
 ### 변수와 웹훅
 

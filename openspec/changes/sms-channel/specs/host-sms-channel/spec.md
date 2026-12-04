@@ -132,7 +132,7 @@ Each send SHALL carry its outbox row's ID as the gateway's message ID. A later d
 - **THEN** the row records the failure and its reason, and nothing is resent
 
 ### Requirement: SMS limits
-SMS SHALL be plain text with no markup, buttons, pictures, read marks, typing indicator, tapbacks or contact card. The assistant's SMS instructions SHALL ask for replies under 480 characters unless the host asks for more.
+SMS SHALL be plain text with no markup, buttons, pictures, read marks, typing indicator, tapbacks or contact card. The assistant's SMS instructions SHALL ask for replies under 480 characters unless the host asks for more. A reply that does not fit one SMS (70 UTF-16 code units once any character is outside GSM-7, otherwise 160 septets) SHALL go to a Korean number as one text-only MMS, which the phone shows as LMS, and to any other number as multipart SMS. Replies SHALL NOT be truncated in code.
 
 Outbound SMS to one recipient SHALL be capped at the configured limit (40 by default) in any 24-hour window, the limit notice included:
 - the message that would be the last one allowed SHALL be replaced by a notice that the text limit is reached and the conversation continues at findmeatime.com;
@@ -140,6 +140,10 @@ Outbound SMS to one recipient SHALL be capped at the configured limit (40 by def
 - a second notice SHALL NOT be sent within 24 hours of the first.
 
 Outbound SMS from the gateway phone SHALL be capped per hour (100 by default), and messages over that cap SHALL wait, not be dropped.
+
+#### Scenario: Long reply to a Korean number
+- **WHEN** a 200-character Korean reply is sent to a `+82` number
+- **THEN** it goes to the gateway as one text-only MMS without a delivery report request, and it counts as one message toward the caps
 
 #### Scenario: Recipient cap reached
 - **WHEN** a recipient has received 39 SMS in the last 24 hours and another message is queued

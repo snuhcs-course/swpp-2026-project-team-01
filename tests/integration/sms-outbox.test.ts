@@ -117,6 +117,15 @@ describe("imessage_send on SMS", () => {
     expect(photon.sends).toHaveLength(0);
   });
 
+  it("sends a reply too long for one SMS to a Korean number as one MMS without a delivery report", async () => {
+    const text = "제안 K7Q2MX-2가 준비됐어요. ".repeat(5);
+    const { id, number } = await queue(text);
+    expect(number.startsWith("+82")).toBe(true);
+    expect(await run(id)).toBe("completed");
+    expect(await rowOf(id)).toMatchObject({ provider_message_id: id, state: "accepted" });
+    expect(sentTo(number)).toEqual([expect.objectContaining({ id, kind: "mms", text, withDeliveryReport: false })]);
+  });
+
   it("sends a settings preview as its summary and a link to the web, never a picture", async () => {
     const target = await smsBound(db);
     const preview: SlotPreview = {
