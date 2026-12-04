@@ -105,7 +105,7 @@ Before the decision of 2026-11-30, a caller the service did not know got a claim
 
 | Message | From | What happens |
 |---|---|---|
-| `1번으로 확정` or `1번 확정` | The organizer, once the options are posted | That option is booked as the host's choice, after the host's calendars are rechecked; with no host, it is recorded with no event |
+| `1번으로 확정` or `1번 확정`, or the option in words: `1번으로 할게요`, `첫 번째로 확정해 주세요`, and with the account's name the option alone, `Thyme 1번이요` (a question or a longer sentence books nothing) | The organizer, once the options are posted | That option is booked as the host's choice, after the host's calendars are rechecked; with no host, it is recorded with no event |
 | `Thyme 마감` | The organizer | The meeting closes early and its options come to the room |
 | `Thyme 더` (`더 보여줘`, `다른 시간`) | The organizer | The next options, numbered on |
 | `Thyme 취소` | The organizer | The start, or the meeting that is not booked, is cancelled: its link closes and nothing is booked |

@@ -1074,6 +1074,54 @@ describe("booking from the room (task 4.2)", () => {
     return { ...made, host: owner, options, organizer };
   }
 
+  it("books the option the organizer picks in words, and nothing for anyone else's words, a question, or words before the close (design 18)", async () => {
+    // Before the close, a number in words is an ordinary message: nothing to pick from yet.
+    const early = member("이른확정");
+    const host = await linkedHost();
+    await claimFor(early, host.hostAccountId);
+    const collecting = await roomMeeting(host.hostAccountId, early, newRoom({ members: 4 }));
+    expect((await say(collecting.room, early, "1번으로 할게요")).outcome).not.toBe("command");
+    expect((await readGroup(db, collecting.groupId))!.state).toBe("collecting");
+
+    const { groupId, organizer, room } = await closedMeeting();
+    const lines = (await texts(room)).length;
+    // Someone else's words, and the organizer's question, book nothing and post nothing.
+    expect((await say(room, member("다른사람"), "2번으로 할게요")).outcome).not.toBe("command");
+    expect((await say(room, organizer, "2번 어때요?")).outcome).not.toBe("command");
+    // An option with no deciding word and no name: 번 also counts times.
+    expect((await say(room, organizer, "2번이요")).outcome).not.toBe("command");
+    expect(await texts(room)).toHaveLength(lines);
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+    // The organizer's choice in words books it, with no name and no exact command.
+    const confirmed = await say(room, organizer, "그럼 2번으로 할게요!");
+    expect(confirmed.outcome).toBe("command");
+    expect(await runChoice(confirmed.receiptId)).toBe("completed");
+    expect((await readGroup(db, groupId))!).toMatchObject({ chosen_position: 2, state: "booked" });
+
+    // With the account's name and an ordinal, and a number that was not shown.
+    const second = await closedMeeting();
+    const missing = await say(second.room, second.organizer, "Thyme 9번으로 해줘");
+    expect(missing.outcome).toBe("command");
+    expect((await texts(second.room)).at(-1)).toBe("9번 후보는 없어요. 올린 후보의 번호로 확정해 주세요.");
+    const ordinal = await say(second.room, second.organizer, "Thyme 첫 번째로 확정해 주세요");
+    expect(ordinal.outcome).toBe("command");
+    expect(await runChoice(ordinal.receiptId)).toBe("completed");
+    expect((await readGroup(db, second.groupId))!).toMatchObject({ chosen_position: 1, state: "booked" });
+
+    // In a room the bot was stopped in, the organizer's pick in words books nothing and re-attaches the room, as any call of theirs does.
+    const third = await closedMeeting();
+    expect((await say(third.room, third.organizer, "Thyme 그만")).outcome).toBe("command");
+    expect((await roomRow(third.room))!.detached).toBe(true);
+    expect((await say(third.room, third.organizer, "Thyme 1번으로 할게요")).outcome).toBe("command");
+    expect((await roomRow(third.room))!).toMatchObject({ detached: false, ended: false });
+    expect((await readGroup(db, third.groupId))!.state).toBe("closed");
+    // Then the option with the account's name alone books it.
+    const named = await say(third.room, third.organizer, "Thyme 1번이요");
+    expect(named.outcome).toBe("command");
+    expect(await runChoice(named.receiptId)).toBe("completed");
+    expect((await readGroup(db, third.groupId))!).toMatchObject({ chosen_position: 1, state: "booked" });
+  });
+
   it("books the organizer's option as the host's choice, confirms once in the room, ends the binding and tells the host", async () => {
     const { groupId, host, options, organizer, room, token } = await closedMeeting();
     const confirmed = await say(room, organizer, "2번으로 확정");

@@ -374,11 +374,27 @@ When a bound meeting closes, the room SHALL receive the options that `group-sche
 - **THEN** the meeting stays open
 
 ### Requirement: Organizer confirms in the room
-The organizer SHALL be able to book an offered option by the fixed command `<n>번으로 확정` or `<n>번 확정` in the bound room, handled before the model, from a message whose relay-reported user ID hashes to the meeting's organizer ID. The host SHALL still be able to choose in their linked conversation. Booking SHALL follow `group-scheduling`'s host choice, into the host's booking destination after the recheck of the host's calendars; a meeting with no host SHALL be booked as "Group meeting with no host" describes, with no event and no invitation. A recheck that fails SHALL book nothing and tell the room the option is no longer open, with no reason. A second confirmation SHALL book nothing more, and none SHALL start a second booking while one is in flight. The room SHALL receive one fixed confirmation, after which the binding SHALL end. No other room message SHALL book or change the meeting, only the organizer's fixed cancel command SHALL cancel it, and the group conversation SHALL have no tool that claims, books or cancels.
+The organizer SHALL be able to book an offered option by the fixed command `<n>번으로 확정` or `<n>번 확정` in the bound room, or, once the options were posted, by a short message that is only an option, as a number with `번` or a Korean ordinal, and at most a particle and a few words that decide ("1번으로 할게요", "첫 번째로 확정해 주세요"), with or without the account's name; an option with no deciding word ("2번이요") SHALL count only when the message names the account. Either SHALL be read from the message's text alone and handled before the model, from a message whose relay-reported user ID hashes to the meeting's organizer ID. A message that ends in a question mark, a wish, a refusal or a longer sentence about an option SHALL book nothing, and a choice in words before the options were posted SHALL be an ordinary message. The group conversation SHALL NOT tell anyone to send a message exactly. The host SHALL still be able to choose in their linked conversation. Booking SHALL follow `group-scheduling`'s host choice, into the host's booking destination after the recheck of the host's calendars; a meeting with no host SHALL be booked as "Group meeting with no host" describes, with no event and no invitation. A recheck that fails SHALL book nothing and tell the room the option is no longer open, with no reason. A second confirmation SHALL book nothing more, and none SHALL start a second booking while one is in flight. The room SHALL receive one fixed confirmation, after which the binding SHALL end. No other room message SHALL book or change the meeting, only the organizer's fixed cancel command SHALL cancel it, and the group conversation SHALL have no tool that claims, books or cancels.
 
 #### Scenario: Organizer confirms
 - **WHEN** the organizer writes "2번으로 확정" in the room after the options were posted
 - **THEN** option 2 is booked as one event in the host's booking destination with every done participant who signed in with Google as an attendee, and the room gets one confirmation
+
+#### Scenario: Organizer picks in words
+- **WHEN** the organizer writes "그럼 2번으로 할게요" or "Thyme 첫 번째로 확정해 주세요" in the room after the options were posted
+- **THEN** that option is booked as for the fixed command
+
+#### Scenario: An option alone
+- **WHEN** the organizer writes "2번이요" after the options were posted
+- **THEN** nothing is booked, and "Thyme 2번이요" books option 2
+
+#### Scenario: A question about an option
+- **WHEN** the organizer writes "2번 어때요?" or "2번이 좋을 것 같아" after the options were posted
+- **THEN** nothing is booked
+
+#### Scenario: Words before the options
+- **WHEN** the organizer writes "1번이요" while the meeting still collects answers
+- **THEN** nothing is booked and the message goes on as any group message
 
 #### Scenario: Someone else confirms
 - **WHEN** a member who is not the organizer, even one showing the organizer's profile name, writes "2번으로 확정"
