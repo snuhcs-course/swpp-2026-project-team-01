@@ -74,7 +74,7 @@ CREATE TABLE "app"."kakaotalk_room_meetings" (
 
 CREATE UNIQUE INDEX "kakaotalk_room_meetings_live_group_key" ON "app"."kakaotalk_room_meetings" ("group_id") WHERE "ended_at" IS NULL;
 
--- A caller's live starts, for the limit of three per caller.
+-- A caller's starts from before meetings with no host (a binding carries no organizer).
 CREATE INDEX "kakaotalk_room_meetings_organizer_idx" ON "app"."kakaotalk_room_meetings" ("organizer_hash") WHERE "organizer_hash" IS NOT NULL;
 
 -- The starts waiting for a host who becomes ready.

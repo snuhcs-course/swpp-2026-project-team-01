@@ -25,7 +25,6 @@ import {
   DEFAULT_DURATION_MINUTES,
   DETACH_NOTICE_MINUTES,
   ORGANIZER_DAILY_STARTS,
-  ORGANIZER_LIMIT,
   readClaimView,
   ROOM_HORIZON_DAYS,
   ROOM_HOSTLESS_END_JOB,
@@ -618,20 +617,21 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect((await readGroup(db, groupId))!).toMatchObject({ duration_minutes: 60, state: "collecting" });
   });
 
-  it("stops a caller at three live starts and meetings, and holds that across two rooms at once", async () => {
-    const organizer = member("한도");
-    for (let index = 0; index < ORGANIZER_LIMIT; index += 1) {
+  it("lets a caller hold more than three live meetings, and holds the day's starts across two rooms at once", async () => {
+    // No limit on live meetings (design 16): a fourth is created like the first.
+    const organizer = member("여러개");
+    for (let index = 0; index < 4; index += 1) {
       expect((await callAccount(newRoom(), organizer, `Thyme, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
     }
-    const fourth = newRoom();
-    const refused = await callAccount(fourth, organizer, `Thyme, ${WEEK} 1시간 잡아줘`, start());
-    expect(refused.tool).toMatchObject({ outcome: "limit" });
-    expect(await roomRow(fourth)).toBeNull();
-    expect(await texts(fourth)).toEqual(["한도님은 이미 모임 세 개를 열고 있어요. 하나가 끝나면 다시 불러 주세요."]);
+    // Past the day's starts too, once the earlier ones are more than a day old: a sixth live meeting.
+    await callAccount(newRoom(), organizer, `Thyme, ${WEEK} 1시간 잡아줘`, start());
+    await db`update app.group_meetings set created_at = now() - interval '25 hours' where organizer_hash = ${organizer.hash}`;
+    expect((await callAccount(newRoom(), organizer, `Thyme, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
+    expect(await db`select 1 from app.group_meetings where organizer_hash = ${organizer.hash} and state = 'collecting'`).toHaveLength(6);
 
-    // At two, two calls in two rooms at once: the caller's lock lets one through.
+    // One short of the day's starts, two calls in two rooms at once: the caller's lock lets one through.
     const racer = member("동시");
-    for (let index = 0; index < ORGANIZER_LIMIT - 1; index += 1) await callAccount(newRoom(), racer, `Thyme, ${WEEK} 1시간 잡아줘`, start());
+    for (let index = 0; index < ORGANIZER_DAILY_STARTS - 1; index += 1) await callAccount(newRoom(), racer, `Thyme, ${WEEK} 1시간 잡아줘`, start());
     const [a, b] = [newRoom(), newRoom()];
     const receiptA = (await say(a, racer, `Thyme, ${WEEK} 1시간 잡아줘`, rooms, null)).receiptId;
     const receiptB = (await say(b, racer, `Thyme, ${WEEK} 1시간 잡아줘`, rooms, null)).receiptId;
@@ -642,7 +642,7 @@ describe("starting a meeting from a call (task 3.2)", () => {
     };
     const held = await holdLock(db, (tx) => tx`select pg_advisory_xact_lock(hashtextextended(${`app.kakaotalk_room_organizer:${racer.hash}`}, 0))`);
     const [first, second] = await inOrder(db, held, startJob(receiptA), startJob(receiptB));
-    expect([first, second]).toEqual(["created", "limit"]);
+    expect([first, second]).toEqual(["created", "starts_today"]);
   });
 
   it("starts at once with the defaults for the length, the people and the purpose the call leaves out, and says which it used", async () => {
@@ -1817,14 +1817,6 @@ describe("starting with no host, after review (design 12)", () => {
     expect((await texts(room)).at(-1)).toBe("'스터디' 모임은 날짜가 지나 닫혔어요. 다시 잡으려면 Thyme을 불러 주세요.");
   });
 
-  it("counts toward the three only meetings whose dates have not passed", async () => {
-    const organizer = member("오래된셋");
-    for (let index = 0; index < ORGANIZER_LIMIT; index += 1) await callAccount(newRoom(), organizer, `Thyme, ${WEEK} 1시간 잡아줘`, start());
-    expect((await callAccount(newRoom(), organizer, `Thyme, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "limit" });
-    await db`update app.group_meetings set range_start = current_date - 5, range_end = current_date - 1 where organizer_hash = ${organizer.hash}`;
-    expect((await callAccount(newRoom(), organizer, `Thyme, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
-  });
-
   it("refuses dates that start more than the horizon ahead, and starts nothing", async () => {
     const room = newRoom();
     const far = addDays(localDate(new Date(), "Asia/Seoul"), ROOM_HORIZON_DAYS + 1);
@@ -1836,12 +1828,12 @@ describe("starting with no host, after review (design 12)", () => {
   });
 
   it("deletes nothing for a call that is then refused", async () => {
-    // A start from before stays when the caller is at the limit, or a suspended host.
+    // A start from before stays when the caller used up the day's starts, or is a suspended host.
     const atLimit = member("한도셋");
-    for (let index = 0; index < ORGANIZER_LIMIT; index += 1) await callAccount(newRoom(), atLimit, `Thyme, ${WEEK} 1시간 잡아줘`, start());
+    for (let index = 0; index < ORGANIZER_DAILY_STARTS; index += 1) await callAccount(newRoom(), atLimit, `Thyme, ${WEEK} 1시간 잡아줘`, start());
     const room = newRoom();
     const before = await oldStart(room, member("예전호출"));
-    expect((await callAccount(room, atLimit, `Thyme, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "limit" });
+    expect((await callAccount(room, atLimit, `Thyme, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "starts_today" });
     expect(await db`select 1 from app.kakaotalk_room_meetings where id = ${before.startId}`).toHaveLength(1);
     expect(await claimIsLive(db, before.token)).toBe(true);
     const suspended = member("정지된호스트");

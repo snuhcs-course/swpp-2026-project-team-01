@@ -88,3 +88,11 @@ The owner asked the account what it can do and got a meeting over the next 14 da
 - [x] 9.2 The service: `freshTerms` and the `no_dates` outcome in `startFromCall`, `ROOM_LINES.askDates`, the default dates removed; the call job keeps a call asked for its dates as context and hands a question about something else to the group conversation (`asksSomethingElse` in the first reading); the group instructions; unit and integration tests, and the eval cases (written, not run).
 - [x] 9.3 The owning documents: PRD FR-45, the group meeting flow and the decision log, with their Korean mirrors regenerated.
 - [ ] 9.4 See it in a real room: a question about what the account can do is answered with no meeting, a call with no dates is asked for them, and the call that gives them starts the meeting.
+
+## 10. No limit on an organizer's live meetings (owner, 2026-12-04)
+
+The owner's call in a new room was refused because three earlier meetings were still open (proposal D21, [design 16](design.md#16-no-limit-on-an-organizers-live-meetings-2026-12-04)).
+
+- [x] 10.1 Record the decision: design 16, D21, and the spec delta ("Group meeting started from a KakaoTalk group" and its scenarios).
+- [x] 10.2 The service: `ORGANIZER_LIMIT`, `organizerLoad`, the `limit` outcome and `ROOM_LINES.limitReached` removed from `startFromCall`; the five starts in 24 hours stay.
+- [x] 10.3 The owning documents: the group meeting flow and the decision log, with the decision log's Korean mirror regenerated.

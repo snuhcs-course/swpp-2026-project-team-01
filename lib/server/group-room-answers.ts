@@ -127,7 +127,9 @@ export const ROOM_PAINT_OPERATION = "group.room_paint";
 // of the largest size. Loose, since people on one campus or office network
 // share an address (NETWORK_CREATION_LIMITS, 2026-11-23). A meeting with no
 // host (group-chat-scheduling design 12) counts them for its organizer
-// instead, whose three live meetings are the same three meetings.
+// instead. An organizer may hold more than three live meetings since design
+// 16 and the cap is not raised, so members of a fourth large meeting on one
+// shared address can be refused for the day (accepted there).
 export const PAINTED_PER_SOURCE_HOST_DAY = 3 * MAX_GROUP_PARTICIPANTS;
 export const EDIT_INTERVAL_SECONDS = 2;
 const LOCK_WAIT = "2s";

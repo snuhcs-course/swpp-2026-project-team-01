@@ -80,7 +80,7 @@ sequenceDiagram
 - **Changing the terms.** The organizer's call that itself states other terms, before anyone has answered, closes the meeting's link and opens a new one with the new terms over the old; the room gets the new introduction. Once someone has answered, the terms stay, and the room is told how to cancel instead. Another member's call gets the link again.
 - **A host the service knows** by the organizer's KakaoTalk user ID (their own linked KakaoTalk, or an earlier claim they confirmed with `맞아`) and who can take requests gets the meeting on their account, and is told in their own chat. A host still setting up gets a meeting with no host, and a suspended one a neutral line.
 - **Anyone else gets a meeting with no host** at once: no claim link, sign-in or setup first.
-- **Limits.** A room holds one start or meeting at a time; an organizer runs at most three, counting only meetings whose dates have not passed, and starts at most five in 24 hours, cancelled ones included. A start that keeps failing tells the room once. A meeting must start within 60 days. A call that is refused changes nothing in the room. A group with no title of its own can start a meeting too: its lines and replies go through the room check below.
+- **Limits.** A room holds one start or meeting at a time; an organizer runs any number of meetings at once, in as many rooms, and starts at most five in 24 hours, cancelled ones included. A start that keeps failing tells the room once. A meeting must start within 60 days. A call that is refused changes nothing in the room. A group with no title of its own can start a meeting too: its lines and replies go through the room check below.
 
 ### A meeting with no host
 

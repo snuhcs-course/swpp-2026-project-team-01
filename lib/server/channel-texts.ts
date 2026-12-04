@@ -1084,8 +1084,6 @@ export const ROOM_LINES = {
   meetingEnded: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 날짜가 지나 닫혔어요. 다시 잡으려면 Thyme을 불러 주세요.`,
   // A call in a room whose meeting was detached, from anyone but its organizer (design 3).
   detachedMeeting: (purpose: string) => `이 방에는 이미 열린 '${roomPurpose(purpose)}' 모임이 있어요. 모임을 부른 분만 다시 이어 가거나 취소할 수 있어요.`,
-  // A caller at the limit of three live starts and meetings (design 3).
-  limitReached: (caller: string | null) => `${callerWho(caller)}은 이미 모임 세 개를 열고 있어요. 하나가 끝나면 다시 불러 주세요.`,
   // A caller who started ORGANIZER_DAILY_STARTS meetings in 24 hours (design 13).
   startsToday: (caller: string | null) => `${callerWho(caller)}은 최근 하루 동안 모임을 다섯 번 시작해서 지금은 더 시작할 수 없어요. 나중에 다시 불러 주세요.`,
   // A caller recognized as a suspended host: neutral, never why (design 3, host-admission).
