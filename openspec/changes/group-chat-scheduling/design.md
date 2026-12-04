@@ -602,6 +602,18 @@ In a real room the account told the owner: "확정하려면 “1번으로 확정
 
 Not covered: a typo in the number's word ("1번으러"), Sino-Korean numbers ("일번", which "이번" would collide with), English ("option 2"), and a choice inside a longer sentence. Not seen in a real room.
 
+### 19. A sent screen after an answer (2026-12-04)
+
+The owner connected a calendar, painted and pressed send, and could not tell whether that was the end: the page kept the same grid under a heading that now read "보냈어요" and a small status line. The owner's words: "잘 됐다, 이제 톡방에서 안내를 기다려 달라, 이런 안내 화면이 나왔으면 좋겠어."
+
+After a send, and whenever a browser opens a link whose answer is already sent, the page shows a sent screen in place of the grid (`SentScreen`, `room-meeting.tsx`), for a Google answer and a painted one alike: a mark, "잘 보냈어요", what happens next and where ("답이 모이면 Thyme이 단톡방에 후보 시간을 올리고, 정해진 시간도 단톡방에 올라와요. 단톡방에서 안내를 기다려 주세요."; for a Google answer in a meeting with a host, also that the host's pick brings Google's invitation by email), that nothing more is to be done and the window can be closed, and one button, 답 바꾸기, that opens the grid as it was before this section; 그대로 두기 on the grid goes back. Sending a change returns to the sent screen. Focus moves to the screen's heading when it follows a send, and to the grid's heading after 답 바꾸기. The done count stays above it, and a Google member's sign-out and "not my answer" links stay below it. It shows nothing the page did not already show: no name, no time and nobody's answer, and its one note is a fixed line, never the status that can name a calendar event.
+
+- **Where nothing is posted.** A room the account was stopped in or sent out of (§8, §9) gets no options and no confirmation, and the link still takes answers. The page's terms now say whether the account still posts in the room (`roomPosts`: a binding that is not detached), and without it the screen says only that the person who called the meeting picks a time once the answers are in.
+- **The answer that fills the meeting.** The last Google answer closes the meeting, and the page used to show "마감된 모임이에요" right after the press. It now shows the sent screen with no 답 바꾸기 and the line that everyone has answered.
+- **A member who had sent** gets the sent screen from the first render, not the grid while their answer loads.
+
+Seen in the browser tests (`tests/e2e/group-room-meeting.test.ts`), on a desktop and a phone viewport; not on a real phone. Not tested in a browser: the answer that fills the meeting, and a stopped room's wording (a unit test covers the wording).
+
 ## Risks / Trade-offs
 
 - **Anyone can open a meeting with no host (§12).** Any member's call opens one, and nobody vets its terms or its answers. Mitigation: only the organizer's user ID closes, changes, cancels or confirms it, a caller starts at most five in 24 hours (§13; the limit of three live ones is gone, §16), a room holds one, it books no one's calendar and sends no invitation, and its answers are shown to nobody but as counts. The organizer can still be absent when the time is to be confirmed; then the meeting lapses with its range and is deleted 30 days later.

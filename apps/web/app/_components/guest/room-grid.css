@@ -16,6 +16,10 @@
 .ink .room-start .gbtn, .ink .room-start .secondary-btn { width: 100%; }
 .ink .room-start .fine { margin: 0 4px 6px; }
 .ink .room-card { width: 100%; display: flex; flex-direction: column; gap: 14px; }
+.ink .room-sent { align-items: flex-start; padding: 8px 0 24px; }
+.ink .room-sent h2:focus:not(:focus-visible), .ink .room-card h2[tabindex]:focus:not(:focus-visible) { outline: none; }
+.ink .room-sent-mark { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; font-weight: 600; color: var(--on-primary); background: var(--primary); }
+.ink .room-sent-actions { display: flex; }
 .ink .room-status { min-height: 22px; font-size: 15px; color: var(--muted-ink); }
 .ink .room-status.error { color: var(--destructive); font-weight: 500; }
 .ink .room-actions { position: sticky; bottom: 0; z-index: 4; width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: var(--canvas); }

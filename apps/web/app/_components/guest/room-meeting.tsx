@@ -111,6 +111,70 @@ function usePaint(initial: () => ReadonlySet<string>) {
   return { dirty, paint, painted, setDirty, setPainted };
 }
 
+// The screen after an answer is sent (the owner, 2026-12-04: it was unclear
+// whether pressing send was the end): that it went, what happens next and
+// where, and one button back to the grid (none once the meeting is closed).
+// Focus moves to its heading when it follows a send, so a screen reader says
+// it. The note is a fixed line of the page's copy, never one that names an event.
+function SentScreen({
+  children,
+  copy,
+  focus,
+  google,
+  note,
+  onEdit,
+  terms,
+}: {
+  readonly children?: ReactNode;
+  readonly copy: RoomCopy;
+  readonly focus: boolean;
+  readonly google: boolean;
+  readonly note?: string | null;
+  readonly onEdit: (() => void) | null;
+  readonly terms: RoomMeetingTerms;
+}) {
+  const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focus) heading.current?.focus();
+  }, [focus]);
+  return (
+    <section aria-labelledby={`${id}-title`} className="room-card room-sent">
+      <span aria-hidden className="room-sent-mark">
+        ✓
+      </span>
+      <h2 aria-describedby={`${id}-next`} id={`${id}-title`} ref={heading} tabIndex={-1}>
+        {copy.sentScreen.title}
+      </h2>
+      <p className="lede" id={`${id}-next`}>
+        {copy.sentScreen.next(terms.hostName, google, terms.roomPosts)}
+      </p>
+      <p className="fine">
+        {copy.sentScreen.rest}
+        {onEdit ? ` ${copy.sentScreen.change}` : ""}
+      </p>
+      {note ? <p className="room-status">{note}</p> : null}
+      {onEdit ? (
+        <div className="room-sent-actions">
+          <button className="secondary-btn" onClick={onEdit} type="button">
+            {copy.sentScreen.edit}
+          </button>
+        </div>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+// Focus for the grid's heading when 답 바꾸기 opened it, so focus does not fall to the page.
+function useFocusWhen(on: boolean) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (on) ref.current?.focus();
+  }, [on]);
+  return ref;
+}
+
 function Closed({ copy, terms, text }: { readonly copy: RoomCopy; readonly terms: RoomMeetingTerms; readonly text?: string }) {
   return (
     <section aria-labelledby="room-closed" className="room-card">
@@ -234,15 +298,18 @@ function Landing({
   );
 }
 
-function PaintAnswer({
+// startEditing: the grid of a sent answer straight away, as after 답 바꾸기 (the tests' way in).
+export function PaintAnswer({
   copy,
   mine,
   onBack,
   onProgress,
+  startEditing = false,
   terms,
   token,
 }: {
   readonly copy: RoomCopy;
+  readonly startEditing?: boolean;
   readonly mine: RoomPaintedAnswer | null;
   readonly onBack: (() => void) | null;
   readonly onProgress: (progress: RoomProgress) => void;
@@ -256,6 +323,11 @@ function PaintAnswer({
   const [name, setName] = useState(mine?.name ?? "");
   const [answerId, setAnswerId] = useState(mine?.answerId ?? null);
   const [sent, setSent] = useState(Boolean(mine));
+  // After a send the sent screen stands in for the grid, until the member asks to change the answer.
+  const [editing, setEditing] = useState(startEditing);
+  const [reopened, setReopened] = useState(false);
+  const gridHeading = useFocusWhen(reopened);
+  const [justSent, setJustSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ readonly error: boolean; readonly text: string } | null>(null);
   const [closed, setClosed] = useState(false);
@@ -285,6 +357,9 @@ function PaintAnswer({
       if (response.ok && body.answerId && body.progress) {
         setAnswerId(body.answerId);
         setSent(true);
+        setEditing(false);
+        setReopened(false);
+        setJustSent(true);
         setDirty(false);
         onProgress(body.progress);
         setStatus({ error: false, text: words.sent });
@@ -309,10 +384,18 @@ function PaintAnswer({
   }
 
   if (closed) return <Closed copy={copy} terms={terms} />;
+  if (sent && !editing) {
+    const edit = () => {
+      setStatus(null);
+      setEditing(true);
+      setReopened(true);
+    };
+    return <SentScreen copy={copy} focus={justSent} google={false} onEdit={edit} terms={terms} />;
+  }
 
   return (
     <section aria-labelledby={`${id}-title`} className="room-card">
-      <h2 id={`${id}-title`} tabIndex={-1}>
+      <h2 id={`${id}-title`} ref={gridHeading} tabIndex={-1}>
         {sent ? words.doneTitle : words.title}
       </h2>
       <p className="lede">{sent ? words.doneLede : words.lede(terms.hostName)}</p>
@@ -359,6 +442,11 @@ function PaintAnswer({
         {onBack && !sent ? (
           <button className="link-btn faint" disabled={busy} onClick={onBack} type="button">
             {copy.back}
+          </button>
+        ) : null}
+        {sent ? (
+          <button className="link-btn faint" disabled={busy} onClick={() => setEditing(false)} type="button">
+            {copy.sentScreen.keep}
           </button>
         ) : null}
         <p aria-live="polite" className={`room-status${status?.error ? " error" : ""}`} role="status">
@@ -530,6 +618,11 @@ export function RoomAnswer({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ readonly error: boolean; readonly text: string } | null>(null);
+  // After a send the sent screen stands in for the grid, until the member asks to change the answer.
+  const [editing, setEditing] = useState(false);
+  const [reopened, setReopened] = useState(false);
+  const gridHeading = useFocusWhen(reopened);
+  const [justSent, setJustSent] = useState(false);
   const { dirty, paint, painted, setDirty, setPainted } = usePaint(() => new Set<string>());
   // The calendar events marked as times the member can make, each by its key.
   const [freed, setFreed] = useState<ReadonlySet<string>>(() => new Set());
@@ -850,6 +943,9 @@ export function RoomAnswer({
         applied.current = reads.current += 1;
         viewRef.current = sent;
         setView(sent);
+        setEditing(false);
+        setReopened(false);
+        setJustSent(true);
         setFreed(new Set());
         setDirty(false);
         setStatus({ error: false, text: words.sent });
@@ -870,12 +966,47 @@ export function RoomAnswer({
   if (view && !view.progress.open) {
     return (
       <RoomFrame progress={view.progress} terms={terms}>
-        <Closed copy={copy} terms={terms} text={view.done ? words.closed(terms.hostName) : undefined} />
+        {justSent ? (
+          // The answer that filled the meeting: it went, and nothing is left to change.
+          <SentScreen copy={copy} focus google note={copy.sentScreen.full} onEdit={null} terms={terms} />
+        ) : (
+          <Closed copy={copy} terms={terms} text={view.done ? words.closed(terms.hostName) : undefined} />
+        )}
       </RoomFrame>
     );
   }
 
   const done = view?.done ?? sentBefore;
+  const signOut = (
+    // Forgets this browser: its room cookies expire and it goes to the shared link; the answer stays.
+    <form action={`/api/requests/${encodeURIComponent(bookingId)}/room-sign-out`} className="room-sign-out" method="post">
+      <button className="link-btn faint" type="submit">
+        {words.signOut}
+      </button>
+      <p className="fine">{words.signOutHelp}</p>
+    </form>
+  );
+  // A sent answer shows the sent screen, not the grid, until the member asks to change it:
+  // from the first render for a member who had sent, before the view loads.
+  if (done && !editing) {
+    const edit = () => {
+      setStatus(null);
+      setEditing(true);
+      setReopened(true);
+    };
+    return (
+      <RoomFrame progress={progress} terms={terms}>
+        <SentScreen copy={copy} focus={justSent} google note={status?.text === words.alreadyDone ? words.alreadyDone : null} onEdit={edit} terms={terms}>
+          {arrived && otherAccountPath ? (
+            <a className="link-btn faint" href={otherAccountPath}>
+              {words.otherAccount}
+            </a>
+          ) : null}
+          {signOut}
+        </SentScreen>
+      </RoomFrame>
+    );
+  }
   const ready = Boolean(view && view.calendar === "read");
   const toggles = ready && !done && locked.size + freedSlots.size > 0;
   const unnamed = Boolean(view && !view.done && view.calendar === "read" && !view.named && view.events.length > 0 && groupToken);
@@ -885,7 +1016,9 @@ export function RoomAnswer({
       <section aria-busy={loading} aria-labelledby={`${id}-title`} className="room-card">
         {/* Head, list, body: the order a screen reader meets them. From 960px the list stands beside the head and body and stays in view while the page scrolls (room-grid.css). */}
         <div className="room-head">
-          <h2 id={`${id}-title`}>{done ? words.doneTitle : words.title}</h2>
+          <h2 id={`${id}-title`} ref={gridHeading} tabIndex={-1}>
+            {done ? words.doneTitle : words.title}
+          </h2>
           <p className="lede">{done ? words.doneLede(terms.hostName) : words.lede}</p>
         </div>
         {view && !view.done && view.calendar !== "missing" ? (
@@ -969,14 +1102,13 @@ export function RoomAnswer({
                 {words.otherAccount}
               </a>
             ) : null}
+            {done ? (
+              <button className="link-btn faint" disabled={busy} onClick={() => setEditing(false)} type="button">
+                {copy.sentScreen.keep}
+              </button>
+            ) : null}
           </div>
-          {/* Forgets this browser: its room cookies expire and it goes to the shared link; the answer stays. */}
-          <form action={`/api/requests/${encodeURIComponent(bookingId)}/room-sign-out`} className="room-sign-out" method="post">
-            <button className="link-btn faint" type="submit">
-              {words.signOut}
-            </button>
-            <p className="fine">{words.signOutHelp}</p>
-          </form>
+          {signOut}
         </div>
       </section>
     </RoomFrame>

@@ -182,7 +182,11 @@ export async function roomTerms(q: Queryable, group: GroupRow): Promise<RoomMeet
         select settings ->> 'displayName' as display_name from app.host_settings where host_account_id = ${group.host_account_id}
       `
     : [];
+  const [room] = await q<{ posts: boolean }[]>`
+    select exists (select 1 from app.kakaotalk_room_meetings where group_meeting_id = ${group.id} and detached_at is null) as posts
+  `;
   return {
+    roomPosts: room?.posts ?? false,
     durationMinutes: group.duration_minutes,
     hostName: group.host_account_id === null ? null : (host?.display_name ?? (group.language === "ko" ? "주최자" : "Your host")),
     language: group.language,

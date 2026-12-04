@@ -115,3 +115,11 @@ The account answered a pick in other words with the exact command to send (propo
 - [x] 12.2 The service: `chosenOption` in `parseRoomCommand`, acting only on a closed meeting; the group instructions and the status tool's note no longer ask for an exact message.
 - [x] 12.3 The owning documents: the group meeting flow and the decision log, with the decision log's Korean mirror regenerated.
 - [ ] 12.4 See it in a real room.
+
+## 13. A sent screen after an answer (owner, 2026-12-04)
+
+After pressing send it was unclear whether anything was left to do ([design 19](design.md#19-a-sent-screen-after-an-answer-2026-12-04)).
+
+- [x] 13.1 Record it: design 19 and the spec delta ("Sent screen after an answer").
+- [x] 13.2 The page: `SentScreen` for a Google answer and a painted one, its copy in Korean and English, and 답 바꾸기 back to the grid; unit and browser tests.
+- [x] 13.3 The group meeting flow document.

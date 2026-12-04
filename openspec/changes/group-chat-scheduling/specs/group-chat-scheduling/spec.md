@@ -312,6 +312,17 @@ For a meeting bound to a room, the shared link SHALL let a member be done in two
 - **WHEN** a member writes "1 3" in a bound room
 - **THEN** nothing is recorded for that member
 
+### Requirement: Sent screen after an answer
+After a member sends an answer on the meeting's page, with Google or painted, and whenever a browser opens a link whose answer is already sent while answers are open, the page SHALL show a sent screen in place of the grid: that the answer was sent, that the options and the chosen time are posted in the group chat and the member waits for them there, unless the account no longer posts in that room, that nothing more is to be done, and one control that opens the grid to change the answer, unless the answer closed the meeting. Sending a change SHALL return to the sent screen. The screen SHALL keep the done count and SHALL show no name, time or answer of anyone.
+
+#### Scenario: Answer sent
+- **WHEN** a member presses send and the answer is recorded
+- **THEN** the grid is replaced by the sent screen, which says to wait for the group chat
+
+#### Scenario: Changing a sent answer
+- **WHEN** a member on the sent screen chooses to change their answer
+- **THEN** the grid opens with what they sent, and sending the change shows the sent screen again
+
 ### Requirement: Painting without Google
 For a meeting bound to a room, the shared link SHALL also offer to paint availability with no sign-in: the member types a name, paints the times they can meet on the same grid, and sends. Unpainted times SHALL count as times they cannot meet, and the answer SHALL be stored as a participant request of the meeting with no grant and no email, holding the typed name, a hash of a device-bound edit token, and the unpainted times as unavailable intervals. One device SHALL hold at most one painted answer per meeting, and only that device SHALL change it until the close. A painted answer SHALL count toward the done count and the options, and SHALL NOT count toward the number that closes the meeting on its own. When the done count reaches the number with painted answers among them, the room SHALL be told that everyone has answered, and the meeting SHALL close when the organizer or the host closes it. A painted member SHALL get no Google invitation.
 

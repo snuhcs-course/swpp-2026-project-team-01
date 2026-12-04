@@ -5,7 +5,7 @@ import { gridSlots, RoomGrid } from "./room-grid";
 import type { CalendarEvent } from "@lib/server/google-calendar";
 import { unavailableTimes } from "@lib/server/group-participants";
 import { roomEvents } from "@lib/server/group-room-answers";
-import { eventsForChoice, eventUnder, RoomAnswer, RoomMeeting } from "./room-meeting";
+import { eventsForChoice, eventUnder, PaintAnswer, RoomAnswer, RoomMeeting } from "./room-meeting";
 
 const TOKEN = "t".repeat(43);
 
@@ -16,6 +16,7 @@ const terms = {
   purpose: "동아리 회식",
   rangeEnd: "2026-12-11",
   rangeStart: "2026-12-07",
+  roomPosts: true,
   timezone: "Asia/Seoul",
 };
 
@@ -48,17 +49,42 @@ describe("the room meeting's link", () => {
     expect(html).not.toContain("구글로 계속하기");
   });
 
+  it("shows a sent answer's device the sent screen: that it went, to wait for the room, and the way to change it", () => {
+    const mine = { answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [{ end: "2026-12-11T12:00:00.000Z", start: "2026-12-11T10:00:00.000Z" }], name: "박서연" };
+    const html = renderToStaticMarkup(<RoomMeeting mine={mine} progress={{ done: 7, open: true, participants: 6 }} terms={terms} token={TOKEN} />);
+    expect(html).toContain("잘 보냈어요");
+    expect(html).toContain("7명 완료");
+    expect(html).toContain("단톡방에서 안내를 기다려 주세요.");
+    expect(html).toContain("이 창은 닫아도 돼요.");
+    // Nobody's name, the member's own included.
+    expect(html).not.toContain("박서연");
+    expect(html).toContain("답 바꾸기");
+    // The grid is behind 답 바꾸기, so nothing reads as still to do.
+    expect(html).not.toContain('role="grid"');
+    // With a host, a Google answer is told of the invitation by email; a painted one is not.
+    const next = ROOM_COPY.ko.sentScreen.next;
+    expect(next("김호스트", true, true)).toContain("김호스트님이 시간을 고르면 구글 캘린더 초대가 메일로 와요.");
+    for (const text of [next("김호스트", false, true), next(null, true, true), next(null, false, true)]) expect(text).not.toContain("초대");
+    // A room the account was stopped in gets no posts: the screen does not say to wait there.
+    const stopped = renderToStaticMarkup(<RoomMeeting mine={mine} progress={{ done: 7, open: true, participants: 6 }} terms={{ ...terms, roomPosts: false }} token={TOKEN} />);
+    expect(stopped).toContain("잘 보냈어요");
+    expect(stopped).not.toContain("단톡방");
+    expect(ROOM_COPY.en.sentScreen.next(null, false, true)).toContain("Wait for it there.");
+  });
+
   it("brings back the device's own painted answer, with its name and painted times", () => {
     const html = renderToStaticMarkup(
-      <RoomMeeting
+      <PaintAnswer
+        copy={ROOM_COPY.ko}
         mine={{ answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [{ end: "2026-12-11T12:00:00.000Z", start: "2026-12-11T10:00:00.000Z" }], name: "박서연" }}
-        progress={{ done: 7, open: true, participants: 6 }}
+        onBack={null}
+        onProgress={() => {}}
+        startEditing
         terms={terms}
         token={TOKEN}
       />,
     );
     expect(html).toContain('value="박서연"');
-    expect(html).toContain("7명 완료");
     expect(html).toContain('aria-label="12월 11일 금요일 19:00–19:30, 되는 시간으로 칠했어요"');
     expect(html.match(/aria-selected="true"/g)).toHaveLength(4);
   });
@@ -289,7 +315,7 @@ describe("the room meeting's link", () => {
     // override) and leaves it and its children out of autocapture, heatmaps
     // and dead clicks.
     const painted = renderToStaticMarkup(
-      <RoomMeeting mine={{ answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [], name: "박서연" }} progress={{ done: 1, open: true, participants: 6 }} terms={terms} token={TOKEN} />,
+      <PaintAnswer copy={ROOM_COPY.ko} mine={{ answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [], name: "박서연" }} onBack={null} onProgress={() => {}} startEditing terms={terms} token={TOKEN} />,
     );
     const google = renderToStaticMarkup(<RoomAnswer bookingId="6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f" done={false} progress={{ done: 1, open: true, participants: 6 }} terms={terms} />);
     for (const html of [painted, google]) {
