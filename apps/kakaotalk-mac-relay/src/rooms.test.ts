@@ -233,6 +233,17 @@ describe("events", () => {
     }
   });
 
+  it("marks a group message the relay says is the room's first row, and no other event (group-chat-scheduling design 17)", () => {
+    const groupText = messages.find((message) => message.chatId === RECORDED.group && message.type === 1 && message.authorId === RECORDED.host)!;
+    const on = { ...options, groupMessages: true };
+    expect(eventsFor(groupText, room(RECORDED.group), { ...on, firstInRoom: true })[0]).toMatchObject({ firstInRoom: true, kind: "group_message" });
+    expect(eventsFor(groupText, room(RECORDED.group), on)[0]).not.toHaveProperty("firstInRoom");
+    // A code in the first message leaves as its hash alone.
+    const coded = eventsFor({ ...groupText, text: "FMAT-7K3Q9M2XWA" }, room(RECORDED.group), { ...on, firstInRoom: true });
+    expect(coded).toEqual([expect.objectContaining({ kind: "void_code" })]);
+    expect(coded[0]).not.toHaveProperty("firstInRoom");
+  });
+
   it("lists a titled group whose title no other room contains as sendable, and never an untitled one", () => {
     expect(sendableGroupRooms(rooms).map((candidate) => candidate.chatId)).toEqual([RECORDED.group]);
     expect(sendableGroupRooms([...rooms, { ...direct("9", "테스트 그룹 친구") }])).toEqual([]);

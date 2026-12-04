@@ -8,7 +8,10 @@ import { codeHash, linkCodes } from "./signer.ts";
 //   Group or open-chat message: each link code in it becomes a void_code
 //     event with only the code's HMAC; other member text, with group messages
 //     on, a group_message event that also says the room's active member count
-//     and whether it is an open chat (group-chat-scheduling design 2 and 10).
+//     and whether it is an open chat (group-chat-scheduling design 2 and 10),
+//     and `firstInRoom` when it is the first row the database holds for a room
+//     the relay had not seen (design 17): KakaoTalk stores a new room's
+//     invitation line only when the room's window opens, after this message.
 //   Group feed (type 0) with membership events on: the room's member IDs and
 //     count and whether it is an open chat; for the feed line that invites the
 //     account itself, also `invited` and the line's time (group-chat-scheduling
@@ -26,6 +29,8 @@ export type EventOptions = {
   readonly groupMessages?: boolean;
   // A user's names from NTUser, for a group member's name.
   readonly namesOf?: (userId: string) => readonly string[];
+  // The message is the oldest row of a room new to the relay (design 17).
+  readonly firstInRoom?: boolean;
 };
 
 const TEXT_TYPE = 1;
@@ -98,6 +103,7 @@ export function eventsFor(message: DbMessage, room: Room | undefined, options: E
         // A count the database does not give is left out, never sent as 0.
         ...(Number.isInteger(room.activeMembersCount) && room.activeMembersCount > 0 ? { activeMembersCount: room.activeMembersCount } : {}),
         isOpenChat: room.openChat,
+        ...(options.firstInRoom ? { firstInRoom: true } : {}),
       });
     }
     if (message.type === FEED_TYPE && options.groupEvents) {

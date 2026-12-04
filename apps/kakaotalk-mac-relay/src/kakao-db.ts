@@ -151,6 +151,12 @@ ORDER BY m.logId LIMIT 50`;
 
 export const MAX_LOG_ID_SQL = "SELECT CAST(COALESCE(MAX(logId), 0) AS TEXT) FROM NTChatMessage";
 
+// The oldest stored row of one room, "0" when it holds none: the row a room
+// the account was just added to starts with (group-chat-scheduling design 17).
+export function oldestLogIdSql(chatId: string) {
+  return `SELECT CAST(COALESCE(MIN(m.logId), 0) AS TEXT) FROM NTChatMessage m WHERE m.chatId = ${decimal(chatId)}`;
+}
+
 export function parseMessages(rows: readonly unknown[][]): DbMessage[] {
   return rows.map(([logId, chatId, authorId, type, message, sentAt]) => ({
     authorId: text(authorId),
@@ -175,6 +181,7 @@ export type KakaoReader = {
   users(): Promise<ReadonlyMap<string, readonly string[]>>;
   myUserId(): Promise<string>;
   maxLogId(): Promise<string>;
+  oldestLogId(chatId: string): Promise<string>;
   messagesAfter(chatId: string, afterLogId: string): Promise<DbMessage[]>;
   messagesSince(chatId: string, sinceSeconds: number): Promise<DbMessage[]>;
   ownMessagesAfter(myUserId: string, afterLogId: string): Promise<DbMessage[]>;
@@ -204,6 +211,11 @@ export class KakaoDatabase implements KakaoReader {
 
   async maxLogId() {
     const [row] = await this.#runner.query(MAX_LOG_ID_SQL);
+    return decimal(text(row?.[0]) || "0");
+  }
+
+  async oldestLogId(chatId: string) {
+    const [row] = await this.#runner.query(oldestLogIdSql(chatId));
     return decimal(text(row?.[0]) || "0");
   }
 

@@ -16,7 +16,7 @@ import {
   relaySecrets,
   verifyRelaySignature,
 } from "./kakaotalk";
-import { callsAssistant, groupOfRoom, groupSettings, mayAnswer, recordGroupRoom, reviveGroupRoom } from "./kakaotalk-groups";
+import { callsAssistant, groupKnown, groupOfRoom, groupSettings, mayAnswer, recordGroupRoom, reviveGroupRoom } from "./kakaotalk-groups";
 import { LIMITED_KEY, postRoomLine, ROOM_LINE_KEY } from "./kakaotalk-room-posts";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { kakaotalkUserHash } from "./kakaotalk-identities";
@@ -193,6 +193,22 @@ export async function greetingsToday(q: Queryable) {
 // no model and answers no call, so it counts toward no daily reply. The count
 // is taken under mayAnswer's lock, so parallel invitations never pass the cap
 // together.
+// Whether the group was greeted since the account last joined it: a greeting
+// row newer than its last leave (the goodbye's leave_room row), or any when it
+// never left.
+async function greetedSinceJoining(tx: Queryable, groupId: string) {
+  const [row] = await tx`
+    select 1 from app.imessage_outbox o
+    where o.kind = 'notice' and o.dedupe_key like ${`${ROOM_LINE_KEY}${LIMITED_KEY}${GREETING_KEY}${groupId}:%`}
+      and o.created_at > coalesce((
+        select max(l.created_at) from app.imessage_outbox l
+        where l.kind = 'leave_room' and l.recipient_hash = (select room_hash from app.kakaotalk_groups where id = ${groupId})
+      ), '-infinity')
+    limit 1
+  `;
+  return row !== undefined;
+}
+
 async function greetInvitedRoom(
   deps: RelayDependencies,
   group: { readonly id: string; readonly roomHash: string },
@@ -205,6 +221,11 @@ async function greetInvitedRoom(
   if (facts.openChat !== false || !recent || !callsAssistant(GREETING_NAME, settings.names)) return;
   await deps.db.begin(async (tx) => {
     if (!(await mayAnswer(tx, group, settings)) || (await greetingsToday(tx)) >= settings.greetingsDaily) return;
+    // One greeting per time the account joins (design 17): a first message that
+    // was greeted, and then the invitation line of the same joining, which has a
+    // lower log ID and is read later, or the other way round, post nothing more.
+    // An invitation back after a leave is greeted again: the leave ends this.
+    if (await greetedSinceJoining(tx, group.id)) return;
     await postRoomLine(tx, deps, group.id, `${GREETING_KEY}${group.id}:${invitation.logId}`, ROOM_LINES.greeting(), { limited: true });
   });
 }
@@ -253,7 +274,20 @@ export async function receiveKakaoTalkWebhook(request: Request, load: () => Rela
     // With room meetings on, a member's message well after the account left the
     // room (/kickout) means it was invited back.
     if (event.room && roomMeetingsEnabled()) await reviveGroupRoom(deps.db, deps.tokenKey, event.room.roomId, event.message.sentAt);
+    // The first message of a room the relay had not seen, in a group the
+    // service does not know: the account was just added with the room, whose
+    // invitation line KakaoTalk for Mac stores only later (design 17). It is
+    // greeted as the invitation would be, unless the message already calls the
+    // account or is /kickout. Decided before the group row is made; a row made
+    // minutes ago is this message sent again after a failure, and the greeting
+    // itself posts once per joining (greetedSinceJoining).
+    const greet = event.room && event.firstInRoom && roomMeetingsEnabled() && !(await groupKnown(deps.db, deps.tokenKey, event.room.roomId));
     if (event.room) await recordGroupRoom(deps.db, deps.tokenKey, event.room, { create: true });
+    const firstText = event.message.text ?? "";
+    if (greet && event.room && event.firstInRoom && !callsAssistant(firstText, groupSettings().names) && firstText.trim() !== "/kickout") {
+      const group = await groupOfRoom(deps.db, deps.tokenKey, event.room.roomId);
+      if (group) await greetInvitedRoom(deps, group, event.room, event.firstInRoom);
+    }
     // A group message's sender is the member's user ID: its keyed hash is
     // sealed with the receipt too, and is the only thing that makes a member a
     // room meeting's organizer (group-chat-scheduling design 2).

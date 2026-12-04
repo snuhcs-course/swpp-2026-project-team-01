@@ -96,3 +96,13 @@ The owner's call in a new room was refused because three earlier meetings were s
 - [x] 10.1 Record the decision: design 16, D21, and the spec delta ("Group meeting started from a KakaoTalk group" and its scenarios).
 - [x] 10.2 The service: `ORGANIZER_LIMIT`, `organizerLoad`, the `limit` outcome and `ROOM_LINES.limitReached` removed from `startFromCall`; the five starts in 24 hours stay.
 - [x] 10.3 The owning documents: the group meeting flow and the decision log, with the decision log's Korean mirror regenerated.
+
+## 11. A room made with the account in it is greeted (owner, 2026-12-04)
+
+A new group with the account among its first members got no greeting: the Mac stored its invitation line after the first message (proposal D22, [design 17](design.md#17-a-room-made-with-the-account-in-it-is-greeted-at-its-first-message-2026-12-04)).
+
+- [x] 11.1 Record the decision: design 17, D22, and the spec delta ("Greeting when the account is invited" and its scenarios).
+- [x] 11.2 The relay: `firstInRoom` on the group message that is the oldest row of a room with no mark (`oldestLogId`, `events.ts`, `relay.ts`), in `PROTOCOL.md` and the relay's README.
+- [x] 11.3 The service: the event's `firstInRoom`, `groupKnown`, and the greeting at such a message in a room it does not know, unless the message calls the account.
+- [x] 11.4 The owning documents: PRD FR-45, the group meeting flow and the decision log, with their Korean mirrors regenerated.
+- [ ] 11.5 Deploy the relay's three files to the Mac mini and see the greeting in a newly made room.

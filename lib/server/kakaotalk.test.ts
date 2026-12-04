@@ -322,6 +322,14 @@ describe("Mac relay group messages", () => {
     expect(first && "payloadSha256" in first ? first.payloadSha256 : null).toBe(retry && "payloadSha256" in retry ? retry.payloadSha256 : undefined);
   });
 
+  it("takes the relay's word that a message is its room's first row, outside the payload hash (group-chat-scheduling design 17)", () => {
+    expect(parseKakaoTalkEvent({ ...event, firstInRoom: true })).toMatchObject({ firstInRoom: { logId: "3982014858587193345", postedAt: new Date("2026-11-26T03:00:00.000Z") } });
+    for (const value of [undefined, false, "true", 1]) expect(parseKakaoTalkEvent({ ...event, firstInRoom: value })).toMatchObject({ firstInRoom: null });
+    const first = parseKakaoTalkEvent({ ...event, firstInRoom: true });
+    const again = parseKakaoTalkEvent(event);
+    expect(first && "payloadSha256" in first ? first.payloadSha256 : null).toBe(again && "payloadSha256" in again ? again.payloadSha256 : undefined);
+  });
+
   it("refuses one from the phone, for another room, without a sender or without text", () => {
     expect(parseKakaoTalkEvent({ ...event, relay: undefined })).toBeNull();
     expect(parseKakaoTalkEvent({ ...event, roomId: "1" })).toBeNull();
