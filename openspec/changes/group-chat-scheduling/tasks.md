@@ -106,3 +106,12 @@ A new group with the account among its first members got no greeting: the Mac st
 - [x] 11.3 The service: the event's `firstInRoom`, `groupKnown`, and the greeting at such a message in a room it does not know, unless the message calls the account.
 - [x] 11.4 The owning documents: PRD FR-45, the group meeting flow and the decision log, with their Korean mirrors regenerated.
 - [ ] 11.5 Deploy the relay's three files to the Mac mini and see the greeting in a newly made room.
+
+## 12. The organizer picks an option in words (owner, 2026-12-04)
+
+The account answered a pick in other words with the exact command to send (proposal D23, [design 18](design.md#18-the-organizer-picks-an-option-in-words-2026-12-04)).
+
+- [x] 12.1 Record the decision: design 18, D23, and the spec delta ("Organizer confirms in the room" and its scenarios).
+- [x] 12.2 The service: `chosenOption` in `parseRoomCommand`, acting only on a closed meeting; the group instructions and the status tool's note no longer ask for an exact message.
+- [x] 12.3 The owning documents: the group meeting flow and the decision log, with the decision log's Korean mirror regenerated.
+- [ ] 12.4 See it in a real room.

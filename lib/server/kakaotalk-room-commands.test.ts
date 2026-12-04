@@ -9,12 +9,82 @@ describe("parseRoomCommand", () => {
   const parse = (text: string) => parseRoomCommand(text, GROUP_NAMES);
 
   it("reads a confirmation with or without the account's name", () => {
-    expect(parse("2번으로 확정")).toEqual({ kind: "confirm", position: 2 });
-    expect(parse("2번 확정")).toEqual({ kind: "confirm", position: 2 });
-    expect(parse("타임래빗 3번으로 확정!")).toEqual({ kind: "confirm", position: 3 });
-    expect(parse("@타임래빗, 1 번 확정")).toEqual({ kind: "confirm", position: 1 });
-    expect(parse("2번으로 확정해 주세요")).toBeNull();
-    expect(parse("2번이 좋을 것 같아 확정하자")).toBeNull();
+    expect(parse("2번으로 확정")).toEqual({ exact: true, kind: "confirm", position: 2 });
+    expect(parse("2번 확정")).toEqual({ exact: true, kind: "confirm", position: 2 });
+    expect(parse("타임래빗 3번으로 확정!")).toEqual({ exact: true, kind: "confirm", position: 3 });
+    expect(parse("@타임래빗, 1 번 확정")).toEqual({ exact: true, kind: "confirm", position: 1 });
+  });
+
+  it("reads a choice of an option in words, with or without the account's name (design 18)", () => {
+    const chosen = (position: number) => ({ exact: false, kind: "confirm", position });
+    for (const text of [
+      "1번으로 할게요",
+      "1번으로 해줘",
+      "1번으로 확정해 주세요",
+      "1번 확정할게",
+      "1번으로 가자",
+      "1번째로 해주세요",
+      "그럼 1번으로 하자",
+      "네, 1번으로 부탁드려요",
+      "1번으로 결정!",
+      "1번 고고",
+      "1번 ㄱㄱ",
+      "1번 ㅇㅋ",
+      "1번으로 정할게",
+      "1번으로 잡아주세요",
+      "1번으로 부탁드릴게요",
+      "1번으로 하시죠",
+      "1번으로 확정했어요",
+      "1번으로 할게요 ㅎㅎ",
+      "1번으로 하자~~ ㅋㅋ 👍",
+      "１번으로 할게요",
+      "첫 번째로 할게",
+      "첫째로 확정해줘",
+    ]) {
+      expect(parse(text), text).toEqual(chosen(1));
+      expect(parse(`Thyme ${text}`), text).toEqual(chosen(1));
+    }
+    expect(parse("둘째로 하자")).toEqual(chosen(2));
+    expect(parse("세 번째로 확정해 주세요.")).toEqual(chosen(3));
+    expect(parse("네 네 번째로 하자")).toEqual(chosen(4));
+    expect(parse("12번으로 할게요~")).toEqual(chosen(12));
+  });
+
+  it("takes an option with no deciding word as a choice only with the account's name: 번 also counts times", () => {
+    for (const text of ["1번", "1번이요", "1번요", "음 1번", "네 1번...", "첫번째", "1번입니다"]) {
+      expect(parse(text), text).toBeNull();
+      expect(parse(`Thyme ${text}`), text).toEqual({ exact: false, kind: "confirm", position: 1 });
+    }
+  });
+
+  it("takes a question, a wish, a refusal or a longer sentence about an option as no choice", () => {
+    for (const text of [
+      "1번 어때?",
+      "1번으로 할까",
+      "1번으로 할까요?",
+      "1번으로 하죠?",
+      "1번으로 할래요",
+      "1번이 좋을 것 같아",
+      "1번이 좋겠어요",
+      "2번이 좋을 것 같아 확정하자",
+      "1번 말고 2번",
+      "1번은 안 돼요",
+      "1번으로 하면 좋겠다",
+      "1번 가능한 사람?",
+      "1번 맛있겠다",
+      "1번 요일이 언제야",
+      "1",
+      "1번 2번 중에 골라줘",
+      "두 번 말했어",
+      "이번으로 하자",
+      "일번으로 하자",
+      "1번으로 확정 취소",
+      "100번으로 확정",
+      `1번으로 할게요${".".repeat(60)}`,
+    ]) {
+      expect(parse(text), text).toBeNull();
+      expect(parse(`Thyme ${text}`), text).toBeNull();
+    }
   });
 
   it("needs the account's name for close, cancel, stop and more", () => {
@@ -34,7 +104,7 @@ describe("parseRoomCommand", () => {
     expect(parse("thyme, 그만")).toEqual({ kind: "stop" });
     expect(parse("Thyme 더")).toEqual({ kind: "more" });
     expect(parse("Thyme 맞아")).toEqual({ kind: "own_claim" });
-    expect(parse("Thyme 2번으로 확정")).toEqual({ kind: "confirm", position: 2 });
+    expect(parse("Thyme 2번으로 확정")).toEqual({ exact: true, kind: "confirm", position: 2 });
     expect(parse("타임래빗 마감")).toEqual({ kind: "close" });
     expect(parse("Thymes 마감")).toBeNull();
     expect(parse("Thyme 안녕")).toBeNull();

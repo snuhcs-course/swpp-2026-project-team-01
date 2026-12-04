@@ -34,7 +34,9 @@ import { requestRef } from "./request-ref";
 // planted in the room's messages can close, cancel, book or detach anything
 // through the model:
 //
-//   <n>번으로 확정 / <n>번 확정   the organizer of the room's closed meeting books option n
+//   <n>번으로 확정 / <n>번 확정   the organizer of the room's closed meeting books option n;
+//                               so does a short message that only picks an option in
+//                               words ("1번으로 할게요", "첫 번째로 해줘", design 18)
 //   <name> 마감                  the organizer closes the collecting meeting early
 //   <name> 취소                  the organizer cancels the start, or the meeting that is not booked
 //   <name> stop / <name> 그만    anyone detaches the room; the meeting stays open on its link
@@ -55,7 +57,8 @@ import { requestRef } from "./request-ref";
 
 export type RoomCommand =
   | { readonly kind: "kickout" }
-  | { readonly kind: "confirm"; readonly position: number }
+  // exact: the command as the room's lines give it; otherwise a choice in words (design 18).
+  | { readonly kind: "confirm"; readonly position: number; readonly exact: boolean }
   | { readonly kind: "close" }
   | { readonly kind: "cancel" }
   | { readonly kind: "stop" }
@@ -117,6 +120,45 @@ export function addressedRest(text: string, names: readonly string[]): string | 
 // starts nothing: it goes to the group conversation (design 13).
 const DISMISSAL = /^(?:그만|취소|stop|cancel|마감|됐어|나가)/iu;
 
+// A choice of an option in words (design 18): the whole message, after the
+// account's name when it has one, is an option ("1번", "2번째", "첫 번째",
+// "셋째") and at most a few words that decide ("으로 할게요", "확정해 주세요",
+// "가자"), read from the text alone and never by a model, so nothing planted
+// in the room's messages can book. A question, a wish or a longer sentence
+// ("1번 어때?", "1번이 좋을 것 같아", "1번 말고 2번") is no choice. An option
+// with no deciding word ("2번이요") is a choice only when the message names the
+// account: 번 also counts times, and a booking cannot be taken back in the room.
+const ORDINALS: Readonly<Record<string, number>> = { 첫: 1, 두: 2, 둘: 2, 세: 3, 셋: 3, 네: 4, 넷: 4, 다섯: 5 };
+const OPENING = "(?:(?:그럼|그러면|네|넵|응|음|좋아|좋아요|오케이|ok|okay)[\\s,]+)?";
+const OPTION = "(?:(\\d{1,2})\\s*번(?:\\s*째)?|(첫|두|둘|세|셋|네|넷|다섯)\\s*(?:번\\s*)?째)";
+const PARTICLE = "(?:\\s*(?:으로|로|이요|요|걸로|거로|것으로|입니다))?";
+const DECIDING_NOUN = "(?:확정|결정|선택|예약|진행)";
+const DECIDING_VERB = [
+  "해|해요|해줘|해\\s줘|해줘요|해\\s줘요|해주세요|해\\s주세요|할게|할게요|할께|할께요|합니다|하자|하죠|하시죠|합시다|하겠습니다|했어|했어요|했습니다",
+  "정할게|정할게요|정해|정해요|정해줘|정해\\s줘|정해주세요|정해\\s주세요|정하자|정합시다|정했어|정했어요",
+  "잡아줘|잡아\\s줘|잡아줘요|잡아주세요|잡아\\s주세요|잡을게|잡을게요|잡자",
+  "부탁|부탁해|부탁해요|부탁할게|부탁할게요|부탁드려요|부탁드릴게요|부탁합니다|부탁드립니다",
+  "가자|가요|가시죠|갑시다|갈게|갈게요|고|고고|콜|오케이|ok|okay",
+].join("|");
+// ㅇㅋ and ㄱㄱ as the name rules' NFKC leaves them (conjoining jamo).
+const SHORT = ["ㅇㅋ", "ㄱㄱ"].map((jamo) => jamo.normalize("NFKC")).join("|");
+const CHOICE = new RegExp(`^${OPENING}${OPTION}${PARTICLE}(\\s*${DECIDING_NOUN}(?:\\s*(?:${DECIDING_VERB}))?|\\s*(?:${DECIDING_VERB}|${SHORT}))?$`, "iu");
+// Laughs, tildes and marks that end a chat message; a question mark is kept, and makes it no choice.
+const MARKS = "[\\s.!~,^]|\\p{Extended_Pictographic}|\\uFE0F";
+const LAUGHS = ["ㅎ", "ㅋ", "ㅠ", "ㅜ"].map((jamo) => jamo.normalize("NFKC")).join("|");
+const ENDING_MARKS = new RegExp(`(?:${MARKS})+$`, "u");
+const ENDING = new RegExp(`(?:${MARKS}|${LAUGHS})+$`, "u");
+const MAX_CHOICE_LENGTH = 40;
+
+export function chosenOption(rest: string, named: boolean): number | null {
+  if (rest.length > MAX_CHOICE_LENGTH) return null;
+  const text = rest.normalize("NFKC");
+  // With the marks off first, so "1번 ㅇㅋ" is not read as a laugh.
+  const match = CHOICE.exec(text.replace(ENDING_MARKS, "").trim()) ?? CHOICE.exec(text.replace(ENDING, "").trim());
+  if (!match || (!match[3] && !named)) return null;
+  return match[1] ? Number(match[1]) : (ORDINALS[match[2]!] ?? null);
+}
+
 // The fixed command a message is, or null. A bare "그만" or "stop" without the
 // account's name is an ordinary message: they are common words in a chat.
 export function parseRoomCommand(text: string, names: readonly string[] = groupSettings().names): RoomCommand | null {
@@ -124,7 +166,9 @@ export function parseRoomCommand(text: string, names: readonly string[] = groupS
   const { named, rest } = withoutName(text, names);
   const bare = rest.replace(/[.!~]+$/u, "").trim();
   const confirm = /^(\d{1,2})\s*번\s*(?:으로\s*)?확정$/u.exec(bare);
-  if (confirm) return { kind: "confirm", position: Number(confirm[1]) };
+  if (confirm) return { kind: "confirm", position: Number(confirm[1]), exact: true };
+  const chosen = chosenOption(rest, named);
+  if (chosen !== null) return { kind: "confirm", position: chosen, exact: false };
   if (!named) return null;
   if (bare === "마감") return { kind: "close" };
   if (bare === "취소") return { kind: "cancel" };
@@ -182,10 +226,13 @@ async function queueChoice(tx: Transaction, row: RoomRowLocked, groupMeetingId: 
 // calls Google, and the receipt is held while this runs). A meeting being
 // booked gets the job too, which resumes or settles that choice, but never a
 // second job while one is in flight.
-async function confirmFromRoom(tx: Transaction, deps: RoomCommandDependencies, row: RoomRowLocked, position: number, key: string) {
+async function confirmFromRoom(tx: Transaction, deps: RoomCommandDependencies, row: RoomRowLocked, position: number, key: string, exact: boolean) {
   if (!row.group_meeting_id || row.detached) return false;
   const group = await readGroup(tx, row.group_meeting_id);
   if (!group) return false;
+  // A choice in words counts only once options were posted: before the close,
+  // "1번이요" may be about anything, and it goes on as an ordinary message.
+  if (!exact && group.state !== "closed" && group.state !== "booking") return false;
   if (group.state === "collecting") {
     await postRoomLine(tx, deps, row.group_id, `${row.id}:not-closed:${key}`, ROOM_LINES.notClosed(), { answers: key, limited: true });
     return true;
@@ -280,7 +327,12 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
   if (row?.id !== seen.id) return null;
 
   const live = Boolean(row.group_meeting_id) && !row.detached;
-  if (command?.kind === "confirm") return (await confirmFromRoom(tx, deps, row, command.position, key)) ? "command" : null;
+  if (command?.kind === "confirm") {
+    if (await confirmFromRoom(tx, deps, row, command.position, key, command.exact)) return "command";
+    // A choice in words that booked nothing is the message it was before
+    // design 18: the organizer's call in a detached room still re-attaches it.
+    if (command.exact) return null;
+  }
   if (command?.kind === "cancel") {
     const cancelled = await cancelFromRoom(tx, deps, row, key);
     // A choice stuck past its write's flight: the job asks the calendar first,
