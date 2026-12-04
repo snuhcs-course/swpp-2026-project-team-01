@@ -61,6 +61,24 @@ function rangeText(terms: Pick<RoomMeetingTerms, "rangeStart" | "rangeEnd" | "la
 }
 
 const ko = {
+  // The screen after an answer is sent: that it went, what happens next and
+  // where, and the way back to the grid. google: a Google answer, whose
+  // invitation comes by email when the meeting has a host.
+  sentScreen: {
+    edit: "답 바꾸기",
+    // The last answer closed the meeting: nothing is left to change.
+    full: "모두 답해서 답이 마감됐어요.",
+    keep: "그대로 두기",
+    next: (host: Host, google: boolean, room: boolean) => {
+      const invited = host && google ? ` ${host}님이 시간을 고르면 구글 캘린더 초대가 메일로 와요.` : "";
+      // A room the account was stopped in gets no posts: nothing is promised there.
+      if (!room) return `답이 모이면 모임을 부른 분이 시간을 정해요.${invited}`;
+      return `답이 모이면 Thyme이 단톡방에 후보 시간을 올리고, 정해진 시간도 단톡방에 올라와요. 단톡방에서 안내를 기다려 주세요.${invited}`;
+    },
+    rest: "더 할 일은 없어요. 이 창은 닫아도 돼요.",
+    change: "마감 전까지는 이 기기에서 이 링크로 답을 바꿀 수 있어요.",
+    title: "잘 보냈어요",
+  },
   back: "뒤로",
   cell: {
     busy: { free: "돼요", freed: "캘린더 일정이지만 되는 시간으로 바꿨어요", locked: "캘린더 일정이 있어요", painted: "안 되는 시간으로 칠했어요" },
@@ -104,7 +122,7 @@ const ko = {
   zone: (zone: string) => `시간은 모두 ${zone} 기준이에요.`,
   answer: {
     alreadyConnected: "이미 구글 캘린더가 연동되어 있어서 연동 단계는 건너뛰었어요.",
-    alreadyDone: "이미 구글로 답하셨어요. 연동 단계는 건너뛰고 보낸 답을 열었어요.",
+    alreadyDone: "이미 구글로 답하셨어요. 연동 단계는 건너뛰었어요.",
     otherAccount: "내 답이 아니라면 다른 구글 계정으로 답하기",
     calendars: {
       failed: "캘린더를 바꾸지 못했어요. 다시 해 주세요.",
@@ -199,7 +217,7 @@ export type RoomCopy = typeof ko;
 const en: RoomCopy = {
   answer: {
     alreadyConnected: "Your Google Calendar is already connected, so that step was skipped.",
-    alreadyDone: "You already answered with Google, so that step was skipped and your answer is open.",
+    alreadyDone: "You already answered with Google, so that step was skipped.",
     otherAccount: "Not your answer? Answer with another Google account",
     calendars: {
       failed: "The calendars couldn't be changed. Try again.",
@@ -255,6 +273,19 @@ const en: RoomCopy = {
     signOutHelp: "This browser then stops remembering your answer. Press it on a device other people use.",
     untitled: "(No title)",
     allDay: "All day",
+  },
+  sentScreen: {
+    edit: "Change my answer",
+    full: "Everyone has answered, so answers are closed.",
+    keep: "Leave it as it is",
+    next: (host, google, room) => {
+      const invited = host && google ? ` Once ${host} picks a time, Google emails you the invitation.` : "";
+      if (!room) return `When the answers are in, the person who called the meeting picks a time.${invited}`;
+      return `When the answers are in, Thyme posts the options in the group chat, and the chosen time too. Wait for it there.${invited}`;
+    },
+    rest: "There is nothing more to do, and you can close this window.",
+    change: "Until answers close you can change your answer on this link, on this device.",
+    title: "Your answer is sent",
   },
   back: "Back",
   cell: {

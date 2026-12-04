@@ -54,6 +54,10 @@ export type RoomMeetingTerms = {
   readonly rangeEnd: string;
   readonly timezone: string;
   readonly language: "en" | "ko";
+  // Whether the account still posts about the meeting in its room: false once
+  // the room was detached by a stop or a /kickout, when nothing is posted
+  // there and the page must not say to wait for it (design 19).
+  readonly roomPosts: boolean;
 };
 
 // The done count: every done participant, painted answers included, against
