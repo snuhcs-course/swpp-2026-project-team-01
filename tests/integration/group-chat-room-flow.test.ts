@@ -3,7 +3,10 @@ import { inspect } from "node:util";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { mergeCalendarEvents, type RoomAnswerView } from "../../lib/contracts/group-meeting";
 import { MAX_ROOM_SPANS } from "../../lib/contracts/room-grid";
-import { createGroupCloseHandler, readOptions } from "../../lib/server/group-close";
+import { chooseGroupOption, createGroupCloseHandler, readOptions } from "../../lib/server/group-close";
+import { createEmailDeliveryHandler, EMAIL_DELIVERY_JOB } from "../../lib/server/email-delivery";
+import { enqueueGroupInvitations, GROUP_INVITATIONS_PER_ADDRESS_DAY } from "../../lib/server/group-invitations";
+import { joinGroupForTool } from "../../lib/server/group-account-join";
 import { chooseGroupOptionForTool, closeGroupForTool, groupProgressForTool } from "../../lib/server/group-host-tools";
 import { createGroupMeetingWithNoHost, doneCount, GROUP_CLOSE_JOB, readGroup, seatedCount } from "../../lib/server/group-meetings";
 import {
@@ -27,6 +30,7 @@ import { addressHash, createLinkResendHandler, createLinkResendRouteHandler, LIN
 import { readRequesterView } from "../../lib/server/requester-routes";
 import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
 import { sourceHash } from "../../lib/server/signup-limits";
+import { startFakeCloudflare } from "./support/fake-cloudflare";
 import type { FakeConsent, FakeEvent, FakeGoogle } from "./support/fake-google";
 import { ALL_SCOPES, at, day, fakeEvent, groupMeetingHarness, type Joined, PEOPLE, type Person } from "./support/group-meetings";
 import { call, ORIGIN } from "./support/guests";
@@ -740,7 +744,7 @@ describe("painting without Google", () => {
     expect(await seatedCount(db, groupId)).toBe(0);
 
     const group = (await readGroup(db, groupId))!;
-    expect(await readPaintedAnswer(db, group, device)).toEqual({ answerId, available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" });
+    expect(await readPaintedAnswer(db, group, device)).toEqual({ answerId, available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], email: null, name: "박서연" });
     expect(await readPaintedAnswer(db, group, randomBytes(32).toString("base64url"))).toBeNull();
   });
 
@@ -829,6 +833,283 @@ describe("painting without Google", () => {
     const past = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "한 명 더" });
     expect(past.status).toBe(409);
     expect(((await past.json()) as { code: string }).code).toBe("painted_full");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// An email on a painted answer (design 20)
+
+async function paintedRow(answerId: string) {
+  const [row] = await db<{ contact_confirmed_email: string | null; contact_email: string | null; requester_name: string }[]>`
+    select requester_name, contact_email, contact_confirmed_email from app.requests where id = ${answerId}
+  `;
+  return row!;
+}
+
+describe("an email on a painted answer (design 20)", () => {
+  const friday = [{ end: at(4, "21:00"), start: at(4, "18:00") }];
+  // Addresses unique to this run: an address gets at most three group
+  // invitations a day, and the local stack keeps earlier runs'.
+  const unique = (name: string) => `${name}-${randomUUID().slice(0, 8)}@example.test`;
+  const typedGuest = unique("typed-guest");
+  const typedOther = unique("typed-other");
+  const one = unique("one");
+  const two = unique("two");
+
+  it("stores a typed address unconfirmed, gives it back only to its own device, and changes or clears it with the answer", async () => {
+    const { groupId, token } = await hostlessGroup(3);
+    const first = await paint(token, { available: friday, email: "  Minji.Kim@Example.TEST ", name: "김민지" });
+    expect(first.status).toBe(200);
+    const device = cookieOf(first);
+    const { answerId } = (await first.json()) as { answerId: string };
+    // Trimmed, its domain in lower case, and never the confirmed contact.
+    expect(await paintedRow(answerId)).toEqual({ contact_confirmed_email: null, contact_email: "Minji.Kim@example.test", requester_name: "김민지" });
+    const group = (await readGroup(db, groupId))!;
+    expect((await readPaintedAnswer(db, group, device.slice(PAINT_COOKIE.length + 1)))!.email).toBe("Minji.Kim@example.test");
+    // Another device's view holds no answer at all, so no address either.
+    expect(await readPaintedAnswer(db, group, randomBytes(32).toString("base64url"))).toBeNull();
+
+    await settle(answerId);
+    expect((await paint(token, { available: friday, email: "minji.new@example.test", name: "김민지" }, device)).status).toBe(200);
+    expect((await paintedRow(answerId)).contact_email).toBe("minji.new@example.test");
+    await settle(answerId);
+    expect((await paint(token, { available: friday, email: "", name: "김민지" }, device)).status).toBe(200);
+    expect((await paintedRow(answerId)).contact_email).toBeNull();
+    await settle(answerId);
+    expect((await paint(token, { available: friday, email: "again@example.test", name: "김민지" }, device)).status).toBe(200);
+    await settle(answerId);
+    // A send with no email field keeps none.
+    expect((await paint(token, { available: friday, name: "김민지" }, device)).status).toBe(200);
+    expect((await paintedRow(answerId)).contact_email).toBeNull();
+  });
+
+  it("refuses an address that is not one, and changes or adds nothing", async () => {
+    const { groupId, token } = await hostlessGroup(3);
+    const first = await paint(token, { available: friday, email: "keep@example.test", name: "김민지" });
+    const { answerId } = (await first.json()) as { answerId: string };
+    await settle(answerId);
+    for (const email of ["not-an-email", "two@@example.test", "a@b", `${"x".repeat(320)}@example.test`, "<x@example.test>"]) {
+      const refused = await paint(token, { available: friday, email, name: "바뀐 이름" }, cookieOf(first));
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({ code: "invalid_email" });
+    }
+    expect(await paintedRow(answerId)).toMatchObject({ contact_email: "keep@example.test", requester_name: "김민지" });
+    const fresh = await paint(token, { available: friday, email: "nope", name: "새 사람" });
+    expect(fresh.status).toBe(400);
+    expect(fresh.headers.getSetCookie()).toEqual([]);
+    expect(await db`select 1 from app.requests where group_meeting_id = ${groupId} and edit_token_hash is not null`).toHaveLength(1);
+  });
+
+  it("keeps a typed address another answer holds and answers exactly as for any other, never telling the typist", async () => {
+    const { groupId, token } = await hostlessGroup(3);
+    const joined = await googleMember(token, PEOPLE[3]!);
+    const fresh = await paint(token, { available: friday, email: "nobody-else@example.test", name: "처음" });
+    const taken = await paint(token, { available: friday, email: joined.email.toUpperCase(), name: "같은 주소" });
+    const again = await paint(token, { available: friday, email: joined.email, name: "또 같은 주소" });
+    for (const response of [fresh, taken, again]) expect(response.status).toBe(200);
+    // Same shape, same cookies, nothing that says the address is taken.
+    const bodies = await Promise.all([fresh, taken, again].map(async (response) => (await response.json()) as Record<string, unknown>));
+    expect(bodies.map((body) => Object.keys(body).sort())).toEqual([["answerId", "progress"], ["answerId", "progress"], ["answerId", "progress"]]);
+    expect([fresh, taken, again].map((response) => response.headers.getSetCookie().map((entry) => entry.split("=")[0]))).toEqual([
+      [PAINT_COOKIE, expect.stringMatching(/^fmat_painted_/)],
+      [PAINT_COOKIE, expect.stringMatching(/^fmat_painted_/)],
+      [PAINT_COOKIE, expect.stringMatching(/^fmat_painted_/)],
+    ]);
+    // Both typed answers keep the address, and its own device gets it back.
+    const group = (await readGroup(db, groupId))!;
+    const [local, domain] = joined.email.toUpperCase().split("@");
+    expect((await readPaintedAnswer(db, group, cookieOf(taken).slice(PAINT_COOKIE.length + 1)))!.email).toBe(`${local}@${domain!.toLowerCase()}`);
+    const holders = await db<{ n: number }[]>`
+      select count(*)::int as n from app.requests where group_meeting_id = ${groupId} and lower(contact_email) = ${joined.email.toLowerCase()} and closed_at is null
+    `;
+    expect(holders[0]!.n).toBe(3);
+  });
+
+  it("never blocks a member who signs in with Google with an address a painted answer typed first", async () => {
+    const { groupId, token } = await hostlessGroup(3);
+    const address = `room-${randomUUID().slice(0, 8)}@example.test`;
+    expect((await paint(token, { available: friday, email: address, name: "먼저 적은 사람" })).status).toBe(200);
+    const signedIn = await googleReturnWith(token, consentOf(address));
+    expect(signedIn.back.headers.get("location")).toBe(`${ORIGIN}/booking/${signedIn.bookingId}?google=identified`);
+    const rows = await db<{ confirmed: boolean; painted: boolean; state: string }[]>`
+      select edit_token_hash is not null as painted, contact_confirmed_email is not null as confirmed, state from app.requests
+      where group_meeting_id = ${groupId} and lower(contact_email) = ${address} order by created_at
+    `;
+    expect(rows).toEqual([
+      { confirmed: false, painted: true, state: "gathering" },
+      { confirmed: true, painted: false, state: "gathering" },
+    ]);
+  });
+
+  it("never blocks a host who joins from their own chat with an address a painted answer typed first", async () => {
+    const owner = await linkedHost();
+    const { groupId, link, token } = await newGroup(owner, 3, "스터디");
+    await bindRoom(db, groupId);
+    const joiner = await linkedHost([{ day: 0, end: "16:00", location: "성수동 카페거리", start: "14:00", title: "고객 미팅" }], { displayName: "한지수" });
+    // Someone typed the joining host's address on a painted answer, which is done at once.
+    expect((await paint(token, { available: friday, email: joiner.email, name: "남이 적음" })).status).toBe(200);
+    const first = await joinGroupForTool(toolDeps(), await hostSays(joiner, link), { commitments: [], link });
+    if (!("queued" in first)) throw new Error(JSON.stringify(first));
+    expect(await joinGroupForTool(toolDeps(), await hostSays(joiner, "응"), { commitments: [], confirm: first.fingerprint, link })).toMatchObject({ joined: true });
+    const own = await db<{ n: number }[]>`
+      select count(*)::int as n from app.requests r join app.group_participants p on p.request_id = r.id
+      where r.group_meeting_id = ${groupId} and lower(r.contact_email) = ${joiner.email.toLowerCase()} and r.edit_token_hash is null and p.done_at is not null
+    `;
+    expect(own[0]!.n).toBe(1);
+  });
+
+  it("keeps a typed address off the host's event and emails it the service's own invitation with the event's UID and place", async () => {
+    const { groupId, host, token } = await roomGroup(4);
+    const signedIn = await googleMember(token, PEOPLE[3]!);
+    const evenings = [0, 1, 2, 3, 4].map((offset) => ({ end: new Date(`${day(offset + 1)}T00:00:00+09:00`).toISOString(), start: at(offset, "18:00") }));
+    expect((await paint(token, { available: evenings, email: typedGuest, name: "메일 남김" })).status).toBe(200);
+    // The Google member's address typed again, under another name: it is a guest already, so it gets nothing more.
+    expect((await paint(token, { available: evenings, email: signedIn.email.toUpperCase(), name: "같은 주소" })).status).toBe(200);
+    expect((await paint(token, { available: evenings, name: "메일 없음" })).status).toBe(200);
+    expect((await paint(token, { available: evenings, email: typedOther, name: "바뀔 주소" })).status).toBe(200);
+
+    expect(await closeGroupForTool(toolDeps(), await hostSays(host, "지금 있는 사람들로 정하자"), {})).toMatchObject({ closed: true });
+    const job = (await jobFor(db, GROUP_CLOSE_JOB, `group:${groupId}`))!;
+    expect(await runJob(db, job.id, createGroupCloseHandler(() => closeDeps()))).toBe("completed");
+    const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 });
+    expect(choice).toMatchObject({ attendees: 1, booked: true, mailed: 2, painted: 1 });
+    // The host is told how many, as addresses and participants, and never which address.
+    const message = (choice as { message: string }).message;
+    expect(message).toContain("1 participant who answered with Google is a guest");
+    expect(message).toContain("2 addresses typed on painted answers get Find Me a Time's own invitation email instead");
+    expect(message).toContain("1 participant who painted their times and left no email gets no invitation");
+    expect(message).not.toContain("typed.guest");
+
+    // The Google event is exactly as before: the Google member alone, no typed address and no typed name.
+    const events = google.createdEvents(host.email) as (FakeEvent & { attendees: { email: string; displayName?: string }[] })[];
+    expect(events).toHaveLength(1);
+    expect(events[0]!.attendees.map((attendee) => attendee.email)).toEqual([signedIn.email]);
+    for (const typed of [typedGuest, typedOther, "메일 남김", "같은 주소", "메일 없음", "바뀔 주소"]) expect(JSON.stringify(events[0])).not.toContain(typed);
+
+    // The typed address gets exactly one service invitation, with the event's UID and its place.
+    const [group] = await db<{ event_evidence: { iCalUID: string } }[]>`select event_evidence from app.group_meetings where id = ${groupId}`;
+    const deliveries = await db<{ attachments: { content: string }[]; id: string; kind: string; parameters: { place: string | null }; recipients: string[]; request_id: string }[]>`
+      select d.id, d.kind, d.recipients, d.request_id, d.attachments, d.parameters from app.email_deliveries d join app.requests r on r.id = d.request_id
+      where r.group_meeting_id = ${groupId} and d.kind = 'group_invitation'
+      order by d.recipients[1]
+    `;
+    expect(deliveries.map((entry) => entry.recipients)).toEqual([[typedGuest], [typedOther]]);
+    const [option] = (await readOptions(db, groupId)).filter((entry) => entry.position === 1);
+    const ics = Buffer.from(deliveries[0]!.attachments[0]!.content, "base64").toString("utf8").replaceAll("\r\n ", "");
+    expect(ics).toContain(`UID:${group!.event_evidence.iCalUID}`);
+    if (option!.mode === "in_person") {
+      expect(deliveries[0]!.parameters.place).toBe(option!.place);
+      expect(ics).toContain(`LOCATION:${option!.place}`);
+    }
+    expect(ics).not.toContain(signedIn.email);
+    // Nothing of the service's own goes to the Google guest or to a painted answer that left none.
+    expect(await db`select 1 from app.email_deliveries d join app.requests r on r.id = d.request_id where r.group_meeting_id = ${groupId} and d.kind = 'group_invitation' and r.edit_token_hash is null`).toHaveLength(0);
+
+    // At dispatch, a hosted meeting's invitation is sent while it is booked and the address is still its answer's, and dropped otherwise.
+    const cloudflare = await startFakeCloudflare();
+    try {
+      const deliver = async (id: string) => {
+        const handler = createEmailDeliveryHandler(() => ({
+          config: { accountId: "acct_test", apiToken: "cf_test_token", baseUrl: cloudflare.baseUrl, from: "no-reply@findmeatime.com", timeoutMs: 2_000 },
+          db,
+          env: {},
+          tokenKeys: [testTokenKey],
+        }));
+        expect(await runJob(db, (await jobFor(db, EMAIL_DELIVERY_JOB, `email:${id}`))!.id, handler)).toBe("completed");
+        return (await db<{ state: string }[]>`select state from app.email_deliveries where id = ${id}`)[0]!.state;
+      };
+      expect(await deliver(deliveries[0]!.id)).toBe("accepted");
+      expect(cloudflare.messagesTo(typedGuest)[0]!.attachments?.map((attachment) => attachment.filename)).toEqual(["invite.ics"]);
+      await db`update app.requests set contact_email = 'someone.else@example.test' where id = ${deliveries[1]!.request_id}`;
+      expect(await deliver(deliveries[1]!.id)).toBe("suppressed");
+      expect(cloudflare.messagesTo(typedOther)).toHaveLength(0);
+    } finally {
+      await cloudflare.close();
+    }
+  });
+
+  it("emails one address at most three group invitations a day across meetings, and tells nobody of the rest", async () => {
+    const address = `capped-${randomUUID().slice(0, 8)}@example.test`;
+    const deliveredTo = async () =>
+      (await db<{ n: number }[]>`select count(*)::int as n from app.email_deliveries where kind = 'group_invitation' and lower(recipients[1]) = ${address}`)[0]!.n;
+    const confirmOne = async () => {
+      const { groupId, token } = await hostlessGroup(2);
+      const response = await paint(token, { available: friday, email: address.toUpperCase(), name: "같은 사람" });
+      expect(response.status).toBe(200);
+      const { answerId } = (await response.json()) as { answerId: string };
+      const group = (await readGroup(db, groupId))!;
+      return db.begin((tx) =>
+        enqueueGroupInvitations(tx, {
+          calendarUrl: `${ORIGIN}/g/${token}/calendar`,
+          end: new Date(at(4, "19:00")),
+          group,
+          invitees: [{ email: address.toUpperCase(), requestId: answerId, typed: true }],
+          start: new Date(at(4, "18:00")),
+          tokenKey: testTokenKey,
+        }),
+      );
+    };
+    for (let index = 0; index < GROUP_INVITATIONS_PER_ADDRESS_DAY; index += 1) expect(await confirmOne()).toBe(1);
+    // The fourth in 24 hours is not recorded, and the booking goes on as for any other.
+    expect(await confirmOne()).toBe(0);
+    expect(await deliveredTo()).toBe(GROUP_INVITATIONS_PER_ADDRESS_DAY);
+    // The cap is on typed addresses alone: the same address as a Google member's is still invited, and is not counted.
+    const { groupId: verifiedGroup, token: verifiedToken } = await hostlessGroup(2);
+    const verified = await paint(verifiedToken, { available: friday, name: "구글 멤버" });
+    const { answerId: verifiedRequest } = (await verified.json()) as { answerId: string };
+    const invited = await db.begin(async (tx) => {
+      // As a participation that did not paint: no edit token.
+      await tx`update app.requests set edit_token_hash = null, contact_email = ${address} where id = ${verifiedRequest}`;
+      return enqueueGroupInvitations(tx, {
+        calendarUrl: `${ORIGIN}/g/${verifiedToken}/calendar`,
+        end: new Date(at(4, "19:00")),
+        group: (await readGroup(tx, verifiedGroup))!,
+        invitees: [{ email: address, requestId: verifiedRequest, typed: false }],
+        start: new Date(at(4, "18:00")),
+        tokenKey: testTokenKey,
+      });
+    });
+    expect(invited).toBe(1);
+    expect(await confirmOne()).toBe(0);
+    // A day later the address can get one again.
+    await db`update app.email_deliveries set created_at = created_at - interval '25 hours' where kind = 'group_invitation' and lower(recipients[1]) = ${address}`;
+    expect(await confirmOne()).toBe(1);
+  });
+
+  it("bounds a meeting's invitations by its people: one per address, and no more typed addresses than painted answers it takes", async () => {
+    const { groupId, token } = await hostlessGroup(3);
+    // Painted answers stop at the meeting's number of people, whatever address they type.
+    for (const [index, email] of [one, two, one].entries()) {
+      expect((await paint(token, { available: friday, email, name: `칠함${index}` })).status).toBe(200);
+    }
+    const over = await paint(token, { available: friday, email: "three@example.test", name: "넘침" });
+    expect(over.status).toBe(409);
+    expect(await over.json()).toMatchObject({ code: "painted_full" });
+    // At confirmation each address is invited once.
+    await db`update app.group_meetings set state = 'closed', closed_at = now() where id = ${groupId}`;
+    await db`
+      insert into app.group_meeting_options (group_meeting_id, position, mode, place, starts_at, ends_at, missing_request_ids)
+      values (${groupId}, 1, 'unplaced', null, ${at(4, "18:00")}, ${at(4, "19:00")}, ${[] as string[]})
+    `;
+    expect(await chooseGroupOption(closeDeps(), groupId, 1)).toMatchObject({ booked: true, mailed: 2 });
+    const recipients = await db<{ recipients: string[] }[]>`
+      select d.recipients from app.email_deliveries d join app.requests r on r.id = d.request_id where r.group_meeting_id = ${groupId} and d.kind = 'group_invitation'
+    `;
+    expect(recipients.map((entry) => entry.recipients[0]).sort()).toEqual([one, two].sort());
+  });
+
+  it("sends a painted answer's typed address no expiry notice: it is for the invitation alone", async () => {
+    const { token } = await roomGroup(3);
+    const signedIn = await googleMember(token, PEOPLE[3]!);
+    const painted = await paint(token, { available: friday, email: "only-invite@example.test", name: "알림 없음" });
+    const { answerId } = (await painted.json()) as { answerId: string };
+    // Nobody books: both answers expire, as after a close nobody confirmed.
+    await db`update app.requests set expires_at = now() - interval '1 minute' where id in ${db([answerId, signedIn.requestId])}`;
+    await db.begin((tx) => createRequestExpiryHandler(() => testNotices)(tx, { attempts: 1, fence: 1, id: randomUUID(), kind: "request_expiry", maxAttempts: 1, payload: {} }));
+    expect(await db`select state from app.requests where id = ${answerId}`).toEqual([{ state: "expired" }]);
+    expect(await db`select 1 from app.email_deliveries where request_id = ${answerId}`).toHaveLength(0);
+    // A Google member of a hosted meeting is told, as before.
+    expect((await db<{ kind: string }[]>`select kind from app.email_deliveries where request_id = ${signedIn.requestId}`).map((row) => row.kind)).toContain("status_expired");
   });
 });
 
@@ -1042,7 +1323,7 @@ describe("what the host reads of painted answers", () => {
     expect(row!.requester_name).toBe("박 서연");
   });
 
-  it("marks painted names in the host's progress, options and close notice, and says they get no invitation", async () => {
+  it("marks painted names in the host's progress, options and close notice, and says those with no email get no invitation", async () => {
     const { groupId, host, token } = await roomGroup(3);
     await googleMember(token, PEOPLE[3]!);
     await googleMember(token, PEOPLE[1]!);
@@ -1058,12 +1339,12 @@ describe("what the host reads of painted answers", () => {
     expect(await runJob(db, job.id, createGroupCloseHandler(() => closeDeps()))).toBe("completed");
     const notices = (await im.outbox({ hostAccountId: host.hostAccountId, kind: "notice" })).filter((row) => row.state !== "cancelled");
     const text = textOf((await im.send(notices.at(-1)!.id)).sent).join("\n");
-    expect(text).toContain("3명이 답했어요. 그중 1명은 구글 없이 직접 칠해서 초대장이 가지 않아요.");
+    expect(text).toContain("3명이 답했어요. 그중 1명은 구글 없이 칠하고 메일을 남기지 않아서 초대장이 가지 않아요.");
     expect(text).toContain("직접 칠한 사람(직접 칠함, 로그인 안 함)님 불가");
 
     const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 });
     expect(choice).toMatchObject({ attendees: 2, booked: true, painted: 1 });
-    expect((choice as { message: string }).message).toContain("get no invitation");
+    expect((choice as { message: string }).message).toContain("left no email gets no invitation");
   });
 
   it("books an event with no attendees when every participant painted", async () => {
@@ -1142,12 +1423,12 @@ describe("the paint route", () => {
     for (const entry of cookies) expect(entry.endsWith("; Secure")).toBe(true);
   });
 
-  it("reports what happened to a painted answer, never its token or name", async () => {
+  it("reports what happened to a painted answer, never its token, name or typed email", async () => {
     const { groupId, token } = await roomGroup(3);
     const events: { distinctId: string; event: string; properties: Record<string, unknown> }[] = [];
     setAnalyticsSinkForTests({ capture: (message) => events.push(message), flush: () => Promise.resolve() });
     try {
-      const first = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" });
+      const first = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], email: "seoyeon.secret@example.test", name: "박서연" });
       const { answerId } = (await first.json()) as { answerId: string };
       await settle(answerId);
       await paint(token, { available: [{ end: at(3, "21:00"), start: at(3, "18:00") }], name: "박서연" }, cookieOf(first));
@@ -1160,7 +1441,7 @@ describe("the paint route", () => {
       ]);
       expect(new Set(mine.map((entry) => entry.distinctId))).toEqual(new Set([anonymousAnalyticsId("group_meeting", groupId)]));
       const sent = JSON.stringify(mine);
-      for (const secret of ["박서연", cookieOf(first).split("=")[1]!, groupId, answerId]) expect(sent).not.toContain(secret);
+      for (const secret of ["박서연", "seoyeon.secret", cookieOf(first).split("=")[1]!, groupId, answerId]) expect(sent).not.toContain(secret);
     } finally {
       setAnalyticsSinkForTests(undefined);
     }

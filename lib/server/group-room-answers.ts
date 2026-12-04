@@ -77,12 +77,20 @@ export { roomBound };
 // shared link sends it straight there (roomMemberLink).
 //
 // **구글 없이 직접 칠하기** paints the times the member can make, with a typed
-// name and no sign-in. The answer is a participant request with no grant and
-// no email (requests_painted), whose every unpainted time of the range is a
-// stated unavailable interval, and whose device holds a random edit token in
-// an HttpOnly cookie scoped to the link; only the token's SHA-256 is stored.
+// name and no sign-in. The answer is a participant request with no grant
+// (requests_painted), whose every unpainted time of the range is a stated
+// unavailable interval, and whose device holds a random edit token in an
+// HttpOnly cookie scoped to the link; only the token's SHA-256 is stored.
 // The device's next send changes that answer instead of adding one, and a
-// change that names an answer it does not hold is refused.
+// change that names an answer it does not hold is refused. The member may
+// also type an address to get the meeting's invitation (design 20): it is
+// kept as the request's contact_email, never confirmed, shown back only to
+// the device that holds the answer, never logged or sent to analytics, and
+// changed or cleared with the answer. It is kept whatever other answer
+// holds the same address, since the one-address rule leaves painted answers
+// out: a typed address never blocks the member it belongs to, and the page
+// never tells the typist that it is taken. The invitations take each address
+// once.
 //
 // Painted answers are done and in the options, but take no place
 // (seatedCount): they never close the meeting, which the organizer or the host
@@ -726,6 +734,18 @@ export function paintTokenOf(cookieHeader: string | null) {
   return paintToken(cookieValue(cookieHeader, PAINT_COOKIE));
 }
 
+// A typed address for the meeting's invitation (design 20): none when empty;
+// otherwise the repository's email check, as the identify step takes one
+// (z.email(), at most 320 characters), trimmed and with its domain in lower
+// case. Anything else is refused.
+export function paintedEmail(value: string | undefined) {
+  const text = value?.trim() ?? "";
+  if (!text) return null;
+  if (!z.email().max(320).safeParse(text).success) throw new CommandError("invalid_input", { reason: "painted_email_invalid" });
+  const at = text.lastIndexOf("@");
+  return `${text.slice(0, at)}@${text.slice(at + 1).toLowerCase()}`;
+}
+
 // A typed name as the host will read it: cleaned of control, format and
 // separator characters (roomText), at most NAME_LIMIT characters, and never
 // one that reads as a link; anything else is refused.
@@ -738,20 +758,28 @@ export function paintedName(value: string) {
 // The painted answer this device holds in the meeting, or null.
 export async function readPaintedAnswer(q: Queryable, group: GroupRow, token: string | null): Promise<RoomPaintedAnswer | null> {
   if (!token) return null;
-  const [row] = await q<{ id: string; requester_name: string }[]>`
-    select id, requester_name from app.requests
+  const [row] = await q<{ contact_email: string | null; id: string; requester_name: string }[]>`
+    select id, requester_name, contact_email from app.requests
     where group_meeting_id = ${group.id} and edit_token_hash = ${hashEditToken(token)} and closed_at is null
   `;
   if (!row) return null;
   const range = groupRange(group);
   const { stated } = await storedTimes(q, row.id);
-  return { answerId: row.id, available: isoSpans(complementSpans(stated, range.start.getTime(), range.end.getTime())), name: row.requester_name };
+  return {
+    answerId: row.id,
+    available: isoSpans(complementSpans(stated, range.start.getTime(), range.end.getTime())),
+    email: row.contact_email,
+    name: row.requester_name,
+  };
 }
 
 export const paintInput = z
   .object({
     // Cleaned and checked by paintedName.
     name: z.string().max(200),
+    // An address for the meeting's invitation, checked by paintedEmail;
+    // empty or absent keeps none, so a change can clear it.
+    email: z.string().max(400).optional(),
     // The times painted as ones the member can make.
     available: roomSpansInput.min(1),
     // The answer the page showed as this device's own, when changing it.
@@ -783,6 +811,7 @@ export async function savePaintedAnswer(
 ): Promise<PaintOutcome> {
   if (options.answeredWithGoogle) throw new CommandError("forbidden", { reason: "answered_with_google" });
   const name = paintedName(options.input.name);
+  const email = paintedEmail(options.input.email);
   const range = groupRange(options.group);
   const unavailable = complementSpans(checkedSpans(options.input.available, options.group), range.start.getTime(), range.end.getTime());
 
@@ -812,7 +841,10 @@ export async function savePaintedAnswer(
       const [still] = await tx<{ id: string }[]>`select id from app.requests where id = ${mine.id} and closed_at is null for update`;
       if (!still) throw new CommandError("request_closed");
       await assertNotChangedRecently(tx, mine.id);
-      await tx`update app.requests set requester_name = ${name}, revision = revision + 1, updated_at = now() where id = ${mine.id}`;
+      await tx`
+        update app.requests set requester_name = ${name}, contact_email = ${email}, revision = revision + 1, updated_at = now()
+        where id = ${mine.id}
+      `;
       await tx`update app.group_participants set updated_at = now() where request_id = ${mine.id}`;
       await replaceStated(tx, mine.id, unavailable);
       return { answerId: mine.id, created: false, progress: await roomProgress(tx, group), token: null };
@@ -854,11 +886,12 @@ export async function savePaintedAnswer(
       timezone: group.timezone,
       tokenKey: options.tokenKey,
     });
-    // Identified at once with the typed name: no email, no grant, and no
-    // expiry while the meeting collects, as for any participant.
+    // Identified at once with the typed name and any typed address, never
+    // confirmed: no grant, and no expiry while the meeting collects, as for
+    // any participant.
     await tx`
       update app.requests
-      set state = 'gathering', requester_name = ${name}, edit_token_hash = ${hashEditToken(token)},
+      set state = 'gathering', requester_name = ${name}, contact_email = ${email}, edit_token_hash = ${hashEditToken(token)},
           identified_at = now(), identity_requested_at = now(), calendar_settled_at = now(),
           expires_at = ${GROUP_OPEN_EXPIRY}, revision = revision + 1, updated_at = now()
       where id = ${requestId}
@@ -942,6 +975,8 @@ export function createRoomPaintHandler(load: () => RoomRouteDependencies = roomR
           return requesterJson({ code: "painted_full", error: "This meeting takes no more painted answers." }, 409);
         case "painted_name_invalid":
           return requesterJson({ code: "invalid_name", error: "Type a name without links." }, 400);
+        case "painted_email_invalid":
+          return requesterJson({ code: "invalid_email", error: "Type an email address, or leave it empty." }, 400);
         case "answer_changed_recently":
           return Response.json({ code: "too_soon", error: "Wait a moment before changing the answer again." }, { headers: { ...REQUESTER_HEADERS, ...RETRY_AFTER }, status: 429 });
         case "answer_busy":

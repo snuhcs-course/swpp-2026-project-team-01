@@ -214,6 +214,9 @@ export function createHostDeletionHandler(
       where r.host_account_id = ${hostAccountId} and r.closed_at is null
         and r.state in ('gathering', 'negotiating', 'awaiting_host_approval', 'booking')
         and r.contact_email is not null
+        -- A painted answer's typed address is used only for its meeting's
+        -- invitation (group-chat-scheduling design 20).
+        and r.edit_token_hash is null
       order by r.id
     `;
 

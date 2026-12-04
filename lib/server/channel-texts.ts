@@ -1124,9 +1124,11 @@ export const ROOM_LINES = {
   // An earlier choice is still being written, or the calendar did not answer.
   bookingPending: () => "확정하는 중이에요. 정해지면 이 방에 올릴게요.",
   bookingFailed: () => "지금은 확정하지 못했어요. 잠시 뒤에 다시 보내 주세요.",
-  // The one confirmation of a meeting with no host (design 12): the time and the calendar file, and no invitation.
+  // The one confirmation of a meeting with no host (design 12): the time and
+  // the calendar file. Members who answered with Google or left an email get
+  // the service's invitation by email (design 20); the file is for the rest.
   confirmationNoHost: (meeting: { readonly purpose: string; readonly when: string; readonly calendarUrl: string }) =>
-    `'${roomPurpose(meeting.purpose)}' 모임이 정해졌어요: ${meeting.when}. 초대장은 따로 가지 않으니 각자 캘린더에 넣어 주세요: ${meeting.calendarUrl}`,
+    `'${roomPurpose(meeting.purpose)}' 모임이 정해졌어요: ${meeting.when}. 구글로 답했거나 메일을 남긴 분께는 초대장이 메일로 가요. 다른 분은 각자 캘린더에 넣어 주세요: ${meeting.calendarUrl}`,
   // The one confirmation (design 5 and 6): the time, the place or Meet link, and the calendar file.
   confirmation: (meeting: { readonly purpose: string; readonly when: string; readonly place: string | null; readonly online: boolean; readonly joinUrl: string | null; readonly calendarUrl: string }) => {
     // Only Google's own Meet link, never another one an event could carry.
@@ -1134,7 +1136,7 @@ export const ROOM_LINES = {
     const where = meeting.online ? (meet ? `온라인 (Google Meet: ${meet})` : "온라인") : roomPlace(meeting);
     return (
       `'${roomPurpose(meeting.purpose)}' 모임이 정해졌어요: ${meeting.when} · ${where}. ` +
-      `구글로 답한 분께는 초대장이 가요. 캘린더에 넣기: ${meeting.calendarUrl}`
+      `구글로 답했거나 메일을 남긴 분께는 초대장이 가요. 캘린더에 넣기: ${meeting.calendarUrl}`
     );
   },
   // The organizer's 취소 (design 8): a start, or a meeting that is not booked.

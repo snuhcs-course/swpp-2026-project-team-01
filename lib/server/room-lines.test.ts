@@ -108,10 +108,13 @@ describe("the room's fixed lines", () => {
     const lines = everyLine(4);
     // Every template of ROOM_LINES is rendered here.
     expect(Object.keys(ROOM_LINES).filter((name) => !(name in lines))).toEqual([]);
-    // A meeting with no host's lines name no host and promise no invitation.
+    // A meeting with no host's lines name no host, and only its confirmation
+    // speaks of an invitation: the one the service emails to members who
+    // answered with Google or left an email (design 20).
     for (const name of ["introductionNoHost", "meetingLinkNoHost", "confirmationNoHost", "optionsNoHost", "replaced"] as const) {
       expect(joined(lines[name]), name).not.toContain(FIXTURE.host.displayName);
-      expect(joined(lines[name]), name).not.toMatch(/주최|초대장이 가요/);
+      expect(joined(lines[name]), name).not.toMatch(/주최/);
+      if (name !== "confirmationNoHost") expect(joined(lines[name]), name).not.toMatch(/초대장/);
     }
     for (const [name, line] of Object.entries(lines)) {
       const text = joined(line);
@@ -163,7 +166,11 @@ describe("the room's fixed lines", () => {
     // Times with no place: no "·" part.
     expect(optionsNoHost).toContain("1) 12월 7일(월) 19:00–21:00 — 3명 중 3명 가능");
     expect(optionsNoHost).not.toMatch(/ · /);
-    expect(confirmationNoHost).toBe(`'스터디 모임' 모임이 정해졌어요: 12월 7일(월) 19:00–21:00. 초대장은 따로 가지 않으니 각자 캘린더에 넣어 주세요: ${LINK}/calendar`);
+    // Members with an address get the invitation by email (design 20); the file is for everyone else.
+    expect(confirmationNoHost).toBe(
+      `'스터디 모임' 모임이 정해졌어요: 12월 7일(월) 19:00–21:00. 구글로 답했거나 메일을 남긴 분께는 초대장이 메일로 가요. 다른 분은 각자 캘린더에 넣어 주세요: ${LINK}/calendar`,
+    );
+    expect(confirmationNoHost).not.toMatch(/따로 가지 않/);
   });
 
   it("tells a hosted meeting's room that the answers go to its host alone, in the same three messages", () => {

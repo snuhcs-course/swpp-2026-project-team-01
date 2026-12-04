@@ -66,10 +66,16 @@ export function secretContext(deliveryId: string) {
   return `email_delivery:${deliveryId}`;
 }
 
+// The configured sending address, which a group invitation's calendar part
+// also names as its organizer.
+export function senderAddress(env: Readonly<Record<string, string | undefined>> = process.env) {
+  return env.CLOUDFLARE_EMAIL_FROM?.trim() || PRODUCT_SENDER;
+}
+
 // The From header frozen on a delivery: the product's name, or the host's
 // display name on a booking confirmation, on the configured sending address.
 export function frozenSender(env: Readonly<Record<string, string | undefined>> = process.env, name?: string) {
-  return senderHeader(env.CLOUDFLARE_EMAIL_FROM?.trim() || PRODUCT_SENDER, name);
+  return senderHeader(senderAddress(env), name);
 }
 
 export async function enqueueEmail(tx: Transaction, email: EnqueueEmail): Promise<{ id: string; created: boolean }> {
@@ -124,15 +130,25 @@ type DeliveryRow = {
 // design 9) need their condition to still hold: a confirmation its confirmed
 // booking; a new-version notice its version still the latest and unagreed on an
 // open request; a decline or expiry notice that closed state; a pending notice
-// its booking still unconfirmed and dispatched.
+// its booking still unconfirmed and dispatched. A group invitation
+// (group-chat-scheduling design 20) needs its meeting still booked and the
+// address still that participation's contact.
 async function recipientCurrent(tx: Transaction, delivery: DeliveryRow) {
   if (isAccountEmailTemplate(delivery.kind)) return accountEmailCurrent(tx, delivery);
   if (!delivery.request_id || delivery.recipients.length !== 1) return false;
 
   const recipient = delivery.recipients[0]!.toLowerCase();
-  const parameters = delivery.parameters as { version?: number; bookingId?: string };
+  const parameters = delivery.parameters as { version?: number; bookingId?: string; groupId?: string };
 
   switch (delivery.kind) {
+    case "group_invitation": {
+      const [row] = await tx<{ current: boolean }[]>`
+        select (g.state = 'booked' and r.state = 'booked' and lower(r.contact_email) = ${recipient}) as current
+        from app.requests r join app.group_meetings g on g.id = r.group_meeting_id
+        where r.id = ${delivery.request_id} and g.id = ${parameters.groupId ?? null}::uuid
+      `;
+      return row?.current ?? false;
+    }
     case "booking_confirmation": {
       const [row] = await tx<{ current: boolean }[]>`
         select exists (

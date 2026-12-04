@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ConfirmedSettings } from "../contracts/setup";
 import { buildEventPayload, eventIdFor } from "./calendar-events";
 import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
-import { locale, PAINTED_NAME, ROOM_LINES, type RoomOption, roomTimeText } from "./channel-texts";
+import { googleMeetLink, locale, PAINTED_NAME, ROOM_LINES, type RoomOption, roomTimeText } from "./channel-texts";
 import { database, type Database, type Transaction } from "./database";
 import { type BusyInterval, evaluateFeasibility, legQueryKey, normalizeBusy, travelQueries } from "./feasibility";
 import {
@@ -14,6 +14,7 @@ import {
   type HostCalendar,
   openHostCalendar,
 } from "./google-calendar";
+import { enqueueGroupInvitations, type GroupInvitee, groupMeetingUid } from "./group-invitations";
 import { ACTIVE_PARTICIPANT, doneCount, type GroupRow, groupUrl, openGroupToken, readGroup, roomBound } from "./group-meetings";
 import { findGroupOptions, type GroupOption, type GroupSearch, hostlessRules, OPTIONS_SHOWN, type PlaceRef } from "./group-options";
 import { groupRange } from "./group-participants";
@@ -36,8 +37,10 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 // one reads the host's calendars again for it (never a participant's), books
 // one event in the host's booking destination with every done participant as
 // an attendee (Google sends the invitations) and closes the participant
-// requests as booked. The event ID is derived from the group's ID, so a
-// repeated choice cannot make a second event (groupEventId). A closed group
+// requests as booked. A painted answer's typed address is never on that
+// event: the service emails it its own invitation instead
+// (group-chat-scheduling design 20). The event ID is derived from the group's
+// ID, so a repeated choice cannot make a second event (groupEventId). A closed group
 // whose done participants all left ends as cancelled with one notice to the
 // host (the group_lapse job, group-scheduling-follow-ups design 4).
 //
@@ -53,7 +56,9 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 // its options come from the done participants' stored times alone, within
 // the room grid's hours, as times with no place (hostlessSearch); they go
 // only to its room; and its organizer's confirmation is recorded as booked
-// with no Google call, no event and no invitation (bookWithNoHost).
+// with no Google call and no event (bookWithNoHost), and since design 20 the
+// service emails each done participant with an address one invitation
+// (group-invitations.ts).
 
 export type GroupCloseDependencies = {
   readonly db: Database;
@@ -143,9 +148,12 @@ async function hostSearch(
 type ParticipantRecord = {
   readonly request_id: string;
   readonly name: string;
-  // Null for a painted answer of a room meeting, which has no email and is not
-  // invited (group-chat-scheduling D15).
+  // Null for a painted answer of a room meeting that left no email, which is
+  // not invited (group-chat-scheduling D15); a painted answer's typed address
+  // otherwise (design 20).
   readonly email: string | null;
+  // A painted answer: its address, if any, was typed, never verified.
+  readonly painted: boolean;
   readonly timezone: string | null;
   readonly usual_place: string | null;
   readonly travel_mode: "driving" | "transit" | "walking" | null;
@@ -154,11 +162,11 @@ type ParticipantRecord = {
 
 async function doneParticipants(tx: Transaction | Database, groupId: string) {
   return tx<ParticipantRecord[]>`
-    select p.request_id, r.requester_name as name, r.contact_email as email, r.details ->> 'timezone' as timezone,
-           p.usual_place, p.travel_mode, p.preferred_hours
+    select p.request_id, r.requester_name as name, r.contact_email as email, r.edit_token_hash is not null as painted,
+           r.details ->> 'timezone' as timezone, p.usual_place, p.travel_mode, p.preferred_hours
     from app.group_participants p join app.requests r on r.id = p.request_id
     where r.group_meeting_id = ${groupId} and ${tx.unsafe(ACTIVE_PARTICIPANT)}
-    order by p.done_at
+    order by p.done_at, p.request_id
   `;
 }
 
@@ -286,8 +294,8 @@ export function optionLine(option: StoredOption, zone: string, language: Channel
 }
 
 // painted is how many of the done participants painted their times without
-// Google (a room meeting's): they count among those who answered, and get no
-// invitation.
+// Google (a room meeting's) and left no email: they count among those who
+// answered, and get no invitation. One who left an email is invited (design 20).
 export function closeNoticeText(
   group: Pick<GroupRow, "id" | "purpose" | "timezone">,
   done: number,
@@ -298,7 +306,7 @@ export function closeNoticeText(
   const shown = options.slice(0, OPTIONS_SHOWN);
   const everyone = shown.length > 0 && shown.every((option) => option.missing.length === 0);
   if (language === "ko") {
-    const unsigned = painted > 0 ? ` 그중 ${painted}명은 구글 없이 직접 칠해서 초대장이 가지 않아요.` : "";
+    const unsigned = painted > 0 ? ` 그중 ${painted}명은 구글 없이 칠하고 메일을 남기지 않아서 초대장이 가지 않아요.` : "";
     const head = `"${group.purpose}" 그룹 일정 (${requestRef(group.id)}): ${done}명이 답했어요.${unsigned}`;
     if (shown.length === 0) return `${head}\n범위 안에서 가능한 시간을 찾지 못했어요.`;
     return [
@@ -308,7 +316,7 @@ export function closeNoticeText(
       `번호로 하나 골라 주세요.${options.length > shown.length ? " 다른 시간이 더 필요하면 말해 주세요." : ""}`,
     ].join("\n");
   }
-  const unsigned = painted > 0 ? ` ${painted} of them painted their times without Google and get no invitation.` : "";
+  const unsigned = painted > 0 ? ` ${painted} of them painted their times without Google and left no email, so they get no invitation.` : "";
   const head = `"${group.purpose}" group meeting (${requestRef(group.id)}): ${done} ${done === 1 ? "person has" : "people have"} answered.${unsigned}`;
   if (shown.length === 0) return `${head}\nI could not find a time in the range.`;
   return [
@@ -453,7 +461,7 @@ export function createGroupCloseHandler(load: () => GroupCloseDependencies = gro
     await tx`update app.group_meetings set notice_shown = ${Math.min(OPTIONS_SHOWN, stored.length)}, updated_at = now() where id = ${group.id}`;
 
     const participants = await doneParticipants(tx, group.id);
-    const painted = participants.length - invitees(participants).length;
+    const painted = uninvited(participants);
     // A meeting with no host tells only its room.
     const language = group.host_account_id === null ? null : await hostConversationLanguage(tx, group.host_account_id);
     const sent = language ? await sendHostMessage(tx, deps, group, closeNoticeText(group, participants.length, stored, language, painted), `group-close:${group.id}`) : false;
@@ -479,9 +487,18 @@ export async function showMoreOptions(tx: Transaction, group: GroupRow, room?: R
 }
 
 export type ChoiceOutcome =
-  // attendees: the participants Google invites; painted: those who painted
-  // their times without Google, who get no invitation.
-  | { readonly booked: true; readonly option: StoredOption; readonly attendees: number; readonly painted: number; readonly already: boolean }
+  // attendees: the guests of the hosted event, whom Google invites (none for
+  // a meeting with no host); mailed: the addresses the service emails its own
+  // invitation (design 20); painted: the participants who painted their times
+  // without Google and left no email, who get no invitation.
+  | {
+      readonly booked: true;
+      readonly option: StoredOption;
+      readonly attendees: number;
+      readonly mailed: number;
+      readonly painted: number;
+      readonly already: boolean;
+    }
   | {
       readonly booked: false;
       readonly problem: "no_such_option" | "not_closed" | "host_busy" | "host_unavailable" | "calendar_rejected" | "calendar_uncertain" | "booking_in_progress";
@@ -545,18 +562,52 @@ type Reserved =
       readonly participants: readonly ParticipantRecord[];
     };
 
-// The done participants Google invites: every one with an email. A painted
-// answer has none, so it is in the options but not on the event.
-function invitees(participants: readonly ParticipantRecord[]) {
-  return participants.flatMap((row) => (row.email ? [{ email: row.email, name: row.name }] : []));
+type Invitee = GroupInvitee & { readonly name: string };
+
+// The host's own addresses, whose calendar holds the event: never mailed.
+async function hostAddresses(tx: Transaction, hostAccountId: string | null, organizerEmail?: string | null) {
+  const rows = hostAccountId ? await tx<{ email: string }[]>`select email from app.google_identities where host_account_id = ${hostAccountId}` : [];
+  return new Set([organizerEmail, ...rows.map((row) => row.email)].filter((value): value is string => Boolean(value)).map((value) => value.toLowerCase()));
+}
+
+// Who is invited, and how, each address once (group-chat-scheduling design
+// 20). A participation that did not paint has the address Google, or the
+// host's own account, gave it: on a hosted meeting it is a guest of the
+// host's Google event, exactly as before design 20 (guests). A painted
+// answer's typed address is never put on that event, since the event shows
+// its guests to one another (Google's default, which the event keeps), so a
+// typed address would be shown every member's name and address, and its typed
+// name would be shown as a guest to the address's owner and to everyone else.
+// It gets the service's own invitation instead (mailed), as every address of a
+// meeting with no host does. Several answers may hold one address: one that
+// did not paint is kept over a painted one, so a typed address already a
+// guest gets nothing more, and otherwise the first to be done.
+function invitees(participants: readonly ParticipantRecord[], hosted: boolean) {
+  const byAddress = new Map<string, Invitee & { readonly painted: boolean }>();
+  for (const row of participants) {
+    if (!row.email) continue;
+    const key = row.email.toLowerCase();
+    const held = byAddress.get(key);
+    if (!held || (held.painted && !row.painted)) byAddress.set(key, { email: row.email, name: row.name, painted: row.painted, requestId: row.request_id, typed: row.painted });
+  }
+  const all = [...byAddress.values()];
+  const plain = (rows: typeof all): Invitee[] => rows.map(({ email, name, requestId, typed }) => ({ email, name, requestId, typed }));
+  return hosted ? { guests: plain(all.filter((row) => !row.painted)), mailed: plain(all.filter((row) => row.painted)) } : { guests: [], mailed: plain(all) };
+}
+
+// The done participants who get no invitation: painted with no email.
+function uninvited(participants: readonly ParticipantRecord[]) {
+  return participants.filter((row) => !row.email).length;
 }
 
 async function bookedOutcome(tx: Transaction, group: GroupRow, options: readonly StoredOption[]): Promise<ChoiceOutcome> {
   const booked = options.find((entry) => entry.position === group.chosen_position);
   if (!booked) return { booked: false, problem: "not_closed" };
   const participants = await doneParticipants(tx, group.id);
-  const attendees = invitees(participants).length;
-  return { already: true, attendees, booked: true, option: booked, painted: participants.length - attendees };
+  const { guests, mailed } = invitees(participants, group.host_account_id !== null);
+  // Counted as the first booking counted it: not the host's own address.
+  const own = await hostAddresses(tx, group.host_account_id);
+  return { already: true, attendees: guests.length, booked: true, mailed: mailed.filter((invitee) => !own.has(invitee.email.toLowerCase())).length, option: booked, painted: uninvited(participants) };
 }
 
 // Step 1, in one transaction: the group locked, the choice recorded as being
@@ -605,12 +656,14 @@ async function readGroupEvent(calendar: HostCalendar, place: EventPlace): Promis
 // Step 2, in no transaction: the one event, or the one that is already there.
 async function writeGroupEvent(deps: GroupCloseDependencies, reserved: Extract<Reserved, { kind: "write" }>): Promise<Written> {
   const { group, host, option, participants, place } = reserved;
-  const [first, ...rest] = invitees(participants);
+  const [first, ...rest] = invitees(participants, true).guests;
   // A group's event is titled by its purpose, so the first attendee names
-  // nothing; with only painted participants the event has no attendee at all.
+  // nothing; with no participant who answered with Google the event has no
+  // attendee at all.
   const payload = {
     ...buildEventPayload({
-      attendees: [first ?? { email: "", name: participants[0]!.name }, ...rest],
+      // Never a participant's name: a painted answer's is typed by whoever painted it.
+      attendees: [first ?? { email: "", name: "" }, ...rest],
       bookingId: group.id,
       end: option.end.toISOString(),
       hostTimezone: host.settings.timezone,
@@ -687,9 +740,25 @@ async function recordChoice(
     `;
     const participants = await doneParticipants(tx, group.id);
     for (const participant of participants) await closeRequest(tx, participant.request_id, "booked");
+    const { guests, mailed } = invitees(participants, true);
+    // A typed address gets the service's invitation with the event's own UID,
+    // its place or Meet link, as the room's calendar file has them (design
+    // 20); not the host's own address, whose calendar holds the event.
+    const own = await hostAddresses(tx, group.host_account_id, event.organizerEmail);
+    const typed = mailed.filter((invitee) => !own.has(invitee.email.toLowerCase()));
+    await enqueueGroupInvitations(tx, {
+      calendarUrl: calendarUrlOf(deps, group),
+      end: option.end,
+      group,
+      invitees: typed,
+      joinUrl: option.mode === "online" ? googleMeetLink(event.joinUrl) : null,
+      place: option.mode === "online" ? null : option.place,
+      start: option.start,
+      tokenKey: deps.tokenKeys[0]!,
+      uid: event.iCalUID ?? groupMeetingUid(group.id),
+    });
     await confirmInRoom(tx, deps, group, option, event.joinUrl ?? null);
-    const attendees = invitees(participants).length;
-    return { already: option.position !== position, attendees, booked: true, option, painted: participants.length - attendees };
+    return { already: option.position !== position, attendees: guests.length, booked: true, mailed: typed.length, option, painted: uninvited(participants) };
   }
 
   const mine = attempt !== null && group.state === "booking" && group.choice_attempt === attempt;
@@ -701,17 +770,22 @@ async function recordChoice(
   return { booked: false, problem: "calendar_rejected" };
 }
 
+// The calendar file on the meeting's shared link (/g/<token>/calendar).
+function calendarUrlOf(deps: Pick<GroupCloseDependencies, "origin" | "tokenKeys">, group: GroupRow) {
+  return `${groupUrl(deps.origin ?? appOrigin(), openGroupToken(deps.tokenKeys, group))}/calendar`;
+}
+
 // A booked room meeting's binding ends, and a live room gets the one
 // confirmation (group-chat-scheduling design 6): the time, the place or the
-// Meet link, and the calendar file on the shared link (/g/<token>/calendar),
-// which a member who painted their times uses instead of an invitation.
+// Meet link, and the calendar file, which a member who painted their times
+// and left no email uses instead of an invitation.
 async function confirmInRoom(tx: Transaction, deps: Pick<GroupCloseDependencies, "origin" | "tokenKeys">, group: GroupRow, option: StoredOption, joinUrl: string | null) {
   const binding = await endRoomBinding(tx, group.id);
   if (!binding || binding.detached) return false;
-  const origin = deps.origin ?? appOrigin();
-  const calendarUrl = `${groupUrl(origin, openGroupToken(deps.tokenKeys, group))}/calendar`;
+  const calendarUrl = calendarUrlOf(deps, group);
   const when = roomTimeText(option.start, option.end, group.timezone);
-  // A meeting with no host sends no invitation: each person adds the file.
+  // A meeting with no host: the members with an address get the service's
+  // invitation by email (design 20), and everyone else adds the file.
   if (group.host_account_id === null) {
     return postRoomLine(tx, roomKeys(deps), binding.group_id, `${binding.id}:confirmed`, ROOM_LINES.confirmationNoHost({ calendarUrl, purpose: group.purpose, when }));
   }
@@ -729,8 +803,9 @@ async function confirmInRoom(tx: Transaction, deps: Pick<GroupCloseDependencies,
 // The organizer's choice of a meeting with no host (group-chat-scheduling
 // design 12), in one transaction and with no Google call: the option is
 // recorded as booked with no event, the counted participants' requests close
-// as booked, the binding ends and the room gets its one confirmation. A
-// second choice finds it booked and books nothing more.
+// as booked, each address among them gets one invitation by email (design
+// 20), the binding ends and the room gets its one confirmation. A second
+// choice finds it booked and books, and sends, nothing more.
 async function bookWithNoHost(tx: Transaction, deps: Pick<GroupCloseDependencies, "origin" | "tokenKeys">, groupId: string, position: number): Promise<ChoiceOutcome> {
   // The room's row before the meeting's, the order the room's commands take.
   await lockRoomOf(tx, groupId);
@@ -748,8 +823,17 @@ async function bookWithNoHost(tx: Transaction, deps: Pick<GroupCloseDependencies
     where id = ${group.id}
   `;
   for (const participant of participants) await closeRequest(tx, participant.request_id, "booked");
+  const { mailed } = invitees(participants, false);
+  await enqueueGroupInvitations(tx, {
+    calendarUrl: calendarUrlOf(deps, group),
+    end: option.end,
+    group,
+    invitees: mailed,
+    start: option.start,
+    tokenKey: deps.tokenKeys[0]!,
+  });
   await confirmInRoom(tx, deps, group, option, null);
-  return { already: false, attendees: 0, booked: true, option, painted: participants.length - invitees(participants).length };
+  return { already: false, attendees: 0, booked: true, mailed: mailed.length, option, painted: uninvited(participants) };
 }
 
 // The host's choice. No transaction and no row lock is held while Google is

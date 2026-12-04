@@ -12,6 +12,7 @@ import {
   renderBookingEmail,
   whenLine,
 } from "./booking-emails";
+import { googleMeetLink, roomPlace, roomPurpose } from "./channel-texts";
 import { emailSignatureHtml } from "./email-signature";
 import { EMAIL_FONT_FAMILY, EMAIL_FONT_STYLES } from "./email-typography";
 
@@ -26,6 +27,7 @@ export const EMAIL_TEMPLATES = [
   "agreement_receipt",
   ...BOOKING_EMAIL_TEMPLATES,
   ...ACCOUNT_EMAIL_TEMPLATES,
+  "group_invitation",
 ] as const;
 export type EmailTemplate = (typeof EMAIL_TEMPLATES)[number];
 
@@ -53,17 +55,38 @@ export type AgreementEmailParameters = {
   readonly location: string | null;
 };
 
+// The service's own invitation to a room meeting (group-chat-scheduling
+// design 20): to every address of a meeting with no host, and to an address
+// typed on a painted answer of a hosted one, when the meeting is booked. The
+// meeting as the room's confirmation gives it, frozen at the booking. It names
+// no member, and not the recipient either: the name on a painted answer is
+// typed by whoever painted it, so it never reaches the address's inbox.
+export type GroupInvitationParameters = {
+  // The meeting it is about, which decides whether it is still current.
+  readonly groupId: string;
+  readonly purpose: string;
+  readonly start: string;
+  readonly end: string;
+  readonly timezone: string;
+  // A hosted meeting's place, or its Google Meet link when online.
+  readonly place?: string | null;
+  readonly joinUrl?: string | null;
+};
+
 export type EmailParameters =
   | RequestEmailParameters
   | AgreementEmailParameters
   | BookingEmailParameters
-  | AccountEmailParameters;
+  | AccountEmailParameters
+  | GroupInvitationParameters;
 
 export type EmailSecrets = {
   // Absent only on the host's copy of a booking email, which links to /app.
   readonly bookingUrl?: string;
   // Present only on a creation email whose address is not already confirmed.
   readonly confirmUrl?: string;
+  // A group invitation's calendar file, on the meeting's shared link.
+  readonly calendarUrl?: string;
 };
 
 export type RenderedEmail = {
@@ -92,6 +115,8 @@ type Copy = {
   readonly confirm?: { readonly title: string; readonly lead: string; readonly action: string };
   readonly footer: string;
   readonly details?: readonly { readonly label: string; readonly value: string }[];
+  // The heading above the details, "Meeting details" unless given.
+  readonly detailsTitle?: string;
   readonly compactGreeting?: boolean;
 };
 
@@ -167,6 +192,66 @@ function agreementCopy(parameters: AgreementEmailParameters): Copy {
   };
 }
 
+// A group invitation (group-chat-scheduling design 20), in the meeting's
+// language: what, when and, for a hosted meeting, where, that it was arranged
+// in the KakaoTalk group, the calendar file, and that the address was given
+// when answering the meeting (on its page, or by a host from their own chat).
+// Nothing about anyone else.
+function groupInvitationCopy(parameters: GroupInvitationParameters, language: RequestLanguage): Copy {
+  const purpose = roomPurpose(parameters.purpose);
+  const when = whenLine(parameters.start, parameters.end, parameters.timezone, language);
+  const meet = googleMeetLink(parameters.joinUrl);
+  // A place is cleaned as the room's lines clean it; one that is not shown
+  // there ("장소 미정") is not shown here either.
+  const place = parameters.place ? roomPlace({ online: false, place: parameters.place }) : null;
+  const where = place
+    ? place === "장소 미정" && language !== "ko"
+      ? "To be confirmed"
+      : place
+    : meet
+      ? `${language === "ko" ? "온라인" : "Online"} (Google Meet: ${meet})`
+      : null;
+  if (language === "ko") {
+    return {
+      bookingAction: "캘린더에 넣기",
+      details: [
+        { label: "무엇", value: purpose },
+        { label: "언제", value: when },
+        ...(where ? [{ label: "어디", value: where }] : []),
+      ],
+      detailsTitle: "모임 정보",
+      eyebrow: "모임 초대",
+      footer: "이 메일은 답장을 받지 않는 주소에서 보냈어요.",
+      greeting: "안녕하세요.",
+      paragraphs: [
+        `카카오톡 단체방에서 잡은 '${purpose}' 모임 시간이 정해졌어요. 첨부한 초대 파일이나 아래 링크로 캘린더에 넣을 수 있어요.`,
+        "이 주소는 이 모임에 답할 때 남긴 주소예요. 본인이 남긴 게 아니라면 이 메일은 무시해 주세요.",
+      ],
+      preheader: `'${purpose}' 모임: ${when}`,
+      subject: `'${purpose}' 모임 시간이 정해졌어요`,
+      title: "모임 시간이 정해졌어요",
+    };
+  }
+  return {
+    bookingAction: "Add to calendar",
+    details: [
+      { label: "What", value: purpose },
+      { label: "When", value: when },
+      ...(where ? [{ label: "Where", value: where }] : []),
+    ],
+    eyebrow: "MEETING INVITATION",
+    footer: "This email comes from an address that takes no replies.",
+    greeting: "Hi,",
+    paragraphs: [
+      `The time for "${purpose}", arranged in your KakaoTalk group, is set. Add it to your calendar with the attached invitation or the link below.`,
+      "This address was given when answering this meeting. If that was not you, you can ignore this email.",
+    ],
+    preheader: `"${purpose}": ${when}`,
+    subject: `"${purpose}" is set`,
+    title: "Your meeting time is set",
+  };
+}
+
 function button(url: string, label: string, variant: "primary" | "secondary") {
   const primary = variant === "primary";
   const background = primary ? "#2C3E63" : "#FFFFFF";
@@ -196,7 +281,7 @@ function render(language: RequestLanguage, copy: Copy, secrets: EmailSecrets & {
     `<p style="margin:0 0 14px;color:#1E2430;font-size:${copy.compactGreeting ? 14 : 15}px;line-height:22px">${escapeHtml(copy.greeting)}</p>`,
     ...copy.paragraphs.map((paragraph) => `<p style="margin:0 0 18px;color:#3E444E;font-size:14px;line-height:22px">${escapeHtml(paragraph)}</p>`),
     ...(copy.details ? [
-      `<h2 style="margin:4px 0 10px;color:#1E2430;font-family:${EMAIL_FONT_FAMILY};font-size:17px;font-weight:600;line-height:24px">Meeting details</h2>`,
+      `<h2 style="margin:4px 0 10px;color:#1E2430;font-family:${EMAIL_FONT_FAMILY};font-size:17px;font-weight:600;line-height:24px">${escapeHtml(copy.detailsTitle ?? "Meeting details")}</h2>`,
       `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse">`,
       ...copy.details.map(({ label, value }) => `<tr><td valign="top" style="width:112px;padding:9px 8px 9px 0;border-top:1px solid #E3E6EB;color:#586172;font-size:13px;line-height:20px">${escapeHtml(label)}</td><td valign="top" style="padding:9px 0;border-top:1px solid #E3E6EB;color:#1E2430;font-size:14px;line-height:20px">${escapeHtml(value)}</td></tr>`),
       `</table>`,
@@ -222,7 +307,7 @@ function render(language: RequestLanguage, copy: Copy, secrets: EmailSecrets & {
     copy.title,
     "",
     ...copy.paragraphs.flatMap((paragraph) => [paragraph, ""]),
-    ...(copy.details ? ["Meeting details", ...copy.details.map(({ label, value }) => `${label}: ${value}`), ""] : []),
+    ...(copy.details ? [copy.detailsTitle ?? "Meeting details", ...copy.details.map(({ label, value }) => `${label}: ${value}`), ""] : []),
     `${copy.bookingAction}: ${secrets.bookingUrl}`,
     "",
     ...(copy.confirm && secrets.confirmUrl ? [copy.confirm.title, copy.confirm.lead, `${copy.confirm.action}: ${secrets.confirmUrl}`, ""] : []),
@@ -246,6 +331,11 @@ export function renderEmail(
 
   if (isBookingEmailTemplate(template)) {
     return renderBookingEmail(template, language, parameters as BookingEmailParameters, secrets);
+  }
+
+  if (template === "group_invitation") {
+    if (!secrets.calendarUrl) throw new Error("A group invitation needs its calendar link.");
+    return render(language, groupInvitationCopy(parameters as GroupInvitationParameters, language), { bookingUrl: secrets.calendarUrl });
   }
 
   const request = parameters as RequestEmailParameters;

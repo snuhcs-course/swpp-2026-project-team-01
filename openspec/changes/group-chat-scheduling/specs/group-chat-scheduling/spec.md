@@ -19,6 +19,10 @@ The service SHALL map a keyed hash of a KakaoTalk user ID to at most one host ac
 - **WHEN** an account claimed a caller's room start and the caller never sent "Thyme 맞아"
 - **THEN** that one start or meeting has the account as its host, and the caller's next call in a group opens a meeting with no host
 
+#### Scenario: Typed address in a hosted meeting
+- **WHEN** a hosted room meeting with one Google member and one painted member who typed an address is booked
+- **THEN** the host's event has the Google member alone as attendee, with no typed address or typed name, and the typed address gets one invitation email from the service whose calendar part has the event's UID and place
+
 #### Scenario: Someone else confirms a claim
 - **WHEN** a member who is not the start's caller, even one showing the caller's profile name, sends "Thyme 맞아" in the room
 - **THEN** nothing is recorded
@@ -185,7 +189,7 @@ A call from the organizer of the room's bound meeting, while it collects and no 
 - **THEN** the room is asked for the dates, and that meeting stays open with its organizer
 
 ### Requirement: Group meeting with no host
-A meeting with no host SHALL belong to no host account and SHALL keep its organizer ID; no service-held or synthetic account SHALL stand in for a host, and each of its participant requests SHALL have no host, as its meeting has none. Its shared link SHALL admit participants while it collects and its places are not all taken, in the two-tap flow and by painting, and its page SHALL name no host. No one but the participant SHALL be shown a participant's name, answer or calendar contents: the room SHALL get only what "What the room sees" allows, and every promise the room line, the page and the privacy notice make SHALL say that a member's calendar contents are shown to no one else and that only the times that work for everyone, or for the most people, are posted, since in a small room those times can tell members when someone is free. A participant SHALL get no email from the service: no creation email, no expiry notice and no link resend. A Google member's calendar SHALL be read only for their own grid before they send and at their first send, never after, and their calendar grant SHALL be revoked at that send; their unavailable times SHALL be stored with no place. When it closes, its options SHALL be found from the done participants' confirmed unavailable times alone, within the hours the room's grid draws (08:00 to midnight every day in the meeting's time zone), from starts on the half hour considered before any cap on candidates, with no host calendar, rules, places, travel or Meet link, ordered by how many can make them and then across the evening, the afternoon and the morning before the days, with the hours before 10:00 and after 22:00 last, and SHALL be posted only to the room, as times with no place. The organizer's confirmation SHALL record the chosen option as booked with no calendar event and no invitation, SHALL close the counted participants' requests as booked, and the room's one confirmation SHALL give the time and the calendar file and say that each person adds it themself. No host notice SHALL be sent about it. The bounds a meeting with a host counts per host SHALL count per organizer ID for it. When its date range has passed and it was not booked, it SHALL be cancelled: its participant requests SHALL close, their grants SHALL be revoked, and a live room SHALL be told once. A host account deleted after joining it SHALL have that participation closed with its other sent requests. It SHALL stay a room meeting, its link and calendar file included, until it is deleted, with its participants' requests and everything under them, 30 days after its date range ends, whatever its state.
+A meeting with no host SHALL belong to no host account and SHALL keep its organizer ID; no service-held or synthetic account SHALL stand in for a host, and each of its participant requests SHALL have no host, as its meeting has none. Its shared link SHALL admit participants while it collects and its places are not all taken, in the two-tap flow and by painting, and its page SHALL name no host. No one but the participant SHALL be shown a participant's name, answer or calendar contents: the room SHALL get only what "What the room sees" allows, and every promise the room line, the page and the privacy notice make SHALL say that a member's calendar contents are shown to no one else and that only the times that work for everyone, or for the most people, are posted, since in a small room those times can tell members when someone is free. A participant SHALL get no email from the service but the meeting's one invitation at its confirmation: no creation email, no expiry notice and no link resend. A Google member's calendar SHALL be read only for their own grid before they send and at their first send, never after, and their calendar grant SHALL be revoked at that send; their unavailable times SHALL be stored with no place. When it closes, its options SHALL be found from the done participants' confirmed unavailable times alone, within the hours the room's grid draws (08:00 to midnight every day in the meeting's time zone), from starts on the half hour considered before any cap on candidates, with no host calendar, rules, places, travel or Meet link, ordered by how many can make them and then across the evening, the afternoon and the morning before the days, with the hours before 10:00 and after 22:00 last, and SHALL be posted only to the room, as times with no place. The organizer's confirmation SHALL record the chosen option as booked with no calendar event, SHALL close the counted participants' requests as booked, and SHALL, in the same transaction, record one invitation email for each distinct address among the done participants who have one (the address Google verified, or one typed on a painted answer), preferring the Google-verified participation when several hold an address, so that no address gets more than one per meeting; a second confirmation SHALL record none. The invitation SHALL go through the service's email delivery from its own sending address, in the meeting's language, and SHALL give the meeting's purpose, the chosen time in the meeting's time zone, that it was arranged in the KakaoTalk group, the calendar file's link, and one sentence that the address was given when answering this meeting and can be ignored if that was not the reader; it SHALL name no member, the recipient included, and no answer, and SHALL attach a calendar invitation for that recipient alone, organized by the sending address with no reply asked, that shares its identity with the room's calendar file. An invitation SHALL be sent only while the meeting is booked and the address is still its participation's, and SHALL be dropped, never sent, otherwise. An address that already got three of these invitations in the last 24 hours, across meetings, SHALL get no more in that time, and nothing SHALL tell anyone so. The room's one confirmation SHALL give the time and the calendar file and say that those who answered with Google or left an email get the invitation by email and everyone else adds the file themself. No host notice SHALL be sent about it. The bounds a meeting with a host counts per host SHALL count per organizer ID for it. When its date range has passed and it was not booked, it SHALL be cancelled: its participant requests SHALL close, their grants SHALL be revoked, and a live room SHALL be told once. A host account deleted after joining it SHALL have that participation closed with its other sent requests. It SHALL stay a room meeting, its link and calendar file included, until it is deleted, with its participants' requests and everything under them, 30 days after its date range ends, whatever its state.
 
 #### Scenario: Options with no host
 - **WHEN** a meeting with no host for three people closes with three done participants who are all free on Friday from 19:00 to 21:00 and nowhere else
@@ -193,7 +197,27 @@ A meeting with no host SHALL belong to no host account and SHALL keep its organi
 
 #### Scenario: Confirmed with no host
 - **WHEN** the organizer of a closed meeting with no host writes "1번으로 확정"
-- **THEN** the meeting is booked with option 1, no calendar event is created and no invitation is sent, and the room gets one confirmation with the calendar file that says each person adds it themself
+- **THEN** the meeting is booked with option 1, no calendar event is created, and the room gets one confirmation with the calendar file that says members who answered with Google or left an email get the invitation by email and everyone else adds the file themself
+
+#### Scenario: Invitations at confirmation
+- **WHEN** a meeting with no host is confirmed with one Google member, one painted member who typed an address and one painted member who left none
+- **THEN** one invitation email with a calendar invitation attached is recorded for the Google member's address and one for the typed address, none for the member with no address, and neither names any other member
+
+#### Scenario: One address typed twice
+- **WHEN** a painted member typed the address a Google member signed in with, and the meeting with no host is confirmed
+- **THEN** that address gets one invitation, recorded on the Google member's participation
+
+#### Scenario: Confirmed again
+- **WHEN** the organizer confirms a meeting with no host that is already booked
+- **THEN** nothing more is booked and no further invitation is recorded
+
+#### Scenario: Address no longer current
+- **WHEN** an invitation was recorded and, before it is sent, the participation's address is no longer the recipient or the meeting is no longer booked
+- **THEN** the invitation is dropped and never sent
+
+#### Scenario: Three a day to one address
+- **WHEN** an address already got three group invitations in the last 24 hours and a fourth meeting that holds it is booked
+- **THEN** the meeting is booked as usual, that address gets no invitation, and nobody is told
 
 #### Scenario: Common free time from a quarter past
 - **WHEN** over 14 days one participant is busy from 08:00 to 13:15 every day and the other is free
@@ -313,7 +337,7 @@ For a meeting bound to a room, the shared link SHALL let a member be done in two
 - **THEN** nothing is recorded for that member
 
 ### Requirement: Sent screen after an answer
-After a member sends an answer on the meeting's page, with Google or painted, and whenever a browser opens a link whose answer is already sent while answers are open, the page SHALL show a sent screen in place of the grid: that the answer was sent, that the options and the chosen time are posted in the group chat and the member waits for them there, unless the account no longer posts in that room, that nothing more is to be done, and one control that opens the grid to change the answer, unless the answer closed the meeting. Sending a change SHALL return to the sent screen. The screen SHALL keep the done count and SHALL show no name, time or answer of anyone.
+After a member sends an answer on the meeting's page, with Google or painted, and whenever a browser opens a link whose answer is already sent while answers are open, the page SHALL show a sent screen in place of the grid: that the answer was sent, that the options and the chosen time are posted in the group chat and the member waits for them there, unless the account no longer posts in that room, that the invitation comes by email exactly when the answer has an address (a Google answer, or a painted answer that holds an email), never that the address goes to the host, and otherwise, while the account posts in the room, that the chosen time can be added to a calendar from the link posted there, that nothing more is to be done, and one control that opens the grid to change the answer, unless the answer closed the meeting. Sending a change SHALL return to the sent screen. The screen SHALL keep the done count and SHALL show no name, time or answer of anyone.
 
 #### Scenario: Answer sent
 - **WHEN** a member presses send and the answer is recorded
@@ -323,8 +347,16 @@ After a member sends an answer on the meeting's page, with Google or painted, an
 - **WHEN** a member on the sent screen chooses to change their answer
 - **THEN** the grid opens with what they sent, and sending the change shows the sent screen again
 
+#### Scenario: Painted answer with an email
+- **WHEN** a member sends a painted answer with an email address in a meeting with no host
+- **THEN** the sent screen says the invitation comes by email once the time is set
+
+#### Scenario: Painted answer with no email
+- **WHEN** a member sends a painted answer with the email field empty
+- **THEN** the sent screen promises no invitation and says the chosen time can be added from the link posted in the group chat
+
 ### Requirement: Painting without Google
-For a meeting bound to a room, the shared link SHALL also offer to paint availability with no sign-in: the member types a name, paints the times they can meet on the same grid, and sends. Unpainted times SHALL count as times they cannot meet, and the answer SHALL be stored as a participant request of the meeting with no grant and no email, holding the typed name, a hash of a device-bound edit token, and the unpainted times as unavailable intervals. One device SHALL hold at most one painted answer per meeting, and only that device SHALL change it until the close. A painted answer SHALL count toward the done count and the options, and SHALL NOT count toward the number that closes the meeting on its own. When the done count reaches the number with painted answers among them, the room SHALL be told that everyone has answered, and the meeting SHALL close when the organizer or the host closes it. A painted member SHALL get no Google invitation.
+For a meeting bound to a room, the shared link SHALL also offer to paint availability with no sign-in: the member types a name, paints the times they can meet on the same grid, and sends. Unpainted times SHALL count as times they cannot meet, and the answer SHALL be stored as a participant request of the meeting with no grant, holding the typed name, a hash of a device-bound edit token, and the unpainted times as unavailable intervals. Under the name the form SHALL offer one optional email field for the meeting's invitation, saying that the invitation is sent there once and that nobody else sees it, the host included. A typed address SHALL be checked as an email address and refused, changing nothing, when it is not one; it SHALL be stored on the painted answer and never as a confirmed address, changed or cleared with the answer, shown back only to the device that holds the answer, and never logged, sent to analytics or captured by session replay. It SHALL be used only for that meeting's invitation, which the service SHALL send itself, with a host or without: it SHALL NOT be added to a host's calendar event, SHALL NOT be shown to the host, the organizer, other members or the room, and no other email of the service SHALL go to it. A typed address SHALL NOT count toward the rule of one open participation per address in a meeting: it SHALL be kept whatever other answer holds the same address, the response SHALL be the same as for any other address, and it SHALL NOT keep the member it belongs to from answering with Google or a host from joining from their own chat. One device SHALL hold at most one painted answer per meeting, and only that device SHALL change it until the close. A painted answer SHALL count toward the done count and the options, and SHALL NOT count toward the number that closes the meeting on its own. When the done count reaches the number with painted answers among them, the room SHALL be told that everyone has answered, and the meeting SHALL close when the organizer or the host closes it. A painted member who left an email SHALL get the meeting's invitation by the service's own email, with a host or without, unless the same address is already a guest of the host's event; one who left none SHALL get no invitation.
 
 #### Scenario: Member without Google
 - **WHEN** a member taps **구글 없이 직접 칠하기**, types a name, paints Friday evening and sends
@@ -337,6 +369,26 @@ For a meeting bound to a room, the shared link SHALL also offer to paint availab
 #### Scenario: Painted answers reach the number
 - **WHEN** a meeting for six has four signed-in and two painted answers
 - **THEN** the meeting stays open, the room is told that everyone has answered, and it closes when the organizer sends the close command
+
+#### Scenario: Email for the invitation
+- **WHEN** a member paints their times, types a name and "minji@example.com" in the optional email field, and sends
+- **THEN** the answer holds that address, unconfirmed, and opening the link again on that device shows it with the name
+
+#### Scenario: Email changed or cleared
+- **WHEN** the device that sent a painted answer with an email sends it again with another address, or with the field empty
+- **THEN** the answer holds the new address, or none
+
+#### Scenario: Not an email address
+- **WHEN** a member sends a painted answer with "not-an-email" in the email field
+- **THEN** the answer is refused and nothing changes
+
+#### Scenario: Address another answer holds
+- **WHEN** a member types an address that another participation of the meeting already holds
+- **THEN** the answer is saved with that address and the response is the same as for any address
+
+#### Scenario: Google member after a typed address
+- **WHEN** a painted answer typed an address and the member it belongs to then continues with Google with that address
+- **THEN** they answer as any member does and are not told they already answered
 
 ### Requirement: Done count in the room
 When members of a bound meeting finish, the room SHALL get one fixed line with the done count against the set number and the link, at most once every 30 minutes, naming no one.
@@ -385,11 +437,11 @@ When a bound meeting closes, the room SHALL receive the options that `group-sche
 - **THEN** the meeting stays open
 
 ### Requirement: Organizer confirms in the room
-The organizer SHALL be able to book an offered option by the fixed command `<n>번으로 확정` or `<n>번 확정` in the bound room, or, once the options were posted, by a short message that is only an option, as a number with `번` or a Korean ordinal, and at most a particle and a few words that decide ("1번으로 할게요", "첫 번째로 확정해 주세요"), with or without the account's name; an option with no deciding word ("2번이요") SHALL count only when the message names the account. Either SHALL be read from the message's text alone and handled before the model, from a message whose relay-reported user ID hashes to the meeting's organizer ID. A message that ends in a question mark, a wish, a refusal or a longer sentence about an option SHALL book nothing, and a choice in words before the options were posted SHALL be an ordinary message. The group conversation SHALL NOT tell anyone to send a message exactly. The host SHALL still be able to choose in their linked conversation. Booking SHALL follow `group-scheduling`'s host choice, into the host's booking destination after the recheck of the host's calendars; a meeting with no host SHALL be booked as "Group meeting with no host" describes, with no event and no invitation. A recheck that fails SHALL book nothing and tell the room the option is no longer open, with no reason. A second confirmation SHALL book nothing more, and none SHALL start a second booking while one is in flight. The room SHALL receive one fixed confirmation, after which the binding SHALL end. No other room message SHALL book or change the meeting, only the organizer's fixed cancel command SHALL cancel it, and the group conversation SHALL have no tool that claims, books or cancels.
+The organizer SHALL be able to book an offered option by the fixed command `<n>번으로 확정` or `<n>번 확정` in the bound room, or, once the options were posted, by a short message that is only an option, as a number with `번` or a Korean ordinal, and at most a particle and a few words that decide ("1번으로 할게요", "첫 번째로 확정해 주세요"), with or without the account's name; an option with no deciding word ("2번이요") SHALL count only when the message names the account. Either SHALL be read from the message's text alone and handled before the model, from a message whose relay-reported user ID hashes to the meeting's organizer ID. A message that ends in a question mark, a wish, a refusal or a longer sentence about an option SHALL book nothing, and a choice in words before the options were posted SHALL be an ordinary message. The group conversation SHALL NOT tell anyone to send a message exactly. The host SHALL still be able to choose in their linked conversation. Booking SHALL follow `group-scheduling`'s host choice, into the host's booking destination after the recheck of the host's calendars; a meeting with no host SHALL be booked as "Group meeting with no host" describes, with no event and with the service's invitation emails. An address typed on a painted answer of a hosted meeting SHALL NOT be an attendee of the host's event: when the booking is recorded it SHALL get the service's own invitation email as "Group meeting with no host" describes, with the event's identity and its place or Google Meet link, each address once, unless it is already a guest of the event or the host's own. A recheck that fails SHALL book nothing and tell the room the option is no longer open, with no reason. A second confirmation SHALL book nothing more, and none SHALL start a second booking while one is in flight. The room SHALL receive one fixed confirmation, after which the binding SHALL end. No other room message SHALL book or change the meeting, only the organizer's fixed cancel command SHALL cancel it, and the group conversation SHALL have no tool that claims, books or cancels.
 
 #### Scenario: Organizer confirms
 - **WHEN** the organizer writes "2번으로 확정" in the room after the options were posted
-- **THEN** option 2 is booked as one event in the host's booking destination with every done participant who signed in with Google as an attendee, and the room gets one confirmation
+- **THEN** option 2 is booked as one event in the host's booking destination with every done participant who signed in with Google as an attendee, each address typed on a painted answer gets the service's own invitation email instead, and the room gets one confirmation
 
 #### Scenario: Organizer picks in words
 - **WHEN** the organizer writes "그럼 2번으로 할게요" or "Thyme 첫 번째로 확정해 주세요" in the room after the options were posted
@@ -406,6 +458,10 @@ The organizer SHALL be able to book an offered option by the fixed command `<n>�
 #### Scenario: Words before the options
 - **WHEN** the organizer writes "1번이요" while the meeting still collects answers
 - **THEN** nothing is booked and the message goes on as any group message
+
+#### Scenario: Typed address in a hosted meeting
+- **WHEN** a hosted room meeting with one Google member and one painted member who typed an address is booked
+- **THEN** the host's event has the Google member alone as attendee, with no typed address or typed name, and the typed address gets one invitation email from the service whose calendar part has the event's UID and place
 
 #### Scenario: Someone else confirms
 - **WHEN** a member who is not the organizer, even one showing the organizer's profile name, writes "2번으로 확정"

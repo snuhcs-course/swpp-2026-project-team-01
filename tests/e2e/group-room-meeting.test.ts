@@ -620,30 +620,58 @@ test.describe("on a phone", () => {
     await expect(slot(page, 0, "18:00")).toHaveAttribute("aria-selected", "true");
   });
 
-  test("the same device's second painted answer replaces its first", async ({ db, page }) => {
+  test("the same device's second painted answer replaces its first, the email for the invitation included", async ({ db, page }) => {
     test.setTimeout(120_000);
     const { groupId, token } = await roomMeeting(db, 3);
     await page.goto(`/g/${token}`);
     await page.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
     await page.getByLabel("이름").fill("박서연");
+    // One optional field under the name, for the invitation (design 20).
+    const email = page.getByLabel("초대장 받을 메일 (선택)");
+    await expect(email).toHaveAttribute("type", "email");
+    await expect(email).toHaveAttribute("autocomplete", "email");
+    // Nobody sees it, the host included: the service sends the invitation itself.
+    await expect(page.getByText("시간이 정해지면 이 주소로 초대장을 한 번 보내요. 김주최님을 포함해 다른 사람에게는 보이지 않아요.")).toBeVisible();
     await slot(page, 4, "18:00").scrollIntoViewIfNeeded();
     await slot(page, 4, "18:00").tap();
+    // An address that is not one is refused, and the refusal is tied to the field.
+    await email.fill("not-an-email");
+    await page.getByRole("button", { name: "보내기", exact: true }).tap();
+    const refusal = page.getByText("메일 주소를 확인해 주세요. 초대장을 받지 않으려면 비워 두면 돼요.");
+    await expect(refusal).toBeVisible();
+    await expect(email).toHaveAttribute("aria-invalid", "true");
+    const statusId = await refusal.getAttribute("id");
+    expect((await email.getAttribute("aria-describedby"))?.split(" ")).toContain(statusId);
+    expect(await participants(db, groupId)).toHaveLength(0);
+    await email.fill("seoyeon@example.com");
     await page.getByRole("button", { name: "보내기", exact: true }).tap();
     await expect(page.getByRole("heading", { name: "잘 보냈어요" })).toBeVisible();
+    // With an address, the sent screen promises the invitation by email.
+    await expect(page.getByText("김주최님이 시간을 고르면 초대장이 메일로 와요.")).toBeVisible();
+    expect((await participants(db, groupId))[0]).toMatchObject({ contact_email: "seoyeon@example.com" });
 
-    // Opening the link again on this device brings the answer back.
+    // Opening the link again on this device brings the answer back, its email too.
     await page.goto(`/g/${token}`);
     await expect(page.getByText("톡방에서 안내를 기다려 주세요.")).toBeVisible();
     await page.getByRole("button", { name: "답 바꾸기" }).tap();
     await expect(page.getByLabel("이름")).toHaveValue("박서연");
+    await expect(email).toHaveValue("seoyeon@example.com");
     await expect(slot(page, 4, "18:00")).toHaveAttribute("aria-selected", "true");
     await slot(page, 2, "19:00").scrollIntoViewIfNeeded();
     await slot(page, 2, "19:00").tap();
+    // Cleared, it is cleared on the answer, and no invitation is promised. An
+    // empty field sends no email at all; the server reads that as none.
+    await email.fill("");
+    const clearing = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith(`/g/${token}/answer`));
     await page.getByRole("button", { name: "바꾼 내용 보내기" }).tap();
+    expect(JSON.parse((await clearing).postData() ?? "{}")).not.toHaveProperty("email");
     await expect(page.getByRole("heading", { name: "잘 보냈어요" })).toBeFocused();
+    await expect(page.getByText("정해진 시간은 단톡방에 올라오는 링크로 캘린더에 넣을 수 있어요.")).toBeVisible();
+    await expect(page.getByText("초대장이 메일로 와요")).toHaveCount(0);
 
     const rows = await participants(db, groupId);
     expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ contact_email: null });
     expect(await stated(db, rows[0]!.id)).toEqual([
       [seoulAt(0, "00:00"), seoulAt(2, "19:00")],
       [seoulAt(2, "19:30"), seoulAt(4, "18:00")],

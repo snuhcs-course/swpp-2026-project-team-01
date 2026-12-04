@@ -10,6 +10,7 @@ import {
 import { approveCommand } from "../../lib/server/bookings";
 import { checkHandle } from "../../lib/server/handles";
 import { completeGoogleSignIn } from "../../lib/server/google-sign-in";
+import { insertGroupMeeting } from "../../lib/server/group-meetings";
 import { createGrantedScopesFetcher } from "../../lib/server/google-token-info";
 import { runCommand } from "../../lib/server/commands";
 import { createEmailDeliveryHandler } from "../../lib/server/email-delivery";
@@ -264,6 +265,35 @@ describe("running a scheduled deletion", () => {
       ]),
     );
     expect(emails.some((email) => email.recipients.includes(closed.contactEmail))).toBe(false);
+  });
+
+  it("tells no painted answer's typed address that the host closed their account: it is for the invitation alone", async () => {
+    const host = await signInHost(db);
+    const { handle } = await makeHostReady(db, host.hostAccountId);
+    const open = await createTestRequest(db, { hostAccountId: host.hostAccountId });
+    // A room meeting of the host's with a painted answer that typed an address (group-chat-scheduling design 20).
+    const { id: groupId } = await db.begin((tx) =>
+      insertGroupMeeting(tx, {
+        hostAccountId: host.hostAccountId,
+        language: "ko",
+        terms: { durationMinutes: 60, participants: 3, purpose: "스터디", rangeEnd: "2099-01-05", rangeStart: "2099-01-01" },
+        timezone: "Asia/Seoul",
+        tokenKey: testTokenKey,
+      }),
+    );
+    const typed = `typed-${randomUUID().slice(0, 8)}@example.test`;
+    await db`
+      insert into app.requests (host_account_id, state, requester_name, contact_email, expires_at, group_meeting_id, edit_token_hash, identified_at)
+      values (${host.hostAccountId}, 'gathering', '칠한 사람', ${typed}, '9999-12-31T00:00:00Z', ${groupId}, ${randomUUID().replaceAll("-", "").repeat(2)}, now())
+    `;
+    await schedule(host.cookie, handle);
+    const [job] = await deletionJobsOf(host.hostAccountId);
+    await fallDue(host.hostAccountId);
+    expect(await runJob(db, job!.id, deletionJob)).toBe("completed");
+
+    const emails = await accountEmailsOf(host.hostAccountId);
+    expect(emails.filter((email) => email.kind === "host_account_closed").map((email) => email.recipients)).toEqual([[open.contactEmail]]);
+    expect(emails.some((email) => email.recipients.includes(typed))).toBe(false);
   });
 
   it("waits while a booking write may exist, then deletes", async () => {

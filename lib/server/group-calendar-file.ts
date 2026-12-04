@@ -2,15 +2,21 @@ import { icsDate, icsText, fold } from "./booking-emails";
 import { googleMeetLink, roomPurpose } from "./channel-texts";
 import { type Database, database } from "./database";
 import { readOptions } from "./group-close";
+import { groupMeetingUid } from "./group-invitations";
 import { findGroupByToken, roomBound } from "./group-meetings";
 
 // GET /g/<token>/calendar: a booked room meeting's calendar file
 // (group-chat-scheduling design 5 and 6, D15). The room's one confirmation
-// links it, so a member who painted their times without Google, and gets no
-// invitation, can add the meeting to their calendar. It holds what the
+// links it, so a member who gets no invitation (one who painted their times
+// and left no email) can add the meeting to their calendar. It holds what the
 // confirmation already says, the purpose, the time and the place or Meet
 // link, and no organizer, attendee or email. Only a room meeting that is
 // booked has one; anything else is not found, as for any unknown link.
+//
+// The service also emails its own invitation (design 20,
+// group-invitations.ts) to every address of a meeting with no host and to an
+// address typed on a painted answer of a hosted one; its calendar part has
+// this file's UID, so a calendar that holds both keeps one event.
 
 const HEADERS = { "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" } as const;
 
@@ -34,7 +40,7 @@ export function groupCalendarFile(meeting: {
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
-    `UID:${meeting.uid ?? `${meeting.id}@findmeatime.com`}`,
+    `UID:${meeting.uid ?? groupMeetingUid(meeting.id)}`,
     `DTSTAMP:${icsDate(meeting.stamp.toISOString())}`,
     `DTSTART:${icsDate(meeting.start.toISOString())}`,
     `DTEND:${icsDate(meeting.end.toISOString())}`,

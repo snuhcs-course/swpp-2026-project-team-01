@@ -10,7 +10,11 @@
 -- and attachments the frozen non-secret attachments (the calendar part), each
 -- {filename, type, content} with base64 content. Account emails (the account_*
 -- and host_account_closed kinds, self-service-account-deletion D5) have no
--- request, so deleting the host's requests leaves them to be sent.
+-- request, so deleting the host's requests leaves them to be sent. A
+-- group_invitation (group-chat-scheduling design 20) is the one invitation the
+-- service itself emails when a room meeting's time is confirmed, with the
+-- calendar part attached: to each participant with an address in a meeting
+-- with no host, and to an address typed on a painted answer in a hosted one.
 CREATE TABLE "app"."email_deliveries" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "kind" text NOT NULL CHECK (
@@ -18,7 +22,7 @@ CREATE TABLE "app"."email_deliveries" (
       'request_creation', 'link_resend', 'agreement_receipt', 'booking_confirmation', 'status_new_version', 'status_declined',
       'status_expired', 'status_pending', 'status_cancelled', 'booking_cancelled',
       'status_change_dropped', 'account_deletion_scheduled', 'account_deletion_cancelled',
-      'account_deletion_completed', 'host_account_closed'
+      'account_deletion_completed', 'host_account_closed', 'group_invitation'
     )
   ),
   "request_id" uuid REFERENCES "app"."requests" ("id") ON DELETE CASCADE,
