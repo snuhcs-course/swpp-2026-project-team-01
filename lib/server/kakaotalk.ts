@@ -203,6 +203,10 @@ export type KakaoTalkEvent =
       readonly payloadSha256: string;
       readonly senderUserId?: string;
       readonly room?: KakaoTalkRoomFacts;
+      // A group message the Mac relay says is the first row of a room it had
+      // not seen (group-chat-scheduling design 17): its log ID and time, which
+      // greet a room the service does not know as an invitation does.
+      readonly firstInRoom?: KakaoTalkInvitation | null;
     }
   // A group or open-chat message, which the relay should never send: nothing is stored.
   | { readonly kind: "group" }
@@ -318,6 +322,8 @@ export function parseKakaoTalkEvent(payload: unknown): KakaoTalkEvent | null {
       payloadSha256: createHash("sha256")
         .update(JSON.stringify(["group", event.eventId, groupRoom, sender, name, roomName, text, sentAt?.toISOString() ?? null]), "utf8")
         .digest("hex"),
+      // Not in the payload hash either: only the first read of a new room says it.
+      firstInRoom: event.firstInRoom === true ? { logId: id[2]!, postedAt: sentAt } : null,
       // Not in the payload hash: a retried event reads the room again and may count differently.
       room: {
         memberCount: memberCount(event.activeMembersCount),

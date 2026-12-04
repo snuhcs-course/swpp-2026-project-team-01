@@ -149,7 +149,11 @@ async function checkedWindow(
   if ("problem" in expected) return { detail: expected.problem, outcome: "failed" };
   const bare = expected.run.length === 0;
   const label = shownLabel(room, users, labels);
-  if (!label) return { detail: "no chat-list label", outcome: bare ? "not_started" : "failed" };
+  // A line that answers no message, in a room so new that the relay read every
+  // row it holds (the greeting at its first message, design 17): the row may
+  // not be listed yet either, so it is tried again.
+  const young = answersLogId === null && before.length < RECENT_MESSAGES;
+  if (!label) return { detail: "no chat-list label", outcome: bare || young ? "not_started" : "failed" };
   if (bare && sameLabelRooms(room, rooms, users).length !== 1) return { detail: "another room has the label of a room with no message", outcome: "failed" };
   const scan = await deps.ui.scanRooms(label);
   if (scan.status !== "scanned") return { detail: scan.detail, outcome: scan.status === "unavailable" ? "not_started" : "failed" };

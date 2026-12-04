@@ -178,8 +178,14 @@ export class MacRelay {
       if (mark !== undefined && !logIdAfter(room.lastLogId, mark)) continue;
       const messages: DbMessage[] =
         mark === undefined ? await this.#deps.db.messagesSince(room.chatId, state.startedAt) : await this.#deps.db.messagesAfter(room.chatId, mark);
+      // A group new to the relay whose oldest stored row is in this read: that
+      // row, when a member's text, is the room's first message (design 17).
+      // A room listed before its first row was stored has the mark "0". An open
+      // chat is never greeted, so it is not asked about.
+      const unread = mark === undefined || mark === "0";
+      const oldest = unread && room.kind === "group" && !room.openChat && messages.length > 0 ? await this.#deps.db.oldestLogId(room.chatId) : null;
       for (const message of messages) {
-        const delivered = await this.#deliver(message, room);
+        const delivered = await this.#deliver(message, room, oldest !== null && message.logId === oldest);
         if (delivered === "retry") break;
         posted += delivered;
         await this.#setMark(room.chatId, message.logId);
@@ -191,8 +197,9 @@ export class MacRelay {
   }
 
   // Posts a message's events; "retry" when the service should be asked again later.
-  async #deliver(message: DbMessage, room: Room): Promise<number | "retry"> {
+  async #deliver(message: DbMessage, room: Room, firstInRoom = false): Promise<number | "retry"> {
     const events = eventsFor(message, room, {
+      firstInRoom,
       groupEvents: this.#deps.config.groupEvents,
       groupMessages: this.#deps.config.groupMessages !== false,
       inboundSecret: this.#deps.config.inboundSecret,

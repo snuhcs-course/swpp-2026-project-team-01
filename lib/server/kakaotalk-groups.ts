@@ -128,6 +128,22 @@ export async function groupOfRoom(db: Queryable, tokenKey: TokenKey, roomId: str
   return group && !group.left_at ? { id: group.id, roomHash } : null;
 }
 
+// How long a group's row counts as just made, for a first message sent again
+// after the service failed part-way (design 17).
+export const NEW_GROUP_MINUTES = 10;
+
+// Whether the service already knew the room before now: it has a row for it
+// that the account left, or one older than NEW_GROUP_MINUTES. A row made
+// minutes ago is the same first message sent again.
+export async function groupKnown(db: Queryable, tokenKey: TokenKey, roomId: string) {
+  const [row] = await db`
+    select 1 from app.kakaotalk_groups
+    where room_hash = ${channelHash(tokenKey, "kakaotalk", "space", roomId)}
+      and (left_at is not null or created_at < now() - make_interval(mins => ${NEW_GROUP_MINUTES}))
+  `;
+  return row !== undefined;
+}
+
 // What the Mac relay says about a group's room (group-chat-scheduling design
 // 2 and 10): its latest member count, which counts the account, and whether it
 // is an open chat. A member's message creates the group, as its receipt would,

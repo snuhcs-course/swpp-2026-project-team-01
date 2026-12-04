@@ -102,6 +102,10 @@ export class FakeKakao implements KakaoReader {
     return this.messages_.reduce((max, message) => (logIdAfter(message.logId, max) ? message.logId : max), "0");
   }
 
+  async oldestLogId(chatId: string) {
+    return this.#sorted(this.messages_.filter((message) => message.chatId === chatId))[0]?.logId ?? "0";
+  }
+
   async messagesAfter(chatId: string, afterLogId: string) {
     return this.#sorted(this.messages_.filter((message) => message.chatId === chatId && logIdAfter(message.logId, afterLogId)));
   }

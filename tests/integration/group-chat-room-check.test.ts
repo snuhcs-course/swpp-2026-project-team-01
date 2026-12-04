@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eventsFor } from "../../apps/kakaotalk-mac-relay/src/events";
 import { MacRelay } from "../../apps/kakaotalk-mac-relay/src/relay";
 import { FakeKakao, FakeMessenger, FakeUi } from "../../apps/kakaotalk-mac-relay/src/testing";
@@ -107,7 +107,13 @@ function member(name: string): Member {
   return { hash: kakaotalkUserHash(testTokenKey, userId), name, userId };
 }
 
+// Whether group() makes a room the account was just added to, which holds no
+// row yet, instead of one it has long been in (design 17).
+let freshRooms = false;
+
 // A group of these members: titled, or untitled, so its chat-list label lists them.
+// Unless freshRooms, it holds a row from before the relay first started, as a
+// room the account has long been in does, so its next message is not its first.
 function group(title: string, members: readonly Member[]) {
   const chatId = newKakaoTalkRoom();
   current.kakao.addRoom({
@@ -118,6 +124,7 @@ function group(title: string, members: readonly Member[]) {
     memberNames: title ? [] : members.map((who) => who.name),
     memberUserIds: members.map((who) => who.userId),
   });
+  if (!freshRooms && members[0]) current.kakao.add(chatId, members[0].userId, "예전 메시지", 1, 1_700_000_000);
   return chatId;
 }
 
@@ -589,9 +596,13 @@ async function withEnv<T>(values: Record<string, string | undefined>, step: () =
 
 describe("the greeting when the account is invited (design 14)", () => {
   beforeEach(async () => {
+    freshRooms = true;
     current = macRelay(true);
     await current.relay.start();
     expect((await current.relay.beatOnce()).status).toBe(200);
+  });
+  afterEach(() => {
+    freshRooms = false;
   });
 
   it("an untitled group: one greeting, in the one window that shows no message, and never a second for the same invitation", async () => {
@@ -765,7 +776,99 @@ describe("the greeting when the account is invited (design 14)", () => {
     expect(await greetings(recent)).toHaveLength(1);
   });
 
+  it("a room made with the account in it: the first message greets it once, and the invitation line stored later adds nothing (design 17)", async () => {
+    const kim = member("김민지");
+    const lee = member("이서연");
+    const roomId = group("", [kim, lee]);
+    // KakaoTalk for Mac stores the member's first message, and the invitation
+    // line, whose log ID is lower, only when the room's window opens.
+    const first = await say(roomId, kim, "다들 들어왔나요");
+    expect(first.outcome).toBe("ignored");
+    const rows = await greetings(roomId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.dedupe_key).toContain(first.logId);
+    expect(await groupRow(roomId)).toEqual({ left: false, open_chat: false });
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
+    expect(posted(roomId)).toEqual([GREETING]);
+
+    // The same event again greets nobody: the group is known.
+    const room = current.kakao.rooms_.find((candidate) => candidate.chatId === roomId)!;
+    const message = current.kakao.messages_.find((candidate) => candidate.logId === first.logId)!;
+    const [event] = eventsFor(message, room, {
+      firstInRoom: true,
+      groupEvents: true,
+      groupMessages: true,
+      inboundSecret: RELAY_INBOUND_SECRET,
+      myUserId: current.kakao.account,
+      namesOf: (userId) => current.kakao.users_.get(userId) ?? [],
+    });
+    expect(event).toMatchObject({ firstInRoom: true, kind: "group_message" });
+    expect((await mac.post(event!)).status).toBe(200);
+    expect(await greetings(roomId)).toHaveLength(1);
+
+    // The invitation line arrives in the database late, below the room's mark: never reported.
+    const feed = { byLink: false, feedType: 1, inviter: { nickName: kim.name, userId: Number(kim.userId) }, members: [{ nickName: "?", userId: Number(current.kakao.account) }] };
+    current.kakao.messages_.push({ authorId: kim.userId, chatId: roomId, logId: (BigInt(first.logId) - 1n).toString(), sentAt: Date.now() / 1000, text: JSON.stringify(feed), type: 0 });
+    await current.relay.watchOnce();
+    expect((await say(roomId, lee, "네")).outcome).toBe("ignored");
+    expect(await greetings(roomId)).toHaveLength(1);
+  });
+
+  it("a first message sent again after the service failed, and then its invitation line: still one greeting", async () => {
+    const kim = member("김민지");
+    const roomId = group("", [kim, member("이서연")]);
+    // The relay keeps no mark for a message the service did not answer, so the
+    // next pass reads the room from the start; by then the greeting has opened
+    // the window and KakaoTalk has stored the invitation line, the oldest row.
+    const text = current.kakao.add(roomId, kim.userId, "다들 들어왔나요");
+    const room = () => current.kakao.rooms_.find((candidate) => candidate.chatId === roomId)!;
+    const options = { groupEvents: true, groupMessages: true, inboundSecret: RELAY_INBOUND_SECRET, myUserId: current.kakao.account, namesOf: (userId: string) => current.kakao.users_.get(userId) ?? [] };
+    const [first] = eventsFor(text, room(), { ...options, firstInRoom: true });
+    expect((await mac.post(first!)).status).toBe(200);
+    expect(await greetings(roomId)).toHaveLength(1);
+    // The same first message again, the group's row minutes old: no second greeting.
+    expect((await mac.post(first!)).status).toBe(200);
+    expect(await greetings(roomId)).toHaveLength(1);
+    // The invitation line, reported after all.
+    const feed = { byLink: false, feedType: 1, inviter: { nickName: kim.name, userId: Number(kim.userId) }, members: [{ nickName: "?", userId: Number(current.kakao.account) }] };
+    const line = { authorId: kim.userId, chatId: roomId, logId: (BigInt(text.logId) - 1n).toString(), sentAt: Date.now() / 1000, text: JSON.stringify(feed), type: 0 };
+    const [invited] = eventsFor(line, room(), options);
+    expect(invited).toMatchObject({ invited: true, kind: "room_members" });
+    expect((await mac.post(invited!)).status).toBe(200);
+    expect(await greetings(roomId)).toHaveLength(1);
+  });
+
+  it("a first message that calls the account, a /kickout, a room the account has long been in, an open chat or the switch off: no greeting from a message", async () => {
+    const kim = member("김민지");
+    const leaving = group("", [kim, member("한지우")]);
+    await say(leaving, kim, "/kickout");
+    expect(await greetings(leaving)).toEqual([]);
+
+    // The message already calls the account: its answer is enough.
+    const calling = group("", [kim, member("이서연")]);
+    await say(calling, kim, "Thyme 안녕");
+    expect(await greetings(calling)).toEqual([]);
+
+    // A room with an older row is not new, though the relay sees it for the first time.
+    freshRooms = false;
+    const old = group("", [kim, member("박서준")]);
+    await say(old, kim, "오랜만이에요");
+    expect(await greetings(old)).toEqual([]);
+    freshRooms = true;
+
+    const open = newKakaoTalkRoom();
+    current.kakao.addRoom({ activeMembersCount: 30, chatId: open, chatName: "오픈 모임", kind: "group", memberUserIds: [kim.userId], openChat: true });
+    await say(open, kim, "안녕하세요");
+    expect(await greetings(open)).toEqual([]);
+
+    const off = group("", [kim, member("최우진")]);
+    await withEnv({ KAKAOTALK_ROOM_MEETINGS: undefined }, () => say(off, kim, "안녕하세요"));
+    expect(await greetings(off)).toEqual([]);
+  });
+
   it("an old invitation after a leave still revives the group, and greets nobody", async () => {
+    // A room the account was in before, not one just made.
+    freshRooms = false;
     const kim = member("김민지");
     const roomId = group("", [kim, member("이서연")]);
     await known(roomId, kim);
@@ -776,6 +879,8 @@ describe("the greeting when the account is invited (design 14)", () => {
   });
 
   it("an invitation from before the leave, delivered late, leaves the group left", async () => {
+    // A room the account was in before, not one just made.
+    freshRooms = false;
     const kim = member("김민지");
     const roomId = group("", [kim, member("이서연")]);
     await known(roomId, kim);

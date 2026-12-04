@@ -395,6 +395,51 @@ function relay(answers: (sent: Sent) => HttpAnswer = () => ({ body: null, status
 }
 
 describe("watcher", () => {
+  it("marks only the oldest row of a group it had not seen as the room's first, again after a retry, and asks nothing of other rooms (group-chat-scheduling design 17)", async () => {
+    let status = 503;
+    const { instance, kakao, sent } = relay(() => ({ body: null, status }));
+    await instance.start();
+    const asked: string[] = [];
+    const oldestLogId = kakao.oldestLogId.bind(kakao);
+    kakao.oldestLogId = async (chatId: string) => (asked.push(chatId), oldestLogId(chatId));
+    // A marked group and a 1:1 room are never asked about.
+    kakao.add(RECORDED.group, RECORDED.host, "늘 있던 방");
+    kakao.add(RECORDED.hostRoom, RECORDED.host, "안녕하세요");
+    kakao.addRoom({ chatId: "801", kind: "group", memberUserIds: [RECORDED.host] });
+    kakao.add("801", RECORDED.host, "첫 메시지");
+    kakao.add("801", RECORDED.host, "둘째 메시지");
+    await instance.watchOnce();
+    expect(asked).toEqual(["801"]);
+    const firsts = () => sent.filter((entry) => entry.body.roomId === "801").map((entry) => [entry.body.text, entry.body.firstInRoom]);
+    // The service did not answer: nothing is marked, and the next pass says it again.
+    expect(firsts()).toEqual([["첫 메시지", true]]);
+    status = 200;
+    await instance.watchOnce();
+    expect(firsts()).toEqual([["첫 메시지", true], ["첫 메시지", true], ["둘째 메시지", undefined]]);
+    kakao.add("801", RECORDED.host, "셋째 메시지");
+    await instance.watchOnce();
+    expect(firsts().at(-1)).toEqual(["셋째 메시지", undefined]);
+    expect(asked).toEqual(["801", "801"]);
+  });
+
+  it("marks no first message when the invitation line is the room's oldest row, in an open chat, or in a room that holds older rows", async () => {
+    const { instance, kakao, sent } = relay();
+    await instance.start();
+    const feed = JSON.stringify({ byLink: false, feedType: 1, inviter: { userId: Number(RECORDED.host) }, members: [{ userId: Number(RECORDED.account) }] });
+    kakao.addRoom({ chatId: "802", kind: "group", memberUserIds: [RECORDED.host] });
+    kakao.add("802", RECORDED.host, feed, 0);
+    kakao.add("802", RECORDED.host, "안녕하세요");
+    kakao.addRoom({ chatId: "803", kind: "group", memberUserIds: [RECORDED.host], openChat: true });
+    kakao.add("803", RECORDED.host, "오픈채팅 첫 메시지");
+    kakao.addRoom({ chatId: "804", kind: "group", memberUserIds: [RECORDED.host] });
+    kakao.add("804", RECORDED.host, "오래된 메시지", 1, 1_700_000_000);
+    kakao.add("804", RECORDED.host, "새 메시지");
+    await instance.watchOnce();
+    const texts = sent.filter((entry) => entry.body.kind === "group_message");
+    expect(texts.map((entry) => entry.body.text)).toEqual(["안녕하세요", "오픈채팅 첫 메시지", "새 메시지"]);
+    for (const entry of texts) expect(entry.body).not.toHaveProperty("firstInRoom");
+  });
+
   it("replays no history on the first start and forwards the host's next message", async () => {
     const { instance, kakao, sent } = relay();
     await instance.start();
