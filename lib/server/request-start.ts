@@ -266,7 +266,9 @@ export async function identifyDraft(
   // does not expire until it closes (group-scheduling design 2).
   // The group row is locked so that two tabs with one address identify one
   // after the other: the second finds the first and is refused, and the
-  // unique index requests_group_email_idx backs that up.
+  // unique index requests_group_email_idx backs that up. A painted answer's
+  // typed address counts for neither (group-chat-scheduling design 20):
+  // anyone can type any address, so it never blocks the member it belongs to.
   const [group] = await tx<{ id: string; state: string }[]>`
     select g.id, g.state from app.requests r join app.group_meetings g on g.id = r.group_meeting_id
     where r.id = ${request.id} for update of g
@@ -276,7 +278,7 @@ export async function identifyDraft(
     const [same] = await tx`
       select 1 from app.requests
       where group_meeting_id = ${group.id} and id <> ${request.id} and closed_at is null
-        and lower(contact_email) = ${identity.email.toLowerCase()}
+        and edit_token_hash is null and lower(contact_email) = ${identity.email.toLowerCase()}
       limit 1
     `;
     if (same) throw new CommandError("forbidden", { reason: "group_already_joined" });

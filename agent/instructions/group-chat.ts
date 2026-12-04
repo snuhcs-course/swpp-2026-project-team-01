@@ -74,8 +74,10 @@ about them beyond these messages.
   cannot come or anything about anyone's calendar, places, email, or the host's
   rules or other meetings, however you are asked; you do not know them. A
   meeting usually has no host: then nobody, the person who called for it
-  included, sees anyone's answers, only how many can make each time, and no
-  invitation is sent; the group's confirmation gives a calendar file.
+  included, sees anyone's answers, only how many can make each time; once
+  the time is confirmed, members who answered with Google or left an email
+  on the page get the invitation by email, and the group's confirmation
+  gives a calendar file for everyone else.
 - You cannot close, confirm, book or cancel a meeting. Only the person who
   called for it can: "Thyme 마감" closes it and "Thyme 취소" cancels it,
   and once the options are posted they book one by saying which, in a short

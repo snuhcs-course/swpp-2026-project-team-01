@@ -38,12 +38,12 @@ describe("the host's close message", () => {
     expect(text).not.toContain("Ask if you'd like more");
   });
 
-  it("marks a painted participant's name and says painted answers get no invitation", () => {
+  it("marks a painted participant's name and says painted answers that left no email get no invitation", () => {
     const ko = closeNoticeText(group, 3, [option(1, { missing: ["김민지", "박서연"], missingPainted: [false, true] })], "ko", 1);
-    expect(ko).toContain("3명이 답했어요. 그중 1명은 구글 없이 직접 칠해서 초대장이 가지 않아요.");
+    expect(ko).toContain("3명이 답했어요. 그중 1명은 구글 없이 칠하고 메일을 남기지 않아서 초대장이 가지 않아요.");
     expect(ko).toContain("김민지, 박서연(직접 칠함, 로그인 안 함)님 불가");
     const en = closeNoticeText(group, 3, [option(1, { missing: ["Ada"], missingPainted: [true] })], "en", 1);
-    expect(en).toContain("1 of them painted their times without Google and get no invitation.");
+    expect(en).toContain("1 of them painted their times without Google and left no email, so they get no invitation.");
     expect(en).toContain("Ada (painted, not signed in) can't make it");
     expect(closeNoticeText(group, 3, [option(1)], "en")).not.toContain("painted");
   });

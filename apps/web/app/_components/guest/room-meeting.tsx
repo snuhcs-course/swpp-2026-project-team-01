@@ -116,11 +116,13 @@ function usePaint(initial: () => ReadonlySet<string>) {
 // where, and one button back to the grid (none once the meeting is closed).
 // Focus moves to its heading when it follows a send, so a screen reader says
 // it. The note is a fixed line of the page's copy, never one that names an event.
+// invited: the answer as sent has an address (Google's, or one typed on a
+// painted answer), so the screen promises the invitation by email.
 function SentScreen({
   children,
   copy,
   focus,
-  google,
+  invited,
   note,
   onEdit,
   terms,
@@ -128,7 +130,7 @@ function SentScreen({
   readonly children?: ReactNode;
   readonly copy: RoomCopy;
   readonly focus: boolean;
-  readonly google: boolean;
+  readonly invited: boolean;
   readonly note?: string | null;
   readonly onEdit: (() => void) | null;
   readonly terms: RoomMeetingTerms;
@@ -147,7 +149,7 @@ function SentScreen({
         {copy.sentScreen.title}
       </h2>
       <p className="lede" id={`${id}-next`}>
-        {copy.sentScreen.next(terms.hostName, google, terms.roomPosts)}
+        {copy.sentScreen.next(terms.hostName, invited, terms.roomPosts)}
       </p>
       <p className="fine">
         {copy.sentScreen.rest}
@@ -180,7 +182,7 @@ function Closed({ copy, terms, text }: { readonly copy: RoomCopy; readonly terms
     <section aria-labelledby="room-closed" className="room-card">
       <h2 id="room-closed">{copy.closedTitle}</h2>
       <p className="lede" role="status">
-        {text ?? copy.closed(terms.hostName)}
+        {text ?? copy.closed(terms.hostName, terms.roomPosts)}
       </p>
     </section>
   );
@@ -218,7 +220,7 @@ export function RoomMeeting({
   }, [copy]);
 
   let body: ReactNode;
-  if (!initialProgress.open) body = <Closed copy={copy} terms={terms} text={mine ? copy.closed(terms.hostName) : undefined} />;
+  if (!initialProgress.open) body = <Closed copy={copy} terms={terms} text={mine ? copy.closed(terms.hostName, terms.roomPosts) : undefined} />;
   else if (painting) body = <PaintAnswer copy={copy} mine={mine} onBack={mine ? null : () => setPainting(false)} onProgress={setProgress} terms={terms} token={token} />;
   else body = <Landing answeredWithGoogle={answeredWithGoogle} copy={copy} notice={notice} onPaint={() => setPainting(true)} terms={terms} token={token} />;
 
@@ -321,6 +323,9 @@ export function PaintAnswer({
   const slots = useMemo(() => gridSlots(terms.rangeStart, terms.rangeEnd, terms.timezone), [terms]);
   const { dirty, paint, painted, setDirty } = usePaint(() => covered(slots, mine?.available ?? []));
   const [name, setName] = useState(mine?.name ?? "");
+  // The address typed for the invitation, and the one the answer holds as sent.
+  const [email, setEmail] = useState(mine?.email ?? "");
+  const [savedEmail, setSavedEmail] = useState(mine?.email ?? "");
   const [answerId, setAnswerId] = useState(mine?.answerId ?? null);
   const [sent, setSent] = useState(Boolean(mine));
   // After a send the sent screen stands in for the grid, until the member asks to change the answer.
@@ -335,7 +340,9 @@ export function PaintAnswer({
 
   async function post() {
     const response = await fetch(`/g/${encodeURIComponent(token)}/answer`, {
-      body: JSON.stringify({ available: spansOfSlots(painted), name: name.trim(), ...(answerId ? { answer: answerId } : {}) }),
+      // An empty field sends no email at all: the server reads its absence as
+      // none, so clearing a stored address is sending without one.
+      body: JSON.stringify({ available: spansOfSlots(painted), name: name.trim(), ...(email.trim() ? { email: email.trim() } : {}), ...(answerId ? { answer: answerId } : {}) }),
       headers: { "content-type": "application/json" },
       method: "POST",
     });
@@ -356,6 +363,7 @@ export function PaintAnswer({
       }
       if (response.ok && body.answerId && body.progress) {
         setAnswerId(body.answerId);
+        setSavedEmail(email.trim());
         setSent(true);
         setEditing(false);
         setReopened(false);
@@ -369,6 +377,7 @@ export function PaintAnswer({
         const texts: Readonly<Record<string, string>> = {
           answered_with_google: words.answeredWithGoogle,
           busy: words.busy,
+          invalid_email: words.invalidEmail,
           invalid_name: words.invalidName,
           not_your_answer: words.notYours,
           painted_full: words.full,
@@ -383,6 +392,10 @@ export function PaintAnswer({
     setBusy(false);
   }
 
+  // The refusal is named by the field it is about, which points at the status line.
+  const nameInvalid = status?.text === words.nameMissing || status?.text === words.invalidName;
+  const emailInvalid = status?.text === words.invalidEmail;
+
   if (closed) return <Closed copy={copy} terms={terms} />;
   if (sent && !editing) {
     const edit = () => {
@@ -390,7 +403,7 @@ export function PaintAnswer({
       setEditing(true);
       setReopened(true);
     };
-    return <SentScreen copy={copy} focus={justSent} google={false} onEdit={edit} terms={terms} />;
+    return <SentScreen copy={copy} focus={justSent} invited={Boolean(savedEmail)} onEdit={edit} terms={terms} />;
   }
 
   return (
@@ -398,12 +411,12 @@ export function PaintAnswer({
       <h2 id={`${id}-title`} ref={gridHeading} tabIndex={-1}>
         {sent ? words.doneTitle : words.title}
       </h2>
-      <p className="lede">{sent ? words.doneLede : words.lede(terms.hostName)}</p>
+      <p className="lede">{sent ? words.doneLede(terms.hostName, Boolean(savedEmail), terms.roomPosts) : words.lede(terms.hostName)}</p>
       <div className="room-name">
         <label htmlFor={`${id}-name`}>{words.nameLabel}</label>
         <input
-          aria-describedby={`${id}-name-help`}
-          aria-invalid={status?.text === words.nameMissing || status?.text === words.invalidName ? true : undefined}
+          aria-describedby={nameInvalid ? `${id}-name-help ${id}-status` : `${id}-name-help`}
+          aria-invalid={nameInvalid ? true : undefined}
           autoComplete="name"
           id={`${id}-name`}
           maxLength={60}
@@ -415,6 +428,28 @@ export function PaintAnswer({
         />
         <p className="field-help" id={`${id}-name-help`}>
           {words.nameHelp(terms.hostName)}
+        </p>
+      </div>
+      {/* Optional, for the invitation (design 20). Kept out of session replay
+          and autocapture as the grid is: the address is for the invitation alone. */}
+      <div className="room-name ph-no-capture">
+        <label htmlFor={`${id}-email`}>{words.emailLabel}</label>
+        <input
+          aria-describedby={emailInvalid ? `${id}-email-help ${id}-status` : `${id}-email-help`}
+          aria-invalid={emailInvalid ? true : undefined}
+          autoComplete="email"
+          id={`${id}-email`}
+          inputMode="email"
+          maxLength={320}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            setDirty(true);
+          }}
+          type="email"
+          value={email}
+        />
+        <p className="field-help" id={`${id}-email-help`}>
+          {words.emailHelp(terms.hostName)}
         </p>
       </div>
       <Legend copy={copy} mode="free" />
@@ -449,7 +484,7 @@ export function PaintAnswer({
             {copy.sentScreen.keep}
           </button>
         ) : null}
-        <p aria-live="polite" className={`room-status${status?.error ? " error" : ""}`} role="status">
+        <p aria-live="polite" className={`room-status${status?.error ? " error" : ""}`} id={`${id}-status`} role="status">
           {status?.text ?? ""}
         </p>
       </div>
@@ -968,9 +1003,9 @@ export function RoomAnswer({
       <RoomFrame progress={view.progress} terms={terms}>
         {justSent ? (
           // The answer that filled the meeting: it went, and nothing is left to change.
-          <SentScreen copy={copy} focus google note={copy.sentScreen.full} onEdit={null} terms={terms} />
+          <SentScreen copy={copy} focus invited note={copy.sentScreen.full} onEdit={null} terms={terms} />
         ) : (
-          <Closed copy={copy} terms={terms} text={view.done ? words.closed(terms.hostName) : undefined} />
+          <Closed copy={copy} terms={terms} text={view.done ? words.closed(terms.hostName, terms.roomPosts) : undefined} />
         )}
       </RoomFrame>
     );
@@ -996,7 +1031,7 @@ export function RoomAnswer({
     };
     return (
       <RoomFrame progress={progress} terms={terms}>
-        <SentScreen copy={copy} focus={justSent} google note={status?.text === words.alreadyDone ? words.alreadyDone : null} onEdit={edit} terms={terms}>
+        <SentScreen copy={copy} focus={justSent} invited note={status?.text === words.alreadyDone ? words.alreadyDone : null} onEdit={edit} terms={terms}>
           {arrived && otherAccountPath ? (
             <a className="link-btn faint" href={otherAccountPath}>
               {words.otherAccount}

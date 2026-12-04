@@ -26,10 +26,12 @@
 -- the far-future 9999-12-31 (lib/server/group-meetings.ts, GROUP_OPEN_EXPIRY)
 -- so it does not expire; the close sets both again. edit_token_hash marks a
 -- painted answer (group-chat-scheduling design 4, D15): a participant request
--- of a group meeting with a typed name, no email and no grant, whose
--- device-bound edit token is stored only as its SHA-256; one token holds one
--- painted answer. host_account_id is null only for a participant of a group
--- meeting with no host (group-chat-scheduling design 12, requests_host_or_group).
+-- of a group meeting with a typed name and no grant, whose device-bound edit
+-- token is stored only as its SHA-256; one token holds one painted answer. Its
+-- contact_email is the address the member may type to get the meeting's
+-- invitation (design 20), never confirmed, so contact_confirmed_email stays
+-- null. host_account_id is null only for a participant of a group meeting with
+-- no host (group-chat-scheduling design 12, requests_host_or_group).
 CREATE TABLE "app"."requests" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "host_account_id" uuid REFERENCES "app"."host_accounts" ("id") ON DELETE CASCADE,
@@ -62,7 +64,7 @@ CREATE TABLE "app"."requests" (
     "state" = 'draft' OR ("requester_name" IS NOT NULL AND ("is_sample" OR "contact_email" IS NOT NULL OR "edit_token_hash" IS NOT NULL))
   ),
   CONSTRAINT "requests_painted" CHECK (
-    "edit_token_hash" IS NULL OR ("group_meeting_id" IS NOT NULL AND "contact_email" IS NULL AND NOT "is_sample")
+    "edit_token_hash" IS NULL OR ("group_meeting_id" IS NOT NULL AND "contact_confirmed_email" IS NULL AND NOT "is_sample")
   ),
   CONSTRAINT "requests_host_or_group" CHECK ("host_account_id" IS NOT NULL OR ("group_meeting_id" IS NOT NULL AND NOT "is_sample")),
   CONSTRAINT "requests_sample_no_contact" CHECK (NOT "is_sample" OR ("contact_email" IS NULL AND "contact_confirmed_email" IS NULL)),
@@ -77,9 +79,13 @@ CREATE INDEX "requests_group_meeting_idx" ON "app"."requests" ("group_meeting_id
 
 -- One open participation per address in a group meeting (group-scheduling):
 -- the same person cannot fill several seats from other tabs or accounts. A
--- participant who withdrew, or whose request expired, can join again.
+-- participant who withdrew, or whose request expired, can join again. A
+-- painted answer's typed address is left out (group-chat-scheduling design
+-- 20): painted answers take no seat, and a typed address must never block a
+-- member who signs in with it nor tell the typist that it is taken; the
+-- invitations take each address once instead.
 CREATE UNIQUE INDEX "requests_group_email_idx" ON "app"."requests" ("group_meeting_id", lower("contact_email"))
-  WHERE "group_meeting_id" IS NOT NULL AND "contact_email" IS NOT NULL AND "closed_at" IS NULL;
+  WHERE "group_meeting_id" IS NOT NULL AND "contact_email" IS NOT NULL AND "closed_at" IS NULL AND "edit_token_hash" IS NULL;
 
 CREATE UNIQUE INDEX "requests_one_sample_per_host_idx" ON "app"."requests" ("host_account_id") WHERE "is_sample";
 

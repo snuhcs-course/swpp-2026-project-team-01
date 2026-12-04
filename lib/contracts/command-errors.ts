@@ -39,7 +39,8 @@ export type CommandErrorCategory = keyof typeof COMMAND_ERROR_MESSAGES;
 // address that already has an open participation in a group cannot take
 // another seat (group-scheduling). A painted answer changes only from the
 // device that sent it, a room meeting takes a bounded number of them, a
-// painted name is a plain name, a browser that answered with Google paints no
+// painted name is a plain name, a painted answer's typed address is an email
+// address (design 20), a browser that answered with Google paints no
 // second answer, an answer changes at most every few seconds, and a write that
 // cannot have the meeting's lock at once is refused as busy
 // (group-chat-scheduling design 4).
@@ -58,6 +59,7 @@ export const COMMAND_ERROR_REASONS = [
   "painted_answer_not_yours",
   "painted_answers_full",
   "painted_name_invalid",
+  "painted_email_invalid",
   "answered_with_google",
   "answer_changed_recently",
   "answer_busy",

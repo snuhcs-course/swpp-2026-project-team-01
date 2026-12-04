@@ -196,8 +196,8 @@ export function createRequestExpiryHandler(
   loadNotices: () => NoticeDependencies = noticeDependenciesFromEnvironment,
 ): JobHandler {
   return async (tx, job) => {
-    const due = await tx<{ id: string; is_sample: boolean; hostless: boolean }[]>`
-      select id, is_sample, host_account_id is null as hostless from app.requests
+    const due = await tx<{ id: string; is_sample: boolean; hostless: boolean; painted: boolean }[]>`
+      select id, is_sample, host_account_id is null as hostless, edit_token_hash is not null as painted from app.requests
       where state in ('gathering', 'negotiating', 'awaiting_host_approval') and expires_at <= now()
       order by expires_at
       limit ${EXPIRY_BATCH}
@@ -210,9 +210,11 @@ export function createRequestExpiryHandler(
         if (await dropChange(tx, request.id, "expired")) await enqueueChangeDropped(tx, loadNotices(), request.id, "expired");
         continue;
       }
-      // A participant of a meeting with no host gets no email from us at all
-      // (group-chat-scheduling design 12): there is no host to meet with.
-      if (await closeRequest(tx, request.id, "expired") && !request.is_sample && !request.hostless) {
+      // A participant of a meeting with no host gets no email from us but its
+      // invitation (group-chat-scheduling design 12 and 20): there is no host
+      // to meet with. A painted answer's typed address is used only for the
+      // meeting's invitation (design 20), so it gets no notice either.
+      if (await closeRequest(tx, request.id, "expired") && !request.is_sample && !request.hostless && !request.painted) {
         await enqueueStatusNotice(tx, loadNotices(), request.id, { kind: "status_expired" });
       }
     }

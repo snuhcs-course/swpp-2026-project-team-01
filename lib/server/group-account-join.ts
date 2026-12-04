@@ -245,7 +245,9 @@ async function participationsOf(q: Transaction | GroupToolDependencies["db"], gr
     select r.id as request_id, p.done_at is not null as done
     from app.requests r join app.group_participants p on p.request_id = r.id
     where r.group_meeting_id = ${groupId} and r.closed_at is null
-      and (lower(r.contact_email) = ${account.email.toLowerCase()}
+      -- A painted answer's typed address is nobody's participation: anyone
+      -- can type any address (group-chat-scheduling design 20).
+      and ((r.edit_token_hash is null and lower(r.contact_email) = ${account.email.toLowerCase()})
            or exists (select 1 from app.requester_host_profiles h where h.request_id = r.id and h.host_account_id = ${account.me}))
     ${options.lock ? q`for update of r` : q``}
   `;
@@ -265,10 +267,12 @@ export async function joinGroupForTool(deps: GroupToolDependencies, call: SetupT
     return { joined: false, problem: "This is the host's own group meeting link. Say so: they send it to the people they want to meet, and they hear back once everyone is done." };
   }
   const joined = await joinedRequest(deps.db, group.id, me);
-  // A meeting with no host sends no invitation (group-chat-scheduling design 12).
+  // A meeting with no host books no calendar (group-chat-scheduling design
+  // 12), and since design 20 emails its own invitation to everyone who
+  // answered with an address, a host who joined from their chat included.
   const afterChoice =
     group.host_account_id === null
-      ? "the chosen time is posted in its KakaoTalk group with a calendar file, and no invitation is sent"
+      ? "the chosen time is posted in its KakaoTalk group with a calendar file, and the invitation comes to their email from Find Me a Time once the person who called the meeting confirms it"
       : "the invitation comes from Google by email once its host picks a time";
   if (joined?.done) return { joined: false, problem: `The host already answered this group meeting, and answers cannot change now. Say so; ${afterChoice}.` };
   if (group.state !== "collecting" || (await seatedCount(deps.db, group.id)) >= group.participant_limit) {
@@ -416,7 +420,7 @@ async function confirmJoin(
       joined: true,
       note:
         group.host_account_id === null
-          ? "Their open times count in the KakaoTalk group's meeting, which has no host: nobody sees their answer, only how many can make each time. Say so in one line, and that the chosen time is posted in that group with a calendar file; no invitation is sent."
+          ? "Their open times count in the KakaoTalk group's meeting, which has no host: nobody sees their answer, only how many can make each time. Say so in one line, and that the chosen time is posted in that group with a calendar file, and the invitation comes to their email once the person who called the meeting confirms it."
           : "Their open times were sent to the group meeting's host; only that they cannot meet at other times is shared, never what or where. Say so in one line, and that the invitation comes from Google by email once that host picks a time.",
     };
   } catch (error) {

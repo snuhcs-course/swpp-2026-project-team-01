@@ -56,7 +56,7 @@ export default defineDynamic({ events: {
     }),
     choose_group_option: defineTool({
       deferred: true,
-      description: "Book the option the host named by its number, including one that some participants cannot make. Pass group, the ref in brackets in the options message the host is answering; several_groups means none was booked and you ask which one. It checks only the host's calendars again, then books one event with every participant who answered; Google emails them the invitation. Report booked only when booked=true; host_busy means the host's calendar no longer fits that option; booking_in_progress means an earlier choice is still being written and nothing changed.",
+      description: "Book the option the host named by its number, including one that some participants cannot make. Pass group, the ref in brackets in the options message the host is answering; several_groups means none was booked and you ask which one. It checks only the host's calendars again, then books one event with every participant who answered with Google as a guest, and Google emails them the invitation; an address typed on a painted answer is never a guest and gets Find Me a Time's own invitation email instead. Report booked only when booked=true; host_busy means the host's calendar no longer fits that option; booking_in_progress means an earlier choice is still being written and nothing changed.",
       inputSchema: chooseGroupOptionToolInput,
       execute: (input, toolCtx) => chooseGroupOptionForTool(groupToolDependenciesFromEnvironment(database()), { auth: toolCtx.session.auth.current, callId: toolCtx.callId, sessionId: toolCtx.session.id }, input),
     }),

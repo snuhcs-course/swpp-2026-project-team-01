@@ -170,5 +170,8 @@ export function mergeCalendarEvents(lists: readonly (readonly RoomCalendarEvent[
 export type RoomPaintedAnswer = {
   readonly answerId: string;
   readonly name: string;
+  // The address typed for the meeting's invitation (group-chat-scheduling
+  // design 20), only ever given back to the device that holds the answer.
+  readonly email: string | null;
   readonly available: readonly { readonly start: string; readonly end: string }[];
 };

@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RoomAnswerView } from "../../lib/contracts/group-meeting";
 import { runCommand } from "../../lib/server/commands";
 import { createGroupCalendarHandler } from "../../lib/server/group-calendar-file";
-import { createGroupCloseHandler, createGroupLapseHandler, groupEventId, readOptions } from "../../lib/server/group-close";
+import { createEmailDeliveryHandler, EMAIL_DELIVERY_JOB } from "../../lib/server/email-delivery";
+import { chooseGroupOption, createGroupCloseHandler, createGroupLapseHandler, groupEventId, readOptions } from "../../lib/server/group-close";
+import { enqueueGroupInvitations } from "../../lib/server/group-invitations";
 import { joinGroupForTool } from "../../lib/server/group-account-join";
 import { leaseTokenHash } from "../../lib/server/kakaotalk";
 import { reportKakaoTalkResult } from "../../lib/server/kakaotalk-outbox";
@@ -42,6 +44,7 @@ import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
 import { ROOM_LINES, roomRangeText, roomTimeText } from "../../lib/server/channel-texts";
 import { channelHash } from "../../lib/server/photon-receiver";
 import { openToken } from "../../lib/server/token-encryption";
+import { startFakeCloudflare } from "./support/fake-cloudflare";
 import { type FakeEvent } from "./support/fake-google";
 import { at, day, fakeEvent, groupMeetingHarness, HOST_EVENTS, PEOPLE, type Person } from "./support/group-meetings";
 import { call, ORIGIN } from "./support/guests";
@@ -370,10 +373,27 @@ async function googleMember(token: string, person: Person) {
 const paintRoute = createRoomPaintHandler(() => ({ appOrigin: ORIGIN, db, tokenKey: () => testTokenKey }));
 const EVENINGS = [0, 1, 2, 3, 4].map((offset) => ({ end: new Date(`${day(offset + 1)}T00:00:00+09:00`).toISOString(), start: at(offset, "18:00") }));
 
-async function paintMember(token: string, name: string, available: readonly { start: string; end: string }[] = EVENINGS) {
-  const response = await call(paintRoute, { token }, `/g/${token}/answer`, { body: { available, name } });
+async function paintMember(token: string, name: string, available: readonly { start: string; end: string }[] = EVENINGS, email?: string) {
+  const response = await call(paintRoute, { token }, `/g/${token}/answer`, { body: { available, name, ...(email === undefined ? {} : { email }) } });
   expect(response.status).toBe(200);
 }
+
+// Addresses unique to this run: an address gets at most three group
+// invitations a day (design 20), and the local stack keeps earlier runs'.
+const typedMember = `typed-${randomUUID().slice(0, 8)}@example.test`;
+const willChange = `change-${randomUUID().slice(0, 8)}@example.test`;
+
+// The group invitations a meeting's confirmation recorded (design 20), by recipient.
+async function invitationsOf(groupId: string) {
+  return db<{ attachments: { content: string; filename: string; type: string }[]; id: string; kind: string; language: string; recipients: string[]; request_id: string; row: string; sender: string }[]>`
+    select d.id, d.kind, d.request_id, d.recipients, d.language, d.attachments, d.sender, row_to_json(d)::text as row
+    from app.email_deliveries d join app.requests r on r.id = d.request_id
+    where r.group_meeting_id = ${groupId}
+    order by d.recipients[1]
+  `;
+}
+
+const fromBase64 = (content: string) => Buffer.from(content, "base64").toString("utf8").replaceAll("\r\n ", "");
 
 async function runOne(kind: string, dedupeKey: string, handler: Parameters<typeof runJob>[2]) {
   const job = await jobFor(db, kind, dedupeKey);
@@ -1132,7 +1152,7 @@ describe("booking from the room (task 4.2)", () => {
     expect(harness.google.createdEvents(host.email)).toHaveLength(1);
     expect((await roomRow(room))!.ended).toBe(true);
     const line = (await texts(room)).at(-1)!;
-    expect(line).toMatch(/^'스터디' 모임이 정해졌어요: \d+월 \d+일\(.\) \d\d:\d\d–\d\d:\d\d · .+\. 구글로 답한 분께는 초대장이 가요\. 캘린더에 넣기: /);
+    expect(line).toMatch(/^'스터디' 모임이 정해졌어요: \d+월 \d+일\(.\) \d\d:\d\d–\d\d:\d\d · .+\. 구글로 답했거나 메일을 남긴 분께는 초대장이 가요\. 캘린더에 넣기: /);
     expect(line.endsWith(`${ORIGIN}/g/${token}/calendar`)).toBe(true);
     expect((await hostNotices(host.hostAccountId)).at(-1)).toMatch(/^The organizer confirmed "스터디" \([A-Z0-9]+\) in its KakaoTalk group: 2\. /);
 
@@ -1696,6 +1716,10 @@ describe("a meeting with no host (design 12)", () => {
     const token = openGroupToken([testTokenKey], group);
     const joined = await googleMember(token, PEOPLE[3]!);
     await paintMember(token, "칠한사람");
+    // Design 20: one painted member leaves an address for the invitation, and
+    // another types the Google member's address, which takes no second one.
+    await paintMember(token, "메일남김", EVENINGS, typedMember);
+    await paintMember(token, "같은주소", EVENINGS, joined.email.toUpperCase());
     // A participant of a meeting with no host has no host, and gets no creation email.
     const [request] = await db<{ host_account_id: string | null }[]>`select host_account_id from app.requests where id = ${joined.requestId}`;
     expect(request!.host_account_id).toBeNull();
@@ -1714,7 +1738,9 @@ describe("a meeting with no host (design 12)", () => {
     expect(posted).toMatch(/^'스터디' 후보예요\.\n1\) \d+월 \d+일\(.\) \d\d:\d\d–\d\d:\d\d/);
     expect(posted).not.toContain(" · ");
     expect(posted).not.toContain("칠한사람");
-    // Nobody else hears of it: no host message of the close.
+    expect(posted).not.toContain("메일남김");
+    // Nobody else hears of it: no host message of the close, and no email before the confirmation.
+    expect(await invitationsOf(group.id)).toHaveLength(0);
     expect(await db`select 1 from app.imessage_outbox where dedupe_key = ${`group-close:${group.id}`}`).toHaveLength(0);
 
     const confirmed = await say(room, organizer, "1번으로 확정");
@@ -1722,11 +1748,45 @@ describe("a meeting with no host (design 12)", () => {
     expect(await runChoice(confirmed.receiptId)).toBe("completed");
     expect((await readGroup(db, group.id))!).toMatchObject({ calendar_id: null, chosen_position: 1, event_id: null, state: "booked" });
     const closed = await db<{ state: string }[]>`select state from app.requests where group_meeting_id = ${group.id} and closed_at is not null`;
-    expect(closed.map((entry) => entry.state)).toEqual(["booked", "booked"]);
+    expect(closed.map((entry) => entry.state)).toEqual(["booked", "booked", "booked", "booked"]);
     const first = options[0]!;
     expect((await texts(room)).at(-1)).toBe(
-      `'스터디' 모임이 정해졌어요: ${roomTimeText(first.start, first.end, "Asia/Seoul")}. 초대장은 따로 가지 않으니 각자 캘린더에 넣어 주세요: ${ORIGIN}/g/${token}/calendar`,
+      `'스터디' 모임이 정해졌어요: ${roomTimeText(first.start, first.end, "Asia/Seoul")}. 구글로 답했거나 메일을 남긴 분께는 초대장이 메일로 가요. 다른 분은 각자 캘린더에 넣어 주세요: ${ORIGIN}/g/${token}/calendar`,
     );
+
+    // Design 20: one invitation per address among the done members, the
+    // Google one's on the Google participation, none for the painted member
+    // with no email, each with only its own recipient's data.
+    const painted = await db<{ id: string; requester_name: string }[]>`
+      select id, requester_name from app.requests where group_meeting_id = ${group.id} and edit_token_hash is not null
+    `;
+    const paintedId = (name: string) => painted.find((row) => row.requester_name === name)!.id;
+    const invitations = await invitationsOf(group.id);
+    expect(invitations.map((entry) => [entry.kind, entry.recipients, entry.request_id, entry.language]).sort()).toEqual(
+      [
+        ["group_invitation", [joined.email], joined.requestId, "ko"],
+        ["group_invitation", [typedMember], paintedId("메일남김"), "ko"],
+      ].sort(),
+    );
+    expect(invitations.some((entry) => entry.request_id === paintedId("칠한사람") || entry.request_id === paintedId("같은주소"))).toBe(false);
+    for (const entry of invitations) {
+      const recipient = entry.recipients[0]!;
+      expect(entry.sender).toMatch(/^Find Me a Time <[^<>]+@[^<>]+>$/);
+      expect(entry.attachments).toHaveLength(1);
+      expect(entry.attachments[0]).toMatchObject({ filename: "invite.ics", type: "text/calendar; method=REQUEST; charset=UTF-8" });
+      const ics = fromBase64(entry.attachments[0]!.content);
+      expect(ics).toContain("METHOD:REQUEST");
+      expect(ics).toContain(`UID:${group.id}@findmeatime.com`);
+      expect(ics).toContain(`RSVP=FALSE:mailto:${recipient}`);
+      expect(ics.match(/^ATTENDEE/gm)).toHaveLength(1);
+      // No other member's name, address or answer, and the calendar link only sealed.
+      const others = [joined.email, typedMember].filter((address) => address !== recipient);
+      for (const secret of ["칠한사람", "메일남김", "같은주소", joined.person.name, token, ...others]) expect(entry.row, secret).not.toContain(secret);
+      expect(await jobFor(db, EMAIL_DELIVERY_JOB, `email:${entry.id}`)).not.toBeNull();
+    }
+    // The calendar file and the invitations are one event in a calendar.
+    const sharedFile = await createGroupCalendarHandler(() => ({ db }))(new Request(`${ORIGIN}/g/${token}/calendar`), { params: Promise.resolve({ token }) });
+    expect(await sharedFile.text()).toContain(`UID:${group.id}@findmeatime.com`);
     expect((await roomRow(room))!.ended).toBe(true);
     // The calendar file has the time and no place or link.
     const file = await createGroupCalendarHandler(() => ({ db }))(new Request(`${ORIGIN}/g/${token}/calendar`), { params: Promise.resolve({ token }) });
@@ -1739,8 +1799,77 @@ describe("a meeting with no host (design 12)", () => {
     expect(await roomBound(db, group.id)).toBe(true);
     const later = await createGroupCalendarHandler(() => ({ db }))(new Request(`${ORIGIN}/g/${token}/calendar`), { params: Promise.resolve({ token }) });
     expect(later.status).toBe(200);
-    // A second confirmation books nothing more.
+    // A second confirmation books nothing more, and sends nothing more.
     expect((await say(room, organizer, "1번으로 확정")).outcome).not.toBe("command");
+    expect(await chooseGroupOption(closeDeps({ origin: ORIGIN }), group.id, 1)).toMatchObject({ already: true, booked: true });
+    expect(await invitationsOf(group.id)).toHaveLength(2);
+  });
+
+  it("sends an invitation only while its meeting is booked and the address is still its participation's", async () => {
+    const cloudflare = await startFakeCloudflare();
+    const deliver = async (id: string) => {
+      const job = (await jobFor(db, EMAIL_DELIVERY_JOB, `email:${id}`))!;
+      const handler = createEmailDeliveryHandler(() => ({
+        config: { accountId: "acct_test", apiToken: "cf_test_token", baseUrl: cloudflare.baseUrl, from: "no-reply@findmeatime.com", timeoutMs: 2_000 },
+        db,
+        env: {},
+        tokenKeys: [testTokenKey],
+      }));
+      expect(await runJob(db, job.id, handler)).toBe("completed");
+      const [row] = await db<{ evidence: { reason?: string } | null; secret_ciphertext: string | null; state: string }[]>`
+        select state, evidence, secret_ciphertext from app.email_deliveries where id = ${id}
+      `;
+      return row!;
+    };
+    try {
+      const organizer = member("보냄");
+      const room = newRoom({ members: 4 });
+      await callAccount(room, organizer, `Thyme, ${WEEK} 1시간 스터디 잡아줘`, start());
+      const group = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+      const token = openGroupToken([testTokenKey], group);
+      const joined = await googleMember(token, PEOPLE[3]!);
+      await paintMember(token, "바뀔주소", EVENINGS, willChange);
+      expect((await say(room, organizer, "Thyme 마감")).outcome).toBe("command");
+      await runClose(group.id);
+      expect(await runChoice((await say(room, organizer, "1번으로 확정")).receiptId)).toBe("completed");
+      const invitations = await invitationsOf(group.id);
+      const google = invitations.find((entry) => entry.recipients[0] === joined.email)!;
+      const typed = invitations.find((entry) => entry.recipients[0] === willChange)!;
+
+      // Booked and still the participation's address: sent, with the file attached and the link opened at dispatch.
+      expect(await deliver(google.id)).toMatchObject({ secret_ciphertext: null, state: "accepted" });
+      const [message] = cloudflare.messagesTo(joined.email);
+      expect(message!.subject).toBe("'스터디' 모임 시간이 정해졌어요");
+      expect(message!.text).toContain(`${ORIGIN}/g/${token}/calendar`);
+      expect(message!.attachments?.map((attachment) => attachment.filename)).toEqual(["invite.ics"]);
+      for (const secret of ["바뀔주소", willChange]) expect(JSON.stringify(message)).not.toContain(secret);
+
+      // The address is no longer the participation's: dropped, never sent.
+      await db`update app.requests set contact_email = 'someone.else@example.test' where id = ${typed.request_id}`;
+      expect(await deliver(typed.id)).toMatchObject({ evidence: { reason: "recipient_not_current" }, secret_ciphertext: null, state: "suppressed" });
+      expect(cloudflare.messagesTo(willChange)).toHaveLength(0);
+
+      // A meeting that is not booked: an invitation recorded for it is dropped too.
+      const otherRoom = newRoom({ members: 4 });
+      await callAccount(otherRoom, member("미확정"), `Thyme, ${WEEK} 1시간 스터디 잡아줘`, start());
+      const open = (await readGroup(db, (await roomRow(otherRoom))!.group_meeting_id!))!;
+      const member2 = await googleMember(openGroupToken([testTokenKey], open), PEOPLE[1]!);
+      await db.begin((tx) =>
+        enqueueGroupInvitations(tx, {
+          calendarUrl: `${ORIGIN}/g/x/calendar`,
+          end: new Date(Date.now() + 7_200_000),
+          group: open,
+          invitees: [{ email: member2.email, requestId: member2.requestId, typed: false }],
+          start: new Date(Date.now() + 3_600_000),
+          tokenKey: testTokenKey,
+        }),
+      );
+      const [early] = await invitationsOf(open.id);
+      expect(await deliver(early!.id)).toMatchObject({ evidence: { reason: "recipient_not_current" }, state: "suppressed" });
+      expect(cloudflare.messagesTo(member2.email)).toHaveLength(0);
+    } finally {
+      await cloudflare.close();
+    }
   });
 
   it("lets its organizer change the terms before anyone answers, and only then", async () => {

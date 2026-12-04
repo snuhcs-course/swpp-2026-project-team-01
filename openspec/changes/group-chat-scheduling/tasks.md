@@ -123,3 +123,16 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 - [x] 13.1 Record it: design 19 and the spec delta ("Sent screen after an answer").
 - [x] 13.2 The page: `SentScreen` for a Google answer and a painted one, its copy in Korean and English, and 답 바꾸기 back to the grid; unit and browser tests.
 - [x] 13.3 The group meeting flow document.
+
+## 14. Invitations by email at confirmation (owner, 2026-12-04)
+
+"구글 로그인하거나 이메일 입력했으면 초대장 알아서 보내줘": a member who signed in with Google or typed an address gets the invitation ([design 20](design.md#20-invitations-by-email-at-confirmation-2026-12-04)).
+
+- [x] 14.1 Record it: design 20 with the notes on §1, §4, §6, §12, §19 and the risks, D24, and the spec deltas ("Group meeting with no host", "Painting without Google", "Organizer confirms in the room", "Sent screen after an answer", and `group-scheduling` and `calendar-booking`'s booking requirements).
+- [x] 14.2 The schema: `group_invitation` in `email_deliveries.kind`, `requests_painted` allowing an unconfirmed address, and `requests_group_email_idx` leaving painted answers out (migration `room_meeting_invitations`), with the pgTAP checks.
+- [x] 14.3 The email: the `group_invitation` template in Korean and English, its calendar part with the room file's UID (`group-invitations.ts`), the dispatch-time currency check, and one delivery per address at `bookWithNoHost`, each address once (`invitees()`), the Google-verified participation kept; unit and integration tests.
+- [x] 14.4 The painted answer: the optional email field, its check and storage on the answer route, shown back only to its device, kept out of replay; a typed address blocks no Google sign-in or host join, and gets no other email; unit, integration and browser tests.
+- [x] 14.5 The words: the room's confirmations, the page's promises (`sentScreen.next`, the painted lede, the closed note, the landing notes), the group instructions, the join and host tool notes, and the privacy notice in English and Korean.
+- [x] 14.6 The owning documents: the PRD's FR-45, the group meeting flow, the decision log and the technical documents that list email kinds or the `requests` constraints.
+- [x] 14.7 After review: a typed address stays off a hosted meeting's Google event and gets the service's own invitation with the event's UID and place; at most three invitations a day to one address; the email says the address was given when answering; no room promise where the account no longer posts; the refusal tied to the email field; design 20 points 4, 6 and the rollback limit; tests for the hosted path, the cap, the per-meeting bound, the deletion and expiry exclusions and the stopped room.
+- [ ] 14.8 See an invitation arrive from a real room.

@@ -14,7 +14,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(65);
+select plan(67);
 
 select is_empty(
   $$
@@ -336,12 +336,31 @@ select throws_ok(
   '23505', null, 'an edit token holds one painted answer'
 );
 
-select throws_ok(
-  $$ insert into app.requests (host_account_id, requester_name, contact_email, expires_at, group_meeting_id, edit_token_hash)
-     values ('00000000-0000-4000-8000-0000000000c1', '서준', 'seojun@example.test', '9999-12-31T00:00:00Z',
-             '00000000-0000-4000-8000-0000000000a1', repeat('b', 64)) $$,
-  '23514', null, 'a painted answer has no email'
+-- A painted answer may hold an address its member typed for the meeting's
+-- invitation (design 20), never a confirmed one, and the one-address index
+-- leaves painted answers out, so a typed address blocks nobody.
+select lives_ok(
+  $$ insert into app.requests (id, host_account_id, requester_name, contact_email, expires_at, group_meeting_id, edit_token_hash)
+     values ('00000000-0000-4000-8000-0000000000f7', '00000000-0000-4000-8000-0000000000c1', '서준', 'seojun@example.test',
+             '9999-12-31T00:00:00Z', '00000000-0000-4000-8000-0000000000a1', repeat('e', 64)) $$,
+  'a painted answer may hold the address its member typed'
 );
+
+select lives_ok(
+  $$ insert into app.requests (id, host_account_id, requester_name, contact_email, expires_at, group_meeting_id, edit_token_hash)
+     values ('00000000-0000-4000-8000-0000000000f8', '00000000-0000-4000-8000-0000000000c1', '하준', 'SeoJun@example.test',
+             '9999-12-31T00:00:00Z', '00000000-0000-4000-8000-0000000000a1', repeat('f', 64)) $$,
+  'two painted answers may type one address: the one-address index leaves them out'
+);
+
+select throws_ok(
+  $$ insert into app.requests (host_account_id, requester_name, contact_email, contact_confirmed_email, expires_at, group_meeting_id, edit_token_hash)
+     values ('00000000-0000-4000-8000-0000000000c1', '서준', 'other@example.test', 'other@example.test', '9999-12-31T00:00:00Z',
+             '00000000-0000-4000-8000-0000000000a1', repeat('9', 64)) $$,
+  '23514', null, 'a painted answer''s typed address is never confirmed'
+);
+
+delete from app.requests where id in ('00000000-0000-4000-8000-0000000000f7', '00000000-0000-4000-8000-0000000000f8');
 
 select throws_ok(
   $$ insert into app.requests (host_account_id, requester_name, expires_at, edit_token_hash)

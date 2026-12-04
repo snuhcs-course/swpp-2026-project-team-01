@@ -41,6 +41,14 @@ describe("the room meeting's link", () => {
     const closed = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 7, open: false, participants: 7 }} terms={{ ...terms, hostName: null }} token={TOKEN} />);
     expect(closed).toContain("정해진 시간은 단톡방에 올라와요");
     expect(closed).not.toContain("null");
+    // A room the account was stopped in gets no posts, and none is promised (design 20 review).
+    const stopped = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 7, open: false, participants: 7 }} terms={{ ...terms, hostName: null, roomPosts: false }} token={TOKEN} />);
+    expect(stopped).toContain("모임이 마감됐어요.");
+    expect(stopped).not.toContain("단톡방");
+    expect(ROOM_COPY.ko.answer.closed(null, false)).toBe("답이 마감됐어요. 시간이 정해지면 초대장이 메일로 와요.");
+    expect(ROOM_COPY.ko.answer.closed(null, true)).toContain("단톡방에 올라오고");
+    expect(ROOM_COPY.en.closed(null, false)).toBe("This meeting takes no more answers.");
+    expect(ROOM_COPY.en.answer.closed(null, false)).not.toContain("group chat");
   });
 
   it("says a closed meeting takes no answers", () => {
@@ -50,7 +58,7 @@ describe("the room meeting's link", () => {
   });
 
   it("shows a sent answer's device the sent screen: that it went, to wait for the room, and the way to change it", () => {
-    const mine = { answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [{ end: "2026-12-11T12:00:00.000Z", start: "2026-12-11T10:00:00.000Z" }], name: "박서연" };
+    const mine = { answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [{ end: "2026-12-11T12:00:00.000Z", start: "2026-12-11T10:00:00.000Z" }], email: null, name: "박서연" };
     const html = renderToStaticMarkup(<RoomMeeting mine={mine} progress={{ done: 7, open: true, participants: 6 }} terms={terms} token={TOKEN} />);
     expect(html).toContain("잘 보냈어요");
     expect(html).toContain("7명 완료");
@@ -61,10 +69,25 @@ describe("the room meeting's link", () => {
     expect(html).toContain("답 바꾸기");
     // The grid is behind 답 바꾸기, so nothing reads as still to do.
     expect(html).not.toContain('role="grid"');
-    // With a host, a Google answer is told of the invitation by email; a painted one is not.
+    // An answer with an address (Google's, or one typed on a painted answer)
+    // is told of the invitation by email, with a host or without (design 20);
+    // one with none is told that the room's link adds the time.
     const next = ROOM_COPY.ko.sentScreen.next;
-    expect(next("김호스트", true, true)).toContain("김호스트님이 시간을 고르면 구글 캘린더 초대가 메일로 와요.");
-    for (const text of [next("김호스트", false, true), next(null, true, true), next(null, false, true)]) expect(text).not.toContain("초대");
+    expect(next("김호스트", true, true)).toContain("김호스트님이 시간을 고르면 초대장이 메일로 와요.");
+    expect(next(null, true, true)).toContain("시간이 정해지면 초대장이 메일로 와요.");
+    expect(next(null, true, false)).toBe("답이 모이면 모임을 부른 분이 시간을 정해요. 시간이 정해지면 초대장이 메일로 와요.");
+    for (const text of [next("김호스트", false, true), next(null, false, true)]) {
+      expect(text).not.toContain("초대");
+      expect(text).toContain("정해진 시간은 단톡방에 올라오는 링크로 캘린더에 넣을 수 있어요.");
+    }
+    expect(next(null, false, false)).toBe("답이 모이면 모임을 부른 분이 시간을 정해요.");
+    expect(html).not.toContain("초대");
+    // A painted answer that holds an address is promised the invitation.
+    const withEmail = renderToStaticMarkup(<RoomMeeting mine={{ ...mine, email: "seoyeon@example.com" }} progress={{ done: 7, open: true, participants: 6 }} terms={{ ...terms, hostName: null }} token={TOKEN} />);
+    expect(withEmail).toContain("시간이 정해지면 초대장이 메일로 와요.");
+    // The sent screen shows no address, the member's own included.
+    expect(withEmail).not.toContain("seoyeon@example.com");
+    expect(ROOM_COPY.en.sentScreen.next(null, true, true)).toContain("the invitation comes to your email.");
     // A room the account was stopped in gets no posts: the screen does not say to wait there.
     const stopped = renderToStaticMarkup(<RoomMeeting mine={mine} progress={{ done: 7, open: true, participants: 6 }} terms={{ ...terms, roomPosts: false }} token={TOKEN} />);
     expect(stopped).toContain("잘 보냈어요");
@@ -76,7 +99,7 @@ describe("the room meeting's link", () => {
     const html = renderToStaticMarkup(
       <PaintAnswer
         copy={ROOM_COPY.ko}
-        mine={{ answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [{ end: "2026-12-11T12:00:00.000Z", start: "2026-12-11T10:00:00.000Z" }], name: "박서연" }}
+        mine={{ answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [{ end: "2026-12-11T12:00:00.000Z", start: "2026-12-11T10:00:00.000Z" }], email: "seoyeon@example.com", name: "박서연" }}
         onBack={null}
         onProgress={() => {}}
         startEditing
@@ -85,8 +108,36 @@ describe("the room meeting's link", () => {
       />,
     );
     expect(html).toContain('value="박서연"');
+    // Its own address comes back too, for this device alone, and the lede says the invitation comes by email.
+    expect(html).toContain('value="seoyeon@example.com"');
+    expect(html).toContain("김주최님이 시간을 고르면 초대장이 메일로 와요.");
     expect(html).toContain('aria-label="12월 11일 금요일 19:00–19:30, 되는 시간으로 칠했어요"');
     expect(html.match(/aria-selected="true"/g)).toHaveLength(4);
+  });
+
+  it("offers one optional email field under the name, saying truthfully who sees it", () => {
+    const paint = (hostName: string | null) =>
+      renderToStaticMarkup(<PaintAnswer copy={ROOM_COPY.ko} mine={null} onBack={null} onProgress={() => {}} terms={{ ...terms, hostName }} token={TOKEN} />);
+    const hostless = paint(null);
+    expect(hostless).toContain("초대장 받을 메일 (선택)");
+    expect(hostless).toMatch(/<input[^>]*autoComplete="email"|<input[^>]*autocomplete="email"/);
+    expect(hostless).toMatch(/<input[^>]*type="email"/);
+    expect(hostless).not.toMatch(/<input[^>]*type="email"[^>]*required/);
+    expect(hostless).toContain("시간이 정해지면 이 주소로 초대장을 한 번 보내요. 다른 사람에게는 보이지 않아요.");
+    // The name comes before the email, and the email before the grid.
+    expect(hostless.indexOf("이름")).toBeLessThan(hostless.indexOf("초대장 받을 메일"));
+    expect(hostless.indexOf("초대장 받을 메일")).toBeLessThan(hostless.indexOf('role="grid"'));
+    // With a host the address is a guest of the host's event, which shows its guests.
+    // With a host too the service sends it and nobody sees it, the host included: it is never a guest of the host's event.
+    expect(paint("김주최")).toContain("시간이 정해지면 이 주소로 초대장을 한 번 보내요. 김주최님을 포함해 다른 사람에게는 보이지 않아요.");
+    expect(paint("김주최")).not.toContain("손님");
+    // Without an email a sent painted answer is told no invitation comes.
+    expect(ROOM_COPY.ko.painted.doneLede(null, false, true)).toContain("메일을 남기지 않아 초대장은 가지 않고, 정해진 시간은 방에 올라와요.");
+    expect(ROOM_COPY.ko.painted.doneLede(null, true, true)).toContain("시간이 정해지면 초대장이 메일로 와요.");
+    // In a room the account was stopped in, nothing is promised there.
+    expect(ROOM_COPY.ko.painted.doneLede(null, false, false)).toBe("마감 전까지 이 기기에서 이 링크를 다시 열면 바꿀 수 있어요. 메일을 남기지 않아 초대장은 가지 않아요.");
+    expect(ROOM_COPY.en.painted.doneLede(null, false, false)).not.toContain("room");
+    expect(ROOM_COPY.en.painted.emailLabel).toBe("Email for the invitation (optional)");
   });
 
   it("names every slot with its day, time and state, and locks calendar busy times", () => {
@@ -315,7 +366,7 @@ describe("the room meeting's link", () => {
     // override) and leaves it and its children out of autocapture, heatmaps
     // and dead clicks.
     const painted = renderToStaticMarkup(
-      <PaintAnswer copy={ROOM_COPY.ko} mine={{ answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [], name: "박서연" }} onBack={null} onProgress={() => {}} startEditing terms={terms} token={TOKEN} />,
+      <PaintAnswer copy={ROOM_COPY.ko} mine={{ answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [], email: "seoyeon@example.com", name: "박서연" }} onBack={null} onProgress={() => {}} startEditing terms={terms} token={TOKEN} />,
     );
     const google = renderToStaticMarkup(<RoomAnswer bookingId="6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f" done={false} progress={{ done: 1, open: true, participants: 6 }} terms={terms} />);
     for (const html of [painted, google]) {
@@ -323,6 +374,9 @@ describe("the room meeting's link", () => {
       // The grid itself sits inside the blocked board.
       expect(html.indexOf('class="rg-board ph-no-capture"')).toBeLessThan(html.indexOf('role="grid"'));
     }
+    // The typed email's field is blocked too: the address is for the invitation alone.
+    expect(painted).toMatch(/<div class="room-name ph-no-capture"><label[^>]*>초대장 받을 메일/);
+    expect(painted.indexOf('class="room-name ph-no-capture"')).toBeLessThan(painted.indexOf('value="seoyeon@example.com"'));
     // The Google member's status line names the event a press changed, so it is blocked too.
     expect(google).toMatch(/<p aria-live="polite" class="room-status ph-no-capture[^"]*" role="status">/);
   });
