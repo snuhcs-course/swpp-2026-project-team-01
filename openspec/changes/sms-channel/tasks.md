@@ -40,6 +40,8 @@
   - a stale gateway holding sends for longer than five attempts' worth of retries, then releasing them on a ping with nothing failed;
   - `uncertain` never resent.
 
+- [x] 3.5 Send a text that does not fit one SMS to a Korean number as one text-only MMS (LMS), since the carrier cut multipart SMS short on the real phone; numbers abroad keep multipart SMS (verify: unit tests for the 70- and 160-character boundaries, an extension character, a Korean and a US number, and an encrypted MMS; an integration test sends a long Korean reply through the outbox as MMS without a delivery report).
+
 ## 4. Linking, keywords and conversation
 
 - [x] 4.1 Host SMS attempts: refuse one without the current consent version; store the version and time; reuse the `FMAT-` code rules; bind on arrival; void on a code from another channel; write and close `sms_consents` rows with the binding (verify: integration tests for each scenario in "Linking SMS by a host-sent code after consent" and "SMS consent record").
@@ -73,6 +75,8 @@
 - [ ] 7.1 Run `npm run build`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:integration` and `npm run test:e2e` (verify: all pass, and any check that cannot run is reported).
 - [ ] 7.2 After the user sets the Production variables, check on real phones and record dated rows in the acceptance record:
   - an Android host and a guest link by SMS;
+  - a reply over 70 Korean characters arrives as one LMS, whole, and reports `sms:sent` (if SMS Gate reports MMS sends under other event names, register them);
+  - a reply of exactly 70 Korean characters arrives whole as one SMS (if not, lower the `+82` threshold to 90 KSC5601 bytes);
   - a proposal is approved with its reference, and "yes" alone approves nothing;
   - `STOP` and `수신거부` end the bindings with one confirmation;
   - with the gateway phone switched off for 35 minutes, SMS is not offered, and a summary waits and is sent after it returns.

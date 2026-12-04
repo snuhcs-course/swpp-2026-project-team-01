@@ -8,8 +8,11 @@ import type { InboundMessage } from "./photon-receiver";
 // to 3 and 8, D1, D3, D4, D10, D11). One Android phone with a Korean SIM sends
 // and receives the texts:
 //   - sends go to POST {SMSGATE_API_URL}/3rdparty/v1/message with Basic
-//     credentials, carrying the outbox row's ID as the message ID and asking
-//     for delivery reports;
+//     credentials, carrying the outbox row's ID as the message ID. A text that
+//     fits one SMS goes as textMessage and asks for delivery reports; a longer
+//     one to a Korean number goes as a text-only mmsMessage, which Korean phones
+//     show as one LMS, because the carrier does not join multipart SMS (seen on
+//     the real phone, 2026-12-04);
 //   - the phone posts its events to /sms/webhook, signed with X-Signature, the
 //     hex HMAC-SHA256 under SMSGATE_WEBHOOK_KEY of the raw body followed by
 //     X-Timestamp (verified on a real phone, 2026-11-30);
@@ -198,22 +201,51 @@ export function encryptForSmsGate(passphrase: string, value: string, salt: Buffe
 
 export type SmsGateMessage = {
   readonly id: string;
-  readonly textMessage: { readonly text: string };
   readonly phoneNumbers: readonly string[];
-  readonly withDeliveryReport: true;
   readonly deviceId?: string;
   readonly isEncrypted?: true;
-};
+} & (
+  | { readonly textMessage: { readonly text: string }; readonly withDeliveryReport: true; readonly mmsMessage?: never }
+  // MMS has no delivery reports; sms:sent or sms:failed still name our ID.
+  | { readonly mmsMessage: { readonly text: string }; readonly textMessage?: never; readonly withDeliveryReport?: never }
+);
+
+// GSM 03.38's basic set, and its extension characters that take two septets.
+const GSM_BASIC = new Set(
+  "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà",
+);
+const GSM_EXTENSION = new Set("^{}\\[~]|€");
+const SMS_GSM_LIMIT = 160;
+const SMS_UCS2_LIMIT = 70;
+
+// Whether a text fits one SMS: 160 GSM-7 septets, or 70 UTF-16 units once any
+// character is outside GSM-7 (Korean always is).
+export function fitsOneSms(text: string) {
+  let septets = 0;
+  for (const character of text) {
+    if (GSM_BASIC.has(character)) septets += 1;
+    else if (GSM_EXTENSION.has(character)) septets += 2;
+    else return text.length <= SMS_UCS2_LIMIT;
+  }
+  return septets <= SMS_GSM_LIMIT;
+}
+
+// A long text goes as MMS only to a number in the SIM's own country: Korean
+// phones show it as one LMS, while international MMS is not offered on the
+// plan and carriers abroad join multipart SMS.
+export function sendsAsMms(number: string, text: string, countryCode: string = SIM_COUNTRY_CODE) {
+  return number.startsWith(`+${countryCode}`) && !fitsOneSms(text);
+}
 
 // The send body (design 1): our row ID as the message ID, delivery reports
-// asked for, and in end-to-end mode the text and number encrypted.
+// asked for on SMS, and in end-to-end mode the text and number encrypted.
 export function smsGateMessage(config: Pick<SmsGateConfig, "deviceId" | "encryptionPassphrase">, id: string, number: string, text: string): SmsGateMessage {
   const passphrase = config.encryptionPassphrase;
+  const content = { text: passphrase ? encryptForSmsGate(passphrase, text) : text };
   return {
     id,
     phoneNumbers: [passphrase ? encryptForSmsGate(passphrase, number) : number],
-    textMessage: { text: passphrase ? encryptForSmsGate(passphrase, text) : text },
-    withDeliveryReport: true,
+    ...(sendsAsMms(number, text) ? { mmsMessage: content } : { textMessage: content, withDeliveryReport: true as const }),
     ...(config.deviceId ? { deviceId: config.deviceId } : {}),
     ...(passphrase ? { isEncrypted: true as const } : {}),
   };

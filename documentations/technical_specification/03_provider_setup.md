@@ -243,6 +243,7 @@ The [`sms-channel` change](../../openspec/changes/sms-channel/proposal.md) carri
 - **App.** Installed from the [GitHub releases](https://github.com/capcom6/android-sms-gateway/releases/latest) APK; it is not on Google Play. Samsung's **Auto Blocker** refuses the install until it is turned off; turn it back on afterwards.
 - **Settings.** Cloud server on, **Start on boot** on, battery use unrestricted. The webhook signing key and the end-to-end passphrase are set. **Content Provider Monitoring** (the inbox watcher) is on. The heartbeat arrived every 5 minutes.
 - **Credentials.** The cloud username, password and device ID appear on the app's home screen. `GET /3rdparty/v1/devices` with them lists the one device; its `id` is `SMSGATE_DEVICE_ID`.
+- **Version.** Long replies go out as text-only MMS, which needs SMS Gate 1.74.0 or later ([Long replies](#long-replies-2026-12-04)).
 - **Not yet recorded:** the plan's daily send limit and international SMS coverage, SMS Gate's local history setting, and the message app's old-thread deletion (task 1.2).
 
 ### Spike, 2026-11-30
@@ -259,6 +260,10 @@ Task 1.3 of `sms-channel`, run with the cloud credentials against `https://api.s
 - **Logs.** `GET /3rdparty/v1/logs` answers `501` in cloud mode.
 
 **Still open:** a text from another number, a send to a US number, `sms:failed` reasons, a repeated message `id`, and how long the cloud keeps a message while the phone is off.
+
+### Long replies, 2026-12-04
+
+On a real phone, replies longer than one SMS arrived cut short: the gateway split them into multipart SMS, and the parts did not come back together the way a Korean phone's own long texts do. Since then a reply that does not fit one SMS (70 characters for Korean, 160 for plain Latin text) goes to a `+82` number as a text-only MMS, `POST /3rdparty/v1/message` with `{ id, mmsMessage: { text }, phoneNumbers }`, which the phone shows as one LMS ([design](../../openspec/changes/sms-channel/design.md#9-sms-limits)). This needs SMS Gate **1.74.0** or later on the phone. SMS Gate's README says MMS sends are reliable on most carriers only when the app is the phone's **default SMS app**; set it if long replies fail. MMS sends get `sms:sent` or `sms:failed` but no delivery report, and each LMS is charged at the plan's MMS rate. Numbers abroad still get multipart SMS.
 
 ### Variables and webhooks
 
