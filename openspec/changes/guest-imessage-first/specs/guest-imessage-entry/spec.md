@@ -1,0 +1,44 @@
+# Spec Delta
+
+## Purpose
+
+Let a guest connect iMessage from a host's shared page and complete the ordered guest intake and scheduling conversation in that linked chat.
+
+## ADDED Requirements
+
+### Requirement: Link before identity
+A ready host's public page SHALL let a guest start a private draft and send a request-owned one-time code from iMessage without first entering a name or email. Only a valid code arriving from a direct iMessage conversation SHALL bind its sender to that draft. A retry SHALL not create a second draft or binding.
+
+#### Scenario: Connected start
+- **WHEN** a guest opens a ready host's shared page and sends the displayed code from Messages
+- **THEN** one private draft is linked to that sender and Thyme asks for their name in that conversation
+
+#### Scenario: Invalid code
+- **WHEN** the code expired, came from another channel, or arrived in a group
+- **THEN** no guest binding or identity step starts
+
+### Requirement: Preserve guest message order
+The linked conversation SHALL ask for the guest's name, then email, then offer the Calendar step, then ask for meeting purpose and preferred times. The private booking link SHALL be emailed only after the email is supplied. Calendar consent SHALL use the browser; a guest SHALL be able to skip it in iMessage. The later details, time selection, proposal agreement and outcome SHALL use the same request rules as the web conversation.
+
+#### Scenario: Identity and Calendar
+- **WHEN** a linked guest replies with a name and then a valid email
+- **THEN** the draft becomes an identified request, the private booking link is emailed to that address, and the next message offers Calendar connection or skip
+
+#### Scenario: Skip Calendar
+- **WHEN** the guest explicitly skips Calendar in iMessage
+- **THEN** the Calendar step is settled for that request and Thyme asks what the meeting is for
+
+#### Scenario: Connect Calendar
+- **WHEN** the guest opens the emailed private link and connects Calendar
+- **THEN** the grant applies only to that request and the next iMessage turn continues at the meeting-purpose step
+
+#### Scenario: Later scheduling
+- **WHEN** the guest supplies details, chooses a current time and explicitly agrees in iMessage
+- **THEN** the same validation, revision and host-approval rules as web intake apply
+
+### Requirement: Recover safely
+The private booking page SHALL retain Calendar, status and web continuation for the same request. Unlinking iMessage SHALL stop later sender messages from reaching it. An incomplete draft SHALL remain private and expire under the existing draft lifetime.
+
+#### Scenario: Unlinked sender
+- **WHEN** a guest unlinks iMessage and writes again
+- **THEN** the message does not enter that request's discussion

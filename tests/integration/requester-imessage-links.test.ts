@@ -143,9 +143,49 @@ describe("linking a guest's iMessage", () => {
     // The welcome is a reply in that conversation and names no booking link.
     const [welcome] = await im.outbox({ kind: "linked", recipientHash: senderHash });
     const { sent } = await im.send(welcome!.id);
-    expect(textOf(sent)).toEqual([REQUESTER_LINK_TEXTS.linked("your host")]);
+    expect(textOf(sent)).toEqual([REQUESTER_LINK_TEXTS.askCalendar("en")]);
     expect(sent[0]!.recipient).toEqual({ address: sender, spaceId: `any;-;${sender}` });
     expect(textOf(sent)[0]).not.toContain(request.bookingId);
+  });
+
+  it("keeps the ordinary welcome when a guest links after giving meeting details", async () => {
+    const request = await createTestRequest(db);
+    await db`update app.requests set details = details || '{"purpose":"Project review"}'::jsonb where id = ${request.requestId}`;
+    const pending = await pendingCode(request.requestId);
+    const sender = newSender();
+    expect((await im.deliver({ sender, text: pending.message })).outcome).toBe("link_received");
+    const [welcome] = await im.outbox({ kind: "linked", recipientHash: imessageHash(testTokenKey, "sender", sender) });
+    const { sent } = await im.send(welcome!.id);
+    expect(textOf(sent)).toEqual([REQUESTER_LINK_TEXTS.linked("your host")]);
+  });
+
+  it("asks for name, email, Calendar and purpose in order after a draft links", async () => {
+    const request = await createTestRequest(db);
+    await makeHostReady(db, request.hostAccountId, { displayName: "Ada Lovelace" });
+    await db`update app.requests set state = 'draft', requester_name = null, contact_email = null where id = ${request.requestId}`;
+    const pending = await pendingCode(request.requestId);
+    const sender = newSender();
+    expect((await im.deliver({ sender, text: pending.message })).outcome).toBe("link_received");
+    const recipientHash = imessageHash(testTokenKey, "sender", sender);
+    const [opening] = await im.outbox({ kind: "linked", recipientHash });
+    expect(textOf((await im.send(opening!.id)).sent)).toEqual([REQUESTER_LINK_TEXTS.askName("Ada Lovelace", "en")]);
+
+    expect((await im.deliver({ sender, text: "Grace Hopper" })).outcome).toBe("replied");
+    let [identity] = await db<{ state: string; requester_name: string | null; contact_email: string | null }[]>`
+      select state, requester_name, contact_email from app.requests where id = ${request.requestId}
+    `;
+    expect(identity).toEqual({ state: "draft", requester_name: "Grace Hopper", contact_email: null });
+
+    expect((await im.deliver({ sender, text: "not-an-email" })).outcome).toBe("replied");
+    const [invalid] = await db<{ state: string; contact_email: string | null }[]>`select state, contact_email from app.requests where id = ${request.requestId}`;
+    expect(invalid).toEqual({ state: "draft", contact_email: null });
+
+    expect((await im.deliver({ sender, text: request.contactEmail })).outcome).toBe("replied");
+    [identity] = await db`select state, requester_name, contact_email from app.requests where id = ${request.requestId}`;
+    expect(identity).toEqual({ state: "gathering", requester_name: "Grace Hopper", contact_email: request.contactEmail });
+    expect((await im.deliver({ sender, text: "skip" })).outcome).toBe("replied");
+    const [calendar] = await db<{ settled: boolean }[]>`select calendar_settled_at is not null as settled from app.requests where id = ${request.requestId}`;
+    expect(calendar?.settled).toBe(true);
   });
 
   it("binds nothing for a code that ran out, or that arrives once the request closed", async () => {

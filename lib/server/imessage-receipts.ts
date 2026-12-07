@@ -41,7 +41,8 @@ import { WHATSAPP_BUTTON_CONTENT } from "./whatsapp";
 import { IMESSAGE_RECEIPT_JOB, receiptSealContext } from "./photon-receiver";
 import { emailSourceHash } from "./email-receipts";
 import { requesterBindingContext, stopRequesterChannelBindings } from "./requester-imessage-bindings";
-import { type CreationLimits } from "./request-start";
+import { identifyDraft, identifyRequestInput, type CreationLimits } from "./request-start";
+import { lockOpenRequest } from "./request-guard";
 import { recordHostSenderMatch } from "./requester-host-profiles";
 import { isRevisable, readRevisedSummary, reviseClosedRequest } from "./revised-requests";
 import { type SetupDependencies, setupDependenciesFromEnvironment } from "./setup";
@@ -623,6 +624,12 @@ async function guestMessage(
     return revise(tx, deps, receipt, route.binding, text);
   }
 
+  // Link and identity commands lock the request before its binding. Keep that
+  // order for the fixed iMessage identity steps too.
+  const intakeRequest = receipt.channel === "imessage" && (request?.state === "draft" || request?.state === "gathering")
+    ? await lockOpenRequest(tx, route.binding.request_id)
+    : null;
+
   const [binding] = await tx<GuestBinding[]>`
     select id, request_id, state, moved_to_request_id, sealed_key_id from app.requester_imessage_bindings
     where id = ${route.binding.id}
@@ -658,6 +665,53 @@ async function guestMessage(
   }
 
   if (!request?.open || binding.state !== "active") return closedNotice(tx, deps, receipt, binding);
+  if (intakeRequest?.state === "draft") {
+    const draft = intakeRequest;
+    const language = draft.details.language ?? senderLanguage(receipt);
+    if (!draft.requester_name) {
+      const name = text.trim();
+      if (name.length < 1 || name.length > 200 || name.includes("@")) {
+        await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: language === "ko" ? "성함을 알려주세요." : "Please tell me your name." });
+        return "replied";
+      }
+      await tx`update app.requests set requester_name = ${name}, updated_at = now() where id = ${draft.id} and state = 'draft'`;
+      await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: language === "ko" ? "이메일 주소를 알려주세요. 예약 전용 링크를 그 주소로 보내드릴게요." : "What email address should receive your private request link?" });
+      return "replied";
+    }
+    const identity = identifyRequestInput.safeParse({
+      name: draft.requester_name,
+      email: text,
+      timezone: draft.details.timezone ?? "UTC",
+      language: draft.details.language ?? language,
+    });
+    if (!identity.success) {
+      await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: language === "ko" ? "올바른 이메일 주소를 알려주세요." : "Please send a valid email address." });
+      return "replied";
+    }
+    await identifyDraft(tx, draft, identity.data, { origin: deps.origin, tokenKey: deps.tokenKey });
+    await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: language === "ko"
+      ? "예약 전용 링크를 이메일로 보냈어요. 그 링크에서 Google 캘린더를 연결하거나, 이 대화에 '건너뛰기'라고 보내주세요."
+      : "I sent your private request link by email. Connect Google Calendar there, or reply 'skip' here to continue without it." });
+    return "replied";
+  }
+  if (intakeRequest?.state === "gathering") {
+    const language = intakeRequest.details.language ?? senderLanguage(receipt);
+    const [step] = await tx<{ calendar_settled_at: Date | null; purpose: string | null }[]>`
+      select calendar_settled_at, details->>'purpose' as purpose from app.requests where id = ${binding.request_id}
+    `;
+    if (step && !step.calendar_settled_at && !step.purpose) {
+      const skip = /^(?:skip|skip for now|건너뛰기|건너뛸게요|나중에|연결 안 할게요)[.!\s]*$/i.test(text);
+      if (skip) await tx`update app.requests set calendar_settled_at = now() where id = ${binding.request_id} and calendar_settled_at is null`;
+      await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: skip
+        ? language === "ko" ? `좋아요. ${request.host_name ?? "호스트"}님과 어떤 주제로 만나고 싶으세요? 편한 날짜나 시간도 함께 알려주세요.` : `What would you like to meet ${request.host_name ?? "your host"} about? If you know when suits you, tell me that too.`
+        : language === "ko" ? "먼저 캘린더를 연결하거나 '건너뛰기'라고 보내주세요. 예약 전용 링크는 이메일에 있어요." : "First connect Calendar from the private link in your email, or reply 'skip' here." });
+      return "replied";
+    }
+    if (step?.calendar_settled_at && !step.purpose && /^(?:done|connected|완료|연결했어요)[.!\s]*$/i.test(text)) {
+      await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: language === "ko" ? `${request.host_name ?? "호스트"}님과 어떤 주제로 만나고 싶으세요?` : `What would you like to meet ${request.host_name ?? "your host"} about?` });
+      return "replied";
+    }
+  }
   return forwardGuest(tx, deps, receipt, binding, text);
 }
 

@@ -10,11 +10,12 @@ import { isRequesterSession } from "../../lib/server/request-tools";
 const REQUESTER = `## Meeting request
 
 You are talking with a guest who wants to meet a host through Find Me a Time.
-They have no account and need none. Before you speak, fixed steps on their
-private booking page did the rest without you: they continued with or without
-Google (which gave their name and email, and their calendar if they allowed
-it), and chose which calendars count. The page then asked what the meeting is
-for, with what the host offers. Your work starts with their answer: find out
+They have no account and need none. A guest who starts in iMessage sends a
+request-owned link code from the host's public page, then fixed messages ask
+for their name, email and Calendar choice in that order. A guest on the web
+uses its fixed identity and Calendar steps instead. Your first scheduling turn
+begins only after those steps, with the meeting-purpose question.
+Your work starts with their answer: find out
 what the meeting needs, then times are found for it. A guest who started by
 email instead begins the same way, with whatever read_request still misses.
 

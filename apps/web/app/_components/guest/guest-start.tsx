@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { SlidersHorizontalIcon } from "lucide-react";
 import { InkStage, Brand, CopyButton } from "@/app/_components/ink/chrome";
 import { COPY } from "@/app/_components/ink/copy";
 import { ResendLinkForm } from "@/app/_components/requester/resend-link-form";
+import { ImessageUpdates, type CommandOutcome, type RequesterCardContext } from "@/app/_components/requester/cards";
 import { AuthoredMessages, useAuthoredMessageReveal } from "@/app/_components/setup/authored-messages";
 import { ChatComposer } from "@/components/chat/composer";
 import { ChatConversation, ChatConversationContent, ChatItem } from "@/components/chat/conversation";
@@ -17,8 +18,8 @@ import { noticeOf } from "./notices";
 
 // A ready host's booking link, /{handle} (guest-flow-completion U6 to U8).
 //
-// It opens on an ink landing that names whose link it is, with two starts:
-// **Continue with web** and **Start with agent** (the guest's own AI agent reads
+// It opens on an ink landing that names whose link it is, with three starts:
+// **Start in iMessage**, **Continue with web**, and **Start with agent** (the guest's own AI agent reads
 // /{handle}/SKILL.md or connects to /{handle}/mcp). Resending a booking link is
 // a secondary link under them; the page offers no email start (U20).
 //
@@ -109,6 +110,7 @@ export function GuestStart({
   readonly visitor?: GuestVisitor | null;
 }) {
   const [web, setWeb] = useState(false);
+  const [imessageFirst, setImessageFirst] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   // A Google return lands on the web start, with its notice.
@@ -118,19 +120,71 @@ export function GuestStart({
     setWeb(true);
     setNotice(noticeOf(GOOGLE_NOTICES, google));
     window.history.replaceState(null, "", window.location.pathname);
-  }, []);
+  }, [host.handle]);
 
   const account = visitor && !visitor.ownLink ? visitor : null;
+  if (imessageFirst) return <ImessageStart host={host} onWeb={() => { setImessageFirst(false); setWeb(true); }} />;
   if (web) return <WebStart account={account} host={host} notice={notice} />;
-  return <BookingLanding host={host} onWeb={() => setWeb(true)} visitor={visitor} />;
+  return <BookingLanding host={host} onWeb={() => { setImessageFirst(false); setWeb(true); }} onImessage={() => {
+    setImessageFirst(true);
+  }} visitor={visitor} />;
+}
+
+function ImessageStart({ host, onWeb }: { readonly host: { readonly displayName: string; readonly handle: string }; readonly onWeb: () => void }) {
+  const { zone } = useGuestTimezone();
+  const [bookingId, setBookingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [linked, setLinked] = useState(false);
+  const retryKeys = useRef(new Map<string, string>());
+
+  useEffect(() => {
+    let live = true;
+    void startDraft({ kind: "host", handle: host.handle }, zone).then((result) => {
+      if (!live) return;
+      if (result.ok) setBookingId(result.bookingId);
+      else setError(result.message);
+    });
+    return () => { live = false; };
+  }, [host.handle, zone]);
+
+  const run = useCallback<RequesterCardContext["run"]>(async (operation, input = {}, expectedRevision = null): Promise<CommandOutcome> => {
+    if (!bookingId) return { ok: false, error: { category: "internal", message: "Your request is still starting." } };
+    const identity = JSON.stringify([operation, input, expectedRevision]);
+    const retryKey = retryKeys.current.get(identity) ?? crypto.randomUUID();
+    retryKeys.current.set(identity, retryKey);
+    try {
+      const response = await fetch(`/api/requests/${bookingId}/commands`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ operation, input, expectedRevision, retryKey }),
+      });
+      const result = (await response.json()) as CommandOutcome;
+      retryKeys.current.delete(identity);
+      return result;
+    } catch {
+      return { ok: false, error: { category: "internal", message: "We could not confirm that action. Try again." } };
+    }
+  }, [bookingId]);
+
+  return <GuestFrame>
+    <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-10">
+      <h1 className="font-display text-3xl">{linked ? "Continue in Messages" : `Connect iMessage to meet ${host.displayName}`}</h1>
+      <p>{linked ? "Thyme will ask for your name in Messages. Continue the request there." : "Send the one-time code from Messages. After it arrives, Thyme will ask for your name there."}</p>
+      {bookingId ? <ImessageUpdates context={{ bookingId, timezone: zone, run }} entryMode onLinked={setLinked} /> : <p role="status">Preparing your private request…</p>}
+      {error ? <p role="alert">{error}</p> : null}
+      <Button onClick={onWeb} type="button" variant="outline">Continue with web instead</Button>
+    </main>
+  </GuestFrame>;
 }
 
 function BookingLanding({
   host,
+  onImessage,
   onWeb,
   visitor,
 }: {
   readonly host: { readonly displayName: string; readonly handle: string };
+  readonly onImessage: () => void;
   readonly onWeb: () => void;
   readonly visitor: GuestVisitor | null;
 }) {
@@ -158,7 +212,7 @@ function BookingLanding({
               ? "Guests use this page to book a meeting with you."
               : visitor
                 ? `You're signed in as ${visitor.name}. Continue with the same account.`
-                : "No account needed. Choose web or your own AI agent."}
+                : "No account needed. Start in iMessage, on the web, or with your own AI agent."}
           </p>
           {visitor?.ownLink ? (
             <p className="lede small" role="note">
@@ -173,8 +227,11 @@ function BookingLanding({
                 Continue your request
               </a>
             ) : null}
-            <button className={visitor?.openRequestPath ? "secondary-btn" : "primary-btn"} onClick={onWeb} type="button">
-              {visitor?.openRequestPath ? "Start a new request" : "Continue with web"}
+            <button className={visitor?.openRequestPath ? "secondary-btn" : "primary-btn"} onClick={onImessage} type="button">
+              Start in iMessage
+            </button>
+            <button className="secondary-btn" onClick={onWeb} type="button">
+              Continue with web
             </button>
             <button aria-controls={agent ? "agent-start-details" : undefined} aria-expanded={agent} className="secondary-btn" onClick={() => setAgent((open) => !open)} type="button">
               {agent ? "Hide agent instructions" : "Start with your AI agent"}

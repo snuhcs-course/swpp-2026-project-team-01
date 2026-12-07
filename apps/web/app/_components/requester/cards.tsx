@@ -776,7 +776,7 @@ export function EmailLinkLine({ context }: { readonly context: RequesterCardCont
 // the encryption and rates sentence and **Get my code**, disabled until ticked;
 // then the code to text to the SMS number, opened in Messages on a phone and
 // shown with Copy and a QR code elsewhere. No number is asked for.
-export function ImessageUpdates({ context, onlyLinked = false }: { readonly context: Pick<RequesterCardContext, "bookingId" | "timezone" | "run">; readonly onlyLinked?: boolean }) {
+export function ImessageUpdates({ context, onlyLinked = false, entryMode = false, onLinked }: { readonly context: Pick<RequesterCardContext, "bookingId" | "timezone" | "run">; readonly onlyLinked?: boolean; readonly entryMode?: boolean; readonly onLinked?: (linked: boolean) => void }) {
   const [status, setStatus] = useState<RequesterImessageStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -801,6 +801,10 @@ export function ImessageUpdates({ context, onlyLinked = false }: { readonly cont
   useEffect(() => {
     void check();
   }, [check]);
+
+  useEffect(() => {
+    if (status) onLinked?.(status.state === "linked" && status.channel === "imessage");
+  }, [onLinked, status]);
 
   // While the code waits for its message, the card checks again, and so moves from the code straight to
   // linked once the message arrives (link-on-code D1).
@@ -950,25 +954,25 @@ export function ImessageUpdates({ context, onlyLinked = false }: { readonly cont
         <GuestCardActions>
           {status.lineNumber ? (
             <Button className="min-h-11" disabled={busy} onClick={() => setAskNumber("imessage")} type="button" variant="outline">
-              Get updates in iMessage
+              {entryMode ? "Connect iMessage" : "Get updates in iMessage"}
             </Button>
           ) : null}
-          {status.whatsappNumber ? (
+          {!entryMode && status.whatsappNumber ? (
             <Button className="min-h-11" disabled={busy} onClick={() => setAskNumber("whatsapp")} type="button" variant="outline">
               Get updates in WhatsApp
             </Button>
           ) : null}
-          {status.telegramUsername ? (
+          {!entryMode && status.telegramUsername ? (
             <Button className="min-h-11" disabled={busy} onClick={() => void startTelegram()} type="button" variant="outline">
               Get updates in Telegram
             </Button>
           ) : null}
-          {status.smsNumber ? (
+          {!entryMode && status.smsNumber ? (
             <Button className="min-h-11" disabled={busy} onClick={() => setAskConsent(true)} type="button" variant="outline">
               Get updates by text
             </Button>
           ) : null}
-          <Button
+          {!entryMode ? <Button
             className="min-h-11"
             disabled={busy}
             onClick={async () => {
@@ -991,7 +995,7 @@ export function ImessageUpdates({ context, onlyLinked = false }: { readonly cont
             variant="outline"
           >
             {busy ? "Saving..." : "Email updates only"}
-          </Button>
+          </Button> : null}
         </GuestCardActions>
         <ErrorLine message={error} />
       </div>
