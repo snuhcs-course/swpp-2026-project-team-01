@@ -175,7 +175,7 @@ function rankingModel(answer: (ids: string[]) => string, delayMs = 0) {
     doGenerate: async (options) => {
       if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
       const prompt = JSON.stringify(options.prompt);
-      const ids = [...prompt.matchAll(/(c\d+-\d+):/g)].map((match) => match[1]!);
+      const ids = [...prompt.matchAll(/c\d+-\d+(?:-p\d+)?/g)].map((match) => match[0]);
       return {
         content: [{ text: answer(ids), type: "text" as const }],
         finishReason: { raw: "stop", unified: "stop" as const },
@@ -397,6 +397,24 @@ describe("evaluation job", () => {
     expect(jobs!.count).toBe(1);
   });
 
+  it("ranks a request with explicit preferred hours without lifting avoided hours", async () => {
+    const host = await seedHost({ events: [busyEvent("10:00", "11:00", { summary: "Private host meeting" })] });
+    const requestId = await seedRequest(host.hostAccountId, { times: [
+      { effect: "only", from: MONDAY, to: MONDAY, start: "10:00", end: "17:00" },
+      { effect: "prefer", from: MONDAY, to: MONDAY, start: "12:00", end: "16:00" },
+      { effect: "avoid", from: MONDAY, to: MONDAY, start: "16:00", end: "17:00" },
+    ] });
+    const model = rankingModel((ids) => JSON.stringify({ order: [...ids].reverse() }));
+    const { evaluationId } = await evaluate(requestId, deps({ model }));
+    const view = await awaitEvaluation(db, evaluationId, 1_000);
+
+    expect(view).toMatchObject({ state: "completed", failure: null });
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect((await readHostEvaluation(db, evaluationId))!.ranking).not.toBeNull();
+    expect(view!.candidates.slice(0, 3).every((candidate) => candidate.start >= iso("12:00") && candidate.start < iso("16:00"))).toBe(true);
+    expect(JSON.stringify(view)).not.toMatch(/Private host meeting|weeklyLimit|preferenceRank/);
+  });
+
   it.each(["settings", "request"] as const)("publishes nothing when the %s change while it runs", async (changed) => {
     const host = await seedHost();
     const requestId = await seedRequest(host.hostAccountId);
@@ -454,6 +472,17 @@ describe("evaluation job", () => {
     // The two weeks hold at least eight weekdays; the first eight candidates fall on eight of them.
     const days = view!.candidates.slice(0, 8).map((candidate) => new Date(candidate.start).toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" }));
     expect(new Set(days).size).toBe(8);
+  });
+
+  it("calls the ranker for a default two-week search with a stated preference", async () => {
+    const host = await seedHost();
+    const requestId = await seedRequest(host.hostAccountId, { times: [{ effect: "prefer", weekdays: ["monday"], start: "12:00", end: "17:00" }] });
+    const model = rankingModel((ids) => JSON.stringify({ order: [...ids].reverse() }));
+    const { evaluationId } = await evaluate(requestId, deps({ model }));
+
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect(await readHostEvaluation(db, evaluationId)).toMatchObject({ state: "completed" });
+    expect((await awaitEvaluation(db, evaluationId, 1_000))!.candidates[0]!.start).toBeDefined();
   });
 
   it("stores the nearest open times around the windows when none fits, outside them and with no reason", async () => {
