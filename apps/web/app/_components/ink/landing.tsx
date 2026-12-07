@@ -10,11 +10,11 @@ import "./landing.css";
 // The public landing. The first screen is the headline and the way in over a faint week of calendar, with glass cards
 // of what Thyme does around them (landing-float.tsx), then Thyme's example conversations on an ink-blue band, each
 // named for what it shows. Then what the service does, the three steps, the agent way in and the footer.
-// Two starts: Google first (/), and a messaging app first (/?flow=imessage, /?flow=whatsapp or /?flow=telegram),
+// Starts: Google first (/), and a messaging app first (/?flow=imessage, /?flow=whatsapp, /?flow=telegram or /?flow=kakaotalk),
 // where the visitor sends Thyme the link message (or starts the Telegram bot) before signing in.
-export function Landing({ flow, locale }: { readonly flow: MessagingChannel | null; readonly locale: Locale }) {
+export function Landing({ flow, kakaotalkConfigured, locale }: { readonly flow: MessagingChannel | null; readonly kakaotalkConfigured: boolean; readonly locale: Locale }) {
   const t = COPY[locale].landing;
-  const start = flow ? <ImessageStartBlock locale={locale} /> : <GoogleStart locale={locale} />;
+  const start = flow ? <ImessageStartBlock locale={locale} /> : <><GoogleStart locale={locale} />{kakaotalkConfigured ? <p className="alt">Or <a className="link-btn" href="/?flow=kakaotalk">{t.kakaoStart}</a></p> : null}</>;
   const page = (
     <div className="ld" data-screen="landing">
       <header className="ld-top ld-site-header site-header">

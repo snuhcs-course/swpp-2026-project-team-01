@@ -86,6 +86,17 @@ The channel card SHALL keep each device's default channel and SHALL offer **Use 
 - **WHEN** a host on Android opens the channel card while Telegram and KakaoTalk are configured
 - **THEN** the card offers Telegram with **Use KakaoTalk instead**
 
+### Requirement: KakaoTalk available in public web onboarding
+When KakaoTalk is configured, the public landing and the iMessage start page SHALL offer a KakaoTalk start. The pre-sign-in KakaoTalk start SHALL show Thyme's KakaoTalk ID, a one-time link code, separate copy actions, and the privacy sentence before asking the host to add Thyme and send the code in a 1:1 chat. It SHALL wait for that message and then offer Google sign-in in the same browser. A successful sign-in SHALL bind the received KakaoTalk chat to the authenticated host through the existing link-on-code flow. Setup SHALL continue in the linked conversation.
+
+#### Scenario: Host starts onboarding with KakaoTalk
+- **WHEN** a host chooses KakaoTalk from the public landing and sends the displayed code in a 1:1 chat
+- **THEN** the page detects the message, asks the host to sign in with Google, and the sign-in binds that chat to the host
+
+#### Scenario: KakaoTalk is not configured
+- **WHEN** the public landing or iMessage start page is opened while KakaoTalk is not configured
+- **THEN** it does not offer the KakaoTalk start
+
 ### Requirement: Private content only to the verified chat
 A KakaoTalk message with any private content (a summary, a proposal, a booking, a calendar detail or a reply to the host) SHALL be sent only through the reply action of a notification that was posted for the bound chat's room ID, either while it is posted or, after KakaoTalk removed it, from the reply action the relay kept for that room. When the relay holds no reply action for that room, the relay MAY send only the fixed nudge text, which carries no request, person, time or place, by opening the chat by the sealed display name. The private message SHALL stay queued until the host writes and a notification for that room is posted again.
 

@@ -18,7 +18,7 @@ Three entry paths share every server check:
 |---|---|---|---|
 | Agent-led | Host pastes `Let me use findmeatime.com for my scheduling` into a personal agent | The agent reads `/SKILL.md`, checks capabilities, opens browser steps and resumes | Adds the personal-agent authorization (J-09); returns links in the agent chat |
 | Direct web | Host opens `/` and chooses **Sign in with Google** | Thyme in the verified messaging conversation | `/app` first offers iMessage, WhatsApp, Telegram and SMS linking; there is no web setup deferral for an incomplete host |
-| Chat | Host opens the landing's iMessage, WhatsApp or SMS start (`/?flow=imessage`, `/?flow=whatsapp`, `/?flow=sms`) | Thyme in the verified messaging conversation | The web verifies the channel and completes Google sign-in; setup finishes in the linked conversation |
+| Chat | Host opens the landing's iMessage, WhatsApp, SMS or KakaoTalk start (`/?flow=imessage`, `/?flow=whatsapp`, `/?flow=sms`, `/?flow=kakaotalk`) | Thyme in the verified messaging conversation | The web verifies the channel and completes Google sign-in; setup finishes in the linked conversation. KakaoTalk shows its account ID and one-time code for friend-add and messaging |
 
 ## Setup states
 

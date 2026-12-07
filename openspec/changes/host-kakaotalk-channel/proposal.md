@@ -26,6 +26,7 @@ Each message notification is tagged with the chat's room ID, so one chat can be 
 - **Outbox.** The relay app claims outgoing messages from `/kakaotalk/outbox/claim` with a lease token and reports how each one ended. A message whose result is unknown is never sent again.
 - **Images.** The relay cannot send images, so a setup or schedule review that needs one sends a link to the same review on `/app`.
 - **Linking.** The host adds the Find Me a Time KakaoTalk account as a friend and sends it the `FMAT-` code in a 1:1 chat. The code binds that chat on arrival (`link-on-code` D1).
+- **Web onboarding.** The public landing offers KakaoTalk alongside Google and iMessage. `/?flow=kakaotalk` shows the configured account ID and a one-time code with copy actions, waits for the host's 1:1 message, then continues to Google sign-in. Sign-in binds the received chat to the new or existing host account.
 - **Reused behavior.** Everything else works as on Telegram: commands and references, approval in the host's own words, summaries, one active channel per host, ordered receipts, retention and messaging only in production.
 
 ## Decisions
@@ -42,6 +43,7 @@ The session that wrote this change proposed these on 2026-11-26. None has had a 
 | D6 | Linking ([design 6](design.md#6-linking)) | **Use KakaoTalk instead** beside each device's default channel. The card shows the account's KakaoTalk ID with **Copy ID** and the `FMAT-` code with **Copy code**. The host's 1:1 message with the code binds the chat on arrival and ends any other binding in the same transaction |
 | D7 | Relay health ([design 7](design.md#7-relay-health)) | A heartbeat every minute with the service states, the lock state, the KakaoTalk version and the rooms with a posted notification. No claims after five minutes of silence or a disabled service; no nudges while locked. An alert when the relay goes down and again after an hour |
 | D8 | Privacy ([design 8](design.md#8-privacy)) | The card says in one sentence that chats pass through Kakao and a relay phone. The privacy policy names both and says the relay phone's KakaoTalk app keeps every linked host's chat history. The relay app keeps no text after acknowledgment. `stop` ends the binding |
+| D9 | Public web onboarding (2026-12-07) | Offer KakaoTalk as a start from the public landing and from the iMessage start page. Reuse the pre-sign-in link attempt: show Thyme's configured KakaoTalk ID and code, wait for the 1:1 message, then continue with Google sign-in. Keep host setup in the linked conversation |
 
 ## Unresolved decisions for the team
 
