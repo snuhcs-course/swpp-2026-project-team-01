@@ -36,6 +36,7 @@ import { requestRef } from "./request-ref";
 import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin, sameOriginNavigation, unknownHost } from "./same-origin";
 import { type SupabaseAuthConfig, supabaseAuthConfigFromEnvironment, verifiedUserId } from "./supabase-auth";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { captureServerEvent } from "./product-analytics";
 
 // A KakaoTalk room's start and its claim (group-chat-scheduling design 3 and
 // 3a, D14). A start is a kakaotalk_room_meetings row with no meeting yet: the
@@ -310,6 +311,13 @@ async function recordClaimedIdentity(tx: Transaction, userHash: string, hostAcco
 // it spent. "mine" for the account that claimed it already, "refused" for an
 // account that is not active.
 export async function claimRoomStart(deps: RoomMeetingDependencies, token: string, hostAccountId: string): Promise<{ readonly outcome: ClaimOutcome; readonly created?: boolean }> {
+  const result = await claimStart(deps, token, hostAccountId);
+  // Once the claim has committed: its outcome, attributed to the claiming host.
+  captureServerEvent({ event: "room_claim_confirmed", properties: { outcome: result.outcome }, subject: { hostAccountId, kind: "host" } });
+  return result;
+}
+
+async function claimStart(deps: RoomMeetingDependencies, token: string, hostAccountId: string): Promise<{ readonly outcome: ClaimOutcome; readonly created?: boolean }> {
   if (!isClaimToken(token)) return { outcome: "closed" };
   return (await deps.db.begin(async (tx) => {
     const [row] = await tx<StartRow[]>`

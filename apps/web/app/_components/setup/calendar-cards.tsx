@@ -10,6 +10,7 @@ import { Field, FieldContent, FieldDescription, FieldLabel, FieldLegend, FieldSe
 import { CardActions, QuietButton, SetupCard } from "./card";
 import { accessLabel, calendarErrorText, canAddEvents } from "./format";
 import { useSetup } from "./setup-context";
+import { cta } from "@/lib/analytics";
 
 // Calendar connection and calendar roles (H4). Calendars are listed compactly by
 // name and access; an ID shows only when two calendars share a name, so they stay
@@ -101,7 +102,7 @@ export function ConnectCalendarCard({ onSetOtherPreferences }: { readonly onSetO
       <p className="text-sm text-muted-foreground" data-reason="googleSignIn">{PERMISSION_REASONS.en.googleSignIn}</p>
       <CardActions>
         <Button asChild>
-          <a href={CONSENT_HREF}>Connect Google Calendar</a>
+          <a href={CONSENT_HREF} {...cta("host_connect_calendar")}>Connect Google Calendar</a>
         </Button>
         {onSetOtherPreferences ? <QuietButton onClick={onSetOtherPreferences}>Set other preferences now</QuietButton> : null}
       </CardActions>
@@ -141,7 +142,7 @@ export function GoogleConnectionLinks() {
         <ExternalLinkIcon aria-hidden className="size-3" />
         <span className="sr-only">(opens in a new tab)</span>
       </a>
-      <a className={link} href={CONSENT_HREF}>
+      <a className={link} href={CONSENT_HREF} {...cta("host_connect_calendar")}>
         <RefreshCwIcon aria-hidden className="size-3" />
         Reconnect Google Calendar
       </a>

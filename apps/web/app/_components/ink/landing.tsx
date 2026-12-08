@@ -6,6 +6,7 @@ import { Features } from "./landing-features";
 import { FloatHero } from "./landing-float";
 import { AgentSection, GoogleStart } from "./landing-parts";
 import "./landing.css";
+import { cta } from "@/lib/analytics";
 
 // The public landing. The first screen is the headline and the way in over a faint week of calendar, with glass cards
 // of what Thyme does around them (landing-float.tsx), then Thyme's example conversations on an ink-blue band, each
@@ -19,7 +20,7 @@ export function Landing({ flow, kakaotalkConfigured, locale }: { readonly flow: 
     <div className="ld" data-screen="landing">
       <header className="ld-top ld-site-header site-header">
         <Brand />
-        <div className="ld-actions"><a className="ld-signin" href="/auth/sign-in">{t.signIn}</a></div>
+        <div className="ld-actions"><a className="ld-signin" href="/auth/sign-in" {...cta("host_sign_in")}>{t.signIn}</a></div>
       </header>
       <FloatHero locale={locale} start={start} />
 

@@ -11,6 +11,7 @@ import { noticeOf } from "./notices";
 import { ROOM_COPY, type RoomCopy } from "./room-copy";
 import { gridSlots, RoomGrid, type SlotEvent } from "./room-grid";
 import { browserLanguage, useGuestTimezone } from "./timezone";
+import { cta } from "@/lib/analytics";
 
 // A room meeting's link (group-chat-scheduling design 4, D4, D15): a group
 // meeting started from a KakaoTalk group. One thing at a time: the shared
@@ -471,7 +472,7 @@ export function PaintAnswer({
         />
       </div>
       <div className="room-actions">
-        <button className="primary-btn" disabled={busy || (sent && !dirty)} onClick={() => void send()} type="button">
+        <button className="primary-btn" disabled={busy || (sent && !dirty)} onClick={() => void send()} type="button" {...cta("guest_submit_availability")}>
           {busy ? words.sending : sent ? words.resend : words.send}
         </button>
         {onBack && !sent ? (
@@ -1108,7 +1109,7 @@ export function RoomAnswer({
                 <input name="bookingId" type="hidden" value={bookingId} />
                 <input name="timezone" type="hidden" value={timezone.zone} />
                 <input name="language" type="hidden" value={browserLanguage()} />
-                <button className="gbtn" type="submit">
+                <button className="gbtn" type="submit" {...cta("guest_connect_calendar")}>
                   <GoogleLogo />
                   {words.calendarConnect}
                 </button>
@@ -1118,7 +1119,7 @@ export function RoomAnswer({
                 {words.retry}
               </button>
             ) : (
-              <button className="primary-btn" disabled={!ready || loading || busy || (done && !dirty)} onClick={() => void send()} type="button">
+              <button className="primary-btn" disabled={!ready || loading || busy || (done && !dirty)} onClick={() => void send()} type="button" {...cta("guest_submit_availability")}>
                 {busy ? words.sending : done ? words.resend : words.send}
               </button>
             )}

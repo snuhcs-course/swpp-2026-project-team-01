@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { browserTimeZone, readSetupState, runSetupCommand, type SetupState } from "@/lib/setup/client";
+import { cta } from "@/lib/analytics";
 
 type Calendar = NonNullable<SetupState["calendar"]["calendars"]>[number];
 
@@ -84,7 +85,7 @@ export function ConnectedGoogleCalendar() {
             <div className="flex gap-2"><Button className="min-h-11" disabled={busy} onClick={() => void disconnect()} type="button" variant="destructive">Disconnect</Button><Button className="min-h-11" disabled={busy} onClick={() => setConfirmDisconnect(false)} type="button" variant="outline">Keep connected</Button></div>
           </div> : <Button className="min-h-11" disabled={busy} onClick={() => setConfirmDisconnect(true)} type="button" variant="outline">Disconnect Google Calendar</Button>}
         </>
-      ) : <div className="space-y-2"><p className="text-sm text-muted-foreground">Google Calendar is not connected.</p><a className="text-sm underline underline-offset-4" href="/auth/sign-in?consent=calendar">Reconnect Google Calendar</a></div>}
+      ) : <div className="space-y-2"><p className="text-sm text-muted-foreground">Google Calendar is not connected.</p><a className="text-sm underline underline-offset-4" href="/auth/sign-in?consent=calendar" {...cta("host_connect_calendar")}>Reconnect Google Calendar</a></div>}
       {notice ? <p className="text-sm" role="status">{notice}</p> : null}
     </section>
   );

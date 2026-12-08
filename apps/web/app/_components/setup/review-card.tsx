@@ -27,6 +27,7 @@ import {
 import { type SetupStep, useSetup, useStepper } from "./setup-context";
 import { StepCard } from "./step-card";
 import { acceptedMode, noteEntries, tripsApply, STEP_CARD_IDS, STEP_FIELDS, STEP_LABELS, type StepId, stepAccepted, stepForField } from "./steps";
+import { cta } from "@/lib/analytics";
 
 // The setup review (H8, H9): the exact settings confirmation would save in one
 // compact list, each with its source and an Edit link that asks its step again
@@ -210,7 +211,7 @@ export function ReviewCard({ pending = false }: { readonly pending?: boolean }) 
             <ItemDescription className="text-xs">Your booking page uses exactly these settings.</ItemDescription>
           </ItemContent>
           <ItemActions className="w-full sm:w-auto">
-            <Button className="w-full sm:w-auto" disabled={missing.length > 0 || busy !== null} onClick={() => void confirm()} type="button">
+            <Button className="w-full sm:w-auto" disabled={missing.length > 0 || busy !== null} onClick={() => void confirm()} type="button" {...cta("host_confirm_settings")}>
               {saving ? "Saving..." : "Confirm and save proposed settings"}
             </Button>
           </ItemActions>

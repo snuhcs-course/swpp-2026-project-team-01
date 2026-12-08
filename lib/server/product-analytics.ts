@@ -1,35 +1,30 @@
 import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import { PostHog } from "posthog-node";
-import type { Queryable } from "./database";
-import { deploymentEnvironment } from "./deployment";
+import { type CommandOperationEvent, contractProperties, type ServerEventName, type ServerEventProperties } from "../contracts/analytics-events";
+import { analyticsProject } from "./analytics-gate";
+import { afterCommit, type Queryable } from "./database";
 
 // Server-side product analytics (web-analytics design D7). The command pipeline,
-// the job worker, the channel receivers and the agent's hook report what
-// happened to PostHog: an operation's name and outcome, a job's kind and result,
-// a message's channel and content type, a tool's name. Never a message body, a
-// phone number, an email address, a name, a calendar, a booking link or a
-// resource ID. A host is identified by their host account ID, the same ID the
-// browser identifies them by; anyone else is a pseudonymous hash and gets no
-// person profile. Only Vercel production with POSTHOG_PROJECT_KEY sends
-// anything, and a failure to send never changes the caller's result.
+// the job worker, the channel receivers, the outboxes and the agent's hook report
+// what happened to PostHog, as lib/contracts/analytics-events.ts allows: an
+// operation's name and outcome, a job's kind and result, a message's channel
+// and stage, a tool's name. Never a message body, a phone number, an email
+// address, a name, a calendar, a booking link or a resource ID. A host is
+// identified by their host account ID, the same ID the browser identifies them
+// by; anyone else is a pseudonymous hash and gets no person profile. Only the
+// deployments lib/server/analytics-gate.ts names send anything, and a failure to
+// send is logged but never changes the caller's result.
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-const PROJECT_KEY = /^phc_[A-Za-z0-9]+$/;
-
 export type ServerAnalyticsConfig = { readonly key: string; readonly host: string };
 
-// The project key and events host, or null when analytics stays off. Unlike the
-// web app's gate, this one reads production as lib/server/deployment.ts does.
+// The project key and events host, or null when analytics stays off
+// (lib/server/analytics-gate.ts).
 export function serverAnalyticsConfig(env: Environment = process.env): ServerAnalyticsConfig | null {
-  const key = env.POSTHOG_PROJECT_KEY?.trim();
-  const region = env.POSTHOG_REGION?.trim() || "us";
-
-  if (!key || !PROJECT_KEY.test(key) || (region !== "us" && region !== "eu")) return null;
-  if (deploymentEnvironment(env) !== "production") return null;
-
-  return { host: `https://${region}.i.posthog.com`, key };
+  const project = analyticsProject(env);
+  return project ? { host: `https://${project.region}.i.posthog.com`, key: project.key } : null;
 }
 
 // Who an event is about: a host by their account ID, or an anonymous subject by
@@ -38,10 +33,12 @@ export type AnalyticsSubject =
   | { readonly kind: "host"; readonly hostAccountId: string }
   | { readonly kind: "anonymous"; readonly scope: string; readonly id?: string };
 
-export type ServerAnalyticsEvent = {
-  readonly event: string;
+export type ServerAnalyticsEventName = ServerEventName | CommandOperationEvent;
+
+export type ServerAnalyticsEvent<Name extends ServerAnalyticsEventName = ServerAnalyticsEventName> = {
+  readonly event: Name;
   readonly subject: AnalyticsSubject;
-  readonly properties?: Readonly<Record<string, string | number | boolean | null>>;
+  readonly properties?: ServerEventProperties<Name>;
 };
 
 export type AnalyticsSink = {
@@ -54,14 +51,18 @@ export function anonymousAnalyticsId(scope: string, id: string) {
   return `${scope}:${createHash("sha256").update(`findmeatime-analytics:${scope}:${id}`).digest("hex").slice(0, 20)}`;
 }
 
+// The message PostHog receives, with only the properties the contract allows,
+// or null for an event the contract does not name.
 export function analyticsMessage(event: ServerAnalyticsEvent, env: Environment = process.env) {
+  const properties = contractProperties(event.event, event.properties);
+  if (!properties) return null;
   const host = event.subject.kind === "host";
   const subject = event.subject;
   return {
     distinctId: subject.kind === "host" ? subject.hostAccountId : subject.id ? anonymousAnalyticsId(subject.scope, subject.id) : `${subject.scope}:anonymous`,
     event: event.event,
     properties: {
-      ...event.properties,
+      ...properties,
       $process_person_profile: host,
       deployment: env.VERCEL_ENV?.trim() ?? null,
       source: "server",
@@ -73,6 +74,12 @@ export function analyticsMessage(event: ServerAnalyticsEvent, env: Environment =
 const sinks = new Map<string, AnalyticsSink>();
 let testSink: AnalyticsSink | null | undefined;
 
+// A failed send reaches the logs by its error class only, never its message,
+// which can quote the request.
+export function logAnalyticsFailure(error: unknown) {
+  console.warn(JSON.stringify({ error: error instanceof Error ? error.name : typeof error, event: "product_analytics_send_failed" }));
+}
+
 function analyticsSink(env: Environment): AnalyticsSink | null {
   if (testSink !== undefined) return testSink;
   // The gate is read on every call, so the caller's environment always decides.
@@ -82,8 +89,17 @@ function analyticsSink(env: Environment): AnalyticsSink | null {
   let sink = sinks.get(id);
   if (!sink) {
     // Serverless instances may freeze between requests: send each event at once,
-    // and keep the function alive until it is sent.
-    sink = new PostHog(config.key, { flushAt: 1, flushInterval: 0, host: config.host, requestTimeout: 3_000 });
+    // retry once, and keep the function alive until it is sent.
+    const client = new PostHog(config.key, {
+      fetchRetryCount: 1,
+      fetchRetryDelay: 500,
+      flushAt: 1,
+      flushInterval: 0,
+      host: config.host,
+      requestTimeout: 3_000,
+    });
+    client.on("error", logAnalyticsFailure);
+    sink = client;
     sinks.set(id, sink);
   }
   return sink;
@@ -95,18 +111,35 @@ export function setAnalyticsSinkForTests(replacement: AnalyticsSink | null | und
   testSink = replacement;
 }
 
-// Sends one event in the background. Never throws and never waits on PostHog.
-export function captureServerEvent(event: ServerAnalyticsEvent, env: Environment = process.env) {
+// Sends one event. Never throws or rejects. The returned promise settles once
+// PostHog has answered (or the send has failed and been logged), for a caller
+// such as an eve hook that must not finish before then; inside a Vercel request
+// waitUntil keeps the function alive for it anyway.
+export function captureServerEvent<Name extends ServerAnalyticsEventName>(event: ServerAnalyticsEvent<Name>, env: Environment = process.env): Promise<void> {
   try {
     const target = analyticsSink(env);
-    if (!target) return;
-    target.capture(analyticsMessage(event, env));
-    // Inside a Vercel request this keeps the function alive until the event is
-    // sent; elsewhere (an eve hook outside one) the send runs unawaited.
-    waitUntil(target.flush().catch(() => undefined));
-  } catch {
+    if (!target) return Promise.resolve();
+    const message = analyticsMessage(event as ServerAnalyticsEvent, env);
+    if (!message) {
+      console.warn(JSON.stringify({ event: "product_analytics_unknown_event", name: event.event }));
+      return Promise.resolve();
+    }
+    target.capture(message);
+    // The PostHog client logs its own send failures (logAnalyticsFailure).
+    const sent = target.flush().catch(() => undefined);
+    waitUntil(sent);
+    return sent;
+  } catch (error) {
     // Analytics never changes what the caller does.
+    logAnalyticsFailure(error);
+    return Promise.resolve();
   }
+}
+
+// Sends the event once `db`'s transaction commits, so an event about stored
+// state is never sent for a rollback. Outside a transaction it sends at once.
+export function captureAfterCommit<Name extends ServerAnalyticsEventName>(db: Queryable, event: ServerAnalyticsEvent<Name>, env: Environment = process.env) {
+  afterCommit(db, () => void captureServerEvent(event, env));
 }
 
 // The host's person properties for analytics: their handle (public on their

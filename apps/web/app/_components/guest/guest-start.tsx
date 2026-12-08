@@ -15,6 +15,7 @@ import { GuestCard, GuestCardActions } from "./guest-card";
 import { COMPOSER_LOCKED, GuestFrame, openingMessages, RequestPanel } from "./guest-frame";
 import { browserLanguage, useGuestTimezone } from "./timezone";
 import { noticeOf } from "./notices";
+import { cta } from "@/lib/analytics";
 
 // A ready host's booking link, /{handle} (guest-flow-completion U6 to U8).
 //
@@ -505,7 +506,7 @@ function IdentityCard({
       ) : null}
       <GuestCardActions>
         {account && !googleOnly ? (
-          <Button className="min-h-11" disabled={busy} onClick={() => void continueAsAccount()} type="button">
+          <Button className="min-h-11" disabled={busy} onClick={() => void continueAsAccount()} type="button" {...cta("guest_identify")}>
             Continue as {account.name}
           </Button>
         ) : null}
@@ -514,6 +515,7 @@ function IdentityCard({
           disabled={busy}
           onClick={() => void continueWithGoogle()}
           type="button"
+          {...cta("guest_identify")}
           variant={account && !googleOnly ? "outline" : "default"}
         >
           Continue with Google
@@ -565,7 +567,7 @@ function IdentityCard({
             side only.
           </p>
           <GuestCardActions>
-            <Button className="min-h-11" disabled={busy} type="submit">
+            <Button className="min-h-11" disabled={busy} type="submit" {...cta("guest_identify")}>
               {busy ? "Continuing..." : "Continue without Google"}
             </Button>
           </GuestCardActions>

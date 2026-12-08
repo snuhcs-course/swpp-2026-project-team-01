@@ -6,14 +6,18 @@ const development = process.env.NODE_ENV === "development";
 // (web-analytics D3 and D5). The browser sends events to this origin's /ingest,
 // which is rewritten to PostHog, so the Content Security Policy below never
 // names PostHog. The config loader cannot import local modules, so this repeats
-// analyticsConfig and analyticsHosts from apps/web/lib/analytics.ts;
-// analytics.test.ts checks that the two agree.
+// lib/server/analytics-gate.ts (the production deployment, read as
+// lib/server/deployment.ts reads it) and analyticsHosts from
+// apps/web/lib/analytics.ts; analytics.test.ts checks that they agree.
+const systemValue = (name: string) => process.env[name]?.trim() || undefined;
 const analyticsRegion = process.env.POSTHOG_REGION?.trim() || "us";
+const vercelTarget = systemValue("VERCEL_TARGET_ENV");
+const analyticsDeployment =
+  systemValue("VERCEL") === "1" && systemValue("VERCEL_ENV") === "production" && (vercelTarget === undefined || vercelTarget === "production");
 const analytics =
   /^phc_[A-Za-z0-9]+$/.test(process.env.POSTHOG_PROJECT_KEY?.trim() ?? "") &&
   (analyticsRegion === "us" || analyticsRegion === "eu") &&
-  process.env.VERCEL?.trim() === "1" &&
-  process.env.VERCEL_ENV?.trim() === "production";
+  analyticsDeployment;
 export const analyticsRewrites = analytics
   ? [
       { destination: `https://${analyticsRegion}-assets.i.posthog.com/static/:path*`, source: "/ingest/static/:path*" },

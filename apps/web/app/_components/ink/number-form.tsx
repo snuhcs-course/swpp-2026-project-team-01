@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { type ChangeEvent, type FormEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import type { CtaName } from "@lib/contracts/analytics-events";
+import { cta as ctaMark } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 import { COUNTRY_CODES, type CountryCode, nationalDigits, PLACEHOLDER, reformat, validLocal } from "./phone";
 
@@ -43,11 +45,14 @@ const CARD_FIELD =
   "min-h-11 rounded-md border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 export function NumberForm({
+  cta,
   id: prefix,
   look,
   onSubmit,
   t,
 }: {
+  // The funnel step its submit button records (apps/web/lib/analytics.ts).
+  readonly cta?: CtaName;
   // Prefixes the field IDs; a per-instance suffix keeps two forms with the same
   // prefix (the Connected apps card and a card on the page) from sharing one.
   readonly id: string;
@@ -137,6 +142,7 @@ export function NumberForm({
           : "inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover aria-disabled:opacity-50 sm:w-auto"
       }
       type="submit"
+      {...(cta ? ctaMark(cta) : {})}
     >
       {t.submit}
     </button>

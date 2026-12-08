@@ -19,6 +19,7 @@ import { recordRequesterGrants, type RequesterGoogleIdentity } from "./requester
 import { recordHostProfileMatch } from "./requester-host-profiles";
 import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin, unknownHost } from "./same-origin";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { captureServerEvent } from "./product-analytics";
 
 // The requester's Google consent (design decision 3; requester-calendar-access:
 // request-bound Google consent flow). It is the application's own OAuth 2.0
@@ -344,8 +345,16 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
         : redirect(`${origin}/${handle ?? ""}?google=${query}`, clear);
     };
 
+    // What the guest's Google return came to, for product analytics: never
+    // their identity, only the request's pseudonym.
+    const report = (outcome: string) =>
+      captureServerEvent({ event: "calendar_connected", properties: { outcome, party: "requester" }, subject: { id: requestId, kind: "anonymous", scope: "request" } });
+
     // A cancelled consent records nothing and returns to the conversation.
-    if (url.searchParams.get("error") || !url.searchParams.get("code")) return returnTo("cancelled");
+    if (url.searchParams.get("error") || !url.searchParams.get("code")) {
+      report("cancelled");
+      return returnTo("cancelled");
+    }
 
     const verifier = openToken(
       [deps.tokenKey],
@@ -354,7 +363,10 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
     );
     const identity = await exchangeCode(deps, origin, url.searchParams.get("code")!, verifier);
 
-    if (!identity) return failurePage(handle);
+    if (!identity) {
+      report("failed");
+      return failurePage(handle);
+    }
 
     // A browser that painted an answer for this room meeting starts no Google
     // participation in it as well (group-chat-scheduling design 4).
@@ -399,6 +411,8 @@ export function createGoogleCallbackHandler(load: () => RequesterGoogleDependenc
         if (error instanceof CommandError) return null;
         throw error;
       });
+    // Sent after the transaction above has committed (or rolled back, as refused).
+    report(recorded ?? "refused");
 
     // On a room meeting's shared link, the same verified address leads back to
     // its own answer, which can change until the close (group-chat-scheduling

@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { AgentMessage } from "@/components/chat/message";
 import { CheckIcon } from "lucide-react";
 import { withDayTimes } from "./times";
+import { cta } from "@/lib/analytics";
 
 // The guest thread's request cards (design decision 12; DESIGN.md: conversation
 // card): the Calendar connection and selection, the status lines with the
@@ -212,7 +213,7 @@ export function ConnectCalendarCard({ context }: { readonly context: RequesterCa
           <input name="timezone" type="hidden" value={context.timezone} />
           <input name="language" type="hidden" value={browserLanguage()} />
           <GuestCardActions>
-            <Button className="min-h-11" type="submit">
+            <Button className="min-h-11" type="submit" {...cta("guest_connect_calendar")}>
               Connect Google Calendar
             </Button>
           </GuestCardActions>
@@ -234,7 +235,7 @@ export function ConnectCalendarCard({ context }: { readonly context: RequesterCa
         <input name="timezone" type="hidden" value={context.timezone} />
         <input name="language" type="hidden" value={browserLanguage()} />
         <GuestCardActions>
-          <Button className="min-h-11" type="submit">
+          <Button className="min-h-11" type="submit" {...cta("guest_connect_calendar")}>
             Connect Google Calendar
           </Button>
           <Button className="min-h-11" onClick={() => void context.run("request.set_manual_availability", { manual: true })} type="button" variant="outline">Skip for now</Button>

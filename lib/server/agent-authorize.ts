@@ -20,6 +20,7 @@ import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, listedOri
 import { sourceHash } from "./signup-limits";
 import { type SupabaseAuthConfig, supabaseAuthConfigFromEnvironment, verifiedUserId } from "./supabase-auth";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { captureServerEvent } from "./product-analytics";
 
 // The authorization endpoint and the consent decision (agent-access D7, D8,
 // D12, D13, design 7 and 8).
@@ -163,6 +164,11 @@ export function createAuthorizeHandler(load: () => AgentAuthorizeDependencies = 
               ${scopes as string[]}, ${sha256(nonce)}, ${source})
       returning id
     `;
+    captureServerEvent({
+      event: "agent_authorization",
+      properties: { outcome: "started", role: resource.role, step: "authorize" },
+      subject: { kind: "anonymous", scope: "agent_client" },
+    });
 
     return new Response(null, {
       headers: {
@@ -392,6 +398,16 @@ export function createDecisionHandler(load: () => AgentAuthorizeDependencies = a
       return { kind: "redirect" as const, params: { code }, transaction };
     });
 
+    // The decision's outcome once its transaction has committed.
+    captureServerEvent({
+      event: "agent_authorization",
+      properties: {
+        outcome: outcome.kind === "redirect" ? ("code" in outcome.params ? "allowed" : "denied") : outcome.kind,
+        role: outcome.kind === "unavailable" ? null : outcome.transaction.role,
+        step: "decision",
+      },
+      subject: { kind: "anonymous", scope: "agent_client" },
+    });
     if (outcome.kind === "unavailable") {
       return errorPage("This connection request expired, was already answered or was opened in another browser.");
     }

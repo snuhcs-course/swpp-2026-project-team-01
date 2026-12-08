@@ -30,6 +30,7 @@ import { photonRegistrar, type PhotonRegistrar } from "./photon";
 import { channelHash, imessageHash } from "./photon-receiver";
 import { calendarUsable, readReadiness, savedSettingsOnce } from "./readiness";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
+import { type OutboxStageRow, reportOutboxStages } from "./outbox-analytics";
 
 // Linking a host's iMessage (host-imessage-channel design 4, 6 and 11; D3, D5,
 // D6, D13). The card's commands run as the signed-in host through the command
@@ -418,12 +419,16 @@ export const CARD_AFTER_WELCOME_SECONDS = 15;
 // Undispatched host-private messages of ended bindings go no further.
 async function suppressQueued(tx: Transaction, bindingIds: readonly string[], category: string) {
   if (bindingIds.length === 0) return;
-  await tx`
-    update app.imessage_outbox
-    set state = 'suppressed', failure_category = ${category}, recipient_ciphertext = null, text_ciphertext = null,
-        completed_at = now(), updated_at = now()
-    where binding_id = any(${bindingIds}::uuid[]) and state in ('waiting', 'queued')
-  `;
+  reportOutboxStages(
+    tx,
+    await tx<OutboxStageRow[]>`
+      update app.imessage_outbox
+      set state = 'suppressed', failure_category = ${category}, recipient_ciphertext = null, text_ciphertext = null,
+          completed_at = now(), updated_at = now()
+      where binding_id = any(${bindingIds}::uuid[]) and state in ('waiting', 'queued')
+      returning channel, kind, state, failure_category
+    `,
+  );
 }
 
 // Google sign-in asking for Calendar that returns to the iMessage conversation (D19).

@@ -1,4 +1,5 @@
 import type { Transaction } from "./database";
+import { captureAfterCommit } from "./product-analytics";
 
 // The web control and the host's linked-messenger tool share this one
 // transaction so disconnect has the same readiness effects in either place.
@@ -13,4 +14,5 @@ export async function disconnectHostCalendar(tx: Transaction, hostAccountId: str
         revision = revision + 1, updated_at = now()
     where host_account_id = ${hostAccountId}
   `;
+  captureAfterCommit(tx, { event: "calendar_disconnected", properties: { outcome: "disconnected", party: "host" }, subject: { hostAccountId, kind: "host" } });
 }

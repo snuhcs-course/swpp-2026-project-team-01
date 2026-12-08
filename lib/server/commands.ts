@@ -9,6 +9,7 @@ import {
 import type { Database, Queryable, Transaction } from "./database";
 import { observeRejection } from "./diagnostics";
 import { findHostAccountByAuthUser } from "./host-accounts";
+import type { CommandOperationEvent } from "../contracts/analytics-events";
 import { type AnalyticsSubject, captureServerEvent } from "./product-analytics";
 import { type SupabaseAuthConfig, verifiedUserId } from "./supabase-auth";
 
@@ -48,7 +49,8 @@ export type CommandContext<Input> = {
 };
 
 export type CommandDefinition<Input, Result> = {
-  readonly operation: string;
+  // Also the name of its analytics event (lib/contracts/analytics-events.ts).
+  readonly operation: CommandOperationEvent;
   readonly input: z.ZodType<Input>;
   // Environment variables the command's provider needs. When one is missing the
   // command reports unavailable configuration instead of running.

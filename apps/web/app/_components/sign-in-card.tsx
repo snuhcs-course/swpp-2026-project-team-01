@@ -3,6 +3,7 @@ import { Brand, InkStage } from "@/app/_components/ink/chrome";
 import { GoogleLogo } from "@/app/_components/ink/icons";
 import { LiveThread } from "@/app/_components/ink/landing-parts";
 import "@/app/_components/ink/landing.css";
+import { cta } from "@/lib/analytics";
 
 export type SignInNotice = "failed" | "limited" | "deletion_scheduled" | null;
 
@@ -57,7 +58,7 @@ export function SignInCard({
             {NOTICES[notice]}
           </p>
         ) : null}
-        <a className="gbtn" href="/auth/sign-in">
+        <a className="gbtn" href="/auth/sign-in" {...cta("host_sign_in")}>
           <GoogleLogo />
           <span>Continue with Google</span>
         </a>

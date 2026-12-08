@@ -7,6 +7,7 @@ import { ModelLimitError, reserveCalendarOcr } from "./model-limits";
 import { openRequester } from "./requester-routes";
 import { appOriginsFromEnvironment, crossSiteRefusal, type AppOrigins } from "./same-origin";
 import { z } from "zod";
+import { captureServerEvent } from "./product-analytics";
 
 export type CalendarImageType = "image/png" | "image/jpeg" | "image/webp";
 export type CalendarImageResult = { readonly kind: "invalid" | "too_large" | "valid"; readonly type?: CalendarImageType };
@@ -71,6 +72,15 @@ export async function boundedFormData(request: Request) {
   return new Request(request.url, { body: bytes, headers: { "content-type": request.headers.get("content-type")! }, method: "POST" }).formData().catch(() => null);
 }
 
+// An image reading's outcome for product analytics, from the answer's status:
+// never the image or what was read in it.
+export function reportImageAnalysis(source: "guest_screenshot" | "host_schedule_image", response: Response) {
+  const outcome =
+    response.status === 200 ? "read" : response.status === 422 ? "unclear" : response.status === 429 ? "limited" : response.status >= 500 ? "unavailable" : "refused";
+  captureServerEvent({ event: "image_analyzed", properties: { outcome, source }, subject: { kind: "anonymous", scope: "image_analysis" } });
+  return response;
+}
+
 export function createCalendarScreenshotHandler(
   load: () => CalendarScreenshotDependencies = () => {
     const apiKey = process.env.CALENDAR_OCR_API_KEY || process.env.OPENAI_API_KEY;
@@ -101,15 +111,15 @@ export function createCalendarScreenshotHandler(
     try {
       await reserveCalendarOcr(deps.db, requester.id);
     } catch (cause) {
-      if (cause instanceof ModelLimitError) return requesterJson({ error: "Screenshot reading is limited for this request right now. Enter your free times manually." }, 429);
-      return requesterJson({ error: "Screenshot reading is unavailable. Enter your free times manually." }, 503);
+      if (cause instanceof ModelLimitError) return reportImageAnalysis("guest_screenshot", requesterJson({ error: "Screenshot reading is limited for this request right now. Enter your free times manually." }, 429));
+      return reportImageAnalysis("guest_screenshot", requesterJson({ error: "Screenshot reading is unavailable. Enter your free times manually." }, 503));
     }
     try {
       const extracted = await deps.extract(bytes, validation.type!, timezone);
       const marks = z.array(markSchema).max(50).parse(extracted);
-      return requesterJson({ marks });
+      return reportImageAnalysis("guest_screenshot", requesterJson({ marks }));
     } catch {
-      return requesterJson({ error: "The screenshot could not be read. Enter your free times manually." }, 503);
+      return reportImageAnalysis("guest_screenshot", requesterJson({ error: "The screenshot could not be read. Enter your free times manually." }, 503));
     }
   };
 }

@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { cta } from "@/lib/analytics";
 
 // The same two visible tabs follow a sent request into its booked meeting.
 // The requester command changes with the request state; navigation never
@@ -88,6 +89,7 @@ export function MeetingActions({
             void run(changeOperation);
           }}
           type="button"
+          {...cta("guest_change_meeting")}
           variant="ghost"
         >
           <span>{busy === "change" ? "Opening…" : "Change meeting"}</span>
@@ -119,6 +121,7 @@ export function MeetingActions({
               disabled={busy !== null}
               onClick={() => { setError(null); setBusy("cancel"); void run(cancelOperation); }}
               type="button"
+              {...cta(cancellingMeeting ? "guest_cancel_meeting" : "guest_withdraw_request")}
               variant="destructive"
             >
               {busy === "cancel" ? "Cancelling…" : cancellingMeeting ? "Cancel meeting" : "Withdraw request"}

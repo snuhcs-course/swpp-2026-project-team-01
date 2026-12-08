@@ -19,6 +19,7 @@ import { JobDeferredError, type JobHandler, publishJob } from "./jobs";
 import { assertMessagingAdmitted } from "./messaging";
 import { redactCredentials } from "./redaction";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { reportOutboxStages } from "./outbox-analytics";
 
 // Replies the product inbox sends into a requester's thread
 // (requester-email-channel design 6 and 7, D8). recordReply stores a reply in
@@ -111,6 +112,7 @@ export async function recordReply(tx: Transaction, reply: RecordReply): Promise<
     return { created: false, id: raced!.id };
   }
 
+  reportOutboxStages(tx, [{ channel: "email", failure_category: null, kind: `reply_${reply.kind}`, state: "queued" }]);
   await publishJob(tx, {
     dedupeKey: `reply:${id}`,
     kind: EMAIL_REPLY_JOB,
@@ -233,12 +235,14 @@ async function finish(
   evidence: Record<string, unknown>,
   providerMessageId: string | null = null,
 ) {
-  const rows = await tx`
+  const rows = await tx<{ kind: string }[]>`
     update app.email_replies
     set state = ${to}, evidence = ${tx.json(evidence as Parameters<typeof tx.json>[0])}, provider_message_id = ${providerMessageId},
         text = null, secret_ciphertext = null, secret_key_id = null, completed_at = now(), updated_at = now()
     where id = ${replyId} and state = ${from}
+    returning kind
   `;
+  reportOutboxStages(tx, rows.map((row) => ({ channel: "email", failure_category: null, kind: `reply_${row.kind}`, state: to })));
   return rows.count > 0;
 }
 

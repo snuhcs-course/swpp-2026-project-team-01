@@ -4,6 +4,7 @@ import { awaitingAgreementVersion, enqueueAgreementNotice } from "./imessage-not
 import { recordOutbound } from "./imessage-outbox";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
 import { recordSmsConsent } from "./sms";
+import { type OutboxStageRow, reportOutboxStages } from "./outbox-analytics";
 
 // A guest's linked iMessage sender for one request (guest-flow-completion design
 // 2). Unlike a host binding (imessage-links.ts), a sender may be bound on several
@@ -195,12 +196,16 @@ export async function endRequesterBindings(tx: Transaction, requestId: string, s
     returning id
   `;
   if (state === "unlinked" && ended.length > 0) {
-    await tx`
-      update app.imessage_outbox
-      set state = 'suppressed', failure_category = 'unlinked', recipient_ciphertext = null, text_ciphertext = null,
-          completed_at = now(), updated_at = now()
-      where requester_binding_id in ${tx(ended.map((row) => row.id))} and state in ('waiting', 'queued')
-    `;
+    reportOutboxStages(
+      tx,
+      await tx<OutboxStageRow[]>`
+        update app.imessage_outbox
+        set state = 'suppressed', failure_category = 'unlinked', recipient_ciphertext = null, text_ciphertext = null,
+            completed_at = now(), updated_at = now()
+        where requester_binding_id in ${tx(ended.map((row) => row.id))} and state in ('waiting', 'queued')
+        returning channel, kind, state, failure_category
+      `,
+    );
   }
   return ended.length > 0;
 }
@@ -215,11 +220,15 @@ export async function stopRequesterChannelBindings(tx: Transaction, senderHash: 
     returning id
   `;
   if (ended.length === 0) return 0;
-  await tx`
-    update app.imessage_outbox
-    set state = 'suppressed', failure_category = 'unlinked', recipient_ciphertext = null, text_ciphertext = null,
-        completed_at = now(), updated_at = now()
-    where requester_binding_id in ${tx(ended.map((row) => row.id))} and state in ('waiting', 'queued')
-  `;
+  reportOutboxStages(
+    tx,
+    await tx<OutboxStageRow[]>`
+      update app.imessage_outbox
+      set state = 'suppressed', failure_category = 'unlinked', recipient_ciphertext = null, text_ciphertext = null,
+          completed_at = now(), updated_at = now()
+      where requester_binding_id in ${tx(ended.map((row) => row.id))} and state in ('waiting', 'queued')
+      returning channel, kind, state, failure_category
+    `,
+  );
   return ended.length;
 }

@@ -18,6 +18,7 @@ import { type EmailParameters, type EmailSecrets, type EmailTemplate, isEmailTem
 import { publishJob, type ClaimedJob, type JobHandler } from "./jobs";
 import { assertMessagingAdmitted, gateTransport, type MessagingTransport } from "./messaging";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { reportOutboxStages } from "./outbox-analytics";
 
 // Durable transactional email (design decision 5). The domain transaction that
 // needs an email calls enqueueEmail, which freezes the sender, recipients,
@@ -102,6 +103,7 @@ export async function enqueueEmail(tx: Transaction, email: EnqueueEmail): Promis
   }
 
   await publishJob(tx, { dedupeKey: `email:${id}`, kind: EMAIL_DELIVERY_JOB, payload: { deliveryId: id } });
+  reportOutboxStages(tx, [{ channel: "email", failure_category: null, kind: email.kind, state: "queued" }]);
   return { created: true, id };
 }
 
@@ -318,13 +320,15 @@ async function finish(
   evidence: Record<string, unknown>,
   messageId: string | null = null,
 ) {
-  const rows = await tx`
+  const rows = await tx<{ kind: string }[]>`
     update app.email_deliveries
     set state = ${to}, evidence = ${tx.json(evidence as Parameters<typeof tx.json>[0])},
         provider_message_id = ${messageId}, secret_ciphertext = null, secret_key_id = null,
         completed_at = now(), updated_at = now()
     where id = ${deliveryId} and state = ${from}
+    returning kind
   `;
+  reportOutboxStages(tx, rows.map((row) => ({ channel: "email", failure_category: null, kind: row.kind, state: to })));
   return rows.count > 0;
 }
 

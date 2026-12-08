@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { browserTimeZone, readSetupState, runSetupCommand, type SetupState } from "@/lib/setup/client";
+import { cta } from "@/lib/analytics";
 
 type Intake = { accepting: boolean; revision: number; confirmedWindows?: WeeklyWindow[] | null; confirmedTimezone?: string | null; handle?: string | null };
 
@@ -287,7 +288,7 @@ export function HostSettingsDialog() {
               {preferenceDirty || setup.pendingChanges ? (
                 <div className="flex items-center justify-between gap-3 px-1">
                   {preferenceDirty ? <Button disabled={busy || editing} onClick={() => void savePreferences()} type="button">{busy ? "Saving..." : "Save changes"}</Button>
-                    : <Button disabled={busy || editing || setup.missingFields.length > 0} onClick={() => void confirmSettings()} type="button">Review and confirm changes</Button>}
+                    : <Button disabled={busy || editing || setup.missingFields.length > 0} onClick={() => void confirmSettings()} type="button" {...cta("host_confirm_settings")}>Review and confirm changes</Button>}
                 </div>
               ) : null}
             </div>
