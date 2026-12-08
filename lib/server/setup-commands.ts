@@ -149,7 +149,7 @@ function toRef(calendar: CalendarRef): CalendarRef {
 // approval). It refuses a host with no confirmed settings, so first-time setup
 // still ends with the host's own save. `acceptStated` accepts the meeting mode,
 // place and travel mode the host stated, and is set only for a turn from their
-// linked iMessage, WhatsApp or Telegram, as the channel review does.
+// linked iMessage or WhatsApp, as the channel review does.
 export type SavedChangeReview = { readonly acceptStated: boolean; readonly call?: SetupToolCall };
 
 export function confirmSettingsCommand(

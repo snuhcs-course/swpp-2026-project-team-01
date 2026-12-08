@@ -56,17 +56,11 @@ import { openToken, sealToken, type TokenKey } from "./token-encryption";
 // the one active binding a host has may be on either channel, so confirming a
 // sender of one channel ends the binding on the other and suppresses what was
 // still queued for it. The fallback code and the contact card are iMessage only.
-// Telegram links the same way (host-telegram-channel design 5 and 6, D5, D6): the
-// card opens telegram.me/<bot>?start=<code>, and /start <code> (or the code as text)
-// from the host's private chat with the bot completes a Telegram attempt, so the
-// bot's first message is the linked welcome. The sender's first name and
-// @username are sealed beside the sender (sender_name_ciphertext) and shown on
-// the card instead of a user ID.
 // KakaoTalk links the same way (host-kakaotalk-channel design 6, D6): the host
 // adds the product's KakaoTalk account (KAKAOTALK_ACCOUNT_ID) as a friend and
 // sends the bare code in a 1:1 chat, which binds that chat's room on arrival.
-// The KakaoTalk profile name is sealed beside the room ID, as Telegram's name is,
-// and a group or open chat only ever voids the attempt (kakaotalk-receiver.ts).
+// The KakaoTalk profile name is sealed beside the room ID (sender_name_ciphertext)
+// and shown on the card instead of a room ID, and a group or open chat only ever voids the attempt (kakaotalk-receiver.ts).
 // What stands in for the confirmation step that link-on-code removed (D3): the
 // code is single-use (a used, voided or replaced code never links again), valid
 // 15 minutes, owned by the signed-in account, the booking page's request or the
@@ -101,8 +95,6 @@ export type LinkOptions = {
   readonly lineNumber: string;
   // The WhatsApp number as digits; WhatsApp linking is unavailable without one.
   readonly whatsappNumber?: string;
-  // The Telegram bot's username without "@"; Telegram linking is unavailable without one.
-  readonly telegramUsername?: string;
   // The product's KakaoTalk ID (KAKAOTALK_ACCOUNT_ID); KakaoTalk linking is unavailable without one.
   readonly kakaotalkAccountId?: string;
   // The SMS gateway's number (SMS_NUMBER, once SMS Gate is configured; smsLinkNumber);
@@ -124,16 +116,16 @@ export type LinkOptions = {
 // the person can try again.
 // A WhatsApp attempt registers the number the same way (guest-whatsapp-link D3)
 // but keeps no assigned number: Photon's is an iMessage pool number, and the
-// WhatsApp screens address PHOTON_WHATSAPP_NUMBER. Telegram takes no number.
+// WhatsApp screens address PHOTON_WHATSAPP_NUMBER.
 export const NUMBER_INPUT = z.string().trim().min(1).max(40);
 
 // The line_number an attempt on the channel keeps, after registering the number;
-// null for WhatsApp, and nothing registered for Telegram.
+// null for WhatsApp, and nothing registered for KakaoTalk or SMS.
 export { recordSmsConsent, SMS_CONSENT_INPUT, smsConsentOf };
 
 export async function attemptLineNumber(registrar: PhotonRegistrar | undefined, channel: MessagingChannel, entered: string) {
-  // SMS takes no number either: the sender's arrives with the code (sms-channel design 5).
-  if (channel === "telegram" || channel === "kakaotalk" || channel === "sms") return null;
+  // KakaoTalk takes no number, nor does SMS: the sender's arrives with the code (sms-channel design 5).
+  if (channel === "kakaotalk" || channel === "sms") return null;
   const assigned = await registeredLineNumber(registrar, entered);
   return channel === "imessage" ? assigned : null;
 }
@@ -172,7 +164,6 @@ export const LINK_TEXTS = {
     `Got it. To finish linking, sign in with Google and connect your calendar: ${url}\n${PERMISSION_REASONS.en.googleSignIn}`,
   refused: "That link code is not valid any more. Start again from Connect iMessage in Find Me a Time.",
   refusedWhatsApp: "That link code is not valid any more. Start again from Connect WhatsApp in Find Me a Time.",
-  refusedTelegram: "That link code is not valid any more. Start again from Connect Telegram in Find Me a Time.",
   refusedKakaoTalk: "That link code is not valid any more. Start again from Use KakaoTalk instead in Find Me a Time.",
   refusedSms: "Find Me a Time: That link code is not valid any more. Start again from Connect SMS at findmeatime.com. Reply STOP to opt out.",
   // A ready host gets this; one still setting up gets a welcome into setup here (D19).
@@ -194,31 +185,20 @@ export const FOREIGN_BINDING = "foreign_binding";
 export const LINE_REFUSALS_PER_DAY = 200;
 
 // What a deployment can link to (the card's channels).
-export function linkChannels(options: Pick<LinkOptions, "lineNumber" | "whatsappNumber" | "telegramUsername" | "kakaotalkAccountId" | "smsNumber">): LinkChannels {
+export function linkChannels(options: Pick<LinkOptions, "lineNumber" | "whatsappNumber" | "kakaotalkAccountId" | "smsNumber">): LinkChannels {
   return {
     imessage: options.lineNumber || null,
     ...(options.kakaotalkAccountId ? { kakaotalk: options.kakaotalkAccountId } : {}),
     ...(options.smsNumber ? { sms: options.smsNumber } : {}),
-    telegram: options.telegramUsername || null,
     whatsapp: options.whatsappNumber || null,
   };
 }
 
 function refusedText(channel: MessagingChannel) {
   if (channel === "whatsapp") return LINK_TEXTS.refusedWhatsApp;
-  if (channel === "telegram") return LINK_TEXTS.refusedTelegram;
   if (channel === "kakaotalk") return LINK_TEXTS.refusedKakaoTalk;
   if (channel === "sms") return LINK_TEXTS.refusedSms;
   return LINK_TEXTS.refused;
-}
-
-// A Telegram sender as the browser shows it (design 3): "Dohyeon (@dohyeon)",
-// either part alone, or a plain word when the profile gave neither.
-export function telegramDisplayName(firstName: string | null, username: string | null) {
-  if (firstName && username) return `${firstName} (@${username})`;
-  if (firstName) return firstName;
-  if (username) return `@${username}`;
-  return "your Telegram account";
 }
 
 // A KakaoTalk chat as the browser shows it (host-kakaotalk-channel design 3):
@@ -342,7 +322,7 @@ export class SenderHeldError extends CommandError {
 export type BindOptions = Pick<LinkOptions, "tokenKey" | "tokenKeys" | "origin" | "liveCalendars">;
 
 // Binds a sender to the host, ending the host's earlier binding, and queues the
-// linked message. The caller holds the host's link lock. A Telegram sender's
+// linked message. The caller holds the host's link lock. A KakaoTalk sender's
 // display name is sealed with it.
 async function bind(
   tx: Transaction,
@@ -483,12 +463,12 @@ export function createImessageLinkCommand(
   const limits = { ...IMESSAGE_LINK_LIMITS, ...options.linkLimits };
 
   return {
-    // iMessage unless the card asks for WhatsApp or Telegram (D6); iMessage and
+    // iMessage unless the card asks for another channel (D6); iMessage and
     // WhatsApp need the host's number first (imessage-number-registration D1,
-    // guest-whatsapp-link D3), Telegram takes none.
+    // guest-whatsapp-link D3), KakaoTalk takes none.
     input: z.union([
       z.object({ channel: z.enum(["imessage", "whatsapp"]).optional(), number: NUMBER_INPUT }).strict(),
-      z.object({ channel: z.enum(["telegram", "kakaotalk"]) }).strict(),
+      z.object({ channel: z.literal("kakaotalk") }).strict(),
       // SMS takes no number, only the consent the box gave (sms-channel design 5, D6).
       z.object({ channel: z.literal("sms"), consentVersion: SMS_CONSENT_INPUT }).strict(),
     ]),
@@ -835,9 +815,9 @@ export async function readImessageStatus(
   if (open) return open.state === "pending" && open.channel === "kakaotalk" && binding && binding.channel !== "kakaotalk" ? { ...open, replaces: binding.channel } : open;
 
   if (binding) {
-    let sender = binding.channel === "telegram" ? telegramDisplayName(null, null) : binding.channel === "kakaotalk" ? kakaotalkDisplayName(null) : "••••";
+    let sender = binding.channel === "kakaotalk" ? kakaotalkDisplayName(null) : "••••";
     try {
-      // The last four digits, the Apple ID or the Telegram name (link-on-code D4).
+      // The last four digits, the Apple ID or the KakaoTalk name (link-on-code D4).
       sender = shownSender(keys, binding, bindingContext(binding.id), bindingRecipient(keys, binding).address, maskedSender);
     } catch {
       // Sealed under a key the service no longer holds: still linked.
@@ -939,13 +919,12 @@ async function openAttemptStatus(
 }
 
 // The message an attempt asks the host to send: the link message, or for
-// Telegram the bare code, which the telegram.me start link carries (design 6).
-// KakaoTalk's is the bare code too, which the host pastes into the 1:1 chat.
+// KakaoTalk the bare code, which the host pastes into the 1:1 chat.
 export function attemptMessage(channel: MessagingChannel, code: string) {
-  return channel === "telegram" || channel === "kakaotalk" ? code : linkMessage(code);
+  return channel === "kakaotalk" ? code : linkMessage(code);
 }
 
-// A sender as a screen shows it: a Telegram sender by their sealed name, any
+// A sender as a screen shows it: a KakaoTalk sender by their sealed name, any
 // other as display shows it (in full by default, masked once linked).
 export function shownSender(
   keys: readonly TokenKey[],
@@ -954,9 +933,9 @@ export function shownSender(
   sender: string,
   display: (sender: string) => string = displaySender,
 ) {
-  if (row.channel !== "telegram" && row.channel !== "kakaotalk") return display(sender);
+  if (row.channel !== "kakaotalk") return display(sender);
   const name = row.sender_name_ciphertext ? openToken(keys, { ciphertext: row.sender_name_ciphertext, keyId: row.sealed_key_id }, context) : null;
-  return name ?? (row.channel === "kakaotalk" ? kakaotalkDisplayName(null) : telegramDisplayName(null, null));
+  return name ?? kakaotalkDisplayName(null);
 }
 
 // ---------------------------------------------------------------------------
@@ -970,7 +949,7 @@ export type LinkArrival = {
   readonly senderHash: string;
   readonly spaceId: string;
   readonly spaceType: "dm" | "group";
-  // A Telegram sender's display name (design 3), sealed with the binding.
+  // A KakaoTalk sender's display name (host-kakaotalk-channel design 3), sealed with the binding.
   readonly senderName?: string | null;
 };
 
@@ -1096,9 +1075,6 @@ export async function receiveLinkCode(tx: Transaction, options: ArrivalOptions, 
             confirm_by = now() + make_interval(mins => ${limits.confirmMinutes})
         where id = ${link.id}
       `;
-      // Telegram gets no reply here: the bot's first message is the welcome
-      // once the sign-in links it (design 6).
-      if (arrival.channel === "telegram") return "link_received";
       await recordOutbound(tx, {
         channel: arrival.channel,
         dedupeKey: `receipt:${arrival.receiptId}`,

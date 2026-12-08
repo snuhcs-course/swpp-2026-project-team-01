@@ -38,7 +38,7 @@ insert into app.host_accounts (id) values
 insert into app.imessage_bindings (id, host_account_id, channel, sender_hash, sender_ciphertext, sealed_key_id) values
   ('00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-0000000000c1', 'kakaotalk', repeat('1', 64), 'sealed', 'k'),
   ('00000000-0000-4000-8000-0000000000b2', '00000000-0000-4000-8000-0000000000c2', 'kakaotalk', repeat('2', 64), 'sealed', 'k'),
-  ('00000000-0000-4000-8000-0000000000b3', '00000000-0000-4000-8000-0000000000c4', 'telegram', repeat('6', 64), 'sealed', 'k'),
+  ('00000000-0000-4000-8000-0000000000b3', '00000000-0000-4000-8000-0000000000c4', 'whatsapp', repeat('6', 64), 'sealed', 'k'),
   ('00000000-0000-4000-8000-0000000000b5', '00000000-0000-4000-8000-0000000000c5', 'kakaotalk', repeat('7', 64), 'sealed', 'k'),
   ('00000000-0000-4000-8000-0000000000b7', '00000000-0000-4000-8000-0000000000c6', 'kakaotalk', repeat('9', 64), 'sealed', 'k');
 insert into app.imessage_bindings (id, host_account_id, channel, sender_hash, sealed_key_id, state, ended_at)

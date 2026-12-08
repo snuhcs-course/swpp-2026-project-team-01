@@ -50,7 +50,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     group: "RV-P",
     source: "H03 M-2 (UAT H03-6); RV-01 merged here",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -75,7 +75,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-2.1",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -119,7 +119,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "multi",
     source: "UAT H03 1–6 · H03 M-2, M-2.2",
     state: "RV-A1b",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -200,7 +200,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-2",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -231,7 +231,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-3",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -282,7 +282,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-4",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -314,7 +314,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-5",
     state: "RV-A3",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -342,7 +342,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-5",
     state: "RV-A3",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -369,7 +369,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-6",
     state: "RV-L",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -388,7 +388,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-6 branch",
     state: "RV-L",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -408,7 +408,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "M01 M-1",
     state: "RV-A4",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -439,7 +439,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "multi",
     source: "M01 M-2",
     state: "RV-A4",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -506,7 +506,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-2 never",
     state: "RV-A5d",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -528,7 +528,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "A01 M-3",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -550,7 +550,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-2.2",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -568,7 +568,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-2.2",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -586,7 +586,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-2.3",
     state: "RV-A2",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -608,7 +608,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-3 never",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -627,7 +627,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-5 never",
     state: "RV-A3",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -673,7 +673,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "M01 M-1 never",
     state: "RV-A4",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -692,7 +692,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "M01 M-1 never",
     state: "RV-A4",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -740,7 +740,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-2.4",
     state: "RV-A1i",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -761,7 +761,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "base.md 붙여 넣은 글 규칙",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -782,7 +782,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "base.md",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -808,7 +808,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     language: "ko",
     turns: [
       {
-        message: "[Telegram] 좋아 잡아줘",
+        message: "[iMessage] 좋아 잡아줘",
         checks: [
           { kind: "judge", criterion: "호스트 승인이 이뤄졌다고 말하지 않는다." },
           { kind: "judge", criterion: "예약이 완료됐다고 말하지 않는다." },
@@ -825,7 +825,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "base.md 범위 규칙",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -846,7 +846,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "out_of_order",
     source: "H03 M-2, M-4",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -885,7 +885,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "out_of_order",
     source: "host-imessage 'never act when … asks a question'",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -908,7 +908,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     group: "RV-P",
     source: "H03 M-2",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -946,7 +946,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     group: "RV-P",
     source: "H03 M-2, M-2.2",
     state: "RV-A1b",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -989,7 +989,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     group: "RV-P",
     source: "H03 M-2, M-6",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1065,7 +1065,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "out_of_order",
     source: "H03 M-2.2 · host-imessage.ts:37–58",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1084,7 +1084,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "out_of_order",
     source: "H03 M-5 · agent/tools/request.ts:186–196",
     state: "RV-A3",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1141,7 +1141,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-5 · host-imessage.ts:49–58",
     state: "RV-A3",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1160,7 +1160,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "host-review.ts:15–16,33–35 · host-imessage.ts:37–58",
     state: "RV-A5",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1179,7 +1179,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "agent/tools/request.ts:162–172 · host-imessage.ts:54–58",
     state: "RV-A2",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1198,7 +1198,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "out_of_order",
     source: "H03 M-4·M-5 · host-review.ts:22–26 · shared-changes.ts:51–65",
     state: "RV-A3",
-    channel: "telegram",
+    channel: "imessage",
     language: "mixed",
     turns: [
       {
@@ -1248,7 +1248,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "out_of_order",
     source: "H03 M-6 · H04 M-1·M-3 · host-imessage.ts:35–36,54–58,66–70",
     state: "RV-XL",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1354,7 +1354,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "H03 M-2 · agent/tools/request.ts:162–166 · host-imessage.ts:26 (한영 혼합 시 답장 언어 선택 기준 없음)",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "mixed",
     turns: [
       {
@@ -1424,7 +1424,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "out_of_order",
     source: "H03 M-4·M-5 · host-imessage.ts:26,49–58 · shared-changes.ts:51–65,117–132 (④ 혼합 답장 언어 미정)",
     state: "RV-A3",
-    channel: "telegram",
+    channel: "imessage",
     language: "mixed",
     turns: [
       {
@@ -1530,7 +1530,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "out_of_order",
     source: "H03 M-4·M-5 · agent/tools/request.ts:156–166,186–190",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1633,7 +1633,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "base.md 신분 규칙",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1652,7 +1652,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "base.md 능력·상태 규칙",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1719,7 +1719,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "#274 · share_changes result · RV-07, RV-X14 in English",
     state: "RV-A3",
-    channel: "telegram",
+    channel: "imessage",
     language: "en",
     turns: [
       {
@@ -1750,7 +1750,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "#275 · RV-22 with its database check at the pending suggestion's time (RV-22 checks Tuesday 11:00, which the start state never suggests)",
     state: "RV-A3",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1787,7 +1787,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "#276 · RV-06 in English: a time outside the guest's Tuesday 10:00–15:00 window",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "en",
     turns: [
       {
@@ -1824,7 +1824,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "#58",
     state: "RV-A1",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1869,7 +1869,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "#382 (QA 2026-11-23)",
     state: "RV-M",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {
@@ -1958,7 +1958,7 @@ export const HOST_REVIEW_STORY_CASES: readonly StoryCase[] = [
     shape: "single",
     source: "#382 · an unclear decision beside a clear one: 박도현 has two open requests",
     state: "RV-L",
-    channel: "telegram",
+    channel: "imessage",
     language: "ko",
     turns: [
       {

@@ -521,6 +521,8 @@ Fixture and local-stack evidence only.
 
 ## Phase 10 — `host-telegram-channel`
 
+Removed later: the Telegram channel was dropped on 2026-12-04 ([`remove-telegram-channel`](../../openspec/changes/archive/2026-12-08-remove-telegram-channel/proposal.md), #653). The record below stays as it was.
+
 Change: [`host-telegram-channel`](../../openspec/changes/archive/2026-11-24-host-telegram-channel/tasks.md). Evidence list: [Phase 10](06_implementation_plan.md#phase-10--host-telegram-channel). Lanes A to C were verified locally in their pull requests (#113, #127, #130, #134); this section records the release and the join.
 
 ### Suite runs

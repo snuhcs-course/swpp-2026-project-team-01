@@ -88,7 +88,7 @@ function isHostReviewPrincipal(principal: SessionPrincipal | undefined) {
 // until the transaction ends, so a concurrent suspension waits.
 // With `allowReview` (read_settings and change_settings only), a request's
 // review discussion passes too, but only while the turn answers a
-// message from the host's linked iMessage, WhatsApp, Telegram or SMS: a linked
+// message from the host's linked iMessage, WhatsApp or SMS: a linked
 // conversation stays on the latest request once its summary arrived, and the
 // host still changes their saved settings there in words (issue #367). On the
 // web the host changes them under Settings.
@@ -561,7 +561,7 @@ export async function saveAssistantNotesForTool(
 // such as a message typed on the web, gets a problem to tell the host instead
 // of an error; any other refusal stays an error, as in setup.
 const SETTINGS_ELSEWHERE = {
-  problem: "Saved settings change in words only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host changes them under Settings in /app. Nothing changed.",
+  problem: "Saved settings change in words only from the host's linked iMessage, WhatsApp or SMS. On the web, the host changes them under Settings in /app. Nothing changed.",
   saved: false as const,
 };
 

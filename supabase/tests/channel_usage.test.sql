@@ -7,7 +7,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(16);
+select plan(15);
 
 select is(
   (select schedule || ' ' || command from cron.job where jobname = 'app-channel-usage'),
@@ -22,13 +22,13 @@ insert into app.host_accounts (id) values
   ('00000000-0000-4000-8000-0000000000a4'),
   ('00000000-0000-4000-8000-0000000000a5');
 
--- a1: iMessage, active since before the day. a2: Telegram, unlinked during the
--- day. a3: Telegram, unlinked the hour before. a4: WhatsApp, linked the day after.
+-- a1: iMessage, active since before the day. a2: SMS, unlinked during the
+-- day. a3: SMS, unlinked the hour before. a4: WhatsApp, linked the day after.
 insert into app.imessage_bindings (host_account_id, channel, sender_hash, sender_ciphertext, sealed_key_id, state, linked_at, ended_at)
 values
   ('00000000-0000-4000-8000-0000000000a1', 'imessage', repeat('1', 64), 'sealed', 'k', 'active', '2000-01-01T00:00:00Z', null),
-  ('00000000-0000-4000-8000-0000000000a2', 'telegram', repeat('2', 64), null, 'k', 'unlinked', '2000-01-05T00:00:00Z', '2000-01-10T12:00:00Z'),
-  ('00000000-0000-4000-8000-0000000000a3', 'telegram', repeat('3', 64), null, 'k', 'unlinked', '2000-01-05T00:00:00Z', '2000-01-09T23:00:00Z'),
+  ('00000000-0000-4000-8000-0000000000a2', 'sms', repeat('2', 64), null, 'k', 'unlinked', '2000-01-05T00:00:00Z', '2000-01-10T12:00:00Z'),
+  ('00000000-0000-4000-8000-0000000000a3', 'sms', repeat('3', 64), null, 'k', 'unlinked', '2000-01-05T00:00:00Z', '2000-01-09T23:00:00Z'),
   ('00000000-0000-4000-8000-0000000000a4', 'whatsapp', repeat('4', 64), 'sealed', 'k', 'active', '2000-01-11T00:00:00Z', null),
   -- a5: SMS (sms-channel), active since before the day.
   ('00000000-0000-4000-8000-0000000000a5', 'sms', repeat('e', 64), 'sealed', 'k', 'active', '2000-01-02T00:00:00Z', null);
@@ -41,7 +41,7 @@ values
   ('whatsapp', 'usage-4', 'w', repeat('5', 64), repeat('6', 64), 'dm', 'text', repeat('a', 64), '2000-01-10T08:00:00Z'),
   ('sms', 'usage-5', 'sms-gate', repeat('e', 64), repeat('f', 64), 'dm', 'text', repeat('b', 64), '2000-01-10T09:00:00Z');
 
--- r1 is a guest's request linked on Telegram, booked and then changed; its
+-- r1 is a guest's request linked on SMS, booked and then changed; its
 -- binding moved to the revised request r2. r3 is the host's sample request.
 insert into app.requests (id, host_account_id, state, requester_name, contact_email, expires_at, closed_at)
 values ('00000000-0000-4000-8000-0000000000b1', '00000000-0000-4000-8000-0000000000a1', 'booked', 'Grace', 'grace@example.test',
@@ -54,11 +54,11 @@ values ('00000000-0000-4000-8000-0000000000b3', '00000000-0000-4000-8000-0000000
 
 insert into app.requester_imessage_bindings (request_id, channel, sender_hash, sealed_key_id, state, moved_to_request_id, created_at, ended_at)
 values
-  ('00000000-0000-4000-8000-0000000000b1', 'telegram', repeat('c', 64), 'k', 'moved', '00000000-0000-4000-8000-0000000000b2',
+  ('00000000-0000-4000-8000-0000000000b1', 'sms', repeat('c', 64), 'k', 'moved', '00000000-0000-4000-8000-0000000000b2',
    '2000-01-10T09:00:00Z', '2000-01-10T13:00:00Z'),
   ('00000000-0000-4000-8000-0000000000b3', 'whatsapp', repeat('d', 64), 'k', 'ended', null, '2000-01-10T09:00:00Z', '2000-01-10T09:30:00Z');
 insert into app.requester_imessage_bindings (request_id, channel, sender_hash, sender_ciphertext, sealed_key_id, created_at)
-values ('00000000-0000-4000-8000-0000000000b2', 'telegram', repeat('c', 64), 'sealed', 'k', '2000-01-10T13:00:00Z');
+values ('00000000-0000-4000-8000-0000000000b2', 'sms', repeat('c', 64), 'sealed', 'k', '2000-01-10T13:00:00Z');
 
 insert into app.evaluations (id, request_id, request_revision, settings_revision)
 values ('00000000-0000-4000-8000-0000000000c1', '00000000-0000-4000-8000-0000000000b1', 1, 1);
@@ -89,7 +89,7 @@ select app.record_channel_usage_day('2000-01-10');
 
 select is(
   (select count(*)::int from app.channel_usage_days where day = '2000-01-10'),
-  5,
+  4,
   'counting a day twice keeps one row per channel'
 );
 
@@ -109,16 +109,9 @@ select is(
 
 select is(
   (select array[active_hosts, inbound_messages, guest_links, guest_bookings] from app.channel_usage_days
-   where day = '2000-01-10' and channel = 'telegram'),
-  array[1, 0, 1, 1],
-  'Telegram: a host unlinked during the day, one guest link (not the moved binding) and the original booking'
-);
-
-select is(
-  (select array[active_hosts, inbound_messages, guest_links, guest_bookings] from app.channel_usage_days
    where day = '2000-01-10' and channel = 'sms'),
-  array[1, 1, 0, 0],
-  'SMS: the active host and its receipt of the UTC day'
+  array[2, 1, 1, 1],
+  'SMS: the active host, a host unlinked during the day, its receipt, one guest link (not the moved binding) and the original booking'
 );
 
 -- The sources are deleted after 30 days; the counts stay.
@@ -141,19 +134,19 @@ select is(
 );
 
 insert into app.channel_usage_days (day, channel, active_hosts, inbound_messages, guest_links, guest_bookings)
-values ('2000-01-11', 'telegram', 3, 4, 2, 1);
+values ('2000-01-11', 'sms', 3, 4, 2, 1);
 
 select is(
-  app.operator_channel_usage_report('week', 1, '2000-01-14') -> 'channels' -> 2,
-  '{"name": "telegram", "periods": [{"start": "2000-01-10", "recordedDays": 2, "activeHosts": 3, "inboundMessages": 4,
+  app.operator_channel_usage_report('week', 1, '2000-01-14') -> 'channels' -> 3,
+  '{"name": "sms", "periods": [{"start": "2000-01-10", "recordedDays": 2, "activeHosts": 3, "inboundMessages": 5,
     "guestLinks": 3, "guestBookings": 2}]}'::jsonb,
   'a weekly report starts on Monday, sums the days and keeps the highest day''s active hosts'
 );
 
 select is(
   (select array_agg(c ->> 'name') from jsonb_array_elements(app.operator_channel_usage_report('week', 1, '2000-01-14') -> 'channels') c),
-  array['imessage', 'whatsapp', 'telegram', 'kakaotalk', 'sms'],
-  'the report lists the five channels in a fixed order'
+  array['imessage', 'whatsapp', 'kakaotalk', 'sms'],
+  'the report lists the four channels in a fixed order'
 );
 
 select is(

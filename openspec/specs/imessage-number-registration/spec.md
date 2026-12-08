@@ -6,7 +6,7 @@ Register a host's or guest's phone number with the iMessage provider before show
 ## Requirements
 
 ### Requirement: Number before an iMessage link code
-Every iMessage and WhatsApp link start SHALL ask for the person's mobile number before creating the link code: the host's link step and Connect card, the landing's iMessage and WhatsApp starts, and the guest's **Get updates in iMessage** and **Get updates in WhatsApp**. The service SHALL normalize the number to E.164 and register it as a user of the Photon project before creating the attempt. An attempt SHALL NOT be created when the number is missing or malformed, or when the registration is refused or its answer is lost. The entered number SHALL NOT be stored by the service. A WhatsApp attempt SHALL NOT keep the number Photon assigned; its screens SHALL address the configured WhatsApp number. A Telegram link SHALL ask for no number.
+Every iMessage and WhatsApp link start SHALL ask for the person's mobile number before creating the link code: the host's link step and Connect card, the landing's iMessage and WhatsApp starts, and the guest's **Get updates in iMessage** and **Get updates in WhatsApp**. The service SHALL normalize the number to E.164 and register it as a user of the Photon project before creating the attempt. An attempt SHALL NOT be created when the number is missing or malformed, or when the registration is refused or its answer is lost. The entered number SHALL NOT be stored by the service. A WhatsApp attempt SHALL NOT keep the number Photon assigned; its screens SHALL address the configured WhatsApp number.
 
 #### Scenario: Number registered first
 - **WHEN** a host enters a mobile number and asks for an iMessage code

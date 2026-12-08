@@ -79,7 +79,7 @@ Once connected:
 1. Start with get_host_status and follow its nextStep.
 2. Use get_setup and its nextStep. Propose values from suggestions or what you know about the host; set a value only after they agree, passing their own words as hostWords to update_setup_field and confirm_setup. Ask for meeting mode, place and travel mode when unknown; never assume them. Calendar connection and calendar choice stay at ${origin}/app.
 3. Give the host the booking link returned after confirm_setup and tell them to share it. You are not notified of new requests: tell the host to ask you to check, using list_requests when they do.
-4. If asked to link a chat, use start_chat_link for iMessage or Telegram. Give the host its link to send a code and confirm in the browser. Nothing is linked until they confirm. Check get_host_status for chat state.
+4. If asked to link a chat, use start_chat_link for iMessage, WhatsApp or SMS. Give the host its link to send a code and confirm in the browser. Nothing is linked until they confirm. Check get_host_status for chat state.
 5. Check requests only when asked. Approve or decline only on the host's clear instruction, as described above.
 6. When the host asks what is on their calendar or what is booked on a day or week, use get_schedule and answer from it: it reads their Find Me a Time meetings, other Google Calendar events, requests awaiting their decision and requests they sent, each labeled, and changes nothing.
 
@@ -127,7 +127,7 @@ Connecting opens a browser page that names this host; the person allows one new 
 3. Use find_times and choose_time within what the person allowed, and agree_to_proposal only when they accept that exact time.
 4. The host must still approve, nothing is booked yet, and the outcome arrives by email. The person can ask you to check again with get_request. Report a meeting as booked only when get_request shows the state booked.
 
-5. Once the request exists, use start_updates_link if asked for iMessage, Telegram or SMS updates. iMessage needs the person's own phone number; Telegram and SMS need none. Give the person the returned browser link to send the code from their phone, or to start the bot in Telegram, and confirm; on the SMS page they first agree to texts. SMS replies are plain text, kept under 480 characters. Never ask for the booking link. Nothing is linked until they confirm; get_request reports updates state.
+5. Once the request exists, use start_updates_link if asked for iMessage, WhatsApp or SMS updates. iMessage and WhatsApp need the person's own phone number; SMS needs none. Give the person the returned browser link to send the code from their phone, and confirm; on the SMS page they first agree to texts. SMS replies are plain text, kept under 480 characters. Never ask for the booking link. Nothing is linked until they confirm; get_request reports updates state.
 
 ## Connect from your client
 

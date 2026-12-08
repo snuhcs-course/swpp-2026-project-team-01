@@ -17,7 +17,7 @@ import { LOCAL_DATABASE_URL, testDatabase } from "./support/database";
 // stubbed; no test depends on Google, messaging credentials or Supabase Auth.
 vi.mock("../../lib/server/imessage-notices", async (original) => ({
   ...await original<typeof import("../../lib/server/imessage-notices")>(),
-  enqueueButtonRetirement: vi.fn(), enqueueHostNotice: vi.fn(),
+  enqueueHostNotice: vi.fn(),
 }));
 
 const admin = testDatabase();

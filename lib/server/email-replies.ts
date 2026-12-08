@@ -166,7 +166,7 @@ export function plainText(text: string) {
 // The turn's final assistant text: the message.completed texts that end a step
 // with something other than tool calls, among the events the input's delivery
 // owns, in order, as plain text without a leading channel marker (#410). Every
-// channel reply, host or guest, iMessage, WhatsApp, Telegram or email, is read
+// channel reply, host or guest, iMessage, WhatsApp, SMS, KakaoTalk or email, is read
 // here.
 export function turnReplyText(events: readonly MessageStreamEvent[], deliveryIds: readonly string[]) {
   const owned = new Set(deliveryIds);

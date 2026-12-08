@@ -78,7 +78,7 @@ async function projection(context: AgentToolContext, requestId: string) {
   return {
     ...agentRequesterProjection(view, requestId),
     ...(hostCalendars ? { yourHostCalendars: hostCalendars } : {}),
-    updates: chatStatus(await readRequesterImessageStatus(context.deps.db, options.tokenKeys, requestId, options.lineNumber, options.whatsappNumber, options.telegramUsername, options.smsNumber)),
+    updates: chatStatus(await readRequesterImessageStatus(context.deps.db, options.tokenKeys, requestId, options.lineNumber, options.whatsappNumber, options.smsNumber)),
   };
 }
 
@@ -212,15 +212,15 @@ export const REQUESTER_TOOLS: readonly AgentTool[] = [
     name: "start_updates_link",
     title: "Start an updates link",
     description:
-      "Start an iMessage, Telegram or SMS updates link for this request. iMessage needs the person's own phone number; Telegram and SMS need none, and the SMS page asks for consent first. Give the person the browser link to send the code, or start the bot, and confirm; nothing is linked yet.",
+      "Start an iMessage, WhatsApp or SMS updates link for this request (WhatsApp only where this deployment offers it). iMessage and WhatsApp need the person's own phone number; SMS needs none, and the SMS page asks for consent first. Give the person the browser link to send the code, and confirm; nothing is linked yet.",
     role: "requester",
     scope: "request:write",
     readOnly: false,
-    // As start_chat_link: a number for iMessage and WhatsApp, none for Telegram (guest-telegram-link D2).
+    // As start_chat_link: a number for iMessage and WhatsApp, none for SMS.
     input: z
-      .object({ channel: z.enum(["imessage", "whatsapp", "telegram", "sms"]), number: NUMBER_INPUT.optional(), retryKey: retryKeySchema })
+      .object({ channel: z.enum(["imessage", "whatsapp", "sms"]), number: NUMBER_INPUT.optional(), retryKey: retryKeySchema })
       .strict()
-      .refine((args) => (args.channel === "telegram" || args.channel === "sms" ? args.number === undefined : Boolean(args.number)), { message: "A number is required except for Telegram and SMS." }),
+      .refine((args) => (args.channel === "sms" ? args.number === undefined : Boolean(args.number)), { message: "A number is required except for SMS." }),
     async run(context, raw) {
       const requestId = requestOf(context);
       if (!requestId) return unavailable();

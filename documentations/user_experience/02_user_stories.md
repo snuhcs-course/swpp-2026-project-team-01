@@ -18,7 +18,7 @@ The rules decided on 2026-11-23 are stated once, in the [PRD's core rules](../02
 
 As a prospective host, I want to sign up and complete onboarding that sets up my calendar and booking conditions, so that I get a booking link to share.
 
-- Sign in with Google on the web, or start from a messenger (`/?flow=imessage`, `/?flow=telegram`, `/?flow=sms`) or from the agent the host already uses (MCP). A host whose setup is incomplete links iMessage, Telegram or SMS first and finishes setup in that conversation.
+- Sign in with Google on the web, or start from a messenger (`/?flow=imessage`, `/?flow=sms`) or from the agent the host already uses (MCP). A host whose setup is incomplete links iMessage or SMS first and finishes setup in that conversation.
 - Decided to build (#328): after the host changes calendars, Thyme proposes new hours from the new analysis; a calendar-note review that fails twice offers a way to skip it and continue.
 - Baseline: [H01](../technical_specification/12_testing_baseline.md#h01-host-sign-up-and-onboarding). Whether MCP alone can finish calendar choice is **to verify**.
 
@@ -27,14 +27,14 @@ As a prospective host, I want to sign up and complete onboarding that sets up my
 As a host, I want to view and change my available times and meeting conditions and control whether new requests are accepted, so that I take bookings that fit my situation.
 
 - The web settings dialog changes weekly hours, the weekly meeting limit, one preferred place and whether new requests are accepted; the messenger and MCP change settings in words.
-- Decided to build (#328): pausing new requests ("stop taking requests") from iMessage, Telegram and MCP, not only the web; after an MCP change for a set-up host, `nextStep` points to `confirm_setup` so the change does not stay a draft; alternate-week hours, per-week exceptions and a this-week preview.
+- Decided to build (#328): pausing new requests ("stop taking requests") from iMessage and MCP, not only the web; after an MCP change for a set-up host, `nextStep` points to `confirm_setup` so the change does not stay a draft; alternate-week hours, per-week exceptions and a this-week preview.
 - Baseline: [H02](../technical_specification/12_testing_baseline.md#h02-host-booking-settings). The rows above are **not supported** or **differ from code** until built.
 
 ### H03 — Host review, negotiation and decision
 
 As a host, I want to receive new meeting requests, review them, ask what I need or adjust conditions, and then approve or decline them.
 
-- The host is first told in the messenger once the guest has agreed to a time ("Ready for your approval."), not when the request arrives. The host approves, declines or suggests changed details in the messenger (in words, or with Telegram's buttons), on the web, or through an authorized agent; allowing a weekly-limit or trip exception works today on the web and through MCP only.
+- The host is first told in the messenger once the guest has agreed to a time ("Ready for your approval."), not when the request arrives. The host approves, declines or suggests changed details in the messenger (in words), on the web, or through an authorized agent; allowing a weekly-limit or trip exception works today on the web and through MCP only.
 - Decided to build (#327): a messenger notice when every candidate time is held back by the weekly limit; messenger tools to waive the weekly limit for one request (`waive_weekly_limit`) and to allow a trip (`allow_host_trip`), as MCP already has; a way for the host to ask the guest a question from the messenger.
 - Decided for the web (#326): the host web keeps no Thyme chat, so the request view's **Private messages** chat (still in the code today) is to be removed and conversation about a request happens in the messenger. The web keeps **Request changes**, the rule card (weekly-limit exception, trip estimate) and **Cancel meeting** / **Change meeting**, and the messenger must offer each of them as well.
 - Baseline: [H03](../technical_specification/12_testing_baseline.md#h03-host-review-negotiation-and-decision). Rows that these decisions change are being updated by the sessions building them: the preamble and W-2, W-5, W-6 on the host web view, the arrival-notice note, and M-7 (now built rather than refused).
@@ -44,7 +44,7 @@ As a host, I want to receive new meeting requests, review them, ask what I need 
 As a host, I want to see my current schedule, the requests I received and sent, and confirmed bookings, so that I know what is coming and what needs my action.
 
 - The `/app` dashboard calendar shows Google Calendar events, meetings booked through Find Me a Time and requests the host sent to others.
-- Decided to build (#330): received requests awaiting a decision on the dashboard calendar; answers to questions about the host's schedule (Google Calendar and booked meetings) in iMessage, Telegram and MCP; a schedule image in the messenger.
+- Decided to build (#330): received requests awaiting a decision on the dashboard calendar; answers to questions about the host's schedule (Google Calendar and booked meetings) in iMessage and MCP; a schedule image in the messenger.
 - Decided not to build (#330): a weekly report.
 - Baseline: [H04](../technical_specification/12_testing_baseline.md#h04-host-schedule-and-meeting-status). Received requests on the dashboard, schedule questions in the messenger and MCP, and the schedule image in the messenger are built; the weekly report is not.
 

@@ -1,11 +1,11 @@
 // Thyme's profile picture: one character shown wherever Thyme speaks, so the
 // web conversations, the landing page and the email signature look like the same
-// assistant as the Telegram bot and the iMessage contact card. Browser-safe.
+// assistant as the iMessage contact card. Browser-safe.
 //
 // Two characters are drawn; THYME_AVATAR picks the one every surface shows. The
 // files live in apps/web/public/thyme: <id>-128.png and <id>-512.png on a
 // transparent background for the screens and emails, and <id>-profile.jpg on
-// white as the messenger profile photo (npm run telegram:webhook uploads it).
+// white as the messenger profile photo.
 
 export const THYME_AVATAR_IDS = ["blue", "pink"] as const;
 

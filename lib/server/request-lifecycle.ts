@@ -8,7 +8,6 @@ import { isValidTimeZone } from "../contracts/timezone";
 import { assertRevision, type CommandDefinition, CommandError } from "./commands";
 import { supersedeConfirmations } from "./contact-confirmation";
 import type { Database, Transaction } from "./database";
-import { enqueueButtonRetirement } from "./imessage-notices";
 import { type JobHandler, publishJob } from "./jobs";
 import { enqueueChangeDropped, enqueueStatusNotice, type NoticeDependencies, noticeDependenciesFromEnvironment } from "./booking-notices";
 import { lockOpenRequest } from "./request-guard";
@@ -76,7 +75,6 @@ export async function closeRequest(
 
   if (closed.count === 0) return false;
 
-  await enqueueButtonRetirement(tx, requestId);
   await revokeRequestGrants(tx, requestId);
   // The opted-in host settings go with the grants. Retain the verified account
   // match so the guest can still find this request in their signed-in history.

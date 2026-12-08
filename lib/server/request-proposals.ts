@@ -22,7 +22,7 @@ import {
   readEvaluation,
   type StoredCandidate,
 } from "./evaluation";
-import { enqueueAgreementNotice, enqueueButtonRetirement, enqueueHostNotice } from "./imessage-notices";
+import { enqueueAgreementNotice, enqueueHostNotice } from "./imessage-notices";
 import { agreementEmailDependenciesFromEnvironment, enqueueAgreementEmail, type AgreementEmailDependencies } from "./agreement-notice";
 import { assertIdentified, lockOpenRequest } from "./request-guard";
 import { detailsComplete } from "./request-lifecycle";
@@ -432,7 +432,6 @@ export function agreeCommand(
       await enqueueHostNotice(tx, request.id, { kind: "awaiting_approval", version: latest.version });
       await enqueueAgreementEmail(tx, request.id, latest.version, loadAgreementEmail());
       await enqueueAgreementNotice(tx, request.id, latest.version);
-      await enqueueButtonRetirement(tx, request.id);
 
       return { outcome: "agreed", revision: request.revision + 1, state: "awaiting_host_approval", version: latest.version };
     },
@@ -465,7 +464,6 @@ export const changeAgreementCommand: CommandDefinition<Record<string, never>, Ch
       update app.requests set state = 'negotiating', revision = revision + 1, updated_at = now()
       where id = ${request.id}
     `;
-    await enqueueButtonRetirement(tx, request.id);
     return { revision: request.revision + 1, state: "negotiating", ...(restore ? { restore } : {}) };
   },
 };

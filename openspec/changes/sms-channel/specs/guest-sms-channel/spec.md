@@ -5,7 +5,7 @@ Let a guest follow a request by text message (SMS) through the Android gateway p
 ## ADDED Requirements
 
 ### Requirement: Guest SMS linking
-Where SMS is configured and the gateway is healthy, the booking page's waiting card SHALL offer **Get updates by text**. It SHALL show the SMS consent checkbox unticked, with the consent text, the privacy and terms links, the sentence that SMS is not end-to-end encrypted and that the carrier's message rates may apply, and **Get my code**, disabled until the box is ticked. **Get my code** SHALL create a request-owned one-time link code with the same validity, limits and replacement as a guest iMessage code, record the consent text version and the time the request was received, and refuse a request without the current version. It SHALL show the code with **Open Messages**, which opens Messages addressed to the SMS number with the code, or on a computer the number, the code, **Copy** and a QR code. It SHALL ask for no number. Only the code arriving by SMS SHALL complete the attempt, and it SHALL bind the sender to the request on arrival; a code for a guest SMS attempt arriving on another channel SHALL void it. A request SHALL have at most one active guest binding across iMessage, WhatsApp, Telegram and SMS. A bound guest SHALL get an SMS consent record as hosts do.
+Where SMS is configured and the gateway is healthy, the booking page's waiting card SHALL offer **Get updates by text**. It SHALL show the SMS consent checkbox unticked, with the consent text, the privacy and terms links, the sentence that SMS is not end-to-end encrypted and that the carrier's message rates may apply, and **Get my code**, disabled until the box is ticked. **Get my code** SHALL create a request-owned one-time link code with the same validity, limits and replacement as a guest iMessage code, record the consent text version and the time the request was received, and refuse a request without the current version. It SHALL show the code with **Open Messages**, which opens Messages addressed to the SMS number with the code, or on a computer the number, the code, **Copy** and a QR code. It SHALL ask for no number. Only the code arriving by SMS SHALL complete the attempt, and it SHALL bind the sender to the request on arrival; a code for a guest SMS attempt arriving on another channel SHALL void it. A request SHALL have at most one active guest binding across iMessage, WhatsApp and SMS. A bound guest SHALL get an SMS consent record as hosts do.
 
 #### Scenario: Link by text from the booking page
 - **WHEN** the guest presses **Get updates by text**, ticks the box, presses **Get my code** and sends the prefilled code
@@ -20,8 +20,8 @@ Where SMS is configured and the gateway is healthy, the booking page's waiting c
 - **THEN** the attempt is voided and nothing is bound
 
 #### Scenario: Replaces another guest channel
-- **WHEN** a guest linked on Telegram links the same request by SMS
-- **THEN** the Telegram guest binding ends and later notices go only to SMS
+- **WHEN** a guest linked on WhatsApp links the same request by SMS
+- **THEN** the WhatsApp guest binding ends and later notices go only to SMS
 
 ### Requirement: Guest SMS link through the agent
 The requester agent's `start_updates_link` SHALL accept the SMS channel without a number and return a connect link bound to the request and the SMS channel, with no attempt yet. That page SHALL show the consent checkbox and **Get my code**, create the attempt only when the box is ticked, and after the code arrives show that the number is linked.

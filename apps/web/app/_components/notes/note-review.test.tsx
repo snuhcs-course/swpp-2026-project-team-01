@@ -367,18 +367,16 @@ describe("NoteReviewDone", () => {
     expect(done(false)).not.toContain("data-note-slot-image");
   });
 
-  it("asks a Telegram host to go back to Telegram in words, with no link to the bot", () => {
+  it("sends a WhatsApp host back to the chat with a link", () => {
     const html = renderToStaticMarkup(
       <NoteReviewDone
-        exit={{ channel: "telegram", href: "https://telegram.me/findmeatime_bot" }}
+        exit={{ channel: "whatsapp", href: "https://wa.me/15550002222" }}
         locale="en"
         onBack={() => {}}
         review={{ ...review, decisions: [], items: [] }}
       />,
     );
-    expect(text(html)).toContain("Please go back to Telegram.");
-    expect(html).not.toContain("telegram.me");
-    expect(html).not.toContain("Back to Telegram");
-    expect(text(html)).toContain("Back");
+    expect(text(html)).toContain("Back to WhatsApp");
+    expect(html).toContain("https://wa.me/15550002222");
   });
 });

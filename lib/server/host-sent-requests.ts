@@ -22,7 +22,7 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 
 // One account as host and guest in its linked messenger (host-as-guest-messenger,
 // testing baseline R01 M-1 to M-8, #334 and #61). A host who sends another
-// host's booking link or @handle in their linked iMessage, WhatsApp or Telegram
+// host's booking link or @handle in their linked iMessage or WhatsApp
 // starts (or continues) a request to that host as the account
 // (account-requests.ts: name, Google address, host timezone and calendars).
 // The request's guest conversation is bound to the host conversation itself: a
@@ -148,7 +148,7 @@ export async function startRequestForTool(deps: StartRequestDependencies, call: 
 
   const turn = await linkedMessagingTurn(deps.db, call.sessionId, me);
   if (!turn) {
-    return { problem: "Starting a request in words works only from the host's linked iMessage, WhatsApp or Telegram. On the web, the host opens the other host's booking link.", started: false };
+    return { problem: "Starting a request in words works only from the host's linked iMessage or WhatsApp. On the web, the host opens the other host's booking link.", started: false };
   }
 
   if (groupTokenFromText(input.to)) {

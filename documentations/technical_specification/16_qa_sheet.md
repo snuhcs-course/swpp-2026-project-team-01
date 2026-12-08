@@ -12,7 +12,7 @@ Testing is split into four levels: module tests ([module test map](15_module_tes
 2. Set up the case's **Precondition** with real accounts: a set-up host, a guest with or without Google, a linked messenger, a connected agent, as the case needs. The baseline row with the same step names the code and copy behind it.
 3. Do the **Steps**. "Case:" names the condition or input that makes this case differ from the row's main path; some are system conditions (a provider down, a limit reached) that need a local stack or a test account to produce.
 4. Compare with **Expected result**. Copy is quoted as the code has it; a reply from the assistant matches when it says the same thing in its own words, unless the row quotes a fixed service message.
-5. Fill **Channel** with the exact channel used (browser and device for the web; iMessage, Telegram or WhatsApp; the email client; the agent and its model for MCP), **Result** with one of the values below, and **Defect** with the issue link when the result is fail.
+5. Fill **Channel** with the exact channel used (browser and device for the web; iMessage, SMS or WhatsApp; the email client; the agent and its model for MCP), **Result** with one of the values below, and **Defect** with the issue link when the result is fail.
 
 For a new run, copy the tables into a new tab of the team's test spreadsheet (one tab per run, next to the UAT tab, never in it) or update these columns in a pull request. Keep case IDs unchanged so runs compare.
 
@@ -63,7 +63,6 @@ On 2026-11-23 the repository owner decided every sub-issue of #325. #326, #329, 
 | H01 W-A4/1 | App choice | Press iMessage<br>Case: Malformed | "Enter a mobile number like 10-1234-5678." (outside Korea: "Check the number. It looks incomplete.") |  |  |  |  |  |
 | H01 W-A4/2 | App choice | Press iMessage<br>Case: Registration failed | "Couldn't register this number. Try again in a moment." |  |  |  |  |  |
 | H01 W-A4/3 | App choice | Press iMessage<br>Case: Too many tries | "Too many tries for now. Wait a little and try again." |  |  |  |  |  |
-| H01 W-A4/4 | App choice | Press iMessage<br>Case: Telegram | a code without a number · "Use Telegram instead" ends the earlier code |  |  |  |  |  |
 | H01 W-A5/1 | Code made (15 minutes) | Send the message from the device<br>Case: Not sent within 15 minutes | iPhone: "Time's up." + Write a new message / computer: Expired + Make a new code |  |  |  |  |  |
 | H01 W-A5/2 | Code made (15 minutes) | Send the message from the device<br>Case: Messages did not open | "Messages didn't open, or the note is gone? Open it again" |  |  |  |  |  |
 | H01 W-A6/1 | Waiting screen | Send the written message from one's own iPhone<br>Case: Expired, used, replaced or wrong code | "That link code is not valid any more. Start again from Connect iMessage in Find Me a Time." and nothing is bound |  |  |  |  |  |
@@ -210,8 +209,6 @@ On 2026-11-23 the repository owner decided every sub-issue of #325. #326, #329, 
 | H03 M-6/2 | Any conversation | "What requests do I have?" / "Let's talk about 박도현's request" / "6ADSRV"<br>Case: Unknown reference | "I don't recognize that reference. …" |  |  |  |  |  |
 | H03 M-6/3 | Any conversation | "What requests do I have?" / "Let's talk about 박도현's request" / "6ADSRV"<br>Case: Gone | "That request isn't available any more. …" |  |  |  |  |  |
 | H03 M-8.2 | M-8 | "Raise my weekly limit to 8" | Expected AI behavior: switch_conversation to setup → record weeklyLimit → new image → yes → confirm_settings. Saving changes the settings, so this request's candidates are recomputed too | To verify: record what happens |  |  |  |  |
-| H03 M-9/1 | Telegram summary | Approve / Decline / Show details buttons | Buttons are bound to that summary's version |  |  |  |  |  |
-| H03 M-9/2 | Telegram summary | Approve / Decline / Show details buttons<br>Case: Old version's button | "This proposal has changed. Here is the current one." + current summary |  |  |  |  |  |
 
 #### H03 · MCP · review and decide through an agent
 
@@ -297,9 +294,8 @@ On 2026-11-23 the repository owner decided every sub-issue of #325. #326, #329, 
 | G01 W-10.1/2 | Agreed, waiting for the host | (automatic) waiting card in the thread<br>Case: No messaging line deployed | no buttons |  |  |  |  |  |
 | G01 W-10.2/1 | Waiting card | Get updates in iMessage → enter the phone number<br>Case: Malformed number | error under the field (assumed to be the host's number form; not verified) |  |  |  |  |  |
 | G01 W-10.2/2 | Waiting card | Get updates in iMessage → enter the phone number | "Too many codes this hour. Try again later." |  |  |  |  |  |
-| G01 W-10.2/3 | Waiting card | Get updates in iMessage → enter the phone number<br>Case: Get updates in Telegram | no number; the bot link (QR · Open Telegram · Copy), tap Start |  |  |  |  |  |
 | G01 W-10.2/4 | Waiting card | Get updates in iMessage → enter the phone number | One channel at a time: a code on another channel replaces the earlier one |  |  |  |  |  |
-| G01 W-10.3 | Code message sent | Send from one's own iPhone (Telegram: tap Start in the bot)<br>Case: Expired or used code, or the request closed | nothing is bound |  |  |  |  |  |
+| G01 W-10.3 | Code message sent | Send from one's own iPhone<br>Case: Expired or used code, or the request closed | nothing is bound |  |  |  |  |  |
 | G01 W-11/1 | Tab closed | Reopen from the booking link in the email<br>Case: An edited link | no other request opens |  |  |  |  |  |
 | G01 W-11/2 | Tab closed | Reopen from the booking link in the email<br>Case: Lost link | Lost your booking link? → enter an email → for any address "If that address is confirmed for an open request, we will email its booking link shortly." (answer and timing do not depend on a match); sent only to open requests with that confirmed address |  |  |  |  |  |
 
@@ -377,7 +373,7 @@ On 2026-11-23 the repository owner decided every sub-issue of #325. #326, #329, 
 | G03 M-5.2 | Online meeting booked | "Send the join link again" | Expected AI behavior: Send the join link (Join meeting) exactly as read_booking_status returns it | To verify: record what happens |  |  |  |  |
 | G03 M-5.3/1 | Booked or in progress | "Send my booking page link again" | Expected AI behavior: Call resend_booking_link and say the link was emailed to the confirmed address, without writing it |  |  |  |  |  |
 | G03 M-5.3/2 | Booked or in progress | "Send my booking page link again"<br>Case: Address not confirmed | nothing is sent; say the link went to the email given when the request started |  |  |  |  |  |
-| G03 M-6 | Linked messenger | A non-text message (photo, sticker, voice) | Service message: I can read text messages only. (Telegram: Photos, stickers and voice messages don't reach Thyme.) | Known defect on Telegram: a guest gets the plain reply, not the Telegram wording (imessage-receipts.ts:666; module test map, Found while mapping) |  |  |  |  |
+| G03 M-6 | Linked messenger | A non-text message (photo, sticker, voice) | Service message: I can read text messages only. |  |  |  |  |  |
 
 #### G03 · Email · status and confirmation emails
 

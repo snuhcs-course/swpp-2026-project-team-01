@@ -11,7 +11,7 @@ const sql = vi.hoisted(() => {
 });
 vi.mock("./database", () => ({ database: () => sql }));
 vi.mock("./setup-tools", () => ({ authorizeSetupTool: vi.fn() }));
-vi.mock("./channel-selection", () => ({ linkedMessagingTurn: async () => ({ inputId: "input", message: "[Telegram] avoid Fridays", channel: "telegram" }) }));
+vi.mock("./channel-selection", () => ({ linkedMessagingTurn: async () => ({ inputId: "input", message: "[WhatsApp] avoid Fridays", channel: "whatsapp" }) }));
 const driver = postgres("postgres://unused:unused@127.0.0.1:1/unused", { prepare: false });
 function encodedValue(parameter: unknown): unknown {
   const parsed = z.object({ type: z.literal(3802), value: z.json() }).parse(parameter);

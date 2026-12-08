@@ -38,7 +38,6 @@ const routeDeps = (): ImessageRouteDependencies => ({
   kakaotalkAccountId: TEST_KAKAOTALK_ID,
   lineDayLimit: 10,
   lineNumber: "",
-  telegramUsername: "",
   tokenKey: testTokenKey,
   tokenKeys: [testTokenKey],
   whatsappNumber: "",
@@ -116,14 +115,14 @@ async function identitiesOf(hostAccountId: string) {
 // Links the host's own KakaoTalk by code from their 1:1 chat through the Mac
 // relay, which records their user ID as a linked identity (task 2.2).
 async function linkKakaoTalk(hostAccountId: string, own: Caller) {
-  const commands = imessageCommands({ kakaotalkAccountId: TEST_KAKAOTALK_ID, lineNumber: "", origin, telegramUsername: "", tokenKey: testTokenKey, tokenKeys: [testTokenKey] });
+  const commands = imessageCommands({ kakaotalkAccountId: TEST_KAKAOTALK_ID, lineNumber: "", origin, tokenKey: testTokenKey, tokenKeys: [testTokenKey] });
   const created = await runCommand({ authenticate: async () => ({ id: hostAccountId, kind: "host_account" }), db }, commands["imessage.link.create"]!, {
     input: { channel: "kakaotalk" },
     resourceId: hostAccountId,
     retryKey: randomUUID(),
   });
   expect(created.ok).toBe(true);
-  const status = await readImessageStatus(db, [testTokenKey], hostAccountId, { imessage: null, kakaotalk: TEST_KAKAOTALK_ID, telegram: null, whatsapp: null });
+  const status = await readImessageStatus(db, [testTokenKey], hostAccountId, { imessage: null, kakaotalk: TEST_KAKAOTALK_ID, whatsapp: null });
   if (status.state !== "pending") throw new Error(`Expected a pending code, got ${status.state}.`);
   const roomId = newKakaoTalkRoom();
   const logId = String(BigInt(Date.now()) * 1_000_000n + BigInt(Math.floor(Math.random() * 1_000_000)));

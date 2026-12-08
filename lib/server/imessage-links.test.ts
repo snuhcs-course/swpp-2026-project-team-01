@@ -4,8 +4,8 @@ import type { PhotonRegistrar, PhotonRegistration } from "./photon";
 
 // The number a link attempt keeps (imessage-number-registration design 2,
 // guest-whatsapp-link design 4): iMessage and WhatsApp register the entered
-// number first, only iMessage keeps Photon's assigned number, and Telegram
-// registers nothing.
+// number first, only iMessage keeps Photon's assigned number, and KakaoTalk
+// and SMS register nothing.
 
 function registrar(answer: PhotonRegistration) {
   const send = vi.fn(async () => answer);
@@ -41,9 +41,9 @@ describe("attemptLineNumber", () => {
     });
   });
 
-  it("registers nothing for Telegram", async () => {
+  it.each(["kakaotalk", "sms"] as const)("registers nothing for %s", async (channel) => {
     const { registrar: r, send } = registrar({ lineNumber: "+15550009999", status: "registered" });
-    await expect(attemptLineNumber(r, "telegram", "")).resolves.toBeNull();
+    await expect(attemptLineNumber(r, channel, "")).resolves.toBeNull();
     expect(send).not.toHaveBeenCalled();
   });
 });

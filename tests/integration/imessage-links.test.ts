@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { linkMessage } from "../../lib/contracts/imessage";
 import { GOOGLE_CALENDAR_SCOPES } from "../../lib/contracts/google-scopes";
 import { PERMISSION_REASONS } from "../../lib/contracts/permission-reasons";
+import { SMS_CONSENT_VERSION } from "../../lib/contracts/sms-consent";
 import { SETUP_OVERVIEW } from "../../lib/contracts/setup-progress";
 import { generateLinkCode } from "../../lib/server/email-links";
 import { channelReplies } from "../../lib/server/channel-texts";
@@ -84,12 +85,12 @@ describe("registering the entered number first (imessage-number-registration)", 
     expect(await im.status(hostAccountId)).toMatchObject({ state: "none" });
   });
 
-  // WhatsApp registers the number too, but Telegram takes none (guest-whatsapp-link D3).
-  it("asks Telegram for no number and registers nothing", async () => {
+  // WhatsApp registers the number too, but SMS takes none (guest-whatsapp-link D3, sms-channel design 5).
+  it("asks SMS for no number and registers nothing", async () => {
     const hostAccountId = await newHostAccount(db);
     const before = photon.registered.length;
-    expect((await im.command(hostAccountId, "imessage.link.create", { channel: "telegram" })).ok).toBe(true);
-    expect(await im.command(hostAccountId, "imessage.link.create", { channel: "telegram", number: newSender() })).toMatchObject({ ok: false });
+    expect((await im.command(hostAccountId, "imessage.link.create", { channel: "sms", consentVersion: SMS_CONSENT_VERSION })).ok).toBe(true);
+    expect(await im.command(hostAccountId, "imessage.link.create", { channel: "sms", consentVersion: SMS_CONSENT_VERSION, number: newSender() })).toMatchObject({ ok: false });
     expect(photon.registered.length).toBe(before);
   });
 });

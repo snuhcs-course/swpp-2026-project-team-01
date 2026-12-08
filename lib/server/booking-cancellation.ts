@@ -6,7 +6,7 @@ import { assertRevision, type CommandDefinition, CommandError } from "./commands
 import type { Transaction } from "./database";
 import { captureChangeBaseline, type ChangeBaseline } from "./request-change-baseline";
 import { CalendarAccessError } from "./google-calendar";
-import { enqueueButtonRetirement, enqueueHostNotice } from "./imessage-notices";
+import { enqueueHostNotice } from "./imessage-notices";
 import { cancelReservedBooking, standingBookingOf } from "./request-lifecycle";
 import { revokeRequestGrants } from "./requester-grants";
 import { type JobHandler, publishJob } from "./jobs";
@@ -70,7 +70,6 @@ async function lockForActor(tx: Transaction, actor: { readonly kind: string; rea
 // What closing an open request settles, for a change after booking that the
 // cancellation ends (closeRequest does this for its own states).
 async function closeOpenParts(tx: Transaction, requestId: string) {
-  await enqueueButtonRetirement(tx, requestId);
   await revokeRequestGrants(tx, requestId);
   await tx`update app.request_reviews set state = 'superseded', resolved_at = now() where request_id = ${requestId} and state = 'pending'`;
   await tx`update app.shared_change_drafts set state = 'superseded', resolved_at = now() where request_id = ${requestId} and state = 'pending'`;

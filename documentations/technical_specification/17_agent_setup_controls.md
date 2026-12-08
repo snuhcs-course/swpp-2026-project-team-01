@@ -4,7 +4,7 @@ Status: implementation draft for [mcp-ux](../../openspec/changes/mcp-ux/proposal
 
 ## Pause and resume
 
-The host can say “Pause new meeting requests” or “Start accepting requests again” in linked iMessage or Telegram, from setup or a request discussion. Thyme reads the intake revision and saves through the same command as the web Settings toggle. The saved state appears in Settings. Existing requests and messenger bindings continue. STOP and unlink retain their existing connection-ending meaning.
+The host can say “Pause new meeting requests” or “Start accepting requests again” in linked iMessage, from setup or a request discussion. Thyme reads the intake revision and saves through the same command as the web Settings toggle. The saved state appears in Settings. Existing requests and messenger bindings continue. STOP and unlink retain their existing connection-ending meaning.
 
 MCP exposes `get_host_status.intake` with `accepting` and `revision`, plus `acceptingRequests` combining preference and readiness. `set_request_intake({accepting, expectedRevision, retryKey, hostWords})` needs `host:write`. A stale revision fails; an exact retry replays the original result. Turning the preference on cannot override missing setup, Calendar access or suspension.
 

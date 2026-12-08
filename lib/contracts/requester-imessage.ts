@@ -6,18 +6,15 @@
 // The card links WhatsApp too (guest-whatsapp-link design 2): "none" names each
 // configured channel's number, and a code, sender or binding names its channel.
 // A WhatsApp code opens wa.me with the same message (messaging-channel.ts).
-// The card links Telegram too (guest-telegram-link design 2): "none" names the
-// bot's username, and a Telegram code carries the bot as lineNumber and the
-// bare code as message, so telegramLinkFor(lineNumber, message) is the start link.
 // The code links as soon as it arrives (link-on-code D1): "pending" goes straight
-// to "linked", whose sender is masked (maskedSender) or the Telegram name.
+// to "linked", whose sender is masked (maskedSender).
 
-// SMS joins as a fourth guest channel (guest-sms-channel): "none" names the
+// SMS joins as a third guest channel (guest-sms-channel): "none" names the
 // gateway phone's number in smsNumber, and an SMS code is sent from Messages to
 // that number like an iMessage code.
-export type GuestChannel = "imessage" | "whatsapp" | "telegram" | "sms";
+export type GuestChannel = "imessage" | "whatsapp" | "sms";
 
-export const GUEST_CHANNELS = ["imessage", "whatsapp", "telegram", "sms"] as const satisfies readonly GuestChannel[];
+export const GUEST_CHANNELS = ["imessage", "whatsapp", "sms"] as const satisfies readonly GuestChannel[];
 
 export const REQUESTER_IMESSAGE_OPERATIONS = {
   emailOnly: "request.notifications.email_only",
@@ -30,10 +27,10 @@ export type RequesterImessageStatus =
   // No channel is configured for this deployment.
   | { readonly state: "unavailable" }
   // lineNumber is the iMessage line ("" without one); whatsappNumber the WhatsApp
-  // digits, and telegramUsername the bot's username, each null without one.
-  | { readonly state: "none"; readonly lineNumber: string; readonly whatsappNumber: string | null; readonly telegramUsername: string | null; readonly smsNumber?: string | null; readonly emailOnly?: boolean }
-  // A link code to send from the guest's iMessage or WhatsApp, as shown, to
-  // lineNumber; on Telegram, the bot's start link carries the code.
+  // digits, null without one.
+  | { readonly state: "none"; readonly lineNumber: string; readonly whatsappNumber: string | null; readonly smsNumber?: string | null; readonly emailOnly?: boolean }
+  // A link code to send from the guest's iMessage, WhatsApp or SMS, as shown, to
+  // lineNumber.
   | {
       readonly state: "pending";
       readonly channel: GuestChannel;

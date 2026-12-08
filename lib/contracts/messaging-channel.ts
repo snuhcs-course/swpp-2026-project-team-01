@@ -1,20 +1,20 @@
 // The host's messaging channels (host-whatsapp-channel D5 to D7,
-// host-telegram-channel D5 to D7, host-kakaotalk-channel D6): a host links one
-// of them at a time.
+// host-kakaotalk-channel D6, sms-channel D8): a host links one of them at a
+// time.
 // Browser-safe: the card and the link step pick the channel a device is offered
-// here, and build WhatsApp's and Telegram's one-tap links.
+// here, and build WhatsApp's one-tap link.
 
-export const MESSAGING_CHANNELS = ["imessage", "whatsapp", "telegram", "sms", "kakaotalk"] as const;
+export const MESSAGING_CHANNELS = ["imessage", "whatsapp", "sms", "kakaotalk"] as const;
 
 export type MessagingChannel = (typeof MESSAGING_CHANNELS)[number];
 
-// The channels the receipts, links, bindings and outbox can record: since Lane B
-// of host-telegram-channel, every channel the screens offer.
+// The channels the receipts, links, bindings and outbox can record: every
+// channel the screens offer.
 export type StoredChannel = MessagingChannel;
 
 // WhatsApp is hidden from every screen while its connection is unstable (issue
 // #221): unless WHATSAPP_OFFERED is "1", no card, start, link step, guest card
-// or chat link offers it, so the screens offer iMessage and Telegram only.
+// or chat link offers it.
 // Bindings already linked keep receiving and sending.
 export function whatsappOffered(env: Readonly<Record<string, string | undefined>>) {
   return env.WHATSAPP_OFFERED?.trim() === "1";
@@ -53,41 +53,9 @@ export function displayWhatsAppNumber(number: string) {
   return `+${number.replace(/^\+/, "")}`;
 }
 
-// A bot username as Telegram allows it, and a start payload: up to 64 of
-// A-Z a-z 0-9 _ - (host-telegram-channel design 6).
-export const TELEGRAM_USERNAME = /^[A-Za-z][A-Za-z0-9_]{3,31}$/;
-const START_PAYLOAD = /^[A-Za-z0-9_-]{1,64}$/;
-
-// Telegram's start link (D6): telegram.me/<bot>?start=<code>. On a phone it opens
-// Telegram at the bot with Start, which sends /start <code> from the host's own
-// account; on a computer it opens Telegram Desktop or Telegram Web, and the QR
-// code carries the same URL.
-export function telegramLinkFor(username: string, code: string) {
-  const bot = username.replace(/^@/, "");
-  if (!TELEGRAM_USERNAME.test(bot) || !START_PAYLOAD.test(code)) return null;
-  return `${telegramChatLinkFor(bot)}?start=${code}`;
-}
-
-// Where a computer opens an app link (issue #369). Telegram's start link is a
-// web page (telegram.me's launch page with START BOT), so in the same tab it
-// replaced the Find Me a Time page that waits for the Start and then shows
-// Confirm and link; it opens in a new tab instead. WhatsApp and Messages keep
-// the same tab. A phone hands every app link to the app, so it keeps the tab.
-export function appLinkTarget(channel: MessagingChannel, phone: boolean): { readonly target?: "_blank"; readonly rel?: string } {
-  return channel === "telegram" && !phone ? { rel: "noopener noreferrer", target: "_blank" } : {};
-}
-
-// The bot's chat with no code, for a host already linked. Every Telegram link
-// uses telegram.me, Telegram's own alias of t.me with the same paths and
-// ?start=: some networks' DNS (the SNU campus Wi-Fi among them) send t.me
-// alone to an address that never answers, so t.me timed out there.
-export function telegramChatLinkFor(username: string) {
-  return `https://telegram.me/${username.replace(/^@/, "")}`;
-}
-
 // What a deployment can link to, null where a channel is not configured: the
-// iMessage line's number, the WhatsApp number as digits, the Telegram bot's
-// username (TELEGRAM_BOT_USERNAME) and the product's KakaoTalk ID
+// iMessage line's number, the WhatsApp number as digits and the product's
+// KakaoTalk ID
 // (KAKAOTALK_ACCOUNT_ID).
 // KakaoTalk is left out, rather than null, where it is not configured, so a
 // deployment without it answers exactly as before (host-kakaotalk-channel).
@@ -117,21 +85,26 @@ export function configuredChannels(channels: ConfiguredChannels): MessagingChann
 }
 
 // The channels each device kind is offered, first channel first (D7, sms-channel
-// D8): an Apple device gets iMessage, then Telegram, WhatsApp and SMS; every
-// other device gets SMS first when it is configured, then Android WhatsApp,
-// else Telegram, and another computer the rest, by its host's answer.
+// D8): an Apple device gets iMessage, then WhatsApp and SMS; every other device
+// gets SMS first when it is configured, then Android WhatsApp, and another
+// computer the rest, by its host's answer.
 // KakaoTalk is never a device's default (host-kakaotalk-channel D6, Q4): it is
 // offered as "Use KakaoTalk instead" beside the default on every device.
 const OFFERED: Readonly<Record<DeviceKind, readonly MessagingChannel[]>> = {
-  android: ["sms", "whatsapp", "telegram"],
-  apple: ["imessage", "telegram", "whatsapp", "sms"],
-  other: ["sms", "imessage", "whatsapp", "telegram"],
+  android: ["sms", "whatsapp"],
+  apple: ["imessage", "whatsapp", "sms"],
+  other: ["sms", "imessage", "whatsapp"],
 };
 
 function offered(device: DeviceKind, channels: ConfiguredChannels) {
   const list = OFFERED[device].filter((channel) => Boolean(channels[channel]));
-  // A deployment whose only channel the device would not be offered still shows it.
-  return list.length > 0 ? list : configuredChannels(channels);
+  if (list.length > 0) return list;
+  // While SMS is down and WhatsApp is hidden, Android has no iMessage, so it
+  // gets any other configured channel (KakaoTalk) before iMessage. A deployment
+  // whose only channel the device would not be offered still shows it.
+  const rest = configuredChannels(channels);
+  const usable = device === "android" ? rest.filter((channel) => channel !== "imessage") : rest;
+  return usable.length > 0 ? usable : rest;
 }
 
 // The device's channels with KakaoTalk beside them, when it is configured.
@@ -161,7 +134,7 @@ export function shownChannel(device: DeviceKind, channels: ConfiguredChannels, c
 }
 
 // The other channels a device may switch to from `current`, each as "Use …
-// instead" (D7): on Android the others of SMS, WhatsApp and Telegram; on an
+// instead" (D7): on Android the other of SMS and WhatsApp; on an
 // Apple device or another computer every other configured channel.
 export function switchChannels(device: DeviceKind, channels: ConfiguredChannels, current: MessagingChannel): MessagingChannel[] {
   return offeredWithKakaoTalk(device, channels).filter((channel) => channel !== current);
@@ -170,7 +143,6 @@ export function switchChannels(device: DeviceKind, channels: ConfiguredChannels,
 // The channel's name as the screens show it.
 export function channelName(channel: MessagingChannel) {
   if (channel === "whatsapp") return "WhatsApp";
-  if (channel === "telegram") return "Telegram";
   if (channel === "kakaotalk") return "KakaoTalk";
   if (channel === "sms") return "SMS";
   return "iMessage";
@@ -181,8 +153,6 @@ export function channelName(channel: MessagingChannel) {
 // proposal only in a message that carries one of these (D23).
 export const IMESSAGE_PREFIX = "[iMessage] ";
 export const WHATSAPP_PREFIX = "[WhatsApp] ";
-// A linked Telegram chat (host-telegram-channel D12).
-export const TELEGRAM_PREFIX = "[Telegram] ";
 // A linked KakaoTalk chat (host-kakaotalk-channel).
 export const KAKAOTALK_PREFIX = "[KakaoTalk] ";
 // A linked SMS number (sms-channel D13).
@@ -191,13 +161,13 @@ export const SMS_PREFIX = "[SMS] ";
 export const EMAIL_PREFIX = "[Email] ";
 
 export function cameFromMessagingChannel(message: string) {
-  return [IMESSAGE_PREFIX, WHATSAPP_PREFIX, TELEGRAM_PREFIX, SMS_PREFIX, KAKAOTALK_PREFIX].some((prefix) => message.startsWith(prefix));
+  return [IMESSAGE_PREFIX, WHATSAPP_PREFIX, SMS_PREFIX, KAKAOTALK_PREFIX].some((prefix) => message.startsWith(prefix));
 }
 
 // The markers belong to forwarded input only. The model sometimes copies one to
 // the start of its reply (#410), so every outgoing channel reply drops any
 // leading marker, repeated or bolded ones included, whatever the model wrote.
-const MARKER_NAMES = [IMESSAGE_PREFIX, WHATSAPP_PREFIX, TELEGRAM_PREFIX, SMS_PREFIX, KAKAOTALK_PREFIX, EMAIL_PREFIX].map((prefix) => prefix.trim().slice(1, -1));
+const MARKER_NAMES = [IMESSAGE_PREFIX, WHATSAPP_PREFIX, SMS_PREFIX, KAKAOTALK_PREFIX, EMAIL_PREFIX].map((prefix) => prefix.trim().slice(1, -1));
 const LEADING_MARKER = new RegExp(`^\\s*(?:\\*\\*)?\\[(?:${MARKER_NAMES.join("|")})\\](?:\\*\\*)?[ \\t]*:?\\s*`, "i");
 
 export function stripChannelMarkers(text: string) {

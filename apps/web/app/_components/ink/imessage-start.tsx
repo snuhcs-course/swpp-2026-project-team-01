@@ -18,15 +18,12 @@ import { clock, isPhone, SendPanel, shownNumber, useNow, usePlatform } from "./s
 // message written and the page becomes the waiting screen; on a computer the send panel opens as a popup over
 // the landing, since the code expires. Once the message arrives the page asks for Google sign-in, and that
 // sign-in binds the sender to the account with nothing to confirm (link-on-code D5); nothing is linked before it.
-// Since no later step asks, WhatsApp's notice and Telegram's privacy sentence are shown here (link-on-code D1).
+// Since no later step asks, WhatsApp's notice is shown here (link-on-code D1).
 // Like the landing redesign's ImessageStart, this wraps the server-rendered landing and takes the page over
 // once the start has begun.
 // /?flow=whatsapp starts the same way from WhatsApp (host-whatsapp-channel D7): the start asks for a WhatsApp
 // code ({"channel":"whatsapp"}), a phone opens wa.me, and the popup shows the WhatsApp number, its QR code
 // and Open WhatsApp. An attempt this browser already has keeps its own channel.
-// /?flow=telegram starts from Telegram (host-telegram-channel D7): a Telegram code, the bot's telegram.me start link on a
-// phone, and on a computer the popup with the link's QR code, Open Telegram and Copy. The received screen shows
-// the sender's Telegram name.
 // An iMessage start asks for the number first (imessage-number-registration D1, D3): the server registers it
 // with Photon and addresses the code to the number Photon assigned. The number is kept for this visit.
 // A WhatsApp start asks for it the same way (guest-whatsapp-link D3); the code stays addressed to the WhatsApp
@@ -47,7 +44,7 @@ async function readStart(): Promise<ImessageStartStatus | null> {
 async function postStart(locale: Locale, channel: MessagingChannel, number: string | null, consentVersion: string | null = null): Promise<Answer> {
   const t = channelCopy(COPY[locale], channel).send;
   // SMS takes no number, only the consent the box gave (sms-channel design 5).
-  const body = JSON.stringify(channel === "telegram" || channel === "kakaotalk" ? { channel } : channel === "sms" ? { channel, consentVersion } : { channel, number });
+  const body = JSON.stringify(channel === "kakaotalk" ? { channel } : channel === "sms" ? { channel, consentVersion } : { channel, number });
   const response = await fetch("/api/imessage/start", { body, headers: { "content-type": "application/json" }, method: "POST" }).catch(() => null);
   const answer = (await response?.json().catch(() => null)) as ImessageStartStatus | { error?: { category: string } } | null;
   if (response?.ok && answer && "state" in answer) return { error: "", status: answer };
@@ -124,7 +121,7 @@ export function ImessageStart({
       setPhase("consent");
       return null;
     }
-    if (flow !== "telegram" && flow !== "kakaotalk" && !number) {
+    if (flow !== "kakaotalk" && !number) {
       setPhase("number");
       return null;
     }
@@ -174,7 +171,7 @@ export function ImessageStart({
   const received = status?.state === "received" ? status : null;
   const terms = (on: MessagingChannel) => {
     const words = channelCopy(COPY[locale], on).link;
-    return on === "whatsapp" ? <p className="lede small">{words.optIn}</p> : on === "telegram" ? <p className="lede small">{words.privacyTelegram}</p> : null;
+    return on === "whatsapp" ? <p className="lede small">{words.optIn}</p> : null;
   };
   const takeover = received ? "received" : phase === "number" ? "number" : phase === "consent" ? "consent" : phase === "waiting" && pending ? "waiting" : null;
 
@@ -422,7 +419,7 @@ export function ImessageStart({
     ) : null;
 
   return (
-    <StartContext.Provider value={{ begin: () => void begin(), busy, channel, error, kakaotalkConfigured: Boolean(status?.channels.kakaotalk) }}>
+    <StartContext.Provider value={{ begin: () => void begin(), busy, channel, error, kakaotalkConfigured: Boolean(status && "channels" in status && status.channels.kakaotalk) }}>
       {children}
       {popup ? createPortal(popup, document.body) : null}
     </StartContext.Provider>

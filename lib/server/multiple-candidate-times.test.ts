@@ -4,7 +4,6 @@ import { MAX_PROPOSAL_TIMES, proposalTimes } from "../contracts/request";
 import { approveInput } from "./bookings";
 import { decisionButtons, decisionSuffix, parseCommand, requestRef, requestSummary } from "./imessage-commands";
 import { chooseInput } from "./request-proposals";
-import { inlineKeyboard, parseCallbackData, telegramButtonsOf } from "./telegram";
 import { buttonCommand } from "./whatsapp";
 
 // A guest can agree to several candidate times at once and the host books one
@@ -130,28 +129,18 @@ describe("the host's messenger summary of several times", () => {
     }
     expect(buttonCommand("d:K7Q2MX-2-1")).toBeNull();
   });
-
-  it("makes the same buttons a Telegram keyboard, with Decline and details", () => {
-    const ref = requestRef(REQUEST);
-    const telegram = telegramButtonsOf(decisionButtons(hostView(THREE))!);
-    expect(telegram).toEqual({ kind: "decision", options: 3, ref, version: 2 });
-    const keyboard = inlineKeyboard(telegram!);
-    expect(keyboard.inline_keyboard[0]!.map((button) => button.callback_data)).toEqual([`a:${ref}-2-1`, `a:${ref}-2-2`, `a:${ref}-2-3`]);
-    expect(keyboard.inline_keyboard[1]!.map((button) => button.callback_data)).toEqual([`d:${ref}-2`, `s:${ref}`]);
-    expect(telegramButtonsOf(decisionButtons(hostView())!)).toEqual({ kind: "decision", ref, version: 2 });
-  });
 });
 
 describe("references to one of several times", () => {
   it("reads approve <ref>-<version>-<n> from a tap or typed words", () => {
-    expect(parseCallbackData("a:K7Q2MX-2-3")).toEqual({ name: "approve", ref: "K7Q2MX-2-3" });
+    expect(parseCommand(buttonCommand("a:K7Q2MX-2-3")!)).toEqual({ name: "approve", ref: "K7Q2MX-2-3" });
     expect(parseCommand("approve k7q2mx-2-1")).toEqual({ name: "approve", ref: "K7Q2MX-2-1" });
     expect(decisionSuffix("2")).toEqual({ option: null, version: 2 });
     expect(decisionSuffix("2-3")).toEqual({ option: 3, version: 2 });
   });
 
   it("refuses a time on a decline and malformed numbers", () => {
-    for (const data of ["d:K7Q2MX-2-1", "a:K7Q2MX-2-0", "a:K7Q2MX-2-1-1", "a:K7Q2MX-2-x"]) expect(parseCallbackData(data)).toBeNull();
+    for (const data of ["d:K7Q2MX-2-1", "a:K7Q2MX-2-0", "a:K7Q2MX-2-1-1", "a:K7Q2MX-2-x"]) expect(buttonCommand(data)).toBeNull();
     expect(decisionSuffix("2-0")).toBeNull();
     expect(decisionSuffix("0")).toBeNull();
     expect(decisionSuffix("2-1-1")).toBeNull();

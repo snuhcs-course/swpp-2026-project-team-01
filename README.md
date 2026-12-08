@@ -9,7 +9,7 @@ Domain: [findmeatime.com](https://findmeatime.com) · SNU SWPP Project Team 01
 ### Host a meeting
 
 1. Open [findmeatime.com](https://findmeatime.com) and sign in with Google.
-2. Link iMessage or Telegram, then connect Google Calendar through the setup flow. In that conversation, review Thyme's suggestions for meeting hours and places, confirm your preferences, and get your booking link.
+2. Link iMessage or SMS, then connect Google Calendar through the setup flow. In that conversation, review Thyme's suggestions for meeting hours and places, confirm your preferences, and get your booking link.
 3. Share the link with someone who wants to meet. Review their request in your conversation or the web workspace, then approve, revise, or decline the proposal. Your calendar dashboard shows Google events, bookings, and requests together.
 
 ### Request a meeting

@@ -9,7 +9,6 @@ import {
   type DeviceKind,
   type MessagingChannel,
   switchChannels,
-  telegramChatLinkFor,
 } from "@lib/contracts/messaging-channel";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { appLinkFor, readStatus, rememberedLater, sendCommand } from "@/app/_components/imessage/imessage-card";
@@ -298,7 +297,7 @@ export function LinkStep({
       </button>
     </span>
   );
-  // Use Telegram instead (or another channel): a code on that channel, which ends this one.
+  // Use another channel instead: a code on that channel, which ends this one.
   const switcher =
     others.length > 0
       ? others.map((other) => (
@@ -308,13 +307,8 @@ export function LinkStep({
         ))
       : null;
   // Nothing is confirmed after the code arrives (link-on-code D1), so the screens that show the code say
-  // what linking agrees to: WhatsApp's notice outside the 24-hour window and Telegram's bot-chat storage.
-  const terms =
-    channel === "whatsapp" ? (
-      <p className="lede small">{c.link.optIn}</p>
-    ) : channel === "telegram" ? (
-      <p className="lede small">{c.link.privacyTelegram}</p>
-    ) : null;
+  // what linking agrees to: WhatsApp's notice outside the 24-hour window.
+  const terms = channel === "whatsapp" ? <p className="lede small">{c.link.optIn}</p> : null;
   const notice = error ? (
     <p className="field-help error" role="alert">
       {error}
@@ -537,8 +531,6 @@ export function LinkStep({
       const linked = status as Extract<ImessageStatus, { state: "linked" }>;
       const appUrl = linked.channel === "kakaotalk"
         ? null
-        : linked.channel === "telegram"
-        ? telegramChatLinkFor(linked.lineNumber)
         : linked.channel === "whatsapp"
           ? "https://wa.me/" + linked.lineNumber.replace(/^\+/, "")
           : linked.channel === "sms" && (platform === "ios" || platform === "android") ? "sms:" + linked.lineNumber

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { proposalTimes, type RequesterProposal } from "../contracts/request";
 import { assertRevision, CommandError, type CommandDefinition } from "./commands";
-import { enqueueButtonRetirement, enqueueHostNotice } from "./imessage-notices";
+import { enqueueHostNotice } from "./imessage-notices";
 import { readChangeBaseline, restoreSchedulingDetails } from "./request-change-baseline";
 import { lockOpenRequest } from "./request-guard";
 import { dropChange, standingBookingOf } from "./request-lifecycle";
@@ -68,7 +68,6 @@ export const cancelChangesCommand: CommandDefinition<Record<string, never>, Canc
       update app.request_reviews set state = 'superseded', resolved_at = now()
       where request_id = ${request.id} and state = 'pending'
     `;
-    await enqueueButtonRetirement(tx, request.id);
     await enqueueHostNotice(tx, request.id, { kind: "awaiting_approval", version: next!.version });
     return { revision: request.revision + 1, state: "awaiting_host_approval", version: next!.version };
   },

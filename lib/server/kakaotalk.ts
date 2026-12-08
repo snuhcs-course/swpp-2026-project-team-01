@@ -20,7 +20,7 @@ import type { InboundMessage } from "./photon-receiver";
 // The sender is the KakaoTalk room ID of the 1:1 chat, from the notification's
 // tag; it is hashed as kakaotalk:<room ID> (channelHash) and sealed for replies.
 // The sender's profile name comes from the notification, never from text, and is
-// sealed with the text as one JSON envelope, as Telegram's profile is. Group and
+// sealed with the text as one JSON envelope. Group and
 // open-chat text never leaves the phone: a link code seen there arrives as
 // void_code with only the code's HMAC under the inbound secret.
 

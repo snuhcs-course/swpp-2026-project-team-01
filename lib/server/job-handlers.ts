@@ -12,7 +12,7 @@ import { createGroupCloseHandler, createGroupLapseHandler } from "./group-close"
 import { GROUP_CLOSE_JOB } from "./group-meetings";
 import { createImessageSendHandler, IMESSAGE_SEND_JOB } from "./imessage-outbox";
 import { createImessageNoticeHandler } from "./imessage-notice-job";
-import { IMESSAGE_NOTICE_JOB, TELEGRAM_BUTTONS_JOB } from "./imessage-notices";
+import { IMESSAGE_NOTICE_JOB } from "./imessage-notices";
 import { createImessageReceiptHandler } from "./imessage-receipts";
 import type { JobHandler } from "./jobs";
 import { createRoomCallHandler, ROOM_CALL_JOB } from "./kakaotalk-room-call";
@@ -28,7 +28,6 @@ import { ONBOARDING_SLOT_IMAGE_JOB } from "./onboarding-note-step";
 import { IMESSAGE_RECEIPT_JOB } from "./photon-receiver";
 import { createRequestExpiryHandler, GROUP_LAPSE_JOB, REQUEST_EXPIRY_JOB } from "./request-lifecycle";
 import { createOnboardingSlotImageHandler } from "./setup-channel-tools";
-import { createTelegramButtonsHandler, createTelegramTypingHandler, TELEGRAM_TYPING_JOB } from "./telegram-jobs";
 
 // Handlers by job kind. The worker claims only kinds registered here, so a job
 // whose handler is not deployed yet stays pending and visible.
@@ -58,8 +57,6 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
   [ROOM_CALL_JOB]: createRoomCallHandler(),
   [ROOM_CHOICE_JOB]: createRoomChoiceHandler(),
   [ROOM_PROGRESS_JOB]: createRoomProgressHandler(),
-  [TELEGRAM_BUTTONS_JOB]: createTelegramButtonsHandler(),
-  [TELEGRAM_TYPING_JOB]: createTelegramTypingHandler(),
   [WEEKLY_NOTE_CHECK_JOB]: createWeeklyNoteCheckHandler(),
   [WEEKLY_NOTE_LIST_JOB]: createWeeklyNoteListHandler(),
   [WEEKLY_NOTE_REVIEW_JOB]: createWeeklyNoteReviewHandler(),

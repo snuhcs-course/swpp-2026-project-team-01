@@ -19,7 +19,7 @@ AS $$
     SELECT p_day::timestamp AT TIME ZONE 'UTC' AS day_start, (p_day + 1)::timestamp AT TIME ZONE 'UTC' AS day_end
   ),
   channels AS (
-    SELECT unnest(array['imessage', 'whatsapp', 'telegram', 'kakaotalk', 'sms']) AS channel
+    SELECT unnest(array['imessage', 'whatsapp', 'kakaotalk', 'sms']) AS channel
   )
   INSERT INTO app.channel_usage_days AS u (day, channel, active_hosts, inbound_messages, guest_links, guest_bookings, recorded_at)
   SELECT
@@ -126,7 +126,7 @@ BEGIN
       SELECT (first_start + span * i) AS start FROM generate_series(0, p_count - 1) AS i
     ),
     channels AS (
-      SELECT name, ord FROM unnest(array['imessage', 'whatsapp', 'telegram', 'kakaotalk', 'sms']) WITH ORDINALITY AS c (name, ord)
+      SELECT name, ord FROM unnest(array['imessage', 'whatsapp', 'kakaotalk', 'sms']) WITH ORDINALITY AS c (name, ord)
     ),
     cells AS (
       SELECT c.name, c.ord, s.start,

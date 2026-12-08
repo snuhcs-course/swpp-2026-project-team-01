@@ -1,7 +1,6 @@
 -- Guest WhatsApp schema (guest-whatsapp-link design 1): a request's link attempt
 -- may be WhatsApp; only an iMessage attempt keeps Photon's assigned line number;
--- a guest binding records its channel, iMessage by default. Telegram is in
--- guest_telegram.test.sql. Everything runs in a rolled-back transaction.
+-- a guest binding records its channel, iMessage by default. Everything runs in a rolled-back transaction.
 begin;
 
 create extension if not exists pgtap with schema extensions;

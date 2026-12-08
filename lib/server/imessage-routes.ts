@@ -13,7 +13,6 @@ import { CONTINUATION_SECONDS, continuationCookie, readReceivedContinuation } fr
 import { offeredWhatsappNumber, photonConfig } from "./photon";
 import { kakaotalkAccountIdIfConfigured } from "./kakaotalk";
 import { readClaimedIdentity } from "./kakaotalk-room-meetings";
-import { telegramConfig } from "./telegram";
 import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin, unknownHost } from "./same-origin";
 import { sourceHash } from "./signup-limits";
 import { type SupabaseAuthConfig, supabaseAuthConfigFromEnvironment, verifiedUserId } from "./supabase-auth";
@@ -40,8 +39,6 @@ export type ImessageRouteDependencies = AppOrigins & {
   readonly lineNumber: string;
   // The WhatsApp number as digits (host-whatsapp-channel D1), or "".
   readonly whatsappNumber?: string;
-  // The Telegram bot's username (host-telegram-channel D1), or "".
-  readonly telegramUsername?: string;
   // The product's KakaoTalk ID (host-kakaotalk-channel D6), or "".
   readonly kakaotalkAccountId?: string;
   // The SMS gateway's number once SMS Gate is configured (sms-channel D1), or "".
@@ -59,7 +56,6 @@ export function imessageRouteDependenciesFromEnvironment(): ImessageRouteDepende
     lineDayLimit: fallbackDailyLimit(),
     lineNumber: photon.lineNumber,
     whatsappNumber: offeredWhatsappNumber(photon),
-    telegramUsername: telegramConfig().username,
     kakaotalkAccountId: kakaotalkAccountIdIfConfigured(),
     smsNumber: smsLinkNumber(),
     tokenKey,
@@ -156,7 +152,6 @@ export function createImessageCommandHandler(load: () => ImessageRouteDependenci
       lineNumber: deps.lineNumber,
       origin: deps.appOrigin,
       whatsappNumber: deps.whatsappNumber,
-      telegramUsername: deps.telegramUsername,
       kakaotalkAccountId: deps.kakaotalkAccountId,
       smsNumber: deps.smsNumber,
       tokenKey: deps.tokenKey,
@@ -184,7 +179,7 @@ export function createImessageStartStatusHandler(load: () => ImessageRouteDepend
 }
 
 // POST /api/imessage/start: a new link code for this browser (iMessage, or
-// WhatsApp, Telegram or KakaoTalk with a channel in the request), which keeps the
+// WhatsApp, SMS or KakaoTalk with a channel in the request), which keeps the
 // cookie it already has or gets one. Bounded per source address and service-wide.
 export function createImessageStartHandler(load: () => ImessageRouteDependencies = imessageRouteDependenciesFromEnvironment) {
   return async (request: Request) => {
@@ -194,11 +189,11 @@ export function createImessageStartHandler(load: () => ImessageRouteDependencies
     const origin = requestAppOrigin(request, deps);
     if (!origin) return unknownHost();
 
-    // iMessage unless the page asks for another configured channel (WhatsApp,
-    // Telegram or KakaoTalk; host-kakaotalk-channel web onboarding).
+    // iMessage unless the page asks for another configured channel (WhatsApp
+    // or KakaoTalk; host-kakaotalk-channel web onboarding).
     // SMS (/?flow=sms) carries the consent the box gave (sms-channel design 5).
     const body = (await request.json().catch(() => null)) as { channel?: unknown; number?: unknown; consentVersion?: unknown } | null;
-    const channel = body?.channel === "whatsapp" || body?.channel === "telegram" || body?.channel === "sms" || body?.channel === "kakaotalk" ? body.channel : "imessage";
+    const channel = body?.channel === "whatsapp" || body?.channel === "sms" || body?.channel === "kakaotalk" ? body.channel : "imessage";
     const consentVersion = typeof body?.consentVersion === "string" ? body.consentVersion.slice(0, 40) : undefined;
     const number = typeof body?.number === "string" ? body.number.slice(0, 40) : "";
     const cookie = startCookieFor(origin, startSecretOf(request));

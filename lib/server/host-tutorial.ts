@@ -9,7 +9,7 @@ import { lockActiveHost } from "./analysis";
 import { assertRevision, type CommandDefinition, CommandError } from "./commands";
 import type { Queryable } from "./database";
 import { localParts } from "./feasibility";
-import { enqueueButtonRetirement, enqueueHostNotice } from "./imessage-notices";
+import { enqueueHostNotice } from "./imessage-notices";
 
 export { TUTORIAL_TEXT };
 
@@ -147,7 +147,6 @@ export const finishSampleCommand: CommandDefinition<z.infer<typeof finishInput>,
       update app.requests set state = 'withdrawn', closed_at = now(), revision = revision + 1, updated_at = now()
       where id = ${resourceId}
     `;
-    await enqueueButtonRetirement(tx, resourceId);
     return { sample: true, action: input.action ?? null };
   },
 };

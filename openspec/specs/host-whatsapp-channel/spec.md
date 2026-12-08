@@ -47,7 +47,7 @@ An authenticated active host SHALL be able to create a WhatsApp link attempt who
 - **THEN** the binding ends, the sender has no host authority, and the host can make a new code
 
 ### Requirement: Channel offered by device
-The linking card, the link step after sign-in and the landing's start before sign-in SHALL offer WhatsApp first on Android and iMessage first on iPhone, iPad and Mac, each with the other configured channels as a choice to use instead (Telegram, where configured, on Android; Telegram and WhatsApp on Apple devices), and on other devices first ask which app the host uses on their phone.
+The linking card, the link step after sign-in and the landing's start before sign-in SHALL offer WhatsApp first on Android and iMessage first on iPhone, iPad and Mac, each with the other configured channels as a choice to use instead (WhatsApp on Apple devices), and on other devices first ask which app the host uses on their phone.
 
 #### Scenario: Android host
 - **WHEN** an Android host opens the link step

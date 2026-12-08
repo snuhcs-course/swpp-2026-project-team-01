@@ -9,7 +9,7 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 // What the guest sent the host when they agreed to a proposal
 // (guest-email-and-agree-notices design 4; issue #179). One summary, read from
 // the agreed proposal version's own records, feeds every channel's notice: the
-// linked iMessage, WhatsApp or Telegram text here, and the agreement email
+// linked iMessage or WhatsApp text here, and the agreement email
 // (#178) can render the same fields. It carries no booking link.
 
 export type AgreementSummary = {

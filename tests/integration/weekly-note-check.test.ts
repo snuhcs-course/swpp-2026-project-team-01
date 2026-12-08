@@ -31,12 +31,10 @@ import { readSetupStateForTool, type SetupToolCall } from "../../lib/server/setu
 import { testDatabase } from "./support/database";
 import { startFakeGoogle, type FakeEvent, type FakeGoogle } from "./support/fake-google";
 import { startFakePhoton, type FakePhoton } from "./support/fake-photon";
-import { type FakeTelegram, startFakeTelegram } from "./support/fake-telegram";
 import { imessageHarness } from "./support/imessage";
 import { uniqueHandle } from "./support/ready-host";
 import { runJob, testTokenKey } from "./support/requests";
 import { hostCommandDeps, seedHost, setupDependencies, type SeededHost } from "./support/setup-host";
-import { sentTexts, telegramHarness } from "./support/telegram-host";
 
 // The weekly note check (calendar-note-review tasks 6.1 to 6.3, design 9 to 11):
 // a weekly job scans afresh and lists only new, changed or unanswered
@@ -47,21 +45,18 @@ import { sentTexts, telegramHarness } from "./support/telegram-host";
 const db = testDatabase();
 let google: FakeGoogle;
 let photon: FakePhoton;
-let telegram: FakeTelegram;
 let deps: ReturnType<typeof setupDependencies>;
 const im = imessageHarness(db, () => photon, { receipt: () => ({ setup: deps }) });
-const tg = telegramHarness(db, im, () => telegram);
 const TIMEZONE = "Asia/Seoul";
 
 beforeAll(async () => {
   google = await startFakeGoogle();
   photon = await startFakePhoton();
-  telegram = await startFakeTelegram();
   const setup = setupDependencies(db, google);
   // Outbox rows seal with the harness key, so its send jobs open them.
   deps = { ...setup, calendar: { ...setup.calendar, tokenKeys: [testTokenKey, setup.tokenKey] } };
 });
-afterAll(async () => { await google.close(); await photon.close(); await telegram.close(); await db.end(); });
+afterAll(async () => { await google.close(); await photon.close(); await db.end(); });
 
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: TIMEZONE }).format(new Date());
 const UPDATED = "2026-10-01T00:00:00.000Z";
@@ -86,7 +81,7 @@ const deadline = () => timed("deadline", "과제 마감", 4, 22);
 // A meeting with a guest is never a candidate.
 const meeting = () => timed("client-call", "Client call", 1, 10, { attendees: [{ email: "guest@example.test", responseStatus: "accepted" }] });
 
-type Channel = "imessage" | "whatsapp" | "telegram";
+type Channel = "imessage" | "whatsapp";
 
 // A ready host (confirmed settings, a handle, a usable grant) whose primary
 // calendar holds `events`, linked on `channel`.
@@ -116,11 +111,8 @@ async function readyHost(channel: Channel, events: FakeEvent[]) {
   });
   expect((await readReadiness(db, host.hostAccountId)).ready).toBe(true);
 
-  let sender = "";
-  let telegramUser: number | null = null;
-  if (channel === "telegram") telegramUser = (await tg.bind(host.hostAccountId)).userId;
-  else sender = (await im.link(host.hostAccountId, undefined, channel)).sender;
-  return { host, sender, setEvents, telegramUser };
+  const { sender } = await im.link(host.hostAccountId, undefined, channel);
+  return { host, sender, setEvents };
 }
 
 let weekCounter = 0;
@@ -317,18 +309,6 @@ describe("the list by channel (6.2)", () => {
     expect(lines.at(-1)).toBe(`2 more on the page: ${link()}`);
   });
 
-  it("sends the same list as plain text on Telegram", async () => {
-    const { host, telegramUser } = await readyHost("telegram", [birthday(), gym()]);
-    await weeklyCheck(host.hostAccountId, nextWeek());
-    const [list] = await lists(host.hostAccountId);
-    const texts = sentTexts(await tg.send(list!.id));
-    expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain('1. "헬스"');
-    expect(texts[0]).toContain('2. "엄마 생일"');
-    expect(texts[0]).toContain(link());
-    expect((await tg.outbox(telegramUser!)).find((row) => row.id === list!.id)).toMatchObject({ state: "accepted" });
-  });
-
   it("sends the list as text inside the WhatsApp window", async () => {
     const { host } = await readyHost("whatsapp", [birthday()]);
     await quietFor(host.hostAccountId, 2);
@@ -489,7 +469,7 @@ describe("answering by number (6.3)", () => {
     const said = await turn(host, sender, "1번 비워줘");
     await db`update app.conversation_inputs set message = ${"1번 비워줘"} where id = ${said.inputId}`;
     expect(await chooseNoteItemsForTool(deps, said, { decision: "free", numbers: [1], reviewRef })).toMatchObject({
-      done: false, problem: expect.stringContaining("linked iMessage, WhatsApp or Telegram"),
+      done: false, problem: expect.stringContaining("linked iMessage or WhatsApp"),
     });
     expect(await chooseNoteItemsForTool(deps, said, { decision: "keep_busy", numbers: [1], reviewRef })).toMatchObject({ done: false });
     expect(await decisions(host.hostAccountId)).toEqual([]);

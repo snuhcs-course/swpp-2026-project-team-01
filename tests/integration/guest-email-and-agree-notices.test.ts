@@ -254,7 +254,7 @@ describe("the agreement notice in the guest's linked chat (#179)", () => {
       beforeAgree: async (seeded) => {
         const create = createRequesterImessageLinkCommand({ ...linkOptions, smsNumber: TEST_SMS_NUMBER });
         expect((await asGuest(seeded.requestId, create as CommandDefinition<unknown, unknown>, { channel: "sms", consentVersion: SMS_CONSENT_VERSION })).ok).toBe(true);
-        const pending = await readRequesterImessageStatus(db, [testTokenKey], seeded.requestId, TEST_LINE, TEST_WHATSAPP_NUMBER, "", TEST_SMS_NUMBER);
+        const pending = await readRequesterImessageStatus(db, [testTokenKey], seeded.requestId, TEST_LINE, TEST_WHATSAPP_NUMBER, TEST_SMS_NUMBER);
         if (pending.state !== "pending") throw new Error(`Expected a pending code, got ${pending.state}.`);
         await im.deliverSms(smsGateEvents.received({ message: pending.message, sender: number }));
       },

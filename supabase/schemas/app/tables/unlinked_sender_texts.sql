@@ -15,7 +15,7 @@
 -- once expires_at passes, 7 days after it was received.
 CREATE TABLE "app"."unlinked_sender_texts" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  "channel" text NOT NULL CHECK ("channel" IN ('imessage', 'whatsapp', 'telegram', 'kakaotalk', 'sms')),
+  "channel" text NOT NULL CHECK ("channel" IN ('imessage', 'whatsapp', 'kakaotalk', 'sms')),
   "link_code_shape" text NOT NULL CHECK ("link_code_shape" IN ('code', 'unparsed', 'prefix_only', 'none')),
   "outcome" text NOT NULL CHECK ("outcome" IN ('unlinked_reply', 'ignored', 'link_refused')),
   "text_ciphertext" text NOT NULL CHECK (char_length("text_ciphertext") BETWEEN 1 AND 20000),

@@ -21,17 +21,15 @@ import { recordDestinationAccess } from "./calendar-roles";
 import { CalendarAccessError, openHostCalendar } from "./google-calendar";
 import { listHostRequests, readHostRequest } from "./host-requests";
 import { calendarConnectUrl } from "./imessage-links";
-import { callbackAnswerText, recordOutbound } from "./imessage-outbox";
+import { recordOutbound } from "./imessage-outbox";
 import { stopRequesterChannelBindings } from "./requester-imessage-bindings";
 import type { WhatsAppButtons } from "./photon";
 import { requestRef, settingsRef } from "./request-ref";
 import { WHATSAPP_BUTTON_CONTENT } from "./whatsapp";
-import type { BoundMessage, ImessageReceiptDependencies, OpenedReceipt } from "./imessage-receipts";
+import type { BoundMessage, ImessageReceiptDependencies } from "./imessage-receipts";
 import { computeSetupProposal, readSetupState } from "./setup";
 import { confirmSettingsCommand } from "./setup-commands";
 import { dismissChangesCommand, shareChangesCommand } from "./shared-changes";
-import { enqueueSettingsButtonRetirement } from "./telegram-jobs";
-import type { TokenKey } from "./token-encryption";
 
 // Exact iMessage commands (host-imessage-channel design 8, D8). A command is
 // the whole message, trimmed and compared case-insensitively; anything else is
@@ -45,13 +43,6 @@ import type { TokenKey } from "./token-encryption";
 // key imessage:{receiptId}, so a replayed message replays the saved outcome. A
 // stale reference changes nothing and the reply names the current one. Every
 // reply is one outbound message to the linked conversation.
-// On Telegram (host-telegram-channel design 7 and 8, D8, D10) a command may start
-// with "/" and end with the bot's @username, as the command menu sends it, and
-// "/start" from a linked host is help. A summary that asks for a decision, and
-// the settings review, carry inline buttons; a button tap arrives as a callback
-// receipt whose data names one of these commands, runs here exactly like the
-// typed command, and is answered: empty when it ran, with the current proposal
-// when it named an older version.
 // Since channel-actions-in-words (D2, D3) the host need not know any of this:
 // every action also works in words through Thyme's tools, the commands keep
 // working for buttons and for hosts who type them, and no reply asks for one.
@@ -68,15 +59,10 @@ export type ParsedCommand =
 const BARE = new Set(["help", "requests", "setup", "review", "changes", "stop", "unlink"]);
 const WITH_REF = new Set(["request", "share", "dismiss", "approve", "decline", "confirm"]);
 
-// A Telegram command word: "/name", optionally "@<bot username>" (every bot's ends in "bot").
-const SLASHED = /^\/([a-z]+)(?:@[a-z][a-z0-9_]{1,28}bot)?$/i;
-
 export function parseCommand(text: string): ParsedCommand | null {
   const words = text.trim().split(/\s+/);
-  const slashed = SLASHED.exec(words[0] ?? "");
-  const name = (slashed ? slashed[1]! : (words[0] ?? "")).toLowerCase();
+  const name = (words[0] ?? "").toLowerCase();
 
-  if (slashed && name === "start" && words.length === 1) return { name: "help" };
   if (words.length === 1 && BARE.has(name)) return { name: name === "unlink" ? "stop" : name } as ParsedCommand;
   if (words.length === 2 && WITH_REF.has(name) && /^[0-9a-z-]{4,20}$/i.test(words[1]!)) {
     return { name, ref: words[1]!.toUpperCase() } as ParsedCommand;
@@ -103,39 +89,11 @@ export function reviewRef(requestId: string, version: number) {
 export { settingsRef } from "./request-ref";
 
 // The help reply (D3): what the host can say, not which commands exist.
-export function helpText(origin: string, language: ChannelLanguage, telegram = false) {
-  const texts = channelReplies(language);
-  return telegram ? `${texts.help(origin)}\n${texts.telegramHelp}` : texts.help(origin);
+export function helpText(origin: string, language: ChannelLanguage) {
+  return channelReplies(language).help(origin);
 }
 
 export const STOP_TEXTS = channelReplies("en").stop;
-
-// What a button tap's spinner is answered with (design 7). Success answers with nothing.
-export const CALLBACK_TEXTS = {
-  stale: channelReplies("en").callbackStale,
-  notLinked: channelReplies("en").callbackNotLinked,
-} as const;
-
-// Answers a button tap once, keyed by its receipt; nothing for any other receipt.
-export async function answerCallback(
-  tx: Transaction,
-  tokenKey: TokenKey,
-  receipt: OpenedReceipt,
-  recipient: { readonly address: string; readonly spaceId: string },
-  text: string | null,
-) {
-  const callbackId = receipt.telegram?.callbackId;
-  if (receipt.contentType !== "callback" || !callbackId) return;
-  await recordOutbound(tx, {
-    channel: "telegram",
-    dedupeKey: `receipt:${receipt.id}:answer`,
-    kind: "callback_answer",
-    recipient,
-    recipientHash: receipt.senderHash,
-    text: callbackAnswerText({ callbackId, text }),
-    tokenKey,
-  });
-}
 
 const CLOSED: readonly RequestState[] = ["booked", "declined", "withdrawn", "expired", "cancelled"];
 function meetingTime(start: string, end: string, zone: string, language: ChannelLanguage = "en") {
@@ -172,9 +130,8 @@ export function requestSummary(view: HostRequestView, language: ChannelLanguage 
 }
 
 // The buttons under a summary that asks for a decision (host-whatsapp-channel
-// design 11, D17; host-telegram-channel design 7, D8): WhatsApp reply buttons
-// and Telegram's inline keyboard (the outbox drops them on iMessage), with IDs
-// that name the exact request and version.
+// design 11, D17): WhatsApp reply buttons (the outbox drops them on every other
+// channel), with IDs that name the exact request and version.
 export const BUTTON_TITLES = channelReplies("en").buttons;
 
 export function decisionButtons(view: HostRequestView, language: ChannelLanguage = "en"): WhatsAppButtons | undefined {
@@ -293,8 +250,6 @@ export type CommandDependencies = ImessageReceiptDependencies;
 type Reply = {
   readonly text: string;
   readonly buttons?: WhatsAppButtons;
-  // The answer to the Telegram button tap that asked for this reply.
-  readonly answer?: string | null;
 };
 
 function reply(
@@ -391,12 +346,9 @@ async function decide(
   if (kind === "approve" && view.proposal?.pickedFrom?.version === version) return { requestId: view.requestId, text: texts.alreadyApproved };
   if (!view.proposal || view.proposal.version !== version) {
     // A stale tap shows the current proposal, since WhatsApp cannot take the
-    // old buttons back (D17). On Telegram the tap's answer says it changed (D8).
+    // old buttons back (D17).
     if (message.receipt.contentType === WHATSAPP_BUTTON_CONTENT) {
       return { buttons: decisionButtons(view, language), requestId: view.requestId, text: `${texts.proposalChanged}\n${requestSummary(view, language)}` };
-    }
-    if (message.receipt.contentType === "callback") {
-      return { answer: texts.callbackStale, buttons: decisionButtons(view, language), requestId: view.requestId, text: requestSummary(view, language) };
     }
     return { requestId: view.requestId, text: current ? texts.notCurrent(current) : texts.noProposal };
   }
@@ -576,20 +528,18 @@ const DECISIONS = new Set(["approve", "decline", "share", "dismiss", "confirm", 
 // about the language the host speaks.
 export async function executeCommand(tx: Transaction, deps: CommandDependencies, message: BoundMessage, command: ParsedCommand) {
   let result: Reply & { requestId?: string | null };
-  const telegram = message.receipt.channel === "telegram";
   const language = await hostConversationLanguage(deps.db, message.hostAccountId);
   const texts = channelReplies(language);
 
   const replayed = DECISIONS.has(command.name) ? await savedDecisionReply(deps, message, language) : null;
   if (replayed) {
     await reply(tx, deps, message, replayed.text, replayed.requestId);
-    await answerCallback(tx, deps.tokenKey, message.receipt, message.recipient, null);
     return "command" as const;
   }
 
   switch (command.name) {
     case "help":
-      result = { text: helpText(deps.origin, language, telegram) };
+      result = { text: helpText(deps.origin, language) };
       break;
     case "stop": {
       // An explicit tutorial remains a domain state, not conversation routing.
@@ -635,7 +585,6 @@ export async function executeCommand(tx: Transaction, deps: CommandDependencies,
         text: stoppedGuests > 0 ? texts.guestStop[message.receipt.channel] : texts.stop[message.receipt.channel],
         tokenKey: deps.tokenKey,
       });
-      await answerCallback(tx, deps.tokenKey, message.receipt, message.recipient, null);
       return "command" as const;
     }
     case "requests": {
@@ -690,12 +639,9 @@ export async function executeCommand(tx: Transaction, deps: CommandDependencies,
     case "decline":
       result = await decide(deps, message, command.name, command.ref, language, command.dates);
       break;
-    case "confirm": {
-      const confirmed = await confirmSettings(deps, message, command.ref, language);
-      if (confirmed.saved) await enqueueSettingsButtonRetirement(tx, message.hostAccountId, `imessage:${message.receipt.id}`);
-      result = confirmed;
+    case "confirm":
+      result = await confirmSettings(deps, message, command.ref, language);
       break;
-    }
   }
 
   await reply(
@@ -707,6 +653,5 @@ export async function executeCommand(tx: Transaction, deps: CommandDependencies,
     command.name === "setup" || (command.name === "request" && Boolean(result.requestId)),
     result.buttons,
   );
-  await answerCallback(tx, deps.tokenKey, message.receipt, message.recipient, result.answer ?? null);
   return "command" as const;
 }

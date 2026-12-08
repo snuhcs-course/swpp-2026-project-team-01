@@ -8,7 +8,7 @@ import { SmsConsent } from "@/app/_components/sms/sms-consent";
 
 const CLOSED = "This link is no longer open. Ask your agent to start again.";
 // The code links as soon as its message arrives (link-on-code D1): the page polls the open code and moves to
-// Linked by itself. Nothing is confirmed here; the code's own card says what WhatsApp and Telegram send, and
+// Linked by itself. Nothing is confirmed here; the code's own card says what WhatsApp sends, and
 // Not my number lives in /app or on the booking page (link-on-code D2).
 export function LinkCard({ initial, token }: { readonly initial: ConnectLinkView; readonly token: string }) {
   const [view, setView] = useState<ConnectLinkView>(initial);
@@ -78,7 +78,7 @@ export function LinkCard({ initial, token }: { readonly initial: ConnectLinkView
   const macLink = view.status.channel === "imessage" && platform === "mac" ? deepLinkFor("mac", view.status.lineNumber, view.status.message) : null;
   return (
     <>
-      <PendingCode busy={busy} notice={notice} onCancel={() => void act("cancel")} platform={platform} status={{ ...view.status, channels: { imessage: null, whatsapp: null, telegram: null } }} switchers={null} />
+      <PendingCode busy={busy} notice={notice} onCancel={() => void act("cancel")} platform={platform} status={{ ...view.status, channels: { imessage: null, whatsapp: null } }} switchers={null} />
       {macLink ? <Button asChild variant="outline"><a href={macLink}>Open Messages on this Mac</a></Button> : null}
     </>
   );

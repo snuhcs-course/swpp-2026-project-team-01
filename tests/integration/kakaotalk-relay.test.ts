@@ -11,7 +11,7 @@ import { type FakePhoton, startFakePhoton } from "./support/fake-photon";
 import { hostWithUser, imessageHarness } from "./support/imessage";
 import { kakaotalkRelay, newKakaoTalkRoom, TEST_KAKAOTALK_ID } from "./support/kakaotalk-relay";
 import { testTokenKey } from "./support/requests";
-import { newTelegramUser } from "./support/telegram";
+import { newSender, TEST_WHATSAPP_NUMBER } from "./support/photon";
 import { channelHash } from "../../lib/server/photon-receiver";
 import { createImessageSendHandler } from "../../lib/server/imessage-outbox";
 import { SAMPLE_NOTICE_PREFIX } from "../../lib/server/imessage-notices";
@@ -33,7 +33,7 @@ const db = testDatabase();
 let photon: FakePhoton;
 const im = imessageHarness(db, () => photon);
 const relay = kakaotalkRelay(db);
-const channels = { imessage: null, kakaotalk: TEST_KAKAOTALK_ID, telegram: null, whatsapp: null };
+const channels = { imessage: null, kakaotalk: TEST_KAKAOTALK_ID, whatsapp: null };
 
 beforeAll(async () => {
   photon = await startFakePhoton();
@@ -55,9 +55,10 @@ function command(hostAccountId: string, operation: string, input: unknown = {}) 
     lineNumber: "",
     origin: "http://localhost:3000",
     kakaotalkAccountId: TEST_KAKAOTALK_ID,
-    telegramUsername: "findmeatime_test_bot",
+    registrar: im.registrar,
     tokenKey: testTokenKey,
     tokenKeys: [testTokenKey],
+    whatsappNumber: TEST_WHATSAPP_NUMBER,
   });
   return runCommand({ authenticate: async () => ({ id: hostAccountId, kind: "host_account" }), db }, commands[operation]!, {
     input,
@@ -249,26 +250,26 @@ describe("link, reply and a notice the service starts", () => {
     expect(text).not.toContain("on the web");
   });
 
-  it("ends a Telegram binding when the host links KakaoTalk, suppressing what it still had queued", async () => {
+  it("ends a WhatsApp binding when the host links KakaoTalk, suppressing what it still had queued", async () => {
     const { hostAccountId } = await hostWithUser(db);
-    const chatId = String(newTelegramUser());
+    const chatId = newSender().replace(/\D/g, "");
     const bindingId = randomUUID();
     const sealed = sealToken(testTokenKey, chatId, bindingContext(bindingId)).ciphertext;
     await db`
       insert into app.imessage_bindings (id, channel, host_account_id, sender_hash, sender_ciphertext, sealed_key_id)
-      values (${bindingId}, 'telegram', ${hostAccountId}, ${channelHash(testTokenKey, "telegram", "sender", chatId)}, ${sealed}, ${testTokenKey.id})
+      values (${bindingId}, 'whatsapp', ${hostAccountId}, ${channelHash(testTokenKey, "whatsapp", "sender", chatId)}, ${sealed}, ${testTokenKey.id})
     `;
     const { id: queued } = await db.begin((tx) =>
       recordOutbound(tx, {
         bindingId, dedupeKey: `test:${randomUUID()}`, hostAccountId, kind: "notice",
-        recipient: { address: chatId, spaceId: chatId }, recipientHash: channelHash(testTokenKey, "telegram", "sender", chatId), text: "later", tokenKey: testTokenKey,
+        recipient: { address: chatId, spaceId: chatId }, recipientHash: channelHash(testTokenKey, "whatsapp", "sender", chatId), text: "later", tokenKey: testTokenKey,
       }),
     );
     expect((await command(hostAccountId, "imessage.link.create", { channel: "kakaotalk" })).ok).toBe(true);
     const pending = await status(hostAccountId);
     if (pending.state !== "pending") throw new Error("Expected a pending code.");
-    // The card says linking KakaoTalk ends the Telegram link.
-    expect(pending.replaces).toBe("telegram");
+    // The card says linking KakaoTalk ends the WhatsApp link.
+    expect(pending.replaces).toBe("whatsapp");
     expect(await deliver(relay.message(newKakaoTalkRoom(), pending.code))).toBe("link_received");
     expect(await rowOf(queued)).toMatchObject({ failure_category: "replaced", state: "suppressed" });
     expect(await status(hostAccountId)).toMatchObject({ channel: "kakaotalk", state: "linked" });
@@ -527,8 +528,8 @@ describe("review fixes", () => {
 
   it("names the binding a KakaoTalk code replaces, and leaves other channels' pending status unchanged", async () => {
     const host = await linkedHost();
-    expect((await command(host.hostAccountId, "imessage.link.create", { channel: "telegram" })).ok).toBe(true);
-    const pending = await readImessageStatus(db, [testTokenKey], host.hostAccountId, { ...channels, telegram: "findmeatime_test_bot" });
+    expect((await command(host.hostAccountId, "imessage.link.create", { channel: "whatsapp", number: newSender() })).ok).toBe(true);
+    const pending = await readImessageStatus(db, [testTokenKey], host.hostAccountId, { ...channels, whatsapp: TEST_WHATSAPP_NUMBER });
     expect(pending.state).toBe("pending");
     expect(pending).not.toHaveProperty("replaces");
   });

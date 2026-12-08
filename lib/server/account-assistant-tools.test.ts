@@ -24,7 +24,7 @@ const item = (id: string, name: string): HostRequestItem => ({ requestId: id, re
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(authorizeSetupTool).mockResolvedValue({ id: owner, kind: "host_account" });
-  vi.mocked(channelOfTurn).mockResolvedValue("telegram");
+  vi.mocked(channelOfTurn).mockResolvedValue("whatsapp");
   vi.mocked(listHostRequests).mockResolvedValue([item(a, "Eunwoo"), item(b, "Dohyeon")]);
   vi.mocked(runCommand).mockResolvedValue({ ok: true, result: { state: "reserved" }, replayed: false, correlationId: "test" });
 });
@@ -88,14 +88,14 @@ describe("account assistant refs and independent decisions", () => {
     expect(pendingQuestionMatches(null, "received", requestRef(a), 2, 3)).toBe(false);
   });
   it("recognizes an unqualified yes but never a conditional answer", () => {
-    for (const message of ["[Telegram] yes", "네", "[WhatsApp] 👍", "[KakaoTalk] 네", "[iMessage] ok", "yep", "Go ahead!", "그래", "ㅇㅋ"]) expect(unqualifiedAnswer(message)).toBe(true);
+    for (const message of ["[WhatsApp] yes", "네", "[WhatsApp] 👍", "[KakaoTalk] 네", "[iMessage] ok", "yep", "Go ahead!", "그래", "ㅇㅋ"]) expect(unqualifiedAnswer(message)).toBe(true);
     for (const message of ["yes, but at 11", "네 근데 내일로", "approve Eunwoo's", "what next?"]) expect(unqualifiedAnswer(message)).toBe(false);
   });
 
   // Only a bare answer is held to the pending question; anything that says
   // more is the assistant's to resolve with the request tools (#623).
   it("sends only a bare answer through the pending question", () => {
-    for (const message of ["[KakaoTalk] 네", "[KakaoTalk] 그래", "ㅇㅋ", "[Telegram] go ahead", "approve it", "응 승인할게", "[KakaoTalk] 거절", "aprove", "decline it.", "yes, cancel it", "승인해 줘"]) {
+    for (const message of ["[KakaoTalk] 네", "[KakaoTalk] 그래", "ㅇㅋ", "[WhatsApp] go ahead", "approve it", "응 승인할게", "[KakaoTalk] 거절", "aprove", "decline it.", "yes, cancel it", "승인해 줘"]) {
       expect(needsPendingQuestion(message)).toBe(true);
     }
     for (const message of [
@@ -112,12 +112,12 @@ describe("answers about a sent request", () => {
   const sentCall = { ...call, requesterRequestId: a };
   // No ledger question and no request state: a bare answer has nothing to answer.
   const empty = (async () => []) as unknown as Database;
-  const turn = (channel: "kakaotalk" | "telegram" | "sms", message: string) => vi.mocked(linkedMessagingTurn).mockResolvedValue({ channel, inputId: "input", message });
+  const turn = (channel: "kakaotalk" | "whatsapp" | "sms", message: string) => vi.mocked(linkedMessagingTurn).mockResolvedValue({ channel, inputId: "input", message });
 
   it("lets a message that says what to do through without a pending question", async () => {
     turn("kakaotalk", "[KakaoTalk] 응, Minji Lee한테 보낸 거 취소해줘");
     await expect(assertSentAnswer(empty, sentCall, "cancel")).resolves.toBeUndefined();
-    turn("telegram", "[Telegram] @handle한테 다음 주 화요일 오후 30분 온라인 미팅 요청 보내줘");
+    turn("whatsapp", "[WhatsApp] @handle한테 다음 주 화요일 오후 30분 온라인 미팅 요청 보내줘");
     await expect(assertSentAnswer(empty, sentCall, "details")).resolves.toBeUndefined();
   });
 

@@ -88,7 +88,7 @@ This change depends on `host-imessage-channel` and `host-whatsapp-channel` (thei
   - registering the webhook;
   - the shared-project migration;
   - the deploy.
-- **Documents updated now:** the [PRD](../../../../documentations/02_product_requirements.md), the [implementation plan](../../../../documentations/technical_specification/06_implementation_plan.md#phase-10--host-telegram-channel), the [decision log](../../../../documentations/technical_specification/08_decision_log.md#phase-10--host-telegram-channel) and the [provider setup](../../../../documentations/technical_specification/03_provider_setup.md#telegram), with Korean mirrors.
+- **Documents updated now:** the [PRD](../../../../documentations/02_product_requirements.md), the [implementation plan](../../../../documentations/technical_specification/06_implementation_plan.md#phase-10--host-telegram-channel), the [decision log](../../../../documentations/technical_specification/08_decision_log.md#phase-10--host-telegram-channel) and the [provider setup](../../../../documentations/technical_specification/03_provider_setup.md), with Korean mirrors.
 - **Documents updated during implementation:**
   - the page list's *Channel link*;
   - the interfaces;

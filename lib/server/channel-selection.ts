@@ -1,5 +1,5 @@
 import type { HostRequestItem } from "../contracts/host-request";
-import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, type MessagingChannel, SMS_PREFIX, TELEGRAM_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
+import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, type MessagingChannel, SMS_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
 import type { Queryable } from "./database";
 import { requestRef } from "./request-ref";
 
@@ -8,7 +8,6 @@ const OPEN_STATES = new Set(["gathering", "negotiating", "awaiting_host_approval
 export function channelOf(message: string): MessagingChannel | null {
   if (message.startsWith(IMESSAGE_PREFIX)) return "imessage";
   if (message.startsWith(WHATSAPP_PREFIX)) return "whatsapp";
-  if (message.startsWith(TELEGRAM_PREFIX)) return "telegram";
   if (message.startsWith(KAKAOTALK_PREFIX)) return "kakaotalk";
   if (message.startsWith(SMS_PREFIX)) return "sms";
   return null;

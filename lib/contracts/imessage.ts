@@ -8,11 +8,7 @@
 // WhatsApp), or the iMessage line in "none".
 // A code links as soon as its message arrives (link-on-code D1): the card goes
 // from "pending" to "linked" with no confirmation step, and a linked sender is
-// shown by its last four digits, its email or its Telegram name (maskedSender).
-// It links Telegram too (host-telegram-channel design 6): channels.telegram is
-// the bot's username; a Telegram attempt's lineNumber is that username and its
-// message the bare code, which the card turns into the telegram.me start link; a
-// Telegram sender is shown by name ("Dohyeon (@dohyeon)"), never by user ID.
+// shown by its last four digits or its email (maskedSender).
 
 import type { ConfiguredChannels, MessagingChannel } from "./messaging-channel";
 
