@@ -107,6 +107,8 @@ The card keeps the device's default channel and adds **Use KakaoTalk instead**. 
 
 The code binds on arrival (`link-on-code` D1). The binding transaction ends any other binding and suppresses its undispatched messages. The welcome message is sent through the reply path, because the host's code message has just raised a notification.
 
+The public landing also offers **Connect with KakaoTalk** alongside Google, and the iMessage start page links to the KakaoTalk start. `/?flow=kakaotalk` reuses the browser-scoped pre-sign-in attempt and polling API. It does not open a KakaoTalk deep link: the page shows the configured account ID and one-time code with separate copy actions, plus the privacy sentence, and waits for the host to send the code in a 1:1 chat. Once received, the page asks the host to sign in with Google; the existing sign-in flow binds the received chat. Setup still continues in the linked conversation.
+
 ### 7. Relay health
 
 The relay app posts `POST /kakaotalk/heartbeat` every minute. The heartbeat reports these:

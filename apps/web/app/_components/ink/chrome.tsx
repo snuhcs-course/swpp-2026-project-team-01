@@ -29,11 +29,13 @@ export function Brand({ href = "/" }: { readonly href?: "/" | "/app" }) {
 
 // Copies `text`. When the clipboard is refused, it selects `fallbackTarget` so the person can copy it themselves.
 export function CopyButton({
+  ariaLabel,
   className,
   fallbackTarget,
   labels,
   text,
 }: {
+  readonly ariaLabel?: string;
   readonly className: string;
   readonly fallbackTarget?: RefObject<HTMLElement | null>;
   readonly labels: Copy["copy"];
@@ -65,7 +67,7 @@ export function CopyButton({
   }
 
   return (
-    <button className={className} onClick={copy} type="button">
+    <button aria-label={ariaLabel ? `${ariaLabel}: ${labels[shown]}` : undefined} className={className} onClick={copy} type="button">
       <CopyIcon />
       <span>{labels[shown]}</span>
     </button>

@@ -5,7 +5,7 @@ import type { MessagingChannel } from "@lib/contracts/messaging-channel";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { appLinkFor } from "@/app/_components/imessage/imessage-card";
-import { Brand } from "./chrome";
+import { Brand, CopyButton } from "./chrome";
 import { channelCopy, COPY, type Locale } from "./copy";
 import { AppGlyph, ExternalIcon, StatusMark } from "./icons";
 import { GoogleStart } from "./landing-parts";
@@ -13,7 +13,7 @@ import { NumberForm } from "./number-form";
 import { SmsConsent } from "@/app/_components/sms/sms-consent";
 import { clock, isPhone, SendPanel, shownNumber, useNow, usePlatform } from "./send";
 
-// The landing that starts from iMessage (/?flow=imessage, host-imessage-channel D15). Onboard with iMessage
+// The landing that starts from a messenger (/?flow=imessage, host-imessage-channel D15). Onboard with iMessage
 // gets a one-time link code for this browser (POST /api/imessage/start). On a phone it opens Messages with the
 // message written and the page becomes the waiting screen; on a computer the send panel opens as a popup over
 // the landing, since the code expires. Once the message arrives the page asks for Google sign-in, and that
@@ -34,7 +34,7 @@ import { clock, isPhone, SendPanel, shownNumber, useNow, usePlatform } from "./s
 
 const POLL_MS = 2000;
 
-type Start = { readonly begin: () => void; readonly busy: boolean; readonly channel: MessagingChannel; readonly error: string };
+type Start = { readonly begin: () => void; readonly busy: boolean; readonly channel: MessagingChannel; readonly error: string; readonly kakaotalkConfigured: boolean };
 const StartContext = createContext<Start | null>(null);
 
 type Answer = { readonly status: ImessageStartStatus | null; readonly error: string; readonly category?: string };
@@ -47,7 +47,7 @@ async function readStart(): Promise<ImessageStartStatus | null> {
 async function postStart(locale: Locale, channel: MessagingChannel, number: string | null, consentVersion: string | null = null): Promise<Answer> {
   const t = channelCopy(COPY[locale], channel).send;
   // SMS takes no number, only the consent the box gave (sms-channel design 5).
-  const body = JSON.stringify(channel === "telegram" ? { channel } : channel === "sms" ? { channel, consentVersion } : { channel, number });
+  const body = JSON.stringify(channel === "telegram" || channel === "kakaotalk" ? { channel } : channel === "sms" ? { channel, consentVersion } : { channel, number });
   const response = await fetch("/api/imessage/start", { body, headers: { "content-type": "application/json" }, method: "POST" }).catch(() => null);
   const answer = (await response?.json().catch(() => null)) as ImessageStartStatus | { error?: { category: string } } | null;
   if (response?.ok && answer && "state" in answer) return { error: "", status: answer };
@@ -86,7 +86,7 @@ export function ImessageStart({
     void readStart().then((first) => {
       if (!first) return;
       setStatus(first);
-      if (first.state === "pending") setPhase(isPhone(messagesPlatform(navigator.userAgent, navigator.maxTouchPoints)) ? "waiting" : "popup");
+      if (first.state === "pending") setPhase(first.channel === "kakaotalk" || isPhone(messagesPlatform(navigator.userAgent, navigator.maxTouchPoints)) ? "waiting" : "popup");
     });
   }, []);
 
@@ -103,6 +103,10 @@ export function ImessageStart({
 
   const open = useCallback(
     (code: { channel: MessagingChannel; lineNumber: string; message: string }) => {
+      if (code.channel === "kakaotalk") {
+        setPhase("waiting");
+        return;
+      }
       if (!phone) {
         setPhase("popup");
         return;
@@ -120,7 +124,7 @@ export function ImessageStart({
       setPhase("consent");
       return null;
     }
-    if (flow !== "telegram" && !number) {
+    if (flow !== "telegram" && flow !== "kakaotalk" && !number) {
       setPhase("number");
       return null;
     }
@@ -173,6 +177,41 @@ export function ImessageStart({
     return on === "whatsapp" ? <p className="lede small">{words.optIn}</p> : on === "telegram" ? <p className="lede small">{words.privacyTelegram}</p> : null;
   };
   const takeover = received ? "received" : phase === "number" ? "number" : phase === "consent" ? "consent" : phase === "waiting" && pending ? "waiting" : null;
+
+  if (takeover === "waiting" && pending?.channel === "kakaotalk") {
+    const code = COPY[locale].kt.code;
+    const expired = Date.parse(pending.expiresAt) <= now;
+    return (
+      <div className="inner" data-screen="kakaotalk-waiting">
+        <header className="top site-header"><Brand /></header>
+        <main className="handoff">
+          <h1 ref={heading} tabIndex={-1}>{expired ? "Your code expired." : "Connect Thyme on KakaoTalk"}</h1>
+          <p className="lede small">{code.privacy}</p>
+          <section className="rounded-2xl border border-border p-4" aria-label="KakaoTalk link details">
+            <p className="text-xs font-medium text-muted-foreground">{code.idLabel}</p>
+            <p className="font-mono text-sm break-all" data-testid="kakaotalk-id">{pending.lineNumber}</p>
+            <p className="text-xs text-muted-foreground">{code.idHelp}</p>
+            <CopyButton ariaLabel={code.copyIdLabel} className="link-btn" labels={COPY[locale].copy} text={pending.lineNumber} />
+            {!expired ? (
+              <>
+                <p className="mt-4 text-xs font-medium text-muted-foreground">{code.codeLabel}</p>
+                <p className="font-mono text-sm break-all" data-testid="kakaotalk-code">{pending.message}</p>
+                <CopyButton ariaLabel={code.copyCodeLabel} className="link-btn" labels={COPY[locale].copy} text={pending.message} />
+              </>
+            ) : null}
+          </section>
+          {expired ? (
+            <button aria-disabled={busy} className="primary-btn" onClick={() => void fresh().then((next) => next && open(next))} type="button">
+              {t.link.again}
+            </button>
+          ) : (
+            <p className="field-help" role="status">{code.waiting(clock(Date.parse(pending.expiresAt) - now))}</p>
+          )}
+          {error ? <p className="field-help error" role="alert">{error}</p> : null}
+        </main>
+      </div>
+    );
+  }
 
   // Get my code after the SMS box is ticked: the code, then Messages on a phone.
   const startSms = useCallback(
@@ -383,7 +422,7 @@ export function ImessageStart({
     ) : null;
 
   return (
-    <StartContext.Provider value={{ begin: () => void begin(), busy, channel, error }}>
+    <StartContext.Provider value={{ begin: () => void begin(), busy, channel, error, kakaotalkConfigured: Boolean(status?.channels.kakaotalk) }}>
       {children}
       {popup ? createPortal(popup, document.body) : null}
     </StartContext.Provider>
@@ -414,6 +453,7 @@ export function ImessageStartBlock({ locale }: { readonly locale: Locale }) {
       ) : null}
       <p className="fine">{t.send.fine}</p>
       <p className="alt">
+        {start.channel === "imessage" && start.kakaotalkConfigured ? <><a className="link-btn" href="/?flow=kakaotalk">{COPY[locale].landing.kakaoStart}</a>{" · "}</> : null}
         {t.landing.noImessage}{" "}
         <a className="link-btn" href="/auth/sign-in">
           {t.landing.google}
