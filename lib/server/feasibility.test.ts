@@ -1126,6 +1126,46 @@ describe("ranking order", () => {
     // Without a zone the ranking's order stands.
     expect(applyRanking(result.candidates, ranking).slice(0, 4).map((candidate) => candidate.id)).toEqual(ranking);
   });
+
+  it("keeps the host's weekly priority ahead of a reversed model order", () => {
+    const thisWeek = { end: kst("2026-11-07", "00:00"), start: kst("2026-11-02", "00:00") };
+    const nextWeek = { end: kst("2026-11-14", "00:00"), start: kst("2026-11-09", "00:00") };
+    const result = evaluateFeasibility(input({
+      bookedStarts: [kst("2026-11-03", "15:00").getTime()],
+      host: { ...HOST, weeklyLimit: 1 },
+      request: { windows: [thisWeek, nextWeek], preferredWindows: [thisWeek] },
+    }));
+    const reversed = result.candidates.map((candidate) => candidate.id).reverse();
+    const ordered = applyRanking(result.candidates, reversed, "Asia/Seoul", result.preferenceRanks);
+
+    expect(ordered.slice(0, 3).every((candidate) => candidate.belowWeeklyLimit)).toBe(true);
+    expect(ordered.map((candidate) => candidate.id).sort()).toEqual(result.candidates.map((candidate) => candidate.id).sort());
+  });
+
+  it("keeps the requester's stated preference ahead of a reversed model order", () => {
+    const result = evaluateFeasibility(input({ request: {
+      preferredWindows: [{ start: kst("2026-11-02", "12:00"), end: kst("2026-11-02", "13:00") }],
+    } }));
+    const ordered = applyRanking(result.candidates, result.candidates.map((candidate) => candidate.id).reverse(), "Asia/Seoul", result.preferenceRanks);
+
+    expect(ordered[0]!.start >= kst("2026-11-02", "12:00").toISOString()).toBe(true);
+    expect(ordered[0]!.start < kst("2026-11-02", "13:00").toISOString()).toBe(true);
+  });
+
+  it("spreads tied ranked times across days and keeps guest-host ranks private", () => {
+    const week = { end: kst("2026-11-07", "00:00"), start: kst("2026-11-02", "00:00") };
+    const result = evaluateFeasibility(input({
+      request: { windows: [week] },
+      requesterPreferences: { timezone: "Asia/Seoul", weekCounts: {}, weeklyLimit: null, weeklyWindows: weekdays("10:00", "17:00") },
+    }));
+    const ranking = result.candidates.filter((candidate) => candidate.start.slice(0, 10) === kst("2026-11-02", "10:00").toISOString().slice(0, 10))
+      .map((candidate) => candidate.id);
+    const ordered = applyRanking(result.candidates, ranking, "Asia/Seoul", result.preferenceRanks);
+
+    expect(new Set(ordered.slice(0, 3).map((candidate) => candidate.start.slice(0, 10))).size).toBe(3);
+    expect(JSON.stringify(ordered)).not.toContain("preferenceRank");
+    expect(JSON.stringify(ordered)).not.toContain("requesterPreferences");
+  });
 });
 
 function event(overrides: Partial<CalendarEvent> & { id: string; start?: CalendarEvent["start"] | string; end?: CalendarEvent["end"] | string }): CalendarEvent {
@@ -1329,6 +1369,9 @@ describe("a guest-host's own preferences (#60)", () => {
     expect(starts(result).slice(0, 3)).toEqual(["12:00", "12:15", "12:30"].map((clock) => kst("2026-11-02", clock).toISOString()));
     // Without them the morning comes first.
     expect(starts(evaluateFeasibility(input({ request: { windows: [monday] } })))[0]).toBe(kst("2026-11-02", "10:00").toISOString());
+    const modelOrder = result.candidates.map((candidate) => candidate.id).reverse();
+    const recommended = applyRanking(result.candidates, modelOrder, "Asia/Seoul", result.preferenceRanks);
+    expect(recommended.slice(0, 3).every((candidate) => candidate.start >= kst("2026-11-02", "12:00").toISOString())).toBe(true);
   });
 
   it("offers weeks below the guest-host's weekly limit first", () => {

@@ -464,6 +464,8 @@ export type FeasibilityResult = {
   // Guest-only sentences about the guest-host's own preferences, by candidate
   // ID. They go to the requester projection only, never to the host's record.
   readonly requesterNotes: ReadonlyMap<string, readonly string[]>;
+  // In-process only: never persist or project the guest-host's private rank.
+  readonly preferenceRanks: ReadonlyMap<string, number>;
 };
 
 // ---------------------------------------------------------------------------
@@ -637,6 +639,7 @@ type Planned = {
   readonly legs: readonly LegPlan[];
   // Guest-only sentences about a guest-host's own preferences (#60).
   readonly requesterNotes: readonly string[];
+  readonly preferenceRank: number;
 };
 
 type Plan = {
@@ -916,7 +919,7 @@ function plan(input: FeasibilityInput): Plan {
     weekCounts.set(week, (weekCounts.get(week) ?? 0) + 1);
   }
 
-  const open: Omit<Planned, "legs" | "trip" | "place" | "placeIndex" | "requesterNotes">[] = [];
+  const open: Omit<Planned, "legs" | "trip" | "place" | "placeIndex" | "requesterNotes" | "preferenceRank">[] = [];
 
   for (const interval of intervals) {
     if (overlaps(input.hostBusy, interval.start - before, interval.end + after)) {
@@ -1006,7 +1009,7 @@ function plan(input: FeasibilityInput): Plan {
       exclusions,
       linkPlan,
       mode,
-      planned: kept.map((entry) => ({ ...entry, legs: [], requesterNotes: guest.notes(entry) })),
+      planned: kept.map((entry) => ({ ...entry, legs: [], preferenceRank: weighted(entry), requesterNotes: guest.notes(entry) })),
       tripQueries: trips.queries,
       unresolvedWindows,
     };
@@ -1046,7 +1049,7 @@ function plan(input: FeasibilityInput): Plan {
       if (own.next) legs.push(planLeg("requester", "outbound", own.next, meeting, entry, requesterMode, 0, ownUsual));
     }
 
-    return { ...entry, legs, requesterNotes: guest.notes(entry) };
+    return { ...entry, legs, preferenceRank: weighted(entry), requesterNotes: guest.notes(entry) };
   });
 
   return { exclusionCounts, exclusions, linkPlan, mode, planned, tripQueries: trips.queries, unresolvedWindows };
@@ -1253,6 +1256,7 @@ export function evaluateFeasibility(input: FeasibilityInput): FeasibilityResult 
   const planned = plan(input);
   const candidates: EvaluatedCandidate[] = [];
   const requesterNotes = new Map<string, readonly string[]>();
+  const preferenceRanks = new Map<string, number>();
   const { exclusions, exclusionCounts } = planned;
 
   for (const entry of planned.planned) {
@@ -1287,6 +1291,7 @@ export function evaluateFeasibility(input: FeasibilityInput): FeasibilityResult 
 
     const id = candidateId(entry.start, entry.end, entry.placeIndex);
     if (entry.requesterNotes.length > 0) requesterNotes.set(id, entry.requesterNotes);
+    preferenceRanks.set(id, entry.preferenceRank);
     candidates.push({
       basis: basisFor(input, entry, planned.mode!, legs),
       belowWeeklyLimit: entry.belowLimit,
@@ -1310,6 +1315,7 @@ export function evaluateFeasibility(input: FeasibilityInput): FeasibilityResult 
     exclusions,
     linkPlan: planned.linkPlan,
     mode: planned.mode,
+    preferenceRanks,
     requesterNotes,
     unresolvedWindows: planned.unresolvedWindows,
   };
@@ -1380,10 +1386,33 @@ export function spreadOrder<T>(
 // a timezone, the ranked ones are spread across days and parts of the day in
 // that zone, the ranking breaking ties (spread-offered-times design 2), so a
 // ranking that favours sooner dates cannot put one day's cluster first.
-export function applyRanking(candidates: readonly EvaluatedCandidate[], ranking: readonly string[] | null, timezone?: string) {
+export function applyRanking(
+  candidates: readonly EvaluatedCandidate[],
+  ranking: readonly string[] | null,
+  timezone?: string,
+  preferenceRanks?: ReadonlyMap<string, number>,
+) {
   if (!ranking) return [...candidates];
 
   const position = new Map(ranking.map((id, index) => [id, index]));
+  if (preferenceRanks) {
+    const offered = candidates.filter((candidate) => candidate.status === "offered");
+    if (offered.some((candidate) => !preferenceRanks.has(candidate.id))) return [...candidates];
+    const tiers = new Map<number, EvaluatedCandidate[]>();
+    for (const candidate of offered) {
+      const tier = preferenceRanks.get(candidate.id)!;
+      const group = tiers.get(tier) ?? [];
+      group.push(candidate);
+      tiers.set(tier, group);
+    }
+    const ordered = [...tiers.values()].flatMap((group) => {
+      const ranked = [...group].sort((a, b) => (position.get(a.id) ?? Infinity) - (position.get(b.id) ?? Infinity));
+      return timezone
+        ? spreadOrder(ranked, { start: (candidate) => Date.parse(candidate.start), tier: () => 0, timezone })
+        : ranked;
+    });
+    return [...ordered, ...candidates.filter((candidate) => candidate.status !== "offered")];
+  }
   const ranked = candidates.filter((candidate) => position.has(candidate.id));
   ranked.sort((a, b) => position.get(a.id)! - position.get(b.id)!);
   const first = timezone

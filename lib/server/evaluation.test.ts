@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EvaluationDeadlineError, guestHostPreferences, hostPlaces, startDeadline, usualPlace, validateRanking } from "./evaluation";
-import type { BusyInterval } from "./feasibility";
+import { EvaluationDeadlineError, guestHostPreferences, hostPlaces, rankingPrompt, startDeadline, usualPlace, validateRanking } from "./evaluation";
+import type { BusyInterval, EvaluatedCandidate } from "./feasibility";
 import { requesterCalendarConfigFromEnvironment } from "./requester-calendar";
 
 afterEach(() => {
@@ -72,6 +72,28 @@ describe("validateRanking", () => {
     expect(validateRanking({ order: [] }, ids)).toBeNull();
     expect(validateRanking({ order: [1] }, ids)).toBeNull();
     expect(validateRanking(null, ids)).toBeNull();
+  });
+});
+
+describe("ranking prompt", () => {
+  it("passes structured time preferences without private candidate evidence", () => {
+    const candidate = {
+      id: "c1-30", start: "2026-11-02T03:00:00.000Z", end: "2026-11-02T03:30:00.000Z", durationMinutes: 30,
+      status: "offered", basis: ["Private host event: board review"], location: "Private office",
+      legs: [{ origin: "Private home" }],
+    } as unknown as EvaluatedCandidate;
+    const prompt = rankingPrompt([candidate], {
+      hostTimezone: "Asia/Seoul", requesterTimezone: "America/Los_Angeles",
+      hostWeeklyWindows: [{ weekday: "monday", start: "10:00", end: "17:00" }],
+      requesterTimeRules: [{ effect: "prefer", weekdays: ["monday"], start: "12:00", end: "16:00" }],
+      requesterWeeklyWindows: [],
+    });
+
+    expect(JSON.parse(prompt)).toMatchObject({
+      candidates: [{ id: "c1-30", durationMinutes: 30 }],
+      requesterTimeRules: [{ effect: "prefer", start: "12:00" }],
+    });
+    expect(prompt).not.toMatch(/board review|Private office|Private home/);
   });
 });
 
