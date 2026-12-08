@@ -39,6 +39,32 @@ export const DEFAULT_WEEK_HOURS = { start: 8, end: 19 } as const;
 
 const clockMinutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
 
+// An instant's local date (YYYY-MM-DD) and minute of the day in a time zone.
+export function zonedDay(iso: string, zone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(iso));
+  const value = (kind: string) => parts.find((part) => part.type === kind)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
+export function zonedMinutes(iso: string, zone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(iso));
+  return Number(parts.find((part) => part.type === "hour")?.value ?? 0) * 60 + Number(parts.find((part) => part.type === "minute")?.value ?? 0);
+}
+
+// The times open to guests on one local date (YYYY-MM-DD), in minutes of that
+// day: each open time cut to the date, one running past midnight split across
+// both days.
+export function openSpans(openTimes: readonly { readonly start: string; readonly end: string }[], key: string, zone: string) {
+  const spans: { start: number; end: number }[] = [];
+  for (const time of openTimes) {
+    const firstDay = zonedDay(time.start, zone), lastDay = zonedDay(time.end, zone);
+    if (key < firstDay || key > lastDay) continue;
+    const start = key === firstDay ? zonedMinutes(time.start, zone) : 0;
+    const end = key === lastDay ? zonedMinutes(time.end, zone) : 1440;
+    if (end > start) spans.push({ start, end });
+  }
+  return spans.sort((a, b) => a.start - b.start);
+}
+
 export function weekHours(
   windows: readonly Pick<WeeklyWindow, "start" | "end">[],
   // Each timed event's start and end, in minutes of its local day; an end before

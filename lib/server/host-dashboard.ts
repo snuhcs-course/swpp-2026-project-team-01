@@ -2,9 +2,10 @@ import { z } from "zod";
 import { readCalendarRoles } from "./calendar-roles";
 import { bookingJoinUrl } from "../contracts/booking";
 import type { LinkPlan, RequestState } from "../contracts/request";
-import { weeklyWindowSchema, type WeeklyWindow } from "../contracts/setup";
+import { type ConfirmedSettings, isValidTimeZone, weeklyWindowSchema, type WeeklyWindow } from "../contracts/setup";
 import type { Queryable } from "./database";
-import { CalendarAccessError, openHostCalendar, type GoogleCalendarDependencies } from "./google-calendar";
+import { type BusyInterval, hostPreviewIntervals, normalizeBusy } from "./feasibility";
+import { CalendarAccessError, type CalendarEvent, openHostCalendar, type GoogleCalendarDependencies } from "./google-calendar";
 
 export type DashboardEvent = {
   readonly id: string;
@@ -42,10 +43,18 @@ export type DashboardData = {
   readonly timeZone: string;
   // The host's confirmed weekly hours, so the week grid covers every open hour.
   readonly weeklyWindows: readonly WeeklyWindow[];
+  // The times still open to guests in the range, as instants: the host's hours
+  // (with any week overrides) minus busy time on the conflict calendars widened
+  // by the buffers, gaps shorter than the meeting length, and the past. Travel
+  // is not counted, since it depends on each request's place. Null when there
+  // are no confirmed settings or Google Calendar could not be read, so no free
+  // time is ever inferred.
+  readonly openTimes?: readonly { readonly start: string; readonly end: string }[] | null;
   readonly googleWarning: string | null;
 };
 
 const weeklyWindowsSchema = z.array(weeklyWindowSchema);
+type OpenTimes = NonNullable<DashboardData["openTimes"]> | null;
 
 export type BookingRow = {
   state: "reserved" | "dispatching" | "confirmed";
@@ -129,6 +138,50 @@ export function bookedEvent(booking: BookingRow): DashboardEvent {
   };
 }
 
+// Confirmed settings complete enough to compute open times; anything else
+// (no settings yet, or a row from before a field existed) shows none.
+export function validSettings(value: ConfirmedSettings | null | undefined): ConfirmedSettings | null {
+  if (!value || typeof value !== "object") return null;
+  const numbers = [value.durationMinutes, value.bufferBeforeMinutes, value.bufferAfterMinutes];
+  if (numbers.some((number) => typeof number !== "number" || !Number.isFinite(number) || number < 0) || value.durationMinutes <= 0) return null;
+  if (typeof value.timezone !== "string" || !isValidTimeZone(value.timezone)) return null;
+  if (!weeklyWindowsSchema.safeParse(value.weeklyWindows).success || !Array.isArray(value.conflictCalendars)) return null;
+  return { ...value, noteExclusions: Array.isArray(value.noteExclusions) ? value.noteExclusions : [] };
+}
+
+// The times still open to guests, as the engine finds them for the host alone
+// (hostPreviewIntervals, the same as the setup preview): conflict-calendar busy
+// time and the host's live bookings, widened by the buffers, never in the past.
+export function openTimesOf(
+  settings: ConfirmedSettings,
+  events: readonly CalendarEvent[],
+  bookings: readonly Pick<BookingRow, "event_id" | "start_at" | "end_at">[],
+  selfEmail: string | null,
+  range: { start: Date; end: Date },
+  now: Date,
+): OpenTimes {
+  const from = new Date(Math.max(range.start.getTime(), now.getTime()));
+  if (from >= range.end) return [];
+  const busy: BusyInterval[] = [
+    ...normalizeBusy(events, {
+      bookedEventIds: new Set(bookings.map((booking) => booking.event_id)),
+      endpointKey: (text) => text,
+      noteExclusions: settings.noteExclusions,
+      selfEmail,
+      timezone: settings.timezone,
+    }),
+    ...bookings.map((booking) => ({
+      allDay: false,
+      end: booking.end_at.getTime(),
+      endpoint: { kind: "unknown" as const, reason: "no_location" as const },
+      meeting: true,
+      start: booking.start_at.getTime(),
+    })),
+  ].sort((a, b) => a.start - b.start);
+  return hostPreviewIntervals(settings, busy, { end: range.end, start: from }, settings.durationMinutes)
+    .map((interval) => ({ end: new Date(interval.end).toISOString(), start: new Date(interval.start).toISOString() }));
+}
+
 // Only the signed-in host's approved bookings and selected conflict calendars
 // reach this projection. Booking events are shown once, even when Google returns
 // the same event from the destination or an attendee copy.
@@ -137,9 +190,11 @@ export async function readHostDashboard(
   calendarDeps: GoogleCalendarDependencies,
   hostAccountId: string,
   range: { start: Date; end: Date },
+  now: Date = new Date(),
 ): Promise<DashboardData> {
-  const [settings] = await db<{ time_zone: string | null; weekly_windows: unknown }[]>`
-    select settings ->> 'timezone' as time_zone, settings -> 'weeklyWindows' as weekly_windows
+  const [settings] = await db<{ time_zone: string | null; weekly_windows: unknown; confirmed: ConfirmedSettings | null; email: string | null }[]>`
+    select settings ->> 'timezone' as time_zone, settings -> 'weeklyWindows' as weekly_windows, settings as confirmed,
+           (select email from app.google_identities g where g.host_account_id = ${hostAccountId}) as email
     from app.host_settings where host_account_id = ${hostAccountId}
   `;
   const bookings = await db<BookingRow[]>`
@@ -210,11 +265,17 @@ export async function readHostDashboard(
   events.push(...received.map(receivedEvent));
 
   let googleWarning: string | null = null;
+  let openTimes: OpenTimes = null;
   try {
     const roles = await readCalendarRoles(db, hostAccountId);
     const calendar = await openHostCalendar(calendarDeps, hostAccountId);
     const ids = [...new Set([...(roles?.conflictCalendars.map((item) => item.id) ?? []), ...(roles ? [roles.bookingCalendar.id] : [])])];
     const lists = await Promise.all(ids.map((id) => calendar.listEvents(id, range)));
+    const confirmed = validSettings(settings?.confirmed);
+    if (confirmed) {
+      const conflicts = new Set(confirmed.conflictCalendars.map((item) => item.id));
+      openTimes = openTimesOf(confirmed, lists.flat().filter((item) => conflicts.has(item.calendarId)), bookings, settings?.email ?? null, range, now);
+    }
     const seen = new Set<string>();
     for (const item of lists.flat()) {
       if (item.status === "cancelled" || bookedIds.has(`${item.calendarId}:${item.id}`) || (item.iCalUID && bookedUids.has(item.iCalUID))) continue;
@@ -243,6 +304,7 @@ export async function readHostDashboard(
     events: events.sort((a, b) => a.start.localeCompare(b.start)),
     timeZone: settings?.time_zone || "UTC",
     weeklyWindows: weeklyWindowsSchema.safeParse(settings?.weekly_windows).data ?? [],
+    openTimes,
     googleWarning,
   };
 }
