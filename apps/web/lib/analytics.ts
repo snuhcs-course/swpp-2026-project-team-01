@@ -154,17 +154,22 @@ function withoutErrorText(properties: Readonly<Record<string, unknown>>) {
 
 type BrowserEvent = { readonly event: string; readonly properties?: Readonly<Record<string, unknown>> };
 
+// The SDK's own properties without a `$`: the project token and the sender's
+// distinct ID, without which PostHog drops the event.
+const SDK_PROPERTIES: ReadonlySet<string> = new Set(["distinct_id", "token"]);
+
 // The event as it may leave the browser, or null to drop it (design D2 and
 // lib/contracts/analytics-events.ts). PostHog's own events (`$pageview`,
 // `$autocapture`, `$snapshot` and the like) keep their properties; any other
-// event must be one the contract names, with only its allowed properties. An
+// event must be one the contract names, with only its allowed properties and the
+// SDK's own (SDK_PROPERTIES and `$` properties). An
 // exception loses its text. Every address is then redacted.
 export function analyticsEvent<Event extends BrowserEvent>(event: Event, origin: string): Event | null {
   let properties: Readonly<Record<string, unknown>> = event.properties ?? {};
   if (!event.event.startsWith("$")) {
     const allowed = contractProperties(event.event, properties);
     if (!allowed) return null;
-    properties = { ...Object.fromEntries(Object.entries(properties).filter(([key]) => key.startsWith("$"))), ...allowed };
+    properties = { ...Object.fromEntries(Object.entries(properties).filter(([key]) => key.startsWith("$") || SDK_PROPERTIES.has(key))), ...allowed };
   }
   if (event.event === "$exception") properties = withoutErrorText(properties);
   return redactAnalyticsValue({ ...event, properties }, origin) as Event;
