@@ -4,6 +4,7 @@ import { SMS_CONSENT_VERSION } from "../contracts/sms-consent";
 import { CommandError } from "./commands";
 import type { Database, Queryable, Transaction } from "./database";
 import { type SmsGateConfig, smsConfigured, smsGateConfig } from "./sms-gate";
+import { type OutboxStageRow, reportOutboxStages } from "./outbox-analytics";
 
 // The SMS channel's records beside SMS Gate (sms-channel design 4, 9 and 11):
 // the gateway phone's health, the number the screens may offer, the limits,
@@ -112,12 +113,16 @@ export async function endSmsBindings(tx: Transaction, senderHash: string, reason
   const hostIds = hosts.map((row) => row.id);
   const guestIds = guests.map((row) => row.id);
   if (hostIds.length || guestIds.length) {
-    await tx`
-      update app.imessage_outbox
-      set state = 'suppressed', failure_category = 'unlinked', recipient_ciphertext = null, text_ciphertext = null, completed_at = now(), updated_at = now()
-      where state in ('waiting', 'queued')
-        and (binding_id = any(${hostIds}::uuid[]) or requester_binding_id = any(${guestIds}::uuid[]))
-    `;
+    reportOutboxStages(
+      tx,
+      await tx<OutboxStageRow[]>`
+        update app.imessage_outbox
+        set state = 'suppressed', failure_category = 'unlinked', recipient_ciphertext = null, text_ciphertext = null, completed_at = now(), updated_at = now()
+        where state in ('waiting', 'queued')
+          and (binding_id = any(${hostIds}::uuid[]) or requester_binding_id = any(${guestIds}::uuid[]))
+        returning channel, kind, state, failure_category
+      `,
+    );
   }
   return hostIds.length + guestIds.length;
 }
@@ -133,18 +138,25 @@ export async function applySmsDeliveryReport(
 ) {
   if (report.kind === "sent") return;
   await db.begin(async (tx) => {
+    // The first report of each kind is reported to analytics as a stage.
     if (report.kind === "delivered") {
-      await tx`
-        update app.imessage_outbox set delivered_at = coalesce(delivered_at, ${report.at ?? new Date()}), updated_at = now()
-        where id = ${report.outboxId} and channel = 'sms' and state in ('accepted', 'uncertain')
+      const [delivered] = await tx<{ kind: string; first: boolean }[]>`
+        update app.imessage_outbox o set delivered_at = coalesce(o.delivered_at, ${report.at ?? new Date()}), updated_at = now()
+        from (select id, delivered_at from app.imessage_outbox where id = ${report.outboxId}) earlier
+        where o.id = earlier.id and o.channel = 'sms' and o.state in ('accepted', 'uncertain')
+        returning o.kind, earlier.delivered_at is null as first
       `;
+      if (delivered?.first) reportOutboxStages(tx, [{ channel: "sms", failure_category: null, kind: delivered.kind, state: "delivered" }]);
       return;
     }
-    const [row] = await tx<{ recipient_hash: string }[]>`
-      update app.imessage_outbox set delivery_failure = coalesce(delivery_failure, ${report.reason ?? "unknown"}), updated_at = now()
-      where id = ${report.outboxId} and channel = 'sms' and state in ('accepted', 'uncertain')
-      returning recipient_hash
+    const [row] = await tx<{ recipient_hash: string; kind: string; first: boolean }[]>`
+      update app.imessage_outbox o set delivery_failure = coalesce(o.delivery_failure, ${report.reason ?? "unknown"}), updated_at = now()
+      from (select id, delivery_failure from app.imessage_outbox where id = ${report.outboxId}) earlier
+      where o.id = earlier.id and o.channel = 'sms' and o.state in ('accepted', 'uncertain')
+      returning o.recipient_hash, o.kind, earlier.delivery_failure is null as first
     `;
+    // The reason is the gateway's text, so only the stage is reported.
+    if (row?.first) reportOutboxStages(tx, [{ channel: "sms", failure_category: null, kind: row.kind, state: "delivery_failed" }]);
     if (row && report.reason && endsBinding(report.reason)) await endSmsBindings(tx, row.recipient_hash, "failed");
   });
 }

@@ -6,6 +6,7 @@ import { thymeAvatarPath } from "@lib/contracts/thyme-avatar";
 import { CopyButton } from "./chrome";
 import { COPY, type ExampleRow, type Locale } from "./copy";
 import { GoogleLogo } from "./icons";
+import { cta } from "@/lib/analytics";
 
 // The landing's interactive parts: the Google start, the agent section and the live example conversation.
 
@@ -16,7 +17,7 @@ export function GoogleStart({ locale }: { readonly locale: Locale }) {
   const t = COPY[locale].landing;
   return (
     <>
-      <a className="gbtn" href="/auth/sign-in">
+      <a className="gbtn" href="/auth/sign-in" {...cta("host_sign_in")}>
         <GoogleLogo />
         <span>{t.google}</span>
       </a>

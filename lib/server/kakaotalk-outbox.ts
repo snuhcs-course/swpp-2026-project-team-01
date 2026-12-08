@@ -23,6 +23,7 @@ import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { channelHash } from "./photon-receiver";
 import { requestRef } from "./request-ref";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
+import { type OutboxStageRow, reportOutboxStages } from "./outbox-analytics";
 
 // The KakaoTalk relay outbox (host-kakaotalk-channel design 5 and 7, D5 and
 // D7). The relay phone cannot be called, so it pulls: the imessage_send job
@@ -163,25 +164,31 @@ type OpenRow = {
 };
 
 async function suppress(tx: Transaction, id: string, category: string) {
-  await tx`
-    update app.imessage_outbox
-    set state = 'suppressed', failure_category = ${category}, recipient_ciphertext = null, text_ciphertext = null,
-        completed_at = now(), updated_at = now()
-    where id = ${id} and state in ('waiting', 'queued')
-  `;
+  reportOutboxStages(
+    tx,
+    await tx<OutboxStageRow[]>`
+      update app.imessage_outbox
+      set state = 'suppressed', failure_category = ${category}, recipient_ciphertext = null, text_ciphertext = null,
+          completed_at = now(), updated_at = now()
+      where id = ${id} and state in ('waiting', 'queued')
+      returning channel, kind, state, failure_category
+    `,
+  );
 }
 
 type EndedRow = { readonly id: string; readonly kind: OutboxKind; readonly recipient_hash: string };
 
 // Leases that ended with no report: the message may have gone out (D5). The rows it ended.
-export async function expireKakaoTalkLeases(q: Database | Transaction) {
-  return q<EndedRow[]>`
+export async function expireKakaoTalkLeases(q: Database | Transaction): Promise<readonly EndedRow[]> {
+  const ended = await q<(EndedRow & OutboxStageRow)[]>`
     update app.imessage_outbox
     set state = 'uncertain', failure_category = 'lease_expired', lease_token_hash = null, lease_expires_at = null,
         recipient_ciphertext = null, text_ciphertext = null, completed_at = now(), updated_at = now()
     where channel = 'kakaotalk' and state = 'dispatching' and lease_expires_at <= now()
-    returning id, kind, recipient_hash
+    returning id, kind, recipient_hash, channel, state, failure_category
   `;
+  reportOutboxStages(q, ended);
+  return ended;
 }
 
 // A leave that ended without leaving, reported failed or uncertain, out of
@@ -333,16 +340,20 @@ export async function claimKakaoTalkMessage(
     if (relay === "mac" && locked) return null;
 
     // A requeued nudge whose chat has nothing left to send would wait forever.
-    await tx`
-      update app.imessage_outbox n
-      set state = 'suppressed', failure_category = 'no_content', recipient_ciphertext = null, text_ciphertext = null,
-          completed_at = now(), updated_at = now()
-      where n.channel = 'kakaotalk' and n.kind = 'nudge' and n.state = 'queued'
-        and not exists (
-          select 1 from app.imessage_outbox c
-          where c.channel = 'kakaotalk' and c.kind <> 'nudge' and c.recipient_hash = n.recipient_hash and c.state in ('waiting', 'queued')
-        )
-    `;
+    reportOutboxStages(
+      tx,
+      await tx<OutboxStageRow[]>`
+        update app.imessage_outbox n
+        set state = 'suppressed', failure_category = 'no_content', recipient_ciphertext = null, text_ciphertext = null,
+            completed_at = now(), updated_at = now()
+        where n.channel = 'kakaotalk' and n.kind = 'nudge' and n.state = 'queued'
+          and not exists (
+            select 1 from app.imessage_outbox c
+            where c.channel = 'kakaotalk' and c.kind <> 'nudge' and c.recipient_hash = n.recipient_hash and c.state in ('waiting', 'queued')
+          )
+        returning n.channel, n.kind, n.state, n.failure_category
+      `,
+    );
     const heads = await headRows(tx);
 
     type Binding = { state: string; sender_name_ciphertext: string | null; sealed_key_id: string | null };
@@ -404,12 +415,16 @@ export async function claimKakaoTalkMessage(
         roomId = "";
       }
       if (!roomId || sealed === null) {
-        await tx`
-          update app.imessage_outbox
-          set state = 'failed', failure_category = 'unreadable', recipient_ciphertext = null, text_ciphertext = null,
-              completed_at = now(), updated_at = now()
-          where id = ${row.id}
-        `;
+        reportOutboxStages(
+          tx,
+          await tx<OutboxStageRow[]>`
+            update app.imessage_outbox
+            set state = 'failed', failure_category = 'unreadable', recipient_ciphertext = null, text_ciphertext = null,
+                completed_at = now(), updated_at = now()
+            where id = ${row.id}
+            returning channel, kind, state, failure_category
+          `,
+        );
         return { status: "suppressed" };
       }
       return { answers, binding, roomId, sealed, status: "ready" };
@@ -460,12 +475,16 @@ export async function claimKakaoTalkMessage(
       const groupRoom = rooms.group?.has(roomId) || (roomMeetingsEnabled() && rooms.checked?.has(roomId));
       if (toGroup ? groupRoom : rooms.posted.has(roomId) || rooms.replyable.has(roomId)) {
         // The host wrote again, so a nudge still waiting for this chat has no point.
-        await tx`
-          update app.imessage_outbox
-          set state = 'suppressed', failure_category = 'reply_posted', recipient_ciphertext = null, text_ciphertext = null,
-              completed_at = now(), updated_at = now()
-          where channel = 'kakaotalk' and kind = 'nudge' and recipient_hash = ${row.recipient_hash} and state = 'queued'
-        `;
+        reportOutboxStages(
+          tx,
+          await tx<OutboxStageRow[]>`
+            update app.imessage_outbox
+            set state = 'suppressed', failure_category = 'reply_posted', recipient_ciphertext = null, text_ciphertext = null,
+                completed_at = now(), updated_at = now()
+            where channel = 'kakaotalk' and kind = 'nudge' and recipient_hash = ${row.recipient_hash} and state = 'queued'
+            returning channel, kind, state, failure_category
+          `,
+        );
         const ids = [row.id];
         const text = await textOf(tx, deps, row, sealed);
         return { displayName: name, id: row.id, leaseToken: await lease(tx, ids), mode: "reply" as const, roomId, text, ...(toGroup ? answering(answers) : {}) };
@@ -504,6 +523,7 @@ export async function claimKakaoTalkMessage(
                 ${row.recipient_hash}, ${sealToken(key, JSON.stringify({ address: roomId, spaceId: roomId }), context).ciphertext},
                 ${sealToken(key, KAKAOTALK_NUDGE_TEXT, context).ciphertext}, ${key.id})
       `;
+      reportOutboxStages(tx, [{ channel: "kakaotalk", failure_category: null, kind: "nudge", state: "queued" }]);
       return { displayName: name, id: created!.id, leaseToken: await lease(tx, [created!.id]), mode: "nudge" as const, roomId, text: KAKAOTALK_NUDGE_TEXT };
     }
     return null;
@@ -563,12 +583,16 @@ export async function reportKakaoTalkResult(db: Database, id: string, token: str
             ? "not_started"
             : "relay_failed";
     if (category === "relay_wrong_room") console.error("kakaotalk relay sent to the wrong room", { id });
-    await tx`
-      update app.imessage_outbox
-      set state = ${state}, failure_category = ${category}, lease_token_hash = null, lease_expires_at = null,
-          recipient_ciphertext = null, text_ciphertext = null, completed_at = now(), updated_at = now()
-      where id = any(${batch}::uuid[])
-    `;
+    reportOutboxStages(
+      tx,
+      await tx<OutboxStageRow[]>`
+        update app.imessage_outbox
+        set state = ${state}, failure_category = ${category}, lease_token_hash = null, lease_expires_at = null,
+            recipient_ciphertext = null, text_ciphertext = null, completed_at = now(), updated_at = now()
+        where id = any(${batch}::uuid[])
+        returning channel, kind, state, failure_category
+      `,
+    );
     // The account left the group (group-chat-scheduling design 9): what still
     // waits for that room goes, so nothing stale is sent if it is invited back,
     // and the group is marked left, its context with it.
@@ -672,12 +696,16 @@ export async function receiveKakaoTalkHeartbeat(request: Request, load: () => Re
 // After an accepted leave: the room's other open rows are suppressed with
 // their sealed values cleared, and the group is marked left.
 async function leftRoom(tx: Transaction, roomHash: string) {
-  await tx`
-    update app.imessage_outbox
-    set state = 'suppressed', failure_category = 'room_left', recipient_ciphertext = null, text_ciphertext = null,
-        completed_at = now(), updated_at = now()
-    where channel = 'kakaotalk' and recipient_hash = ${roomHash} and state in ('waiting', 'queued')
-  `;
+  reportOutboxStages(
+    tx,
+    await tx<OutboxStageRow[]>`
+      update app.imessage_outbox
+      set state = 'suppressed', failure_category = 'room_left', recipient_ciphertext = null, text_ciphertext = null,
+          completed_at = now(), updated_at = now()
+      where channel = 'kakaotalk' and recipient_hash = ${roomHash} and state in ('waiting', 'queued')
+      returning channel, kind, state, failure_category
+    `,
+  );
   const [group] = await tx<{ id: string }[]>`
     update app.kakaotalk_groups set left_at = coalesce(left_at, now()) where room_hash = ${roomHash} returning id
   `;
@@ -716,5 +744,6 @@ export async function queueKakaoTalkLeave(
     on conflict (kind, dedupe_key) do nothing
     returning id
   `;
+  if (row) reportOutboxStages(db, [{ channel: "kakaotalk", failure_category: null, kind: "leave_room", state: "queued" }]);
   return row?.id ?? null;
 }

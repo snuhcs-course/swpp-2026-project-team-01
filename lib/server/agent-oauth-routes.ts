@@ -22,6 +22,7 @@ import { findReadyHostByHandle } from "./readiness";
 import { type AppOrigins, appOriginsFromEnvironment, listedOrigins, requestAppOrigin, unknownHost } from "./same-origin";
 import { sourceHash } from "./signup-limits";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { captureServerEvent } from "./product-analytics";
 
 // The authorization server's protocol routes (agent-access design 2, 3, 5 and
 // 12): the discovery documents and key set, dynamic registration, the token
@@ -142,6 +143,7 @@ export function createRegistrationHandler(load: () => AgentOAuthDependencies = a
     }
 
     const result = await registerClient(deps.db, body, sourceHash(deps.tokenKey(), request));
+    reportStep("register", result.ok ? "registered" : "refused");
     return Response.json(result.body, {
       headers: { ...NO_STORE, ...CORS, ...(result.ok || !result.retryAfterSeconds ? {} : { "retry-after": String(result.retryAfterSeconds) }) },
       status: result.status,
@@ -149,9 +151,15 @@ export function createRegistrationHandler(load: () => AgentOAuthDependencies = a
   };
 }
 
-function tokenResponse(result: TokenSuccess | TokenError) {
+function tokenResponse(step: string, result: TokenSuccess | TokenError) {
+  reportStep(step, "access_token" in result ? "issued" : result.error);
   if ("access_token" in result) return Response.json(result, { headers: { ...NO_STORE, ...CORS } });
   return oauthError(result.error, result.description, result.error === "temporarily_unavailable" ? 503 : 400);
+}
+
+// An OAuth step's outcome for product analytics: never a client, a token or a code.
+function reportStep(step: string, outcome: string) {
+  captureServerEvent({ event: "agent_authorization", properties: { outcome, step }, subject: { kind: "anonymous", scope: "agent_client" } });
 }
 
 // POST /oauth/token: authorization_code and refresh_token for public clients.
@@ -210,11 +218,12 @@ export function createTokenHandler(load: () => AgentOAuthDependencies = agentOAu
     if (!key) return oauthError("temporarily_unavailable", "Token issuance is not configured.", 503);
 
     if (grantType === "authorization_code") {
-      return tokenResponse(await exchangeCode(deps.db, key, origin, { clientId, code: code!, codeVerifier: codeVerifier!, redirectUri: redirectUri!, resource: resource! }));
+      return tokenResponse("token_code", await exchangeCode(deps.db, key, origin, { clientId, code: code!, codeVerifier: codeVerifier!, redirectUri: redirectUri!, resource: resource! }));
     }
 
     const scope = params.get("scope");
     return tokenResponse(
+      "token_refresh",
       await refreshTokens(deps.db, key, origin, {
         clientId,
         refreshToken: refreshToken!,
@@ -246,6 +255,7 @@ export function createRevocationHandler(load: () => AgentOAuthDependencies = age
     } else {
       await revokeByRefreshToken(deps.db, token, clientId);
     }
+    reportStep("revoke", "answered");
 
     return new Response(null, { headers: { ...NO_STORE, ...CORS }, status: 200 });
   };

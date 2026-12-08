@@ -7,6 +7,7 @@ import { enqueueEmail } from "./email-delivery";
 import { type ClaimedJob, type JobHandler, publishJob } from "./jobs";
 import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal } from "./same-origin";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
+import { captureAfterCommit } from "./product-analytics";
 
 // Link resend (design decision 7). POST /api/booking-links/resend takes an email
 // address and a retry key and always gives the same generic acceptance after the
@@ -92,7 +93,11 @@ export async function requestLinkResend(deps: LinkResendDependencies, request: L
   const sealed = sealToken(deps.tokenKey, normalizeAddress(request.email), attemptContext(attemptId));
 
   await deps.db.begin(async (tx) => {
-    if (!(await chargeAttemptBudget(tx, limits.attemptsPerMinute, deps.now))) return;
+    // What the attempt came to, never the address; whether a link went out is
+    // the link_resend job's and the email delivery's to report.
+    const report = (outcome: string) =>
+      captureAfterCommit(tx, { event: "booking_link_resent", properties: { outcome }, subject: { kind: "anonymous", scope: "link_resend" } });
+    if (!(await chargeAttemptBudget(tx, limits.attemptsPerMinute, deps.now))) return report("limited");
 
     const [attempt] = await tx<{ id: string }[]>`
       insert into app.link_resend_attempts (id, address_hash, address_ciphertext, address_key_id, retry_key)
@@ -104,6 +109,7 @@ export async function requestLinkResend(deps: LinkResendDependencies, request: L
     if (attempt) {
       await publishJob(tx, { dedupeKey: `attempt:${attempt.id}`, kind: LINK_RESEND_JOB, payload: { attemptId: attempt.id } });
     }
+    report(attempt ? "accepted" : "repeated");
   });
 
   return GENERIC_RESEND_ANSWER;

@@ -1,6 +1,6 @@
 import { MAX_CALENDAR_IMAGE_BYTES } from "../contracts/calendar-screenshot";
 import { SETUP_FIELD_SCHEMAS } from "../contracts/setup";
-import { boundedFormData, validateCalendarImage, type CalendarImageType } from "./calendar-screenshot";
+import { boundedFormData, type CalendarImageType, reportImageAnalysis, validateCalendarImage } from "./calendar-screenshot";
 import { json } from "./chat-routes";
 import { createOpenAiWeeklyScheduleExtractor } from "./host-schedule-image-openai";
 import { ModelLimitError, reserveHostCalendarOcr } from "./model-limits";
@@ -36,22 +36,24 @@ export function createHostScheduleImageHandler(load: () => HostScheduleImageDepe
     if (checked.kind === "too_large") return json({ error: "Use an image under 10 MB." }, 413);
     if (checked.kind !== "valid") return json({ error: "Select a valid PNG, JPEG or WebP image." }, 415);
     if (!deps.extract) return json({ error: "Image reading is unavailable. You can enter weekly hours manually." }, 503);
+    // From here an image is read (or refused for its budget): its outcome is reported.
+    const report = (response: Response) => reportImageAnalysis("host_schedule_image", response);
     try {
       await reserveHostCalendarOcr(deps.db, actor.id);
     } catch (cause) {
-      return json({ error: cause instanceof ModelLimitError ? "Image reading is limited right now. You can enter weekly hours manually." : "Image reading is unavailable. You can enter weekly hours manually." }, cause instanceof ModelLimitError ? 429 : 503);
+      return report(json({ error: cause instanceof ModelLimitError ? "Image reading is limited right now. You can enter weekly hours manually." : "Image reading is unavailable. You can enter weekly hours manually." }, cause instanceof ModelLimitError ? 429 : 503));
     }
     try {
       const extracted = await deps.extract(bytes, checked.type!);
       const windows = SETUP_FIELD_SCHEMAS.weeklyWindows.safeParse(extracted);
       if (!windows.success) {
         // Empty output is a legitimate uncertainty, not a schedule.
-        if (Array.isArray(extracted) && extracted.length === 0) return json({ windows: [] });
-        return json({ error: "The image did not contain clear weekly hours. Enter them manually." }, 422);
+        if (Array.isArray(extracted) && extracted.length === 0) return report(json({ windows: [] }));
+        return report(json({ error: "The image did not contain clear weekly hours. Enter them manually." }, 422));
       }
-      return json({ windows: windows.data });
+      return report(json({ windows: windows.data }));
     } catch {
-      return json({ error: "The image could not be read. Enter weekly hours manually." }, 503);
+      return report(json({ error: "The image could not be read. Enter weekly hours manually." }, 503));
     }
   };
 }

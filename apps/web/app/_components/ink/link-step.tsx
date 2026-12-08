@@ -448,7 +448,7 @@ export function LinkStep({
             {c.number.heading}
           </h1>
           <p className="lede small">{c.number.lede}</p>
-          <NumberForm id="link-number" key={channel} look="ink" onSubmit={submitNumber} t={c.number} />
+          <NumberForm cta="host_link_messenger" id="link-number" key={channel} look="ink" onSubmit={submitNumber} t={c.number} />
           {notice}
           <p className="fine">{c.number.fine}</p>
           {switcher ? <p className="opens">{switcher}</p> : null}

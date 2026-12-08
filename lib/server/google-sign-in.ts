@@ -1,7 +1,7 @@
 import { openConnectLink, readConnectAttempt } from "./connect-link";
 import { parseCookieHeader } from "@supabase/ssr";
 import type { User } from "@supabase/supabase-js";
-import { GOOGLE_CALENDAR_SCOPES } from "../contracts/google-scopes";
+import { GOOGLE_CALENDAR_SCOPES, grantedCalendarScopes } from "../contracts/google-scopes";
 import { cancelScheduledDeletion } from "./account-deletion";
 import { isLiveHostTransaction } from "./agent-authorize";
 import { type Database, database } from "./database";
@@ -13,6 +13,7 @@ import { continuationCookie, continuationOf } from "./imessage-continuation";
 import { resumeImessageOnboarding } from "./imessage-links";
 import { readDefaultRoleCalendars } from "./calendar-roles";
 import { googleCalendarConfigFromEnvironment } from "./google-calendar";
+import { captureAfterCommit, captureServerEvent } from "./product-analytics";
 import { recordGoogleGrant } from "./provider-grants";
 import { calendarUsable } from "./readiness";
 import { type AppOrigins, appOriginsFromEnvironment, crossSiteRefusal, requestAppOrigin, unknownHost } from "./same-origin";
@@ -115,6 +116,18 @@ export async function completeGoogleSignIn(
         hostAccountId: account.id,
         refreshToken: signIn.refreshToken,
       });
+    }
+
+    // For product analytics, once the sign-in has committed: a new or returning
+    // host, and a Calendar grant when Google gave its scopes.
+    const host = { hostAccountId: account.id, kind: "host" } as const;
+    captureAfterCommit(tx, {
+      event: "host_signed_in",
+      properties: { outcome: account.status !== "active" ? account.status : account.created ? "signed_up" : "signed_in" },
+      subject: host,
+    });
+    if (account.status === "active" && grantedCalendarScopes(grantedScopes ?? []).length > 0) {
+      captureAfterCommit(tx, { event: "calendar_connected", properties: { outcome: "granted", party: "host" }, subject: host });
     }
 
     return account;
@@ -295,6 +308,11 @@ export function createGoogleCallbackHandler(load: () => GoogleSignInDependencies
       );
     } catch (caught) {
       await auth.client.auth.signOut();
+      captureServerEvent({
+        event: "host_signed_in",
+        properties: { outcome: caught instanceof SignUpLimitError ? "limited" : "failed" },
+        subject: { kind: "anonymous", scope: "sign_in" },
+      });
       return auth.redirect(caught instanceof SignUpLimitError ? `${origin}/app?sign_in=limited` : failed, clear);
     }
 

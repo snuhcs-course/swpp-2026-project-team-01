@@ -6,7 +6,7 @@ import { sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encry
 import { type KakaoTalkDetails, sealedKakaoTalkText } from "./kakaotalk";
 import { inboundWhatsAppMessage } from "./whatsapp";
 import { linkCodeShape } from "./link-code";
-import { captureServerEvent } from "./product-analytics";
+import { captureAfterCommit } from "./product-analytics";
 
 // The Photon webhook receiver (host-imessage-channel design 2, D1, D7).
 // agent/channels/photon.ts routes POST /photon/webhook here. In order, before
@@ -265,8 +265,9 @@ export async function storeReceipt(
         payload: { receiptId: created.id },
       });
       // The channel and the kind of message only: never its text or sender. A
-      // text also carries the shape of any link code in it (#587).
-      captureServerEvent({
+      // text also carries the shape of any link code in it (#587). Sent once the
+      // receipt has committed, as the email receiver does.
+      captureAfterCommit(tx, {
         event: "channel_message_received",
         properties: {
           channel: message.channel,

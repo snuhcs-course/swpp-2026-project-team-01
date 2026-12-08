@@ -1,21 +1,18 @@
-// Product analytics (web-analytics change), with PostHog in Vercel production
-// only and only when a project key is set (design D3). Events reach PostHog
-// through the app's own /ingest rewrite (design D5), so the Content Security
-// Policy stays on the app's origin. next.config.ts repeats the gate and the
-// region hosts to add that rewrite exactly when the root layout loads the
-// client; its loader cannot import this module, so analytics.test.ts checks that
-// the two agree.
+import { CTA_NAMES, type CtaName, contractProperties } from "@lib/contracts/analytics-events";
+import { type AnalyticsProject, type AnalyticsRegion, analyticsProject } from "@lib/server/analytics-gate";
+
+// Product analytics (web-analytics change), with PostHog only where
+// lib/server/analytics-gate.ts allows it: the Vercel production deployment with
+// a project key (design D3). Events reach PostHog through
+// the app's own /ingest rewrite (design D5), so the Content Security Policy stays
+// on the app's origin. next.config.ts repeats the gate and the region hosts to
+// add that rewrite exactly when the root layout loads the client; its loader
+// cannot import the gate, so analytics.test.ts checks that the two agree.
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-const PROJECT_KEY = /^phc_[A-Za-z0-9]+$/;
-
-export type AnalyticsRegion = "us" | "eu";
-
-export type AnalyticsConfig = {
-  readonly key: string;
-  readonly region: AnalyticsRegion;
-};
+export type { AnalyticsRegion };
+export type AnalyticsConfig = AnalyticsProject;
 
 // The path the browser sends events to; next.config.ts rewrites it to PostHog.
 export const ANALYTICS_INGEST_PATH = "/ingest";
@@ -31,18 +28,8 @@ export function analyticsHosts(region: AnalyticsRegion) {
 }
 
 // The project key and region to load, or undefined when analytics stays off.
-// Production is read as lib/server/deployment.ts reads it (VERCEL=1 and
-// VERCEL_ENV=production), without its custom-target checks, which next.config.ts
-// cannot import. The region defaults to the US cloud.
 export function analyticsConfig(env: Environment = process.env): AnalyticsConfig | undefined {
-  const key = env.POSTHOG_PROJECT_KEY?.trim();
-  const region = env.POSTHOG_REGION?.trim() || "us";
-
-  if (!key || !PROJECT_KEY.test(key) || (region !== "us" && region !== "eu")) {
-    return undefined;
-  }
-
-  return env.VERCEL?.trim() === "1" && env.VERCEL_ENV?.trim() === "production" ? { key, region } : undefined;
+  return analyticsProject(env) ?? undefined;
 }
 
 // The path analytics receives (design D2). `/` and single-segment paths are public
@@ -147,4 +134,60 @@ export function redactAnalyticsValue(value: unknown, origin: string, key = ""): 
   }
 
   return value;
+}
+
+// The exception properties that hold its text, or a list of them.
+const ERROR_TEXT = new Set(["$exception_list", "$exception_message", "$exception_steps", "$exception_values"]);
+
+// An exception's text (its message, and its causes' messages) can quote a name,
+// an address or a meeting title, so only its type and stack frames are kept.
+function withoutErrorText(properties: Readonly<Record<string, unknown>>) {
+  const exception = (entry: unknown): unknown => {
+    if (!entry || typeof entry !== "object") return entry;
+    const { cause, value, ...rest } = entry as Record<string, unknown>;
+    return { ...rest, ...(value === undefined ? {} : { value: "[redacted]" }), ...(cause === undefined ? {} : { cause: exception(cause) }) };
+  };
+  const kept = Object.fromEntries(Object.entries(properties).filter(([key]) => !ERROR_TEXT.has(key)));
+  const list = properties.$exception_list;
+  return { ...kept, ...(Array.isArray(list) ? { $exception_list: list.map(exception) } : {}) };
+}
+
+type BrowserEvent = { readonly event: string; readonly properties?: Readonly<Record<string, unknown>> };
+
+// The event as it may leave the browser, or null to drop it (design D2 and
+// lib/contracts/analytics-events.ts). PostHog's own events (`$pageview`,
+// `$autocapture`, `$snapshot` and the like) keep their properties; any other
+// event must be one the contract names, with only its allowed properties. An
+// exception loses its text. Every address is then redacted.
+export function analyticsEvent<Event extends BrowserEvent>(event: Event, origin: string): Event | null {
+  let properties: Readonly<Record<string, unknown>> = event.properties ?? {};
+  if (!event.event.startsWith("$")) {
+    const allowed = contractProperties(event.event, properties);
+    if (!allowed) return null;
+    properties = { ...Object.fromEntries(Object.entries(properties).filter(([key]) => key.startsWith("$"))), ...allowed };
+  }
+  if (event.event === "$exception") properties = withoutErrorText(properties);
+  return redactAnalyticsValue({ ...event, properties }, origin) as Event;
+}
+
+const CTA_ATTRIBUTE = "data-cta" as const;
+const CTAS: ReadonlySet<string> = new Set(CTA_NAMES);
+
+function isCta(name: string | null): name is CtaName {
+  return name !== null && CTAS.has(name);
+}
+
+// Marks an element as a call to action of the funnel: `<a {...cta("host_sign_in")}>`,
+// in a server or a client component. The browser client records a click on it
+// (Enter in a form clicks its submit button) as `cta_clicked`; whether it led
+// anywhere is the server's event.
+export function cta(name: CtaName) {
+  return { [CTA_ATTRIBUTE]: name };
+}
+
+// The call to action a click landed in, if any.
+export function ctaOf(target: EventTarget | null): CtaName | null {
+  if (typeof Element === "undefined" || !(target instanceof Element)) return null;
+  const name = target.closest(`[${CTA_ATTRIBUTE}]`)?.getAttribute(CTA_ATTRIBUTE) ?? null;
+  return isCta(name) ? name : null;
 }

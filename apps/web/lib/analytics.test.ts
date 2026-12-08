@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { analyticsConfig, analyticsHosts, analyticsPath, analyticsReferrer, analyticsText, analyticsUrl, redactAnalyticsValue } from "./analytics";
+import { serverAnalyticsConfig } from "@lib/server/product-analytics";
+import { analyticsConfig, analyticsEvent, analyticsHosts, analyticsPath, analyticsReferrer, analyticsText, analyticsUrl, cta, ctaOf, redactAnalyticsValue } from "./analytics";
 
 const production = { POSTHOG_PROJECT_KEY: "phc_AbC123xyz", VERCEL: "1", VERCEL_ENV: "production" };
 const origin = "https://findmeatime.com";
@@ -38,6 +39,10 @@ describe("next.config analytics relay", () => {
   it("adds nothing otherwise, and the policy never names PostHog or Google", async () => {
     for (const env of [
       { ...production, VERCEL_ENV: "preview" },
+      { ...production, VERCEL_ENV: "development" },
+      { ...production, VERCEL_TARGET_ENV: "staging" },
+      { ...production, VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "production" },
+      { ...production, VERCEL: undefined },
       { ...production, POSTHOG_PROJECT_KEY: "" },
       { ...production, POSTHOG_PROJECT_KEY: "phx_personal" },
       { ...production, POSTHOG_REGION: "ap" },
@@ -54,16 +59,31 @@ describe("next.config analytics relay", () => {
 });
 
 describe("analyticsConfig", () => {
-  it("returns the key and region on Vercel production", () => {
+  it("returns the key and region on the Vercel production deployment", () => {
     expect(analyticsConfig(production)).toEqual({ key: "phc_AbC123xyz", region: "us" });
     expect(analyticsConfig({ ...production, POSTHOG_PROJECT_KEY: " phc_AbC123xyz ", POSTHOG_REGION: "eu" })).toEqual({ key: "phc_AbC123xyz", region: "eu" });
   });
 
-  it("stays off outside production", () => {
-    expect(analyticsConfig({ POSTHOG_PROJECT_KEY: "phc_AbC123xyz" })).toBeUndefined();
+  it("stays off on a preview, locally, in development and for a contradictory target", () => {
     expect(analyticsConfig({ ...production, VERCEL_ENV: "preview" })).toBeUndefined();
+    expect(analyticsConfig({ POSTHOG_PROJECT_KEY: "phc_AbC123xyz" })).toBeUndefined();
     expect(analyticsConfig({ ...production, VERCEL_ENV: "development" })).toBeUndefined();
     expect(analyticsConfig({ ...production, VERCEL: undefined })).toBeUndefined();
+    expect(analyticsConfig({ ...production, VERCEL_TARGET_ENV: "staging" })).toBeUndefined();
+  });
+
+  it("follows the same policy as the server and next.config.ts", async () => {
+    const values = { VERCEL: ["1", "0", undefined], VERCEL_ENV: ["production", "preview", "development", undefined], VERCEL_TARGET_ENV: ["production", "preview", "development", "staging", undefined] };
+    for (const vercel of values.VERCEL)
+      for (const vercelEnv of values.VERCEL_ENV)
+        for (const target of values.VERCEL_TARGET_ENV) {
+          const env = { POSTHOG_PROJECT_KEY: "phc_AbC123xyz", VERCEL: vercel, VERCEL_ENV: vercelEnv, VERCEL_TARGET_ENV: target };
+          const on = analyticsConfig(env) !== undefined;
+          expect(serverAnalyticsConfig(env) !== null, JSON.stringify(env)).toBe(on);
+          const { analyticsRewrites } = await configWith(env);
+          expect(analyticsRewrites.length > 0, JSON.stringify(env)).toBe(on);
+          vi.unstubAllEnvs();
+        }
   });
 
   it("stays off without a project key", () => {
@@ -230,5 +250,92 @@ describe("redactAnalyticsValue", () => {
     const event = { properties: { $current_url: booking } };
     redactAnalyticsValue(event, origin);
     expect(event.properties.$current_url).toBe(booking);
+  });
+});
+
+describe("analyticsEvent", () => {
+  it("drops an event the contract does not name and keeps only a custom event's allowed properties", () => {
+    expect(analyticsEvent({ event: "something_custom", properties: { a: 1 } }, origin)).toBeNull();
+    expect(analyticsEvent({ event: "cta_clicked", properties: { $current_url: `${origin}/booking/abc?x=1`, cta: "guest_identify", note: "Jane" } }, origin)).toEqual({
+      event: "cta_clicked",
+      properties: { $current_url: `${origin}/booking/[redacted]`, cta: "guest_identify" },
+    });
+    expect(analyticsEvent({ event: "cta_clicked", properties: { cta: "Jane's button" } }, origin)).toEqual({ event: "cta_clicked", properties: {} });
+  });
+
+  it("keeps PostHog's own events, redacted", () => {
+    expect(analyticsEvent({ event: "$pageview", properties: { $current_url: `${origin}/g/token123` } }, origin)).toEqual({
+      event: "$pageview",
+      properties: { $current_url: `${origin}/g/[redacted]` },
+    });
+  });
+
+  it("removes an exception's text, its causes' included, and keeps its type and frames", () => {
+    const sent = analyticsEvent(
+      {
+        event: "$exception",
+        properties: {
+          $exception_list: [
+            {
+              cause: { type: "TypeError", value: "for 치과 예약" },
+              stacktrace: { frames: [{ filename: `${origin}/_next/static/chunks/app.js`, function: "send" }] },
+              type: "Error",
+              value: "Failed for jane.doe@example.test: 치과 예약",
+            },
+          ],
+          $exception_message: "Failed for jane.doe@example.test",
+          $exception_steps: [{ $message: "Jane" }],
+          $exception_values: ["Failed for jane.doe@example.test"],
+          $current_url: `${origin}/app`,
+        },
+      },
+      origin,
+    );
+    expect(JSON.stringify(sent)).not.toMatch(/jane|치과/);
+    expect(sent?.properties).toEqual({
+      $current_url: `${origin}/app`,
+      $exception_list: [
+        {
+          cause: { type: "TypeError", value: "[redacted]" },
+          stacktrace: { frames: [{ filename: `${origin}/_next/static/chunks/app.js`, function: "send" }] },
+          type: "Error",
+          value: "[redacted]",
+        },
+      ],
+    });
+  });
+});
+
+describe("cta", () => {
+  // A stand-in for the DOM's Element, enough for closest().
+  class FakeElement {
+    constructor(
+      readonly attributes: Record<string, string>,
+      readonly parent: FakeElement | null = null,
+    ) {}
+    getAttribute(name: string) {
+      return this.attributes[name] ?? null;
+    }
+    closest(selector: string): FakeElement | null {
+      const name = /^\[(.+)\]$/.exec(selector)![1]!;
+      return name in this.attributes ? this : (this.parent?.closest(selector) ?? null);
+    }
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("marks an element with a call to action the contract names", () => {
+    expect(cta("host_sign_in")).toEqual({ "data-cta": "host_sign_in" });
+  });
+
+  it("finds the call to action a click landed in, and only a named one", () => {
+    vi.stubGlobal("Element", FakeElement);
+    const button = new FakeElement(cta("guest_submit_availability"));
+    expect(ctaOf(new FakeElement({}, button) as unknown as EventTarget)).toBe("guest_submit_availability");
+    expect(ctaOf(new FakeElement({ "data-cta": "not_in_the_contract" }) as unknown as EventTarget)).toBeNull();
+    expect(ctaOf(new FakeElement({}) as unknown as EventTarget)).toBeNull();
+    expect(ctaOf(null)).toBeNull();
   });
 });

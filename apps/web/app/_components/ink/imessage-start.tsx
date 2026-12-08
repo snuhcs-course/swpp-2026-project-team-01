@@ -12,6 +12,7 @@ import { GoogleStart } from "./landing-parts";
 import { NumberForm } from "./number-form";
 import { SmsConsent } from "@/app/_components/sms/sms-consent";
 import { clock, isPhone, SendPanel, shownNumber, useNow, usePlatform } from "./send";
+import { cta } from "@/lib/analytics";
 
 // The landing that starts from a messenger (/?flow=imessage, host-imessage-channel D15). Onboard with iMessage
 // gets a one-time link code for this browser (POST /api/imessage/start). On a phone it opens Messages with the
@@ -259,7 +260,7 @@ export function ImessageStart({
           ) : null}
           <p className="alt">
             {t.landing.noImessage}{" "}
-            <a className="link-btn" href="/auth/sign-in">
+            <a className="link-btn" href="/auth/sign-in" {...cta("host_sign_in")}>
               {t.landing.google}
             </a>
           </p>
@@ -280,7 +281,7 @@ export function ImessageStart({
             {n.heading}
           </h1>
           <p className="lede small">{n.lede}</p>
-          <NumberForm id="start-number" look="ink" onSubmit={submitNumber} t={n} />
+          <NumberForm cta="host_link_messenger" id="start-number" look="ink" onSubmit={submitNumber} t={n} />
           {error ? (
             <p className="field-help error" role="alert">
               {error}
@@ -289,7 +290,7 @@ export function ImessageStart({
           <p className="fine">{n.fine}</p>
           <p className="alt">
             {t.landing.noImessage}{" "}
-            <a className="link-btn" href="/auth/sign-in">
+            <a className="link-btn" href="/auth/sign-in" {...cta("host_sign_in")}>
               {t.landing.google}
             </a>
           </p>
@@ -333,7 +334,7 @@ export function ImessageStart({
                 <button aria-disabled={busy} className="primary-btn" onClick={() => void fresh().then((code) => code && open(code))} type="button">
                   {t.link.again}
                 </button>
-                <a className="link-btn" href="/auth/sign-in">
+                <a className="link-btn" href="/auth/sign-in" {...cta("host_sign_in")}>
                   {t.landing.google}
                 </a>
               </div>
@@ -355,7 +356,7 @@ export function ImessageStart({
                 </a>
                 <span>
                   {t.landing.noImessage}{" "}
-                  <a className="link-btn" href="/auth/sign-in">
+                  <a className="link-btn" href="/auth/sign-in" {...cta("host_sign_in")}>
                     {t.landing.google}
                   </a>
                 </span>
@@ -386,7 +387,7 @@ export function ImessageStart({
                 <>
                   <span>
                     {t.landing.noImessage}{" "}
-                    <a className="link-btn" href="/auth/sign-in">
+                    <a className="link-btn" href="/auth/sign-in" {...cta("host_sign_in")}>
                       {t.landing.google}
                     </a>
                   </span>
@@ -452,7 +453,7 @@ export function ImessageStartBlock({ locale }: { readonly locale: Locale }) {
       <p className="alt">
         {start.channel === "imessage" && start.kakaotalkConfigured ? <><a className="link-btn" href="/?flow=kakaotalk">{COPY[locale].landing.kakaoStart}</a>{" · "}</> : null}
         {t.landing.noImessage}{" "}
-        <a className="link-btn" href="/auth/sign-in">
+        <a className="link-btn" href="/auth/sign-in" {...cta("host_sign_in")}>
           {t.landing.google}
         </a>
       </p>

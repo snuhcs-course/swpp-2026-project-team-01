@@ -30,6 +30,7 @@ import type { BoundMessage, ImessageReceiptDependencies } from "./imessage-recei
 import { computeSetupProposal, readSetupState } from "./setup";
 import { confirmSettingsCommand } from "./setup-commands";
 import { dismissChangesCommand, shareChangesCommand } from "./shared-changes";
+import { type OutboxStageRow, reportOutboxStages } from "./outbox-analytics";
 
 // Exact iMessage commands (host-imessage-channel design 8, D8). A command is
 // the whole message, trimmed and compared case-insensitively; anything else is
@@ -567,12 +568,16 @@ export async function executeCommand(tx: Transaction, deps: CommandDependencies,
         where id = ${message.bindingId} and state = 'active'
         returning id, channel
       `;
-      await tx`
-        update app.imessage_outbox
-        set state = 'suppressed', failure_category = 'unlinked', recipient_ciphertext = null, text_ciphertext = null,
-            completed_at = now(), updated_at = now()
-        where binding_id = ${message.bindingId} and state in ('waiting', 'queued')
-      `;
+      reportOutboxStages(
+        tx,
+        await tx<OutboxStageRow[]>`
+          update app.imessage_outbox
+          set state = 'suppressed', failure_category = 'unlinked', recipient_ciphertext = null, text_ciphertext = null,
+              completed_at = now(), updated_at = now()
+          where binding_id = ${message.bindingId} and state in ('waiting', 'queued')
+          returning channel, kind, state, failure_category
+        `,
+      );
       // KakaoTalk has no guest conversations (host-kakaotalk-channel non-goals).
       const stoppedGuests = message.receipt.channel === "kakaotalk" ? 0 : await stopRequesterChannelBindings(tx, message.receipt.senderHash, message.receipt.channel);
       await recordOutbound(tx, {

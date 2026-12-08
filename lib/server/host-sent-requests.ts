@@ -221,7 +221,8 @@ export async function startRequestForTool(deps: StartRequestDependencies, call: 
         welcome: false,
       });
       if (!bindingId) throw new CommandError("unavailable_configuration");
-      // Marks the call as done, for a replay; the turn's reply is the message.
+      // Marks the call as done, for a replay; the turn's reply is the message. Not
+      // a message, so it reports no outbound stage (lib/server/outbox-analytics.ts).
       await tx`
         insert into app.imessage_outbox (channel, dedupe_key, kind, state, recipient_hash, request_id, requester_binding_id, completed_at)
         select channel, ${dedupeKey}, 'signal', 'suppressed', sender_hash, ${requestId}, ${bindingId}, now()

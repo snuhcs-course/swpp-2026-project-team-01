@@ -25,6 +25,7 @@ import { channelReplies, SMS_TEXTS } from "./channel-texts";
 import { hostConversationLanguage } from "./channel-language";
 import { readSmsGatewayHealth, SMS_PARKED, smsLimits } from "./sms";
 import { type SmsGateConfig, smsConfigured, smsGateConfig, smsGateTransport } from "./sms-gate";
+import { type OutboxStageRow, reportOutboxStages } from "./outbox-analytics";
 
 // Every message the iMessage line sends (host-imessage-channel design 3 and 9,
 // D9). recordOutbound stores one row in the caller's transaction, with the
@@ -227,6 +228,9 @@ export async function recordOutbound(tx: Transaction, message: RecordOutbound): 
     return { created: false, id: raced!.id };
   }
 
+  // Recorded: queued for sending (a turn reply waits for its turn first), or
+  // already suppressed.
+  reportOutboxStages(tx, [{ channel, failure_category: suppressed, kind: message.kind, state: suppressed ? "suppressed" : "queued" }]);
   if (suppressed) return { created: true, id };
 
   await publishJob(tx, {
@@ -366,7 +370,7 @@ async function finish(
   to: "accepted" | "failed" | "uncertain" | "suppressed",
   details: { readonly category?: string; readonly providerMessageId?: string | null } = {},
 ) {
-  const rows = await q`
+  const rows = await q<OutboxStageRow[]>`
     update app.imessage_outbox
     set state = ${to},
         -- An SMS limit notice keeps its marker once it may have gone out (design 9).
@@ -376,7 +380,9 @@ async function finish(
         -- A final row holds no relay lease (imessage_outbox_lease).
         lease_token_hash = null, lease_expires_at = null
     where id = ${outboxId} and state = ${from}
+    returning channel, kind, state, failure_category
   `;
+  reportOutboxStages(q, rows);
   return rows.count > 0;
 }
 

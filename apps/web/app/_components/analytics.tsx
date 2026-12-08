@@ -2,15 +2,16 @@
 
 import type { PostHog, PostHogConfig } from "posthog-js";
 import { useEffect } from "react";
-import { ANALYTICS_INGEST_PATH, type AnalyticsConfig, analyticsHosts, redactAnalyticsValue } from "@/lib/analytics";
+import { ANALYTICS_INGEST_PATH, type AnalyticsConfig, analyticsEvent, analyticsHosts, ctaOf, redactAnalyticsValue } from "@/lib/analytics";
 
 // Product analytics in the browser (web-analytics design D1, D2 and D6). PostHog
 // loads only when the root layout renders this component, which it does only in
 // production with a project key, and is imported on first use so other builds
 // never ship it. It records page views and leaves, clicks, rage and dead clicks,
-// heatmaps, web vitals, front-end exceptions and session replay. Every event,
-// replay snapshots included, passes redactAnalyticsValue first, so no booking
-// identifier, link code or OAuth value leaves the browser. Replay masks all
+// heatmaps, web vitals, front-end exceptions and session replay, and the funnel's
+// calls to action (data-cta). Every event, replay snapshots included, passes
+// analyticsEvent first, so no booking identifier, link code, OAuth value or
+// error text leaves the browser, and no event the contract does not name. Replay masks all
 // text, inputs and descriptive attributes and blocks images (design D6): it
 // shows layout and interaction, never what anyone wrote, a guest's name or a
 // calendar. Clicks carry neither an element's text nor its attributes, since
@@ -38,11 +39,17 @@ export function Analytics({ config }: { readonly config: AnalyticsConfig }) {
       posthog.init(config.key, posthogOptions(config, window.location.origin));
       client = posthog;
       if (pendingIdentity) identify(posthog, pendingIdentity);
+      document.addEventListener("click", recordCta, true);
     });
 
   }, [config]);
 
   return null;
+}
+
+function recordCta(event: Event) {
+  const name = ctaOf(event.target);
+  if (name) client?.capture("cta_clicked", { cta: name });
 }
 
 // The SDK's options, apart so a test can hold them to the design.
@@ -56,6 +63,8 @@ export function posthogOptions(config: AnalyticsConfig, origin: string): Partial
     capture_pageleave: true,
     capture_dead_clicks: true,
     capture_exceptions: true,
+    // Console lines can quote anything; the project's remote setting would otherwise decide.
+    enable_recording_console_log: false,
     capture_performance: { network_timing: true, web_vitals: true },
     enable_heatmaps: true,
     rageclick: true,
@@ -80,7 +89,7 @@ export function posthogOptions(config: AnalyticsConfig, origin: string): Partial
       recordBody: false,
       recordHeaders: false,
     },
-    before_send: (event) => (event ? (redactAnalyticsValue(event, origin) as typeof event) : event),
+    before_send: (event) => (event ? (analyticsEvent(event, origin) as typeof event | null) : event),
   };
 }
 
