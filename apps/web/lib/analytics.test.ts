@@ -263,6 +263,14 @@ describe("analyticsEvent", () => {
     expect(analyticsEvent({ event: "cta_clicked", properties: { cta: "Jane's button" } }, origin)).toEqual({ event: "cta_clicked", properties: {} });
   });
 
+  it("keeps the token and distinct ID PostHog needs to accept a custom event", () => {
+    // posthog-js puts both among the properties without a `$`; without them the event is dropped.
+    expect(analyticsEvent({ event: "cta_clicked", properties: { cta: "host_sign_in", distinct_id: "019b0c1e-anon", title: "Find Me a Time", token: "phc_AbC123xyz" } }, origin)).toEqual({
+      event: "cta_clicked",
+      properties: { cta: "host_sign_in", distinct_id: "019b0c1e-anon", token: "phc_AbC123xyz" },
+    });
+  });
+
   it("keeps PostHog's own events, redacted", () => {
     expect(analyticsEvent({ event: "$pageview", properties: { $current_url: `${origin}/g/token123` } }, origin)).toEqual({
       event: "$pageview",

@@ -1,0 +1,23 @@
+{
+  "branch": "fix/cta-clicked-envelope",
+  "user": "enu3379@gmail.com",
+  "sessions": {
+    "claude:d6260147-b59b-44f1-b44b-2c719a55dca3": {
+      "agent": "claude-code",
+      "client": "cli",
+      "agent_ms": 285251,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 16,
+          "cache_read": 1618602,
+          "cache_write_5m": 0,
+          "cache_write_1h": 6490,
+          "output": 4389,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-08T14:46:51.273Z",
+      "last": "2026-12-08T14:50:12.011Z"
+    }
+  }
+}
