@@ -34,6 +34,7 @@ const en = {
     lede: "Share your link. Thyme settles the time and books it once you say OK.",
     google: "Continue with Google",
     noImessage: "No iMessage?",
+    kakaoStart: "Connect with KakaoTalk",
     agentOr: "Or start from the AI agent you already use",
     agentPrompt: "Help me schedule with Find Me a Time. Read https://findmeatime.com/SKILL.md first. If you can't open it, run `curl -fsSL --max-time 20 https://findmeatime.com/SKILL.md`. Follow the instructions in the document.",
     agentLabel: "Prompt for your agent",
@@ -237,8 +238,12 @@ const en = {
   },
   // The words that differ for KakaoTalk, laid over the iMessage ones by channelCopy, and the KakaoTalk code's own.
   kt: {
-    landing: { noImessage: "No KakaoTalk?" },
+    landing: { noImessage: "No KakaoTalk?", kakaoStart: "Connect with KakaoTalk" },
     send: {
+      start: "Connect with KakaoTalk",
+      startOpensPhone: "Add Thyme as a friend in KakaoTalk, then send the code shown here.",
+      startOpensDesktop: "Add Thyme as a friend in KakaoTalk, then send the code shown here.",
+      waitingStartLede: "Add Thyme by KakaoTalk ID and send the code in a 1:1 chat. Next, sign in with Google once.",
       open: "Open KakaoTalk",
       fine: "By sending the code, you agree to get KakaoTalk messages from Thyme about your meetings. Send stop to stop anytime.",
       waitingLede: "Send the code in your KakaoTalk chat with Thyme. This page moves on as soon as it arrives.",

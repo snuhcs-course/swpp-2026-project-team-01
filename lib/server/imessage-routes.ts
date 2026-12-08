@@ -184,7 +184,7 @@ export function createImessageStartStatusHandler(load: () => ImessageRouteDepend
 }
 
 // POST /api/imessage/start: a new link code for this browser (iMessage, or
-// WhatsApp or Telegram with {"channel":"whatsapp"} or {"channel":"telegram"}), which keeps the
+// WhatsApp, Telegram or KakaoTalk with a channel in the request), which keeps the
 // cookie it already has or gets one. Bounded per source address and service-wide.
 export function createImessageStartHandler(load: () => ImessageRouteDependencies = imessageRouteDependenciesFromEnvironment) {
   return async (request: Request) => {
@@ -194,11 +194,11 @@ export function createImessageStartHandler(load: () => ImessageRouteDependencies
     const origin = requestAppOrigin(request, deps);
     if (!origin) return unknownHost();
 
-    // iMessage unless the page asks for WhatsApp or Telegram (/?flow=whatsapp,
-    // /?flow=telegram; host-whatsapp-channel D7, host-telegram-channel D7).
+    // iMessage unless the page asks for another configured channel (WhatsApp,
+    // Telegram or KakaoTalk; host-kakaotalk-channel web onboarding).
     // SMS (/?flow=sms) carries the consent the box gave (sms-channel design 5).
     const body = (await request.json().catch(() => null)) as { channel?: unknown; number?: unknown; consentVersion?: unknown } | null;
-    const channel = body?.channel === "whatsapp" || body?.channel === "telegram" || body?.channel === "sms" ? body.channel : "imessage";
+    const channel = body?.channel === "whatsapp" || body?.channel === "telegram" || body?.channel === "sms" || body?.channel === "kakaotalk" ? body.channel : "imessage";
     const consentVersion = typeof body?.consentVersion === "string" ? body.consentVersion.slice(0, 40) : undefined;
     const number = typeof body?.number === "string" ? body.number.slice(0, 40) : "";
     const cookie = startCookieFor(origin, startSecretOf(request));
