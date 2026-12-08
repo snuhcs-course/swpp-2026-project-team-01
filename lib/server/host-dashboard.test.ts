@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { type BookingRow, bookedEvent, receivedEvent } from "./host-dashboard";
+import type { ConfirmedSettings } from "../contracts/setup";
+import { type BookingRow, bookedEvent, openTimesOf, receivedEvent, validSettings } from "./host-dashboard";
+import type { CalendarEvent } from "./google-calendar";
 
 function row(overrides: Partial<BookingRow> = {}): BookingRow {
   return {
@@ -58,6 +60,43 @@ describe("host dashboard booked meetings", () => {
     expect(event.title).toBe("Meeting booked by Thyme");
     expect(event.meeting?.guest.emailConfirmed).toBe(false);
     expect(event.meeting?.purpose).toBeNull();
+  });
+});
+
+describe("host dashboard open times", () => {
+  const seoul = (clock: string, day = "2026-12-08") => new Date(`${day}T${clock}:00+09:00`);
+  const settings = {
+    bufferAfterMinutes: 15,
+    bufferBeforeMinutes: 15,
+    conflictCalendars: [{ id: "primary", summary: "Me" }],
+    durationMinutes: 30,
+    noteExclusions: [],
+    timezone: "Asia/Seoul",
+    weeklyWindows: [{ end: "18:00", start: "09:00", weekday: "tuesday" }],
+  } as unknown as ConfirmedSettings;
+  const event = (id: string, from: string, to: string, extra: Partial<CalendarEvent> = {}): CalendarEvent => ({
+    attendees: [], calendarId: "primary", iCalUID: null, end: { dateTime: seoul(to).toISOString() }, hasConferenceLink: false, id, location: null,
+    recurringEventId: null, start: { dateTime: seoul(from).toISOString() }, status: "confirmed", summary: "Busy", transparency: null, updated: null, ...extra,
+  });
+  const day = { end: seoul("00:00", "2026-12-09"), start: seoul("00:00") };
+  const iso = (from: string, to: string) => ({ end: seoul(to).toISOString(), start: seoul(from).toISOString() });
+
+  it("leaves the hours minus busy time and bookings widened by the buffers, in whole meetings", () => {
+    const booking = { end_at: seoul("16:00"), event_id: "booked", start_at: seoul("15:00") };
+    expect(openTimesOf(settings, [event("a", "10:00", "11:00"), event("free", "12:00", "13:00", { transparency: "transparent" })], [booking], null, day, seoul("07:00")))
+      .toEqual([iso("09:00", "09:45"), iso("11:15", "14:45"), iso("16:15", "18:00")]);
+  });
+
+  it("never opens time already past", () => {
+    expect(openTimesOf(settings, [], [], null, day, seoul("12:05"))).toEqual([iso("12:15", "18:00")]);
+    expect(openTimesOf(settings, [], [], null, day, seoul("00:00", "2026-12-10"))).toEqual([]);
+  });
+
+  it("shows no open times without complete confirmed settings", () => {
+    expect(validSettings(null)).toBeNull();
+    expect(validSettings({ ...settings, durationMinutes: 0 })).toBeNull();
+    expect(validSettings({ ...settings, timezone: "Nowhere/Else" })).toBeNull();
+    expect(validSettings({ ...settings, noteExclusions: undefined } as unknown as ConfirmedSettings)?.noteExclusions).toEqual([]);
   });
 });
 
