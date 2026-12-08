@@ -37,6 +37,20 @@
 .hd-agenda-item.hd-received{border-color:var(--botanical);border-left-style:dashed;background:color-mix(in srgb,var(--panel-me) 65%,white)}
 .hd-source.hd-received{background:var(--panel-me);color:var(--primary);border:1px dashed var(--botanical)}
 
+/* The hours the host has opened for meetings: a soft band behind the week's events,
+   and a list for the selected day in the side panel. */
+.hd-key.hd-open{background:repeating-linear-gradient(135deg,#dff0e6 0 3px,#f3faf6 3px 6px);border:1px solid #8fc3a3}
+.hd-open-band{position:absolute;left:0;right:0;z-index:0;pointer-events:none;background:repeating-linear-gradient(135deg,rgba(143,195,163,.16) 0 6px,rgba(143,195,163,.07) 6px 12px);border-left:2px solid #8fc3a3}
+.hd-open-hours{margin-top:16px;border-radius:12px;background:#f3faf6;padding:11px 13px}
+.hd-open-hours>span{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;color:#3f6b51}
+.hd-open-hours ul{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:2px}
+.hd-open-hours li,.hd-open-hours p{font-size:12px;color:#3e444e;margin:6px 0 0}
+.hd-open-hours ul li{margin:0}
+
+/* On a wide screen the side panel stays in view while the calendar scrolls, and
+   scrolls on its own when the pointer is over it. */
+@media(min-width:1221px){.hd-detail{position:sticky;top:var(--site-header-height);align-self:start;height:calc(100dvh - var(--site-header-height));overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#ccd4e0 transparent}}
+
 /* The host's booking link sits below the Dashboard heading. */
 .hd-handle{margin-top:16px;max-width:720px;min-width:0}
 

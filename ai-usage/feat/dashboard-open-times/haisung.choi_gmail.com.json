@@ -1,0 +1,23 @@
+{
+  "branch": "feat/dashboard-open-times",
+  "user": "haisung.choi@gmail.com",
+  "sessions": {
+    "claude:4be489e6-91af-40c2-80e6-c5dc4868ae99": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 26,
+          "cache_read": 3077121,
+          "cache_write_5m": 0,
+          "cache_write_1h": 10615,
+          "output": 6012,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-08T11:33:18.285Z",
+      "last": "2026-12-08T11:34:52.585Z"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import type { DashboardData } from "@lib/server/host-dashboard";
 import { describe, expect, it, vi } from "vitest";
-import { createDashboardCache, dateAt, FRESH_MS, periodRange, shiftPeriod, weekHours } from "./host-dashboard-data";
+import { createDashboardCache, dateAt, FRESH_MS, openSpans, periodRange, shiftPeriod, weekHours } from "./host-dashboard-data";
 
 function answer(timeZone: string): DashboardData {
   return { events: [], googleWarning: null, timeZone } as unknown as DashboardData;
@@ -132,5 +132,29 @@ describe("weekHours", () => {
 
   it("falls back to 08:00 to 19:00 with no hours and no events", () => {
     expect(weekHours([], [])).toEqual({ start: 8, end: 19 });
+  });
+});
+
+describe("openSpans", () => {
+  const seoul = (day: string, clock: string) => new Date(`${day}T${clock}:00+09:00`).toISOString();
+
+  it("gives the open times on a local date, in order", () => {
+    expect(openSpans([
+      { start: seoul("2026-12-08", "15:15"), end: seoul("2026-12-08", "18:00") },
+      { start: seoul("2026-12-08", "09:00"), end: seoul("2026-12-08", "09:15") },
+      { start: seoul("2026-12-09", "09:00"), end: seoul("2026-12-09", "17:00") },
+    ], "2026-12-08", "Asia/Seoul")).toEqual([{ start: 540, end: 555 }, { start: 915, end: 1080 }]);
+  });
+
+  it("splits an open time across midnight", () => {
+    const times = [{ start: seoul("2026-12-07", "22:00"), end: seoul("2026-12-08", "02:00") }];
+    expect(openSpans(times, "2026-12-07", "Asia/Seoul")).toEqual([{ start: 1320, end: 1440 }]);
+    expect(openSpans(times, "2026-12-08", "Asia/Seoul")).toEqual([{ start: 0, end: 120 }]);
+  });
+
+  it("reads the date in the given time zone", () => {
+    const times = [{ start: "2026-12-08T01:00:00.000Z", end: "2026-12-08T03:00:00.000Z" }];
+    expect(openSpans(times, "2026-12-08", "Asia/Seoul")).toEqual([{ start: 600, end: 720 }]);
+    expect(openSpans(times, "2026-12-07", "America/Los_Angeles")).toEqual([{ start: 1020, end: 1140 }]);
   });
 });
