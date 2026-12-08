@@ -76,12 +76,27 @@ describe("optional candidate ranking", () => {
     });
     const shared = startDeadline(18_000);
     const ranking = rankCandidates(model, [], context, shared);
-    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.advanceTimersByTimeAsync(6_000);
 
     expect(signal?.aborted).toBe(true);
     await expect(ranking).resolves.toBeNull();
     expect(shared.passed()).toBe(false);
     expect(model.doGenerateCalls).toHaveLength(1);
+    shared.clear();
+  });
+
+  it("reserves time to publish before the earliest caller stops waiting", async () => {
+    vi.useFakeTimers();
+    const model = new MockLanguageModelV4({ doGenerate: () => new Promise(() => {}) });
+    const callerDeadlineAt = Date.now() + 15_000;
+    await vi.advanceTimersByTimeAsync(12_000);
+    const shared = startDeadline(18_000);
+    const ranking = rankCandidates(model, [], context, shared, { callerDeadlineAt });
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    await expect(ranking).resolves.toBeNull();
+    expect(model.doGenerateCalls[0]?.abortSignal?.aborted).toBe(true);
+    expect(shared.passed()).toBe(false);
     shared.clear();
   });
 

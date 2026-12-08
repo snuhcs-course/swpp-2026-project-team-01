@@ -16,7 +16,7 @@ import {
   unavailable,
 } from "./agent-tools";
 import { encodeDisplayName } from "./entry-documents";
-import { awaitEvaluation } from "./evaluation";
+import { awaitEvaluation, MCP_EVALUATION_WAIT_MS } from "./evaluation";
 import { checkBookingCommand } from "./bookings";
 import { cancelBookingCommand, changeBookingCommand } from "./booking-cancellation";
 import type { CommandDefinition } from "./commands";
@@ -37,7 +37,7 @@ import { hostCalendarsCommand, type HostCalendarsOutcome, hostCalendarsMessage, 
 // web's Change, #331) and withdraw (D10); the host still approves. After closure only get_request remains, with
 // the closed status and the receipt (D11).
 
-export const FIND_TIMES_WAIT_MS = 15_000;
+export const FIND_TIMES_WAIT_MS = MCP_EVALUATION_WAIT_MS;
 
 function ok(result: unknown): ToolResult {
   return { ok: true, result };

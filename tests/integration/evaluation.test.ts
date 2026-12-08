@@ -15,6 +15,7 @@ import { parseTokenKey, sealToken } from "../../lib/server/token-encryption";
 import { createCalendarHost, fakeGoogleConfig, runJob } from "./support/calendar-host";
 import { LOCAL_DATABASE_URL, testDatabase } from "./support/database";
 import { type FakeEvent, type FakeGoogle, startFakeGoogle } from "./support/fake-google";
+import { startFakeOpenAI } from "./support/fake-openai";
 import { FAKE_ROUTES_API_KEY, type FakeRoutes, startFakeRoutes } from "./support/fake-routes";
 
 // The evaluation job against fake Google Calendar, fake Routes and a mock model.
@@ -199,33 +200,43 @@ async function reservations(evaluationId: string) {
 }
 
 describe("evaluation job", () => {
-  it("publishes preferred times with the default handler independent of model configuration", async () => {
+  it.each([true, false])("uses the configured ranker and publishes candidates when valid ranking is %s", async (valid) => {
     const host = await seedHost();
-    const requestId = await seedRequest(host.hostAccountId, {
-      times: [{ effect: "prefer", weekdays: ["monday"], start: "12:00", end: "17:00" }],
-    });
+    const requestId = await seedRequest(host.hostAccountId);
+    const baseline = await evaluate(requestId);
+    const expected = await readHostEvaluation(db, baseline.evaluationId);
+    const candidateIds = expected!.candidates.slice(0, 3).map((candidate) => candidate.id).reverse();
+    expect(candidateIds).toHaveLength(3);
     const { evaluationId } = await publish(requestId);
     const [job] = await db<{ id: string }[]>`
       select id from app.jobs where kind = ${EVALUATION_JOB} and payload->>'evaluationId' = ${evaluationId}
     `;
     const calendar = fakeGoogleConfig(google);
+    const fake = await startFakeOpenAI();
+    fake.rules.push({ includes: "candidate meeting times", reply: {
+      kind: "text", text: valid ? JSON.stringify({ order: candidateIds }) : "{}",
+    } });
     vi.stubEnv("DATABASE_URL", process.env.TEST_DATABASE_URL ?? LOCAL_DATABASE_URL);
     vi.stubEnv("TOKEN_ENCRYPTION_KEY", key.key.toString("base64"));
     vi.stubEnv("GOOGLE_CLIENT_ID", calendar.clientId);
     vi.stubEnv("GOOGLE_CLIENT_SECRET", calendar.clientSecret);
     vi.stubEnv("GOOGLE_OAUTH_TOKEN_URL", calendar.tokenUrl);
     vi.stubEnv("GOOGLE_CALENDAR_API_URL", calendar.apiBaseUrl);
-    vi.stubEnv("FMAT_RANKING_MODEL", "invalid-ranking-model");
+    vi.stubEnv("OPENAI_BASE_URL", fake.baseURL);
+    vi.stubEnv("OPENAI_API_KEY", "fake-openai-key");
+    vi.stubEnv("FMAT_RANKING_MODEL", "openai/gpt-5.6-terra");
     try {
       expect(await runJob(db, job!.id, createEvaluationHandler())).toBe("completed");
+      expect(fake.rules).toHaveLength(0);
     } finally {
       vi.unstubAllEnvs();
+      await fake.close();
     }
 
-    const view = await awaitEvaluation(db, evaluationId, 0);
-    expect(view).toMatchObject({ failure: null, state: "completed" });
-    expect(view!.candidates.length).toBeGreaterThan(1);
-    expect(await reservations(evaluationId)).toBe(0);
+    const view = await readHostEvaluation(db, evaluationId);
+    expect(view).toMatchObject({ failureCategory: null, state: "completed", ranking: valid ? candidateIds : null });
+    if (!valid) expect(view!.candidates).toEqual(expected!.candidates);
+    expect(await reservations(evaluationId)).toBe(1);
   });
 
   it("publishes candidates from the host's busy time and the requested windows", async () => {

@@ -41,6 +41,7 @@ import { markNegotiating } from "./request-lifecycle";
 import type { NoticeDependencies } from "./booking-notices";
 import { enqueueHostNotice } from "./imessage-notices";
 import { settleSharedChange } from "./shared-change-settle";
+import { rankingModelChoice } from "./model-choice";
 import { limitModel, type ModelLimits, type Principal } from "./model-limits";
 import {
   readRequesterCalendarGrant,
@@ -68,7 +69,8 @@ export const EVALUATION_JOB = "evaluation";
 export const EVALUATION_DEADLINE_MS = 18_000;
 // The valid candidates the model may reorder.
 export const RANKING_LIMIT = 20;
-const RANKING_TIMEOUT_MS = 3_000;
+export const MCP_EVALUATION_WAIT_MS = 15_000;
+const RANKING_TIMEOUT_MS = 6_000;
 const RANKING_PUBLICATION_RESERVE_MS = 1_000;
 const AWAIT_POLL_MS = 250;
 
@@ -429,9 +431,9 @@ export async function rankCandidates(
   candidates: readonly EvaluatedCandidate[],
   context: RankingContext,
   deadline: EvaluationDeadline,
-  now: () => number = Date.now,
+  { now = Date.now, callerDeadlineAt = Infinity }: { now?: () => number; callerDeadlineAt?: number } = {},
 ): Promise<string[] | null> {
-  const remaining = deadline.at.getTime() - now() - RANKING_PUBLICATION_RESERVE_MS;
+  const remaining = Math.min(deadline.at.getTime(), callerDeadlineAt) - now() - RANKING_PUBLICATION_RESERVE_MS;
   if (remaining <= 0) return null;
 
   const rankingDeadline = startDeadline(Math.min(remaining, RANKING_TIMEOUT_MS), now);
@@ -475,17 +477,32 @@ export type EvaluationDependencies = {
   readonly notices?: NoticeDependencies;
 };
 
-// Interactive searches and booking revalidation use verified deterministic order.
-// Ranking experiments can supply a model through createEvaluationHandler.
-export function evaluationDependenciesFromEnvironment(): EvaluationDependencies {
+// Booking revalidation uses these providers without an optional ranker.
+export function evaluationDependenciesFromEnvironment(model: LanguageModel | null = null): EvaluationDependencies {
   return {
     calendar: googleCalendarConfigFromEnvironment(),
     db: database(),
-    model: null,
+    model,
     requesterCalendar: requesterCalendarConfigFromEnvironment(),
     routes: routesConfigFromEnvironment(),
     tokenKeys: [tokenKeyFromEnvironment()],
   };
+}
+
+async function defaultDependencies(): Promise<EvaluationDependencies> {
+  let model: LanguageModel | null = null;
+  try {
+    const choice = rankingModelChoice();
+    model =
+      choice.provider === "openai"
+        ? (await import("eve/models/openai")).openai(choice.modelId)
+        : choice.provider === "anthropic"
+          ? (await import("eve/models/anthropic")).anthropic(choice.modelId)
+          : (await import("./openrouter-model")).openrouterModel(choice.modelId);
+  } catch {
+    console.warn("Could not initialize the optional scheduling ranker");
+  }
+  return evaluationDependenciesFromEnvironment(model);
 }
 
 type Loaded = {
@@ -681,6 +698,7 @@ export type EvaluateOptions = {
   readonly interval?: { readonly start: Date; readonly end: Date };
   readonly extraHostBusy?: readonly BusyInterval[];
   readonly rank?: boolean;
+  readonly rankingCallerDeadlineAt?: number;
   readonly requesterCalendar?: boolean;
   readonly routeMaxAgeHours?: number;
   // A fixed-interval check of a chosen pair checks its place only
@@ -956,7 +974,7 @@ async function evaluate(
       hostWeeklyWindows: settings.weeklyWindows,
       requesterTimeRules: details.times ?? [],
       requesterWeeklyWindows: audience === "requester" ? (requesterPreferences?.weeklyWindows ?? []) : [],
-    }, deadline, deps.now);
+    }, deadline, { now: deps.now, callerDeadlineAt: options.rankingCallerDeadlineAt });
   }
 
   const ordered = applyRanking(result.candidates, ranking, requesterZone, result.preferenceRanks);
@@ -1167,14 +1185,14 @@ function nearestProjection(nearest: Nearest, displayTimezone: string, id: string
 }
 
 export function createEvaluationHandler(
-  loadDependencies: () => EvaluationDependencies | Promise<EvaluationDependencies> = evaluationDependenciesFromEnvironment,
+  loadDependencies: () => EvaluationDependencies | Promise<EvaluationDependencies> = defaultDependencies,
 ): JobHandler {
   const handler: JobHandler = async (tx: Transaction, job: ClaimedJob) => {
     const evaluationId = typeof job.payload.evaluationId === "string" ? job.payload.evaluationId : null;
     const audience: EvaluationAudience = job.payload.audience === "host" ? "host" : "requester";
     const [evaluation] = evaluationId
-      ? await tx<{ request_id: string; request_revision: number; settings_revision: number; state: EvaluationState }[]>`
-          select request_id, request_revision, settings_revision, state from app.evaluations where id = ${evaluationId}
+      ? await tx<{ request_id: string; request_revision: number; settings_revision: number; state: EvaluationState; created_at: Date }[]>`
+          select request_id, request_revision, settings_revision, state, created_at from app.evaluations where id = ${evaluationId}
         `
       : [];
 
@@ -1193,7 +1211,7 @@ export function createEvaluationHandler(
         { id: evaluationId!, requestId: evaluation.request_id },
         audience,
         deadline,
-        fixed ? { interval: fixed, rank: false } : {},
+        fixed ? { interval: fixed, rank: false } : { rankingCallerDeadlineAt: evaluation.created_at.getTime() + MCP_EVALUATION_WAIT_MS },
       );
     } catch (error) {
       if (error instanceof EvaluationDeadlineError) outcome = { category: "deadline", kind: "incomplete" };
