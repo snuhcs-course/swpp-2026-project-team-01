@@ -750,6 +750,25 @@ export function EmailLinkLine({ context }: { readonly context: RequesterCardCont
   );
 }
 
+// The saved Email updates only choice. Where a messenger is offered, a quiet
+// action under it shows the messenger choices again (#652); the choice itself
+// stays until a messenger links.
+export function EmailOnlyReceipt({ onSwitch }: { readonly onSwitch?: () => void }) {
+  return (
+    <div className="flex flex-col gap-1" data-notification-preference="email-only">
+      <p className="flex min-h-11 items-center gap-2 text-sm" role="status">
+        <CheckIcon aria-hidden className="size-4 shrink-0" />
+        Email updates only
+      </p>
+      {onSwitch ? (
+        <Button className={QUIET_ACTION} onClick={onSwitch} type="button" variant="link">
+          Get updates in a messenger instead
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 // **Get updates in iMessage**, a button in the waiting card (guest-flow-completion
 // design 1, U22): a one-time code the guest sends, as shown, from their
 // iMessage to the line; on a phone Messages opens at once with it written,
@@ -784,6 +803,8 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   const [askNumber, setAskNumber] = useState<GuestChannel | null>(null);
   // Get updates by text shows the SMS consent first.
   const [askConsent, setAskConsent] = useState(false);
+  // An email-only guest asked to see the messenger choices again (#652).
+  const [switching, setSwitching] = useState(false);
   const platform = useMessagesPlatform();
   const { bookingId, run } = context;
 
@@ -805,6 +826,11 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   useEffect(() => {
     if (status) onLinked?.(status.state === "linked" && status.channel === "imessage");
   }, [onLinked, status]);
+
+  // A code, or a link, ends the switch: cancelling the code returns to the receipt.
+  useEffect(() => {
+    if (status && status.state !== "none") setSwitching(false);
+  }, [status]);
 
   // While the code waits for its message, the card checks again, and so moves from the code straight to
   // linked once the message arrives (link-on-code D1).
@@ -880,13 +906,9 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   if (!status || status.state === "unavailable") return null;
   if (onlyLinked && status.state !== "linked") return null;
 
-  if (status.state === "none" && status.emailOnly) {
-    return (
-      <p className="flex min-h-11 items-center gap-2 text-sm" data-notification-preference="email-only" role="status">
-        <CheckIcon aria-hidden className="size-4 shrink-0" />
-        Email updates only
-      </p>
-    );
+  if (status.state === "none" && status.emailOnly && !switching) {
+    const messenger = Boolean(status.lineNumber || status.whatsappNumber || status.telegramUsername || status.smsNumber);
+    return <EmailOnlyReceipt onSwitch={entryMode || !messenger ? undefined : () => setSwitching(true)} />;
   }
 
   if (status.state === "none" && askConsent) {
@@ -951,6 +973,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   if (status.state === "none") {
     return (
       <div className="flex flex-col gap-1" data-imessage-link="none">
+        {status.emailOnly ? <p className="text-muted-foreground text-sm">Emails keep coming until a messenger is linked.</p> : null}
         <GuestCardActions>
           {status.lineNumber ? (
             <Button className="min-h-11" disabled={busy} onClick={() => setAskNumber("imessage")} type="button" variant="outline">
@@ -972,7 +995,13 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
               Get updates by text
             </Button>
           ) : null}
-          {!entryMode ? <Button
+          {/* Switching from email only: the choice stays saved until a messenger links, so this only closes the choices. */}
+          {!entryMode && status.emailOnly ? (
+            <Button className="min-h-11" disabled={busy} onClick={() => setSwitching(false)} type="button" variant="ghost">
+              Keep email updates only
+            </Button>
+          ) : null}
+          {!entryMode && !status.emailOnly ? <Button
             className="min-h-11"
             disabled={busy}
             onClick={async () => {

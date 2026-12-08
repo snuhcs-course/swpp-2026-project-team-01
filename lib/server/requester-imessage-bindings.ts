@@ -116,6 +116,13 @@ export async function bindRequester(
             (select r.received_at from app.imessage_links l join app.imessage_receipts r on r.id = l.received_by_receipt_id
              where l.id = ${binding.linkId}))
   `;
+  // A messenger now carries the updates, so an earlier Email updates only choice
+  // ends here, once the code has arrived, and not when the code was made (#652).
+  await tx`
+    update app.requests
+    set details = details - 'notificationPreference', updated_at = now()
+    where id = ${binding.requestId} and details ->> 'notificationPreference' = 'email_only'
+  `;
   // A guest SMS binding keeps its consent record (guest-sms-channel, design 4).
   if (binding.channel === "sms") await recordSmsConsent(tx, "guest", bindingId, binding.senderHash, binding.linkId);
   if (binding.welcome === false) return bindingId;

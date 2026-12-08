@@ -257,7 +257,7 @@ describe("linking a guest's iMessage", () => {
 });
 
 describe("ending a guest binding", () => {
-  it("persists email-only delivery, cancels pending links and refuses a later linking attempt", async () => {
+  it("persists email-only delivery and cancels pending links", async () => {
     const request = await createTestRequest(db);
     const pending = await pendingCode(request.requestId);
     expect(await asGuest(request.requestId, REQUESTER_IMESSAGE_OPERATIONS.emailOnly)).toMatchObject({ ok: true, result: { emailOnly: true } });
@@ -269,9 +269,38 @@ describe("ending a guest binding", () => {
     expect(saved!.state).toBe("gathering");
     const [attempt] = await db<{ state: string }[]>`select state from app.imessage_links where request_id = ${request.requestId} and code_hash = ${hashLinkCode(pending.code)}`;
     expect(attempt!.state).toBe("cancelled");
-    expect(await asGuest(request.requestId, REQUESTER_IMESSAGE_OPERATIONS.create, { number: newSender() })).toMatchObject({ ok: false, error: { category: "invalid_input" } });
     expect((await asGuest(request.requestId, REQUESTER_IMESSAGE_OPERATIONS.emailOnly)).ok).toBe(true);
     expect(await readRequesterImessageStatus(db, [testTokenKey], request.requestId, "")).toMatchObject({ state: "none", emailOnly: true });
+  });
+
+  // #652: email only is not final. The choice stays until a messenger's code
+  // arrives, so a cancelled code returns the guest to email only.
+  it("lets an email-only guest switch to a messenger, keeping email only until the code arrives", async () => {
+    const request = await createTestRequest(db);
+    const preference = async () => {
+      const [row] = await db<{ preference: string | null }[]>`select details ->> 'notificationPreference' as preference from app.requests where id = ${request.requestId}`;
+      return row!.preference;
+    };
+    expect((await asGuest(request.requestId, REQUESTER_IMESSAGE_OPERATIONS.emailOnly)).ok).toBe(true);
+
+    await pendingCode(request.requestId);
+    expect(await preference()).toBe("email_only");
+    expect((await asGuest(request.requestId, REQUESTER_IMESSAGE_OPERATIONS.unlink, { pendingOnly: true })).ok).toBe(true);
+    expect(await status(request.requestId)).toMatchObject({ state: "none", emailOnly: true });
+
+    const sender = newSender();
+    const pending = await pendingCode(request.requestId);
+    expect((await im.deliver({ sender, text: pending.message })).outcome).toBe("link_received");
+    expect(await status(request.requestId)).toMatchObject({ state: "linked" });
+    expect(await preference()).toBeNull();
+
+    // Back to email only: unlink, then choose it again.
+    expect((await asGuest(request.requestId, REQUESTER_IMESSAGE_OPERATIONS.unlink)).ok).toBe(true);
+    const unlinked = await status(request.requestId);
+    expect(unlinked).toMatchObject({ state: "none" });
+    expect(unlinked).not.toHaveProperty("emailOnly");
+    expect((await asGuest(request.requestId, REQUESTER_IMESSAGE_OPERATIONS.emailOnly)).ok).toBe(true);
+    expect(await preference()).toBe("email_only");
   });
 
   it("choosing email only ends an active binding and suppresses queued messaging", async () => {
