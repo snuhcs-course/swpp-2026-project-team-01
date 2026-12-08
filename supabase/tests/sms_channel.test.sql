@@ -69,7 +69,7 @@ select lives_ok(
 
 select throws_ok(
   $$ insert into app.imessage_links (channel, host_account_id, method, code_hash, sms_consent_version, sms_consent_at, expires_at)
-     values ('telegram', '00000000-0000-4000-8000-0000000000e2', 'code', repeat('b', 64), '2026-11-26', now(), now() + interval '10 minutes') $$,
+     values ('whatsapp', '00000000-0000-4000-8000-0000000000e2', 'code', repeat('b', 64), '2026-11-26', now(), now() + interval '10 minutes') $$,
   '23514', null, 'only an SMS attempt carries SMS consent'
 );
 
@@ -138,9 +138,9 @@ select lives_ok(
 );
 
 select throws_ok(
-  $$ insert into app.imessage_outbox (channel, kind, dedupe_key, recipient_hash, text_ciphertext, sealed_key_id, buttons)
-     values ('sms', 'notice', 'sms2', repeat('d', 64), 't', 'k', '{"kind": "settings", "ref": "x"}') $$,
-  '23514', null, 'no buttons go out on SMS'
+  $$ insert into app.imessage_outbox (channel, kind, dedupe_key, recipient_hash, text_ciphertext, sealed_key_id)
+     values ('sms', 'edit_markup', 'sms2', repeat('d', 64), 't', 'k') $$,
+  '23514', null, 'no message edit goes out on SMS or any channel'
 );
 
 select lives_ok(
@@ -253,7 +253,7 @@ select is(
 
 select is(
   (select array_agg(c ->> 'name') from jsonb_array_elements(app.operator_channel_usage_report('week', 1, '2000-01-14') -> 'channels') c),
-  array['imessage', 'whatsapp', 'telegram', 'kakaotalk', 'sms'],
+  array['imessage', 'whatsapp', 'kakaotalk', 'sms'],
   'the channel usage report lists SMS last'
 );
 

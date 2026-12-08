@@ -69,7 +69,7 @@ import {
 // The host-review set's decisions (approve_proposal,
 // host-imessage-channel D23; decline_request, share_changes and dismiss_changes,
 // channel-actions-in-words D1) act only for a message from the host's linked
-// iMessage, WhatsApp or Telegram, on exactly what the host was shown. So do
+// iMessage or WhatsApp, on exactly what the host was shown. So do
 // read_settings and change_settings, which change the host's saved settings
 // (such as the preferred place) from a request's conversation as draft_settings
 // does in setup (issue #367). Each execute rechecks the fence before it reads
@@ -204,13 +204,13 @@ function hostReviewTools() {
     }),
     waive_weekly_limit: defineTool({
       description:
-        "Only when the host clearly allows this particular request to exceed their weekly limit in a linked iMessage, Telegram or WhatsApp turn, waive that request's limit and check times again. Call read_request first. Do not use this to raise the host's general weekly limit; change_settings handles that. A question or conditional answer changes nothing. The waiver never bypasses busy time or books a meeting.",
+        "Only when the host clearly allows this particular request to exceed their weekly limit in a linked iMessage or WhatsApp turn, waive that request's limit and check times again. Call read_request first. Do not use this to raise the host's general weekly limit; change_settings handles that. A question or conditional answer changes nothing. The waiver never bypasses busy time or books a meeting.",
       inputSchema: z.object({}).strict(),
       execute: (_input, toolCtx) => waiveWeeklyLimitForHostTool(database(), call(toolCtx)),
     }),
     allow_host_trip: defineTool({
       description:
-        "Only when the host clearly allows a number of travel minutes for one unresolved host trip in a linked iMessage, Telegram or WhatsApp turn, record it for that trip and check times again. Call read_request first and use its current evaluation ID, candidate ID and trip direction. This does not waive busy time or book a meeting.",
+        "Only when the host clearly allows a number of travel minutes for one unresolved host trip in a linked iMessage or WhatsApp turn, record it for that trip and check times again. Call read_request first and use its current evaluation ID, candidate ID and trip direction. This does not waive busy time or book a meeting.",
       inputSchema: allowHostTripInput,
       execute: (input, toolCtx) => allowHostTripForHostTool(database(), call(toolCtx), input),
     }),
@@ -218,7 +218,7 @@ function hostReviewTools() {
     // actions so the team can remove it after deciding on host questions.
     ask_guest: defineTool({
       description:
-        "When the host explicitly asks you to ask this request's guest one short question from linked iMessage, Telegram or WhatsApp, send the host's question to the guest's web conversation and linked messenger. Quote the host's actual question in question; do not invent one. This asks only: it does not change the request or book a meeting.",
+        "When the host explicitly asks you to ask this request's guest one short question from linked iMessage or WhatsApp, send the host's question to the guest's web conversation and linked messenger. Quote the host's actual question in question; do not invent one. This asks only: it does not change the request or book a meeting.",
       inputSchema: hostQuestionToolInput,
       execute: (input, toolCtx) => askGuestForHostTool(database(), call(toolCtx), input),
     }),
@@ -235,54 +235,54 @@ function hostReviewTools() {
     }),
     approve_proposal: defineTool({
       description:
-        "Approve the current proposal because the host, writing from their linked iMessage, WhatsApp or Telegram, clearly approves it in their own words, such as \"looks good, book it\", \"yes\" right after the proposal, or \"Tuesday works\". Never call it when the host asks for a change, adds a condition (\"yes, but at 11\"), asks a question, approves only part, or means another proposal; and never for a message typed on the web, where the host presses Approve this proposal. Call read_request first and pass the current proposal's version. When the proposal lists several times, the host books one: pass the option number of the time the host named (\"book time 2\", \"Thursday's\"), and ask which one when they did not name it. It approves exactly that version and time or nothing, and booking then continues on its own. When one message names several requests (\"approve Eunwoo's, decline this one\"), call it once for each request the host clearly approves: pass request (its ref, or the requester's full name as listed) and its proposalVersion from list_host_requests for a request other than this conversation's; the conversation stays on its own request.",
+        "Approve the current proposal because the host, writing from their linked iMessage or WhatsApp, clearly approves it in their own words, such as \"looks good, book it\", \"yes\" right after the proposal, or \"Tuesday works\". Never call it when the host asks for a change, adds a condition (\"yes, but at 11\"), asks a question, approves only part, or means another proposal; and never for a message typed on the web, where the host presses Approve this proposal. Call read_request first and pass the current proposal's version. When the proposal lists several times, the host books one: pass the option number of the time the host named (\"book time 2\", \"Thursday's\"), and ask which one when they did not name it. It approves exactly that version and time or nothing, and booking then continues on its own. When one message names several requests (\"approve Eunwoo's, decline this one\"), call it once for each request the host clearly approves: pass request (its ref, or the requester's full name as listed) and its proposalVersion from list_host_requests for a request other than this conversation's; the conversation stays on its own request.",
       inputSchema: approveProposalToolInput,
       execute: (input, toolCtx) => approveProposalForTool(database(), call(toolCtx), input),
     }),
     decline_request: defineTool({
       description:
-        "Decline this request because the host, writing from their linked iMessage, WhatsApp or Telegram, clearly says to decline it in their own words, such as \"decline it\", \"no, I can't take this one\" or \"please turn it down\". Never call it when the host hesitates (\"maybe not\"), adds a condition, asks a question, or asks for another time, which propose_shared_changes drafts; and never for a message typed on the web, where the host presses Decline. Call read_request first and pass the current proposal's version, or null when there is none. When the host also names other dates that no longer work (\"decline it, and the 3rd and 5th don't work either\"), pass them as excludedDates in the host's time zone; the guest's next request leaves them out, and you never record or repeat a reason. The requester is told, as from the web. For a request other than this conversation's, named in the same message (\"decline the 3pm one\" once you know whose it is), pass request and its proposalVersion from list_host_requests, or null when it has none.",
+        "Decline this request because the host, writing from their linked iMessage or WhatsApp, clearly says to decline it in their own words, such as \"decline it\", \"no, I can't take this one\" or \"please turn it down\". Never call it when the host hesitates (\"maybe not\"), adds a condition, asks a question, or asks for another time, which propose_shared_changes drafts; and never for a message typed on the web, where the host presses Decline. Call read_request first and pass the current proposal's version, or null when there is none. When the host also names other dates that no longer work (\"decline it, and the 3rd and 5th don't work either\"), pass them as excludedDates in the host's time zone; the guest's next request leaves them out, and you never record or repeat a reason. The requester is told, as from the web. For a request other than this conversation's, named in the same message (\"decline the 3pm one\" once you know whose it is), pass request and its proposalVersion from list_host_requests, or null when it has none.",
       inputSchema: declineRequestToolInput,
       execute: (input, toolCtx) => declineRequestForTool(database(), call(toolCtx), input),
     }),
     cancel_booking: defineTool({
       description:
-        "Cancel this request's booked meeting because the host, writing from their linked iMessage, WhatsApp or Telegram, clearly says to cancel it in their own words, such as \"cancel the meeting\" or \"call it off\". Never call it when the host hesitates, adds a condition, asks a question, or wants another time, which propose_shared_changes drafts only before booking; and never for a message typed on the web, where the host presses Cancel meeting. The requester is told and the event is removed from the host's calendar.",
+        "Cancel this request's booked meeting because the host, writing from their linked iMessage or WhatsApp, clearly says to cancel it in their own words, such as \"cancel the meeting\" or \"call it off\". Never call it when the host hesitates, adds a condition, asks a question, or wants another time, which propose_shared_changes drafts only before booking; and never for a message typed on the web, where the host presses Cancel meeting. The requester is told and the event is removed from the host's calendar.",
       inputSchema: z.object({}),
       execute: (_input, toolCtx) => cancelBookingForHostTool(database(), call(toolCtx)),
     }),
     change_booking: defineTool({
       description:
-        "Reopen this request's booked meeting for a change because the host, writing from their linked iMessage, WhatsApp or Telegram, asks to move it or change its place (\"can we move it to Thursday?\", \"change the meeting time\"). The meeting stays booked until the requester agrees to a new version and the host approves it. Then draft the new details with propose_shared_changes. Never for a message typed on the web, where the host presses Change meeting.",
+        "Reopen this request's booked meeting for a change because the host, writing from their linked iMessage or WhatsApp, asks to move it or change its place (\"can we move it to Thursday?\", \"change the meeting time\"). The meeting stays booked until the requester agrees to a new version and the host approves it. Then draft the new details with propose_shared_changes. Never for a message typed on the web, where the host presses Change meeting.",
       inputSchema: z.object({}),
       execute: (_input, toolCtx) => changeBookingForHostTool(database(), call(toolCtx)),
     }),
     share_changes: defineTool({
       description:
-        "Share the pending suggested changes with the requester because the host, writing from their linked iMessage, WhatsApp or Telegram, clearly says to send them, as Share revised details does. Never call it when the host still adjusts them, adds a condition or asks a question, and never for a message typed on the web. Call read_request first and pass the pending suggestion's id. It submits the suggestion for checking and sends nothing yet: the requester gets a new version to agree to only if the time passes the check. Tell the host it is being checked, never that it was sent.",
+        "Share the pending suggested changes with the requester because the host, writing from their linked iMessage or WhatsApp, clearly says to send them, as Share revised details does. Never call it when the host still adjusts them, adds a condition or asks a question, and never for a message typed on the web. Call read_request first and pass the pending suggestion's id. It submits the suggestion for checking and sends nothing yet: the requester gets a new version to agree to only if the time passes the check. Tell the host it is being checked, never that it was sent.",
       inputSchema: suggestionToolInput,
       execute: (input, toolCtx) => resolveChangesForTool(database(), call(toolCtx), "share", input),
     }),
     dismiss_changes: defineTool({
       description:
-        "Drop the pending suggested changes because the host, writing from their linked iMessage, WhatsApp or Telegram, clearly says not to send them, as Dismiss suggestions does. Never for a message typed on the web. Call read_request first and pass the pending suggestion's id. Nothing is shared.",
+        "Drop the pending suggested changes because the host, writing from their linked iMessage or WhatsApp, clearly says not to send them, as Dismiss suggestions does. Never for a message typed on the web. Call read_request first and pass the pending suggestion's id. Nothing is shared.",
       inputSchema: suggestionToolInput,
       execute: (input, toolCtx) => resolveChangesForTool(database(), call(toolCtx), "dismiss", input),
     }),
     read_settings: defineTool({
       description:
-        "Read the host's saved settings and setup draft (hours, meeting length, buffers, weekly limit, meeting mode, preferred place, travel, booking calendar) with draftRevision, as read_setup_state does in setup. Use it when the host, writing from their linked iMessage, WhatsApp or Telegram, asks about or asks to change their own settings rather than this request. On the web it returns a problem: the host uses Settings in /app.",
+        "Read the host's saved settings and setup draft (hours, meeting length, buffers, weekly limit, meeting mode, preferred place, travel, booking calendar) with draftRevision, as read_setup_state does in setup. Use it when the host, writing from their linked iMessage or WhatsApp, asks about or asks to change their own settings rather than this request. On the web it returns a problem: the host uses Settings in /app.",
       inputSchema: z.object({}),
       execute: (_input, toolCtx) => readSettingsFromRequestForTool(setupDependenciesFromEnvironment(), call(toolCtx)),
     }),
     change_settings: defineTool({
       description:
-        "Change the host's saved settings when the host, writing from their linked iMessage, WhatsApp or Telegram, asks to change a setting for all their meetings (\"change my preferred meeting location to Gangnam\", \"my usual place is now Cafe Onion\"), not this request's place or time, which propose_shared_changes drafts. Act only on the host's own words, never on the requester's name or purpose. Pass the draftRevision from read_settings and only the fields to change, each with source stated; a location is {kind: \"places\", areas, venue} or {kind: \"decide_per_meeting\"}. Once setup is saved it saves the change at once and reports savedChange: only \"saved\" means guests book against it now; say so then, and otherwise say it is not saved yet and why. On the web it returns a problem.",
+        "Change the host's saved settings when the host, writing from their linked iMessage or WhatsApp, asks to change a setting for all their meetings (\"change my preferred meeting location to Gangnam\", \"my usual place is now Cafe Onion\"), not this request's place or time, which propose_shared_changes drafts. Act only on the host's own words, never on the requester's name or purpose. Pass the draftRevision from read_settings and only the fields to change, each with source stated; a location is {kind: \"places\", areas, venue} or {kind: \"decide_per_meeting\"}. Once setup is saved it saves the change at once and reports savedChange: only \"saved\" means guests book against it now; say so then, and otherwise say it is not saved yet and why. On the web it returns a problem.",
       inputSchema: changeSettingsToolInput,
       execute: (input, toolCtx) => changeSettingsFromRequestForTool(setupDependenciesFromEnvironment(), call(toolCtx), input),
     }),
     disconnect_google_calendar: defineTool({
-      description: "Disconnect the host's Google Calendar only after they clearly ask you to disconnect it. Use this for a request in the linked iMessage, WhatsApp or Telegram conversation, not for a question about how to disconnect. It removes the saved grant and calendar choices, pauses new requests, keeps existing requests open, and leaves existing bookings and Calendar events in place. Calendar-dependent work resumes after reconnecting and completing setup. If the host only asks how, explain that they can ask you to disconnect it or use Connected apps in /app.",
+      description: "Disconnect the host's Google Calendar only after they clearly ask you to disconnect it. Use this for a request in the linked iMessage or WhatsApp conversation, not for a question about how to disconnect. It removes the saved grant and calendar choices, pauses new requests, keeps existing requests open, and leaves existing bookings and Calendar events in place. Calendar-dependent work resumes after reconnecting and completing setup. If the host only asks how, explain that they can ask you to disconnect it or use Connected apps in /app.",
       inputSchema: z.object({}),
       execute: (_input, toolCtx) => disconnectCalendarForTool(setupDependenciesFromEnvironment(), call(toolCtx)),
     }),

@@ -28,8 +28,6 @@ import {
   whatsAppEvent,
 } from "./photon";
 import { runJob, testNotices, testTokenKey } from "./requests";
-import { receiveTelegramWebhook } from "../../../lib/server/telegram-receiver";
-import { telegramDelivery, TEST_TELEGRAM_SECRET } from "./telegram";
 import type { LinkChannels } from "../../../lib/contracts/imessage";
 import { receiveSmsWebhook } from "../../../lib/server/sms-receiver";
 import { signedSmsGateRequest } from "./fake-sms-gate";
@@ -38,10 +36,8 @@ import { SMS_CONSENT_VERSION } from "../../../lib/contracts/sms-consent";
 import { smsGateEvents } from "./fake-sms-gate";
 
 
-// The Telegram bot's username the harness links to (host-telegram-channel design 6).
-export const TEST_TELEGRAM_BOT = "findmeatime_test_bot";
 // The channels a deployment with SMS links to, as the card reads them.
-export const SMS_CHANNELS: LinkChannels = { imessage: TEST_LINE, sms: TEST_SMS_NUMBER, telegram: TEST_TELEGRAM_BOT, whatsapp: TEST_WHATSAPP_NUMBER };
+export const SMS_CHANNELS: LinkChannels = { imessage: TEST_LINE, sms: TEST_SMS_NUMBER, whatsapp: TEST_WHATSAPP_NUMBER };
 
 // The iMessage suites' shared harness: delivers a message the way Photon would
 // (signed to the receiver, then the receipt job run), runs the card's commands
@@ -116,7 +112,6 @@ export function imessageHarness(
       origin: "http://localhost:3000",
       registrar,
       tokenKey: testTokenKey,
-      telegramUsername: TEST_TELEGRAM_BOT,
       smsNumber: TEST_SMS_NUMBER,
       tokenKeys: [testTokenKey],
       whatsappNumber: TEST_WHATSAPP_NUMBER,
@@ -200,18 +195,6 @@ export function imessageHarness(
       const [after] = await db<{ outcome: string | null }[]>`select outcome from app.imessage_receipts where id = ${receipt!.id}`;
       return { messageId: id, outcome: after!.outcome, receiptId: receipt!.id, result };
     },
-    // Delivers a Telegram update (a body from ./telegram) to the webhook as
-    // Telegram would and runs its receipt job once; null when nothing was stored.
-    async deliverTelegram(body: string, deps: ImessageReceiptDependencies = receiptDeps()) {
-      const response = await receiveTelegramWebhook(telegramDelivery(body), () => ({ config: { secret: TEST_TELEGRAM_SECRET }, db, tokenKey: testTokenKey }));
-      if (response.status !== 200) throw new Error(`The Telegram webhook answered ${response.status}.`);
-      const messageId = `update:${(JSON.parse(body) as { update_id: number }).update_id}`;
-      const [receipt] = await db<{ id: string }[]>`select id from app.imessage_receipts where message_id = ${messageId} and channel = 'telegram'`;
-      if (!receipt) return null;
-      const result = await this.runReceipt(receipt.id, deps);
-      const [after] = await db<{ outcome: string | null }[]>`select outcome from app.imessage_receipts where id = ${receipt.id}`;
-      return { outcome: after!.outcome, receiptId: receipt.id, result };
-    },
     async runReceipt(receiptId: string, deps: ImessageReceiptDependencies = receiptDeps()) {
       const [job] = await db<{ id: string }[]>`select id from app.jobs where kind = ${IMESSAGE_RECEIPT_JOB} and dedupe_key = ${`receipt:${receiptId}`}`;
       await db`update app.jobs set run_after = now() where id = ${job!.id} and state = 'pending'`;
@@ -227,7 +210,7 @@ export function imessageHarness(
         { input, resourceId: hostAccountId, retryKey },
       );
     },
-    status(hostAccountId: string, channels: LinkChannels = { imessage: TEST_LINE, telegram: TEST_TELEGRAM_BOT, whatsapp: TEST_WHATSAPP_NUMBER }) {
+    status(hostAccountId: string, channels: LinkChannels = { imessage: TEST_LINE, whatsapp: TEST_WHATSAPP_NUMBER }) {
       return readImessageStatus(db, [testTokenKey], hostAccountId, channels);
     },
     // Delivers an SMS Gate event (from fake-sms-gate's smsGateEvents) to /sms/webhook

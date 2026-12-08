@@ -211,7 +211,7 @@ for (const viewport of [
     await expect(waiting.getByText("Your meeting request has been submitted.")).toBeVisible();
     const decision = waiting.locator("[data-guest-decision-details]");
     await expect(decision).toContainText(`You’ll receive an email at ${email} as soon as the host approves your request.`);
-    await expect(decision).toContainText("You can also link iMessage or Telegram to receive updates through those channels.");
+    await expect(decision).toContainText("You can also link a messaging app to receive updates there.");
     await expect(decision).not.toContainText("We sent a copy of your agreement");
     await openCardCount(page, 1);
     await expect(page.locator('[data-guest-receipt="answered"]').getByText(/You agreed to/)).toBeVisible();

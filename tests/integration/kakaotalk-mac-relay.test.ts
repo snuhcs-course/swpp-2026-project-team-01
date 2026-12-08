@@ -30,7 +30,7 @@ let photon: FakePhoton;
 const im = imessageHarness(db, () => photon);
 const mac = kakaotalkRelay(db, { KAKAOTALK_ACTIVE_RELAY: "mac" });
 const phone = kakaotalkRelay(db);
-const channels = { imessage: null, kakaotalk: TEST_KAKAOTALK_ID, telegram: null, whatsapp: null };
+const channels = { imessage: null, kakaotalk: TEST_KAKAOTALK_ID, whatsapp: null };
 
 beforeAll(async () => {
   photon = await startFakePhoton();
@@ -75,7 +75,6 @@ function command(hostAccountId: string, operation: string, input: unknown = {}) 
     kakaotalkAccountId: TEST_KAKAOTALK_ID,
     lineNumber: "",
     origin: "http://localhost:3000",
-    telegramUsername: "findmeatime_test_bot",
     tokenKey: testTokenKey,
     tokenKeys: [testTokenKey],
   });

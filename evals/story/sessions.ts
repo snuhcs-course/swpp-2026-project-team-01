@@ -11,10 +11,10 @@ import { storyRuntime } from "./runtime";
 // the session's current_input_id names, which is what the host decision tools
 // check before they act (channel-selection.ts, channelOfTurn).
 
-export type HostChannel = "telegram" | "imessage" | "whatsapp";
+export type HostChannel = "imessage" | "whatsapp";
 export type GuestChannel = "web" | "imessage" | "email";
 
-export const HOST_PREFIX: Readonly<Record<HostChannel, string>> = { imessage: "[iMessage] ", telegram: "[Telegram] ", whatsapp: "[WhatsApp] " };
+export const HOST_PREFIX: Readonly<Record<HostChannel, string>> = { imessage: "[iMessage] ", whatsapp: "[WhatsApp] " };
 export const GUEST_PREFIX: Readonly<Record<GuestChannel, string>> = { email: "[Email] ", imessage: "[iMessage] ", web: "" };
 
 type EvalSession = { readonly sessionId: string; send(message: string): Promise<EvalTurn> };

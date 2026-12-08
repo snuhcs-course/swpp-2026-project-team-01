@@ -18,7 +18,7 @@ import {
   type HostCalendar,
   openHostCalendar,
 } from "./google-calendar";
-import { enqueueButtonRetirement, enqueueHostNotice } from "./imessage-notices";
+import { enqueueHostNotice } from "./imessage-notices";
 import { type ClaimedJob, type JobHandler, publishJob } from "./jobs";
 import { cancelReservedBooking, closeRequest, dropChange, standingBookingOf } from "./request-lifecycle";
 import { endpointHasher } from "./routes-client";
@@ -300,7 +300,6 @@ export function approveCommandWith(
       update app.requests set state = 'booking', revision = revision + 1, updated_at = now()
       where id = ${request.id}
     `;
-    await enqueueButtonRetirement(tx, request.id);
     await publishJob(tx, {
       dedupeKey: `booking:${bookingId}`,
       kind: BOOKING_JOB,

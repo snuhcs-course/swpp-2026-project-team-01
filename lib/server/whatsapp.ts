@@ -40,7 +40,7 @@ function text(value: unknown, max: number) {
 // A tapped reply button's receipt content type (design 11, D17).
 export const WHATSAPP_BUTTON_CONTENT = "button";
 
-// Button IDs we set (D17), in the Telegram plan's format (#112):
+// Button IDs we set (D17), in the format of #112:
 //   a:<ref>-<version> approve, a:<ref>-<version>-<n> approve the n-th time of a
 //   proposal of several (multiple-candidate-times), d:<ref>-<version> decline,
 //   s:<ref> show the request, c:<settingsRef> confirm settings.

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { listSentRequests } from "./host-sent-requests";
 import { getChatMessageLengthError } from "../contracts/chat-message";
-import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, SMS_PREFIX, type StoredChannel, TELEGRAM_PREFIX, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
+import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, SMS_PREFIX, type StoredChannel, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
 import { type NoticeDependencies, noticeDependenciesFromEnvironment } from "./booking-notices";
 import { AdmissionLimitError } from "./conversation-admission";
 import {
@@ -27,15 +27,14 @@ import {
   lockActiveBindingOfSender,
   receiveLinkCode,
   refusalSentRecently,
-  telegramDisplayName,
 } from "./imessage-links";
-import { endBlockedBinding, endBlockedRequesterBindings, type ImessageSignal, recordOutbound, signalText } from "./imessage-outbox";
+import { type ImessageSignal, recordOutbound, signalText } from "./imessage-outbox";
 import { reopenWeeklyNoteList } from "./note-weekly-store";
 import { type JobHandler, publishJob } from "./jobs";
 import { assertMessagingAdmitted } from "./messaging";
 import { type ChannelLanguage, hostConversationLanguage, textLanguage } from "./channel-language";
 import { channelReplies } from "./channel-texts";
-import { answerCallback, CALLBACK_TEXTS, executeCommand, parseCommand, requestRef } from "./imessage-commands";
+import { executeCommand, parseCommand, requestRef } from "./imessage-commands";
 import { photonConfig, type PhotonConfig, photonTransport, SPECTRUM_ENDPOINT } from "./photon";
 import { WHATSAPP_BUTTON_CONTENT } from "./whatsapp";
 import { IMESSAGE_RECEIPT_JOB, receiptSealContext } from "./photon-receiver";
@@ -50,8 +49,6 @@ import { type KakaoTalkDetails, openKakaoTalkText } from "./kakaotalk";
 import { GroupAdmissionDeferred, receiveGroupMessage } from "./kakaotalk-groups";
 import { handleRoomMessage, roomCommandDependencies, type RoomCommandDependencies } from "./kakaotalk-room-commands";
 import { recordLinkedIdentity } from "./kakaotalk-identities";
-import { openTelegramText, parseCallbackData, type TelegramDetails, THANKS_REACTION } from "./telegram";
-import { startTypingRepeats } from "./telegram-jobs";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 import { handleSmsKeyword, smsKeyword } from "./sms-keywords";
 
@@ -71,13 +68,6 @@ import { handleSmsKeyword, smsKeyword } from "./sms-keywords";
 //     button, which carries the exact command its ID names;
 //   - otherwise the bound host's message goes on to the channel (commands and
 //     forwarding).
-// A Telegram receipt (host-telegram-channel) is linking first (telegramLinking),
-// then follows the same steps, with three more kinds (design 7 to 10): a button
-// tap (callback) is admitted only from the bound sender and runs the exact
-// command its data names, and is answered either way; a blocking update ends
-// the binding as stop does, with no reply; a "/" command is text. Telegram has
-// no read mark: a forwarded message shows typing until its reply is queued, and
-// a message that only says thanks gets 👍.
 // An unlinked sender's direct text, answered or not, and a refused code from one
 // are also kept for 7 days sealed to the operator's public key, apart from the
 // receipt (keepUnlinkedSenderText; link-on-code design 7).
@@ -134,13 +124,12 @@ function receiptDependenciesFromEnvironment(): ImessageReceiptDependencies {
 
 // Forwarded text is marked, so the shared transcript and the assistant know
 // where it came from (D11). The prefixes live in the browser-safe contract.
-export { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, SMS_PREFIX, TELEGRAM_PREFIX, WHATSAPP_PREFIX };
+export { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, SMS_PREFIX, WHATSAPP_PREFIX };
 
 const PREFIXES: Readonly<Record<StoredChannel, string>> = {
   imessage: IMESSAGE_PREFIX,
   kakaotalk: KAKAOTALK_PREFIX,
   sms: SMS_PREFIX,
-  telegram: TELEGRAM_PREFIX,
   whatsapp: WHATSAPP_PREFIX,
 };
 
@@ -262,9 +251,6 @@ export type OpenedReceipt = {
   readonly text: string | null;
   readonly sender: string;
   readonly spaceId: string;
-  // Telegram only: the sender's profile and a callback's locators, from the
-  // sealed envelope (host-telegram-channel design 3); null on other channels.
-  readonly telegram: TelegramDetails | null;
   // KakaoTalk only: the sender's profile name (host-kakaotalk-channel design 3).
   readonly kakaotalk?: KakaoTalkDetails | null;
 };
@@ -275,9 +261,6 @@ export function openReceipt(keys: readonly TokenKey[], row: ReceiptRow): OpenedR
 
   try {
     const sealed = row.text_ciphertext ? open(row.text_ciphertext) : null;
-    // A Telegram receipt seals its text with the update's details as one envelope.
-    const envelope = row.channel === "telegram" && sealed !== null ? openTelegramText(sealed) : null;
-    if (row.channel === "telegram" && sealed !== null && !envelope) return null;
     const kakaotalk = row.channel === "kakaotalk" && sealed !== null ? openKakaoTalkText(sealed) : null;
     if (row.channel === "kakaotalk" && sealed !== null && !kakaotalk) return null;
     return {
@@ -290,9 +273,8 @@ export function openReceipt(keys: readonly TokenKey[], row: ReceiptRow): OpenedR
       spaceHash: row.space_hash,
       spaceId: open(row.space_ciphertext),
       spaceType: row.space_type,
-      telegram: envelope?.details ?? null,
       ...(row.channel === "kakaotalk" ? { kakaotalk: kakaotalk?.details ?? null } : {}),
-      text: envelope ? envelope.text : kakaotalk ? kakaotalk.text : sealed,
+      text: kakaotalk ? kakaotalk.text : sealed,
     };
   } catch {
     return null;
@@ -314,9 +296,7 @@ export const ORDER_WAITS = 600;
 export const CHANNEL_TEXTS = {
   unlinked: channelReplies("en").unlinked.imessage,
   unlinkedWhatsApp: channelReplies("en").unlinked.whatsapp,
-  unlinkedTelegram: channelReplies("en").unlinked.telegram,
   textOnly: channelReplies("en").textOnly,
-  textOnlyTelegram: channelReplies("en").textOnlyTelegram,
 } as const;
 
 // A bound host's message, with what the channel needs to act as that host.
@@ -478,7 +458,7 @@ export function namedSentRequest<Binding extends { readonly request_id: string; 
 async function guestRoute(tx: Transaction, receipt: OpenedReceipt, _origin: string): Promise<GuestRoute | "ambiguous" | "guest_stop" | "host" | "host_link" | null> {
   const command = receipt.text ? parseCommand(receipt.text) : null;
   const stopText = receipt.text?.trim() ?? "";
-  const isGuestStop = stopText.toLowerCase() === "stop" || (receipt.channel === "telegram" && /^\/stop(?:@[a-z][a-z0-9_]{1,28}bot)?$/i.test(stopText));
+  const isGuestStop = stopText.toLowerCase() === "stop";
   const all = await activeGuestBindings(tx, receipt.senderHash);
   const host = await activeBindingOfSender(tx, receipt.senderHash);
   const here = host ? all.filter((binding) => binding.link_id === null && binding.channel === host.channel) : [];
@@ -609,9 +589,7 @@ async function guestMessage(
     from app.requests r left join app.host_settings s on s.host_account_id = r.host_account_id
     where r.id = ${route.binding.request_id}
   `;
-  // A Telegram "/" command is text like any other (host-telegram-channel design 8).
-  const textual = receipt.contentType === "text" || (receipt.channel === "telegram" && receipt.contentType === "command");
-  const text = textual ? (receipt.text?.trim() ?? "") : "";
+  const text = receipt.contentType === "text" ? (receipt.text?.trim() ?? "") : "";
 
   // Revising moves the binding in its own transaction, so this one locks
   // nothing of the binding's first.
@@ -820,76 +798,12 @@ async function arrivalOptions(tx: Transaction, deps: ImessageReceiptDependencies
   return { liveCalendars, origin: deps.origin, tokenKey: deps.tokenKey, tokenKeys: deps.tokenKeys };
 }
 
-// ---------------------------------------------------------------------------
-// Telegram (host-telegram-channel design 6)
-
-// /start, as the bot's Start button or a typed command sends it, optionally
-// addressed to the bot (/start@findmeatime_bot), with its payload if any.
-const START_COMMAND = /^\/start(?:@[A-Za-z0-9_]+)?(?:\s+(\S+))?\s*$/;
-
-// Linking over Telegram, or null when the receipt is not about linking:
-//   - a message carrying an FMAT- code (/start <code> from the telegram.me link, or the
-//     code typed as text) goes to receiveLinkCode with the sender's display
-//     name; only a Telegram attempt is completed by it, and any other attempt
-//     it names is voided;
-//   - /start without a code (or with a payload that is not one) from a sender
-//     with no active Telegram binding gets the unlinked-sender reply, at most
-//     once a day per sender and counted per channel. A linked host's /start is
-//     not linking, and a linked guest's does nothing (guest-telegram-link design 3).
-// A button tap or a blocking update is never linking.
-export async function telegramLinking(tx: Transaction, deps: ImessageReceiptDependencies, receipt: OpenedReceipt): Promise<ReceiptOutcome | null> {
-  if (receipt.contentType !== "text" && receipt.contentType !== "command") return null;
-  const text = receipt.text?.trim() ?? "";
-  const code = findLinkCode(text);
-
-  if (code) {
-    const outcome = await receiveLinkCode(tx, await arrivalOptions(tx, deps, code, receipt), {
-      channel: "telegram",
-      code,
-      receiptId: receipt.id,
-      sender: receipt.sender,
-      senderHash: receipt.senderHash,
-      senderName: telegramDisplayName(receipt.telegram?.firstName ?? null, receipt.telegram?.username ?? null),
-      spaceId: receipt.spaceId,
-      spaceType: receipt.spaceType,
-    });
-    if (outcome === "link_refused") await keepRefusedCodeText(tx, deps, receipt);
-    return outcome;
-  }
-
-  if (!START_COMMAND.test(text)) return null;
-  const binding = await activeBindingOfSender(tx, receipt.senderHash);
-  if (binding?.channel === "telegram") return null;
-  // The bot's Start button pressed again by a linked guest.
-  if ((await activeGuestBindings(tx, receipt.senderHash)).length > 0) return "ignored";
-  if (await refusalSentRecently(tx, receipt.senderHash, "telegram")) {
-    if (!binding) await keepUnlinkedSenderText(tx, deps, receipt, "ignored");
-    return "ignored";
-  }
-  if (!binding) await keepUnlinkedSenderText(tx, deps, receipt, "unlinked_reply");
-  await recordOutbound(tx, {
-    channel: "telegram",
-    dedupeKey: `receipt:${receipt.id}`,
-    kind: "unlinked_sender",
-    recipient: { address: receipt.sender, spaceId: receipt.spaceId },
-    recipientHash: receipt.senderHash,
-    text: channelReplies(senderLanguage(receipt)).unlinked.telegram,
-    tokenKey: deps.tokenKey,
-  });
-  return "unlinked_reply";
-}
-
 export async function processReceipt(
   tx: Transaction,
   deps: ImessageReceiptDependencies,
   receipt: OpenedReceipt,
   channel: ChannelProcessor | null = channelProcessor,
 ): Promise<ReceiptOutcome> {
-  if (receipt.channel === "telegram") {
-    const linking = await telegramLinking(tx, deps, receipt);
-    if (linking) return linking;
-  }
-
   // SMS keywords come before everything, for every sender (sms-channel D9).
   const keyword = receipt.channel === "sms" ? smsKeyword(receipt.text) : null;
   if (keyword) return handleSmsKeyword(tx, deps.tokenKey, receipt, keyword);
@@ -958,16 +872,8 @@ export async function processReceipt(
 
   if (receipt.spaceType !== "dm" || ["reaction", "read", "typing"].includes(receipt.contentType)) return "ignored";
 
-  // A guest who blocked the bot is unlinked from every request (guest-telegram-link
-  // design 5); a host binding of the same sender ends on the host path below.
-  if (receipt.channel === "telegram" && receipt.contentType === "blocked") {
-    await endBlockedRequesterBindings(tx, { senderHash: receipt.senderHash });
-  }
-
-  // Guests write from any channel (guest-whatsapp-link, guest-telegram-link
-  // design 4); a Telegram button tap or block is never a guest's message.
-  const guestContent = receipt.channel !== "telegram" || receipt.contentType === "text" || receipt.contentType === "command";
-  let guest = guestContent ? await guestRoute(tx, receipt, deps.origin) : null;
+  // Guests write from any channel (guest-whatsapp-link design 4).
+  let guest = await guestRoute(tx, receipt, deps.origin);
   if (guest === "guest_stop") return stopGuestMessages(tx, deps, receipt);
   // A sender with several conversations and no current choice (#137): a
   // message that names one in words goes there; otherwise the choice is asked
@@ -1026,13 +932,6 @@ export async function processReceipt(
     : [];
 
   if (!binding || host?.status !== "active" || !host.auth_user_id) {
-    // Someone who blocked the bot gets nothing; a tap from anyone else is
-    // answered, but never decides anything (D8).
-    if (receipt.contentType === "blocked") return "ignored";
-    if (receipt.contentType === "callback") {
-      await answerCallback(tx, deps.tokenKey, receipt, recipient, CALLBACK_TEXTS.notLinked);
-      return "unlinked_reply";
-    }
     const shape = receipt.text ? linkCodeShape(receipt.text) : "none";
     const tried = shape === "unparsed" || shape === "prefix_only";
     // A repeat within the day is not answered, but its text is kept too (design 7).
@@ -1055,13 +954,6 @@ export async function processReceipt(
       tokenKey: deps.tokenKey,
     });
     return "unlinked_reply";
-  }
-
-  // The host blocked the bot (design 9): the binding ends as stop ends it, and
-  // nothing is sent, since Telegram would refuse it.
-  if (receipt.contentType === "blocked") {
-    await endBlockedBinding(tx, binding.id);
-    return "command";
   }
 
   // The conversation the host writes from is where replies go; a fallback
@@ -1094,21 +986,9 @@ export async function processReceipt(
     recipient,
   };
 
-  // A button tap runs the command its data names, never its label (D8); data
-  // that names none is answered and does nothing.
-  if (receipt.contentType === "callback") {
-    const command = parseCallbackData(receipt.text);
-    if (!command || !channel) {
-      await answerCallback(tx, deps.tokenKey, receipt, recipient, null);
-      return "ignored";
-    }
-    return executeCommand(tx, deps, { ...bound, text: receipt.text! }, command);
-  }
-
-  // A WhatsApp reply button arrives as the exact command its ID names (D17); a
-  // Telegram "/" command is text like any other.
+  // A WhatsApp reply button arrives as the exact command its ID names (D17).
   const button = receipt.channel === "whatsapp" && receipt.contentType === WHATSAPP_BUTTON_CONTENT;
-  const textual = receipt.contentType === "text" || button || (receipt.channel === "telegram" && receipt.contentType === "command");
+  const textual = receipt.contentType === "text" || button;
   if (!textual || !receipt.text?.trim()) {
     await recordOutbound(tx, {
       bindingId: binding.id,
@@ -1117,7 +997,7 @@ export async function processReceipt(
       kind: "text_only",
       recipient,
       recipientHash: receipt.senderHash,
-      text: channelReplies(await hostConversationLanguage(deps.db, binding.host_account_id))[receipt.channel === "telegram" ? "textOnlyTelegram" : "textOnly"],
+      text: channelReplies(await hostConversationLanguage(deps.db, binding.host_account_id)).textOnly,
       tokenKey: deps.tokenKey,
     });
     return "replied";
@@ -1130,33 +1010,14 @@ export async function processReceipt(
   // KakaoTalk can send no reaction, so a thanks there starts no turn and gets nothing.
   // Nor can SMS, which has no read marks, typing or tapbacks either (sms-channel D13).
   if ((receipt.channel === "kakaotalk" || receipt.channel === "sms") && isOnlyThanks(receipt.text)) return "ignored";
-  if (!button && receipt.channel !== "telegram" && isOnlyThanks(receipt.text)) {
+  if (!button && isOnlyThanks(receipt.text)) {
     await recordSignal(tx, deps, receipt, binding, recipient, { messageId: receipt.messageId, reaction: THANKS_TAPBACK, typing: false });
-    return "replied";
-  }
-  // Telegram's counterpart is a 👍 reaction on the host's message (task 4.2).
-  if (receipt.channel === "telegram" && isOnlyThanks(receipt.text) && receipt.telegram?.messageId) {
-    await recordSignal(tx, deps, receipt, binding, recipient, { messageId: receipt.telegram.messageId, reaction: THANKS_REACTION, typing: false });
     return "replied";
   }
 
   const outcome = await channel(tx, deps, { ...bound, text: receipt.text.trim() });
 
-  // Telegram shows typing once now and refreshes it until its reply is sent
-  // (design 8). A bot cannot mark a message read.
-  if (receipt.channel === "telegram" && outcome === "forwarded") {
-    const [turn] = await tx<{ id: string; input_id: string }[]>`
-      select o.id, i.id as input_id from app.imessage_outbox o
-      join app.conversation_inputs i on o.kind = 'turn' and o.dedupe_key = 'input:' || i.id::text
-      join app.discussions d on d.id = i.discussion_id
-      where d.principal_type = 'host_account' and d.principal_id = ${binding.host_account_id} and i.client_input_id = ${receipt.id}
-    `;
-    if (turn) {
-      await recordSignal(tx, deps, receipt, binding, recipient, { messageId: null, reaction: null, typing: true }, turn.input_id);
-      await startTypingRepeats(tx, receipt.id, turn.id);
-    }
-  }
-  if (receipt.channel === "telegram" || receipt.channel === "kakaotalk" || receipt.channel === "sms") return outcome;
+  if (receipt.channel === "kakaotalk" || receipt.channel === "sms") return outcome;
 
   // Every other message is marked read, and shows typing when it started a
   // turn, whose reply comes later; a command's reply is immediate, and rows of
@@ -1174,13 +1035,11 @@ async function recordSignal(
   binding: { readonly id: string; readonly host_account_id: string },
   recipient: { readonly address: string; readonly spaceId: string },
   signal: ImessageSignal,
-  inputId?: string,
 ) {
   await recordOutbound(tx, {
     bindingId: binding.id,
     dedupeKey: `receipt:${receipt.id}:signal`,
     hostAccountId: binding.host_account_id,
-    inputId,
     kind: "signal",
     recipient,
     recipientHash: receipt.senderHash,

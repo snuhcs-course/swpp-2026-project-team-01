@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Counts-only channel usage records
-The system SHALL keep, per UTC day and messaging channel (iMessage, WhatsApp, Telegram, SMS), the number of hosts with an active host binding, inbound messages, requests whose guest linked the channel and original bookings confirmed on those requests. A record SHALL hold only those counts, its day, its channel and its recording time, never a host, request, sender, conversation or message. The counts SHALL be recounted from the stored receipts, bindings, requests and bookings at least hourly for the last seven days, and SHALL be kept after those sources are deleted. Sample requests and changes after booking SHALL NOT be counted.
+The system SHALL keep, per UTC day and messaging channel (iMessage, WhatsApp, SMS), the number of hosts with an active host binding, inbound messages, requests whose guest linked the channel and original bookings confirmed on those requests. A record SHALL hold only those counts, its day, its channel and its recording time, never a host, request, sender, conversation or message. The counts SHALL be recounted from the stored receipts, bindings, requests and bookings at least hourly for the last seven days, and SHALL be kept after those sources are deleted. Sample requests and changes after booking SHALL NOT be counted.
 
 #### Scenario: Sources deleted after 30 days
 - **WHEN** the receipts and bindings a day was counted from are deleted by retention

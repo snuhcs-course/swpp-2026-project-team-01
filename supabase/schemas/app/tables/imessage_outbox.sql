@@ -15,15 +15,6 @@
 -- A signal row (host-imessage-channel design 18) is a best-effort read mark,
 -- tapback or typing bubble about the host's message, sealed as JSON in
 -- text_ciphertext; it is never retried and never counts as a delivery.
--- Telegram (host-telegram-channel design 7, D8 and D9): buttons names the inline
--- keyboard a row was sent with, the decision a proposal summary asks for
--- ({"kind":"decision","ref":…,"version":…}) or a settings review's confirmation
--- ({"kind":"settings","ref":…}); it stays after the row is final, so the
--- provider message ID of an accepted row can have its keyboard removed once the
--- proposal is decided, withdrawn or superseded. An edit_markup row removes it
--- (its dedupe key names the row it edits, its sealed text the message ID), and a
--- callback_answer row answers a button tap (its sealed text the callback ID and
--- answer). Neither is a message of its own.
 -- A schedule_image row (messenger-schedule-image design 1) is the host's
 -- schedule for up to a week as a picture, sealed as JSON in text_ciphertext. It
 -- has no review_hash: only an image row is a settings preview.
@@ -39,7 +30,7 @@
 -- leave the group room it names; its sealed text is a fixed marker, never sent. It is KakaoTalk only
 -- and has no binding.
 -- SMS (sms-channel design 4, 8 and 9): plain text only, so no schedule picture,
--- contact card, signal, template, button or relay row goes out on it. A settings
+-- contact card, signal, template or relay row goes out on it. A settings
 -- preview stays an image row, so its review_hash still gates confirmation, and
 -- the SMS transport sends only its text. The gateway's later reports annotate
 -- an accepted or uncertain row without resending: delivered_at is the first
@@ -47,11 +38,11 @@
 -- that arrives while the row is still dispatching is dropped by the receiver.
 CREATE TABLE "app"."imessage_outbox" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  "channel" text NOT NULL DEFAULT 'imessage' CHECK ("channel" IN ('imessage', 'whatsapp', 'telegram', 'kakaotalk', 'sms')),
+  "channel" text NOT NULL DEFAULT 'imessage' CHECK ("channel" IN ('imessage', 'whatsapp', 'kakaotalk', 'sms')),
   "kind" text NOT NULL CHECK (
     "kind" IN (
       'link_received', 'link_refused', 'linked', 'fallback_code', 'unlinked_sender', 'text_only',
-      'command', 'turn', 'notice', 'image', 'schedule_image', 'contact_card', 'signal', 'template', 'edit_markup', 'callback_answer',
+      'command', 'turn', 'notice', 'image', 'schedule_image', 'contact_card', 'signal', 'template',
       'nudge', 'leave_room'
     )
   ),
@@ -70,7 +61,6 @@ CREATE TABLE "app"."imessage_outbox" (
   "state" text NOT NULL DEFAULT 'queued' CHECK (
     "state" IN ('waiting', 'queued', 'dispatching', 'accepted', 'failed', 'uncertain', 'suppressed')
   ),
-  "buttons" jsonb,
   "template_name" text CHECK ("template_name" ~ '^[a-z0-9_]{1,100}$'),
   "failure_category" text CHECK (char_length("failure_category") BETWEEN 1 AND 60),
   "provider_message_id" text CHECK (char_length("provider_message_id") BETWEEN 1 AND 500),
@@ -92,10 +82,6 @@ CREATE TABLE "app"."imessage_outbox" (
     "completed_at" IS NULL OR ("recipient_ciphertext" IS NULL AND "text_ciphertext" IS NULL)
   ),
   CONSTRAINT "imessage_outbox_template" CHECK (("kind" = 'template') = ("template_name" IS NOT NULL) AND ("kind" <> 'template' OR "channel" = 'whatsapp')),
-  CONSTRAINT "imessage_outbox_buttons" CHECK (
-    "buttons" IS NULL OR ("channel" = 'telegram' AND jsonb_typeof("buttons") = 'object' AND "buttons" ->> 'kind' IN ('decision', 'settings'))
-  ),
-  CONSTRAINT "imessage_outbox_telegram_kinds" CHECK ("kind" NOT IN ('edit_markup', 'callback_answer') OR "channel" = 'telegram'),
   CONSTRAINT "imessage_outbox_one_binding" CHECK ("binding_id" IS NULL OR "requester_binding_id" IS NULL),
   CONSTRAINT "imessage_outbox_lease" CHECK (
     ("lease_token_hash" IS NULL) = ("lease_expires_at" IS NULL)
@@ -104,7 +90,7 @@ CREATE TABLE "app"."imessage_outbox" (
   CONSTRAINT "imessage_outbox_kakaotalk_kinds" CHECK ("kind" NOT IN ('nudge', 'leave_room') OR "channel" = 'kakaotalk'),
   CONSTRAINT "imessage_outbox_sms_kinds" CHECK (
     "channel" <> 'sms' OR "kind" NOT IN (
-      'fallback_code', 'schedule_image', 'contact_card', 'signal', 'template', 'edit_markup', 'callback_answer', 'nudge', 'leave_room'
+      'fallback_code', 'schedule_image', 'contact_card', 'signal', 'template', 'nudge', 'leave_room'
     )
   ),
   CONSTRAINT "imessage_outbox_delivery" CHECK (
@@ -121,9 +107,6 @@ CREATE INDEX "imessage_outbox_recipient_idx" ON "app"."imessage_outbox" ("recipi
 
 -- Inbound routing reads the last message the line sent to a sender.
 CREATE INDEX "imessage_outbox_recipient_last_idx" ON "app"."imessage_outbox" ("recipient_hash", "created_at" DESC);
-
--- Button retirement reads the buttoned rows of a request.
-CREATE INDEX "imessage_outbox_buttons_idx" ON "app"."imessage_outbox" ("request_id") WHERE "buttons" IS NOT NULL;
 
 -- The relay's claim reads each KakaoTalk chat's open rows in queue order.
 CREATE INDEX "imessage_outbox_kakaotalk_queue_idx" ON "app"."imessage_outbox" ("recipient_hash", "created_at", "id")

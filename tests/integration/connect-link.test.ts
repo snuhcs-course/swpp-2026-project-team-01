@@ -11,12 +11,11 @@ import { imessageHarness, unreachableSetup } from "./support/imessage";
 import { newSender, TEST_LINE, TEST_WHATSAPP_NUMBER } from "./support/photon";
 import { makeHostReady } from "./support/ready-host";
 import { createTestRequest, testTokenKey } from "./support/requests";
-import { newTelegramUser, telegramMessage } from "./support/telegram";
 
 const db = testDatabase();
 let photon: FakePhoton;
 const im = imessageHarness(db, () => photon);
-const options = { origin: ORIGIN, lineNumber: TEST_LINE, whatsappNumber: TEST_WHATSAPP_NUMBER, telegramUsername: "test_bot", tokenKey: testTokenKey, tokenKeys: [testTokenKey], registrar: im.registrar };
+const options = { origin: ORIGIN, lineNumber: TEST_LINE, whatsappNumber: TEST_WHATSAPP_NUMBER, tokenKey: testTokenKey, tokenKeys: [testTokenKey], registrar: im.registrar };
 const page = createConnectLinkHandler(() => ({ ...options, appOrigin: ORIGIN, auth: localAuthConfig(), db, lineDayLimit: 10000 }));
 beforeAll(async () => { photon = await startFakePhoton(); });
 afterAll(async () => { await photon.close(); await db.end(); });
@@ -28,7 +27,7 @@ async function connected(role: "host" | "requester", configured = true) {
   const agent = agentDependencies(db);
   const resource = role === "host" ? `${ORIGIN}/mcp` : `${ORIGIN}/${handle}/mcp`;
   const tokens = await issueToken(agent, { hostAccountId: host.hostAccountId, requestId: role === "requester" ? request.requestId : undefined, role, resource, scopes: role === "host" ? ["host:read", "host:write"] : ["request:read", "request:write"] });
-  const deps: McpDependencies = { appOrigin: ORIGIN, db, setup: unreachableSetup(db), signingKey: agent.signingKey, tokenKey: agent.tokenKey, chatLinkOptions: configured ? options : { ...options, lineNumber: "", whatsappNumber: "", telegramUsername: "" } };
+  const deps: McpDependencies = { appOrigin: ORIGIN, db, setup: unreachableSetup(db), signingKey: agent.signingKey, tokenKey: agent.tokenKey, chatLinkOptions: configured ? options : { ...options, lineNumber: "", whatsappNumber: "" } };
   const handler = createMcpHandler(role, () => deps);
   const call = (name: string, args = {}) => callTool(handler, new URL(resource).pathname, tokens.access_token, name, args, role === "requester" ? handle : undefined);
   const start = (extra = {}) => call(role === "host" ? "start_chat_link" : "start_updates_link", { channel: "imessage", number: newSender(), retryKey: randomUUID(), ...extra });
@@ -129,24 +128,4 @@ it("refuses starting updates for a closed request", async () => {
   const client = await connected("requester");
   await db`update app.requests set state = 'withdrawn', closed_at = now() where id = ${client.request.requestId}`;
   expect((await client.start()).structuredContent).toMatchObject({ error: { category: "request_closed" } });
-});
-
-// guest-telegram-link task 2.1: the guest's agent starts Telegram without a
-// number; the page shows the bot and the code, and the code binds the Telegram
-// sender by name as it arrives (link-on-code D1).
-it("starts a guest Telegram link through the agent and links it on arrival", async () => {
-  const client = await connected("requester");
-  expect((await client.call("start_updates_link", { channel: "telegram", number: newSender(), retryKey: randomUUID() })).isError).toBe(true);
-  const started = await client.call("start_updates_link", { channel: "telegram", retryKey: randomUUID() });
-  expect(started.isError).toBe(false);
-  expect(started.structuredContent).toMatchObject({ channel: "telegram" });
-  const token = tokenOf(started);
-  const pending = await (await get(token)).json();
-  expect(pending).toMatchObject({ state: "open", status: { channel: "telegram", lineNumber: "test_bot", state: "pending" } });
-  expect(pending.status.message).toBe(pending.status.code);
-
-  const userId = newTelegramUser();
-  expect((await im.deliverTelegram(telegramMessage({ firstName: "Grace", text: `/start ${pending.status.code}`, userId })))?.outcome).toBe("link_received");
-  expect(await (await get(token)).json()).toEqual({ state: "linked" });
-  expect((await client.call("get_request")).structuredContent.updates).toEqual({ channel: "telegram", sender: "Grace", state: "linked" });
 });

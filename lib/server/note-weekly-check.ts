@@ -41,7 +41,7 @@ import { authorizeSetupTool, type SetupToolCall } from "./setup-tools";
 //    judged only the new or changed ones, analysis.ts), records the review
 //    without titles in place of the host's previous one, and queues the numbered
 //    list to the linked chat. With no candidate it records and sends nothing.
-// 3. On iMessage and Telegram the list goes out as text. On WhatsApp the send
+// 3. On iMessage the list goes out as text. On WhatsApp the send
 //    job sends it inside the 24-hour window; outside it, it is suppressed and one
 //    template notice with no event content follows (imessage-outbox.ts). Once the
 //    host writes again, weekly_note_list sends the list (reopenWeeklyNoteList).
@@ -296,7 +296,7 @@ async function answerableReview(deps: SetupDependencies, call: SetupToolCall, re
     return {
       refusal: {
         done: false,
-        problem: "Answering the weekly note list works only for a message from the host's linked iMessage, WhatsApp or Telegram; nothing changed. On the web the host checks the entries on the review page.",
+        problem: "Answering the weekly note list works only for a message from the host's linked iMessage or WhatsApp; nothing changed. On the web the host checks the entries on the review page.",
       } satisfies Refusal,
     };
   }

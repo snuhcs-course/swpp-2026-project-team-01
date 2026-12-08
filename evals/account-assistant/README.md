@@ -12,7 +12,7 @@ The original nine cases plus four appended corrections each run three times (39 
 FMAT_EVAL_AUDIENCE=host_setup npx eve eval account-assistant --tag case:AS-03 --strict
 ```
 
-Use `EVAL_DATABASE_URL` for the isolated loopback database and the existing model/grader environment from the story eval setup. The suite uses real account tools and the existing rubric grader, not tool stubs. Messages enter the canonical `host_setup` discussion with `[Telegram]`, matching the live messenger audience, accepted input and binding fences. Outbox sends run through the real handler into a recording loopback messaging transport; only delivery is simulated, including acceptance of slot previews and sample/request notices. No real messenger or Google account is contacted.
+Use `EVAL_DATABASE_URL` for the isolated loopback database and the existing model/grader environment from the story eval setup. The suite uses real account tools and the existing rubric grader, not tool stubs. Messages enter the canonical `host_setup` discussion with `[iMessage]`, matching the live messenger audience, accepted input and binding fences. Outbox sends run through the real handler into a recording loopback messaging transport; only delivery is simulated, including acceptance of slot previews and sample/request notices. No real messenger or Google account is contacted.
 
 | Case | Coverage |
 | --- | --- |

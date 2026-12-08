@@ -6,7 +6,6 @@ import type { Queryable, Transaction } from "./database";
 import { generateLinkCode, hashLinkCode } from "./email-links";
 import {
   attemptLineNumber,
-  attemptMessage,
   codeContext,
   deliveryState,
   IMESSAGE_LINK_LIMITS,
@@ -14,12 +13,11 @@ import {
   NUMBER_INPUT,
   SMS_CONSENT_INPUT,
   smsConsentOf,
-  telegramDisplayName,
 } from "./imessage-links";
 import { withSmsHealth } from "./sms";
 import { recordOutbound } from "./imessage-outbox";
 import type { PhotonRegistrar } from "./photon";
-import { activeRequesterBinding, endRequesterBindings, requesterBindingName, requesterBindingRecipient } from "./requester-imessage-bindings";
+import { activeRequesterBinding, endRequesterBindings, requesterBindingRecipient } from "./requester-imessage-bindings";
 import { assertIdentified, lockOpenRequest } from "./request-guard";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
 
@@ -40,12 +38,7 @@ import { openToken, sealToken, type TokenKey } from "./token-encryption";
 // a channel, registers the number as for iMessage but keeps no assigned number,
 // and the card opens wa.me at whatsappNumber; only a WhatsApp message completes
 // the attempt, and binds the sender on that channel. A request has
-// one open attempt and one active binding across both channels.
-// Telegram links the same way (guest-telegram-link design 2 and 3): create takes
-// channel telegram with no number, nothing is registered, and the card opens
-// telegram.me/<bot>?start=<code>; /start <code> from the guest's private chat with the
-// bot completes the attempt, with the sender's name sealed for the card. The
-// open attempt and the active binding stay one each across the three channels.
+// one open attempt and one active binding across all its channels.
 
 export type RequesterLinkOptions = {
   readonly tokenKey: TokenKey;
@@ -54,8 +47,6 @@ export type RequesterLinkOptions = {
   readonly lineNumber: string;
   // The WhatsApp number as digits; WhatsApp linking is unavailable without one.
   readonly whatsappNumber?: string;
-  // The Telegram bot's username without "@"; Telegram linking is unavailable without one.
-  readonly telegramUsername?: string;
   // The SMS gateway's number (smsLinkNumber); SMS linking is unavailable without one.
   readonly smsNumber?: string;
   readonly linkLimits?: Partial<typeof IMESSAGE_LINK_LIMITS>;
@@ -64,10 +55,9 @@ export type RequesterLinkOptions = {
 };
 
 // The address a guest channel's screens name: the iMessage line, the WhatsApp
-// digits or the Telegram bot's username, "" where the channel is not configured.
-function channelAddress(options: Pick<RequesterLinkOptions, "lineNumber" | "whatsappNumber" | "telegramUsername" | "smsNumber">, channel: GuestChannel) {
+// digits or the SMS number, "" where the channel is not configured.
+function channelAddress(options: Pick<RequesterLinkOptions, "lineNumber" | "whatsappNumber" | "smsNumber">, channel: GuestChannel) {
   if (channel === "whatsapp") return options.whatsappNumber ?? "";
-  if (channel === "telegram") return options.telegramUsername ?? "";
   if (channel === "sms") return options.smsNumber ?? "";
   return options.lineNumber;
 }
@@ -100,11 +90,9 @@ export function createRequesterImessageLinkCommand(
 
   return {
     // The guest's number first on iMessage and WhatsApp (imessage-number-registration
-    // D1, guest-whatsapp-link D3), none on Telegram (guest-telegram-link D2);
-    // iMessage unless the card asks for another channel.
+    // D1, guest-whatsapp-link D3); iMessage unless the card asks for another channel.
     input: z.union([
       z.object({ channel: z.enum(["imessage", "whatsapp"]).optional(), number: NUMBER_INPUT }).strict(),
-      z.object({ channel: z.literal("telegram") }).strict(),
       // SMS takes no number, only the consent the box gave (guest-sms-channel).
       z.object({ channel: z.literal("sms"), consentVersion: SMS_CONSENT_INPUT }).strict(),
     ]),
@@ -189,7 +177,7 @@ export function shareRequesterContactCardCommand(options: RequesterLinkOptions):
       await tx`select id from app.requests where id = ${requestId} for update`;
       await tx`select pg_advisory_xact_lock(hashtextextended(${linkLockKey({ host_account_id: null, request_id: requestId, starter_hash: null })}, 0))`;
       const binding = await activeRequesterBinding(tx, requestId);
-      // WhatsApp shows the business's verified name and a Telegram bot its username, so neither has a contact card.
+      // WhatsApp shows the business's verified name, and SMS has no contact card either.
       if (!binding || binding.channel !== "imessage") throw new CommandError("invalid_input");
       const [card] = await tx<{ state: string }[]>`select state from app.imessage_outbox where requester_binding_id = ${binding.id} and kind = 'contact_card' order by created_at desc limit 1`;
       if (card && ["queued", "dispatching", "uncertain"].includes(card.state)) throw new CommandError("rate_limited");
@@ -210,14 +198,13 @@ export function shareRequesterContactCardCommand(options: RequesterLinkOptions):
 // The card's status: an open attempt first, also while a sender is linked or
 // the guest chose email only
 // (its code arriving moves the link to the new sender), then the binding, whose
-// sender is masked or, on Telegram, named (link-on-code D4).
+// sender is masked (link-on-code D4).
 export async function readRequesterImessageStatus(
   db: Queryable,
   keys: readonly TokenKey[],
   requestId: string,
   lineNumber: string,
   whatsappNumber = "",
-  telegramUsername = "",
   configuredSmsNumber = "",
 ): Promise<RequesterImessageStatus> {
   // SMS is offered only while its gateway is healthy (sms-channel D16); an
@@ -228,9 +215,9 @@ export async function readRequesterImessageStatus(
     select details ->> 'notificationPreference' = 'email_only' as email_only
     from app.requests where id = ${requestId}
   `;
-  const emailOnly = { emailOnly: true, lineNumber, state: "none", telegramUsername: telegramUsername || null, whatsappNumber: whatsappNumber || null, ...sms } as const;
-  if (!lineNumber && !whatsappNumber && !telegramUsername && !smsNumber && !configuredSmsNumber) return preference?.email_only ? emailOnly : { state: "unavailable" };
-  const numberOf = (channel: GuestChannel) => channelAddress({ lineNumber, smsNumber: configuredSmsNumber, telegramUsername, whatsappNumber }, channel);
+  const emailOnly = { emailOnly: true, lineNumber, state: "none", whatsappNumber: whatsappNumber || null, ...sms } as const;
+  if (!lineNumber && !whatsappNumber && !smsNumber && !configuredSmsNumber) return preference?.email_only ? emailOnly : { state: "unavailable" };
+  const numberOf = (channel: GuestChannel) => channelAddress({ lineNumber, smsNumber: configuredSmsNumber, whatsappNumber }, channel);
 
   const [link] = await db<
     {
@@ -256,8 +243,7 @@ export async function readRequesterImessageStatus(
         code,
         expiresAt: link.expires_at.toISOString(),
         lineNumber: link.line_number ?? numberOf(link.channel),
-        // Telegram's start link carries the bare code (host-telegram-channel design 6).
-        message: link.channel === "telegram" ? attemptMessage("telegram", code) : guestLinkMessage(code),
+        message: guestLinkMessage(code),
         state: "pending",
       };
     }
@@ -271,16 +257,13 @@ export async function readRequesterImessageStatus(
 
   const binding = await activeRequesterBinding(db, requestId);
   if (!binding) {
-    if (!lineNumber && !whatsappNumber && !telegramUsername && !smsNumber) return { state: "unavailable" };
-    return { lineNumber, state: "none", telegramUsername: telegramUsername || null, whatsappNumber: whatsappNumber || null, ...sms };
+    if (!lineNumber && !whatsappNumber && !smsNumber) return { state: "unavailable" };
+    return { lineNumber, state: "none", whatsappNumber: whatsappNumber || null, ...sms };
   }
 
-  let sender = binding.channel === "telegram" ? telegramDisplayName(null, null) : "••••";
+  let sender = "••••";
   try {
-    sender =
-      binding.channel === "telegram"
-        ? (requesterBindingName(keys, binding) ?? sender)
-        : maskedSender(requesterBindingRecipient(keys, binding).address);
+    sender = maskedSender(requesterBindingRecipient(keys, binding).address);
   } catch {
     // Sealed under a key the service no longer holds: still linked.
   }

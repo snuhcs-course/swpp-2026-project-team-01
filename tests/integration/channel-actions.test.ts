@@ -25,7 +25,7 @@ import { prepareReviewableHost, seedHost, setupDependencies } from "./support/se
 // The host's actions in their own words from the linked conversation
 // (channel-actions-in-words D1, issue #148): decline_request, share_changes,
 // dismiss_changes and confirm_settings act only while the turn answers a
-// message from the linked iMessage, WhatsApp or Telegram, only on what the
+// message from the linked iMessage or WhatsApp, only on what the
 // host was shown (the current version, the pending suggestion, the current
 // settings review), only on an open request, and once. list_host_requests
 // answers in setup on the web too (#138).

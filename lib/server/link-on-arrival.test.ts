@@ -32,7 +32,7 @@ const CODE = "FMAT-7KQ2M9XD3A";
 
 type Link = {
   id: string;
-  channel: "imessage" | "whatsapp" | "telegram";
+  channel: "imessage" | "whatsapp" | "sms";
   host_account_id: string | null;
   request_id: string | null;
   starter_hash: string | null;
@@ -116,13 +116,6 @@ describe("a host's code", () => {
     expect(linked[1].text).not.toMatch(/Confirm and link/);
   });
 
-  it("links Telegram on Start, with the linked welcome as the bot's first message", async () => {
-    const { ran, tx } = fakeTx(attempt({ channel: "telegram" }));
-    await receiveLinkCode(tx, options, arrival({ channel: "telegram", senderName: "Dohyeon (@dohyeon)" }));
-    expect(ran("insert into app.imessage_bindings")).toBe(true);
-    expect(kinds()).toEqual(["linked"]);
-  });
-
   it("changes nothing when the same sender sends the used code again", async () => {
     const { ran, tx } = fakeTx(attempt({ received_by_receipt_id: "receipt-0", sender_hash: "a".repeat(64), state: "linked" }));
     await expect(receiveLinkCode(tx, options, arrival())).resolves.toBe("link_received");
@@ -195,12 +188,6 @@ describe("a guest's code", () => {
     expect(ran("set state = 'linked', binding_id")).toBe(true);
     // The welcome is bindRequester's; no "go back to your booking page" reply.
     expect(mocks.recordOutbound).not.toHaveBeenCalled();
-  });
-
-  it("links a guest's Telegram on Start with the sender's name", async () => {
-    const { tx } = fakeTx({ ...guest(), channel: "telegram" });
-    await receiveLinkCode(tx, options, arrival({ channel: "telegram", senderName: "Eunwoo" }));
-    expect(mocks.bindRequester).toHaveBeenCalledWith(tx, tokenKey, expect.objectContaining({ channel: "telegram", senderName: "Eunwoo" }));
   });
 
   it("refuses a code that arrives after the request closed", async () => {

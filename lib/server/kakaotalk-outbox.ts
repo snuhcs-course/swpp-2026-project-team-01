@@ -143,7 +143,7 @@ const heartbeatBody = z
 
 // Kinds the relay has no way to send: a read mark, a button edit or answer, a
 // contact card and a WhatsApp template.
-const UNSUPPORTED: ReadonlySet<OutboxKind> = new Set(["signal", "edit_markup", "callback_answer", "contact_card", "template"]);
+const UNSUPPORTED: ReadonlySet<OutboxKind> = new Set(["signal", "contact_card", "template"]);
 
 type OpenRow = {
   readonly id: string;

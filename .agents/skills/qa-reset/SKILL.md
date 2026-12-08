@@ -11,7 +11,7 @@ Deletes every host, guest, request, booking, conversation, job and Auth user on 
 
 - **Wiped:** every table in the `app` schema except `email_receivers` (truncated, identities restarted), including the operator audit in `operator_operations`, and `auth.users` with its identities, sessions, refresh tokens, MFA rows, flow state, one-time tokens and audit log. New `app` tables are included automatically.
 - **Kept:** the schema and functions, `supabase_migrations` and `auth.schema_migrations`, `app.email_receivers` (the AgentMail inbox and webhook an operator registered), Storage, and project settings.
-- **Not reachable from here:** events already written to hosts' Google Calendars, messages already sent through iMessage, Telegram or email, and the GA/PostHog analytics history. Say so in the report.
+- **Not reachable from here:** events already written to hosts' Google Calendars, messages already sent through iMessage, SMS or email, and the GA/PostHog analytics history. Say so in the report.
 - **Only the shared project.** The script has `anelszynxtvxoxqvzgqt` fixed in it; it never touches the release project or a personal one. For a local reset use `supabase db reset --local`.
 
 ## Steps

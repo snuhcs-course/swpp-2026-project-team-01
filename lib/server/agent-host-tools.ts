@@ -131,13 +131,13 @@ export const HOST_TOOLS: readonly AgentTool[] = [
   {
     name: "start_chat_link",
     title: "Start a chat link",
-    description: "Start an iMessage, Telegram or SMS link. Give the person the returned browser link; only they can confirm it after sending the code from their own phone. SMS takes no number: the page asks for SMS consent first.",
+    description: "Start an iMessage, WhatsApp or SMS link (WhatsApp only where this deployment offers it). iMessage and WhatsApp need the person's own phone number. Give the person the returned browser link; only they can confirm it after sending the code from their own phone. SMS takes no number: the page asks for SMS consent first.",
     role: "host",
     scope: "host:write",
     readOnly: false,
-    input: z.object({ channel: z.enum(["imessage", "whatsapp", "telegram", "sms"]), number: NUMBER_INPUT.optional(), retryKey: retryKeySchema }).strict().refine(args => args.channel === "telegram" || args.channel === "sms" ? args.number === undefined : Boolean(args.number), { message: "A number is required except for Telegram and SMS." }),
+    input: z.object({ channel: z.enum(["imessage", "whatsapp", "sms"]), number: NUMBER_INPUT.optional(), retryKey: retryKeySchema }).strict().refine(args => args.channel === "sms" ? args.number === undefined : Boolean(args.number), { message: "A number is required except for SMS." }),
     async run(context, raw) {
-      const args = raw as { channel: "imessage" | "whatsapp" | "telegram" | "sms"; number?: string; retryKey: string };
+      const args = raw as { channel: "imessage" | "whatsapp" | "sms"; number?: string; retryKey: string };
       return startAgentLink(context, createImessageLinkCommand(linkOptions(context.deps)), hostOf(context), args);
     },
   },

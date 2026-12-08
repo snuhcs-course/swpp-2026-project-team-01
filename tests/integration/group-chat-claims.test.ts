@@ -212,7 +212,6 @@ async function linkKakaoTalk(hostAccountId: string, userId: string) {
     kakaotalkAccountId: TEST_KAKAOTALK_ID,
     lineNumber: "",
     origin,
-    telegramUsername: "findmeatime_test_bot",
     tokenKey: testTokenKey,
     tokenKeys: [testTokenKey],
   });
@@ -222,7 +221,7 @@ async function linkKakaoTalk(hostAccountId: string, userId: string) {
     retryKey: randomUUID(),
   });
   expect(created.ok).toBe(true);
-  const status = await readImessageStatus(db, [testTokenKey], hostAccountId, { imessage: null, kakaotalk: TEST_KAKAOTALK_ID, telegram: null, whatsapp: null });
+  const status = await readImessageStatus(db, [testTokenKey], hostAccountId, { imessage: null, kakaotalk: TEST_KAKAOTALK_ID, whatsapp: null });
   if (status.state !== "pending") throw new Error(`Expected a pending code, got ${status.state}.`);
   const roomId = newKakaoTalkRoom();
   const logId = String(BigInt(Date.now()) * 1_000_000n + BigInt(Math.floor(Math.random() * 1_000_000)));

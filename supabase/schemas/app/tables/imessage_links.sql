@@ -16,16 +16,14 @@
 -- A code attempt started from a guest's booking page belongs to that request
 -- (request_id; guest-flow-completion design 1); confirming it creates a
 -- requester_imessage_bindings row, which binding_id then names. A guest may link
--- iMessage, WhatsApp, Telegram or SMS (guest-whatsapp-link design 1,
--- guest-telegram-link design 1, sms-channel D2).
+-- iMessage, WhatsApp or SMS (guest-whatsapp-link design 1, sms-channel D2).
 -- line_number is the shared-pool number Photon assigned when an iMessage code
 -- attempt registered the entered number as a project user; the screens address
 -- it (imessage-number-registration design 2). The entered number is not stored.
 -- A WhatsApp attempt registers the number too but keeps no line_number: its
 -- screens address PHOTON_WHATSAPP_NUMBER (guest-whatsapp-link design 4).
--- sender_name_ciphertext is a Telegram sender's first name and @username, sealed
--- with the sender, for Confirm and link (host-telegram-channel design 3); the
--- trigger imessage_links_clear_sender_name clears it with the sender.
+-- sender_name_ciphertext is the sender's display name where the channel gives
+-- one (KakaoTalk), sealed with the sender; the trigger imessage_links_clear_sender_name clears it with the sender.
 -- An SMS attempt (sms-channel design 5) carries the version of the SMS consent
 -- text the person ticked and when the service received it; no other channel
 -- carries one. The binding's lasting record is app.sms_consents.
@@ -33,7 +31,7 @@ CREATE TABLE "app"."imessage_links" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "host_account_id" uuid REFERENCES "app"."host_accounts" ("id") ON DELETE CASCADE,
   "request_id" uuid REFERENCES "app"."requests" ("id") ON DELETE CASCADE,
-  "channel" text NOT NULL DEFAULT 'imessage' CHECK ("channel" IN ('imessage', 'whatsapp', 'telegram', 'kakaotalk', 'sms')),
+  "channel" text NOT NULL DEFAULT 'imessage' CHECK ("channel" IN ('imessage', 'whatsapp', 'kakaotalk', 'sms')),
   "method" text NOT NULL CHECK ("method" IN ('code', 'fallback')),
   "starter_hash" text CHECK ("starter_hash" ~ '^[0-9a-f]{64}$'),
   "source_hash" text CHECK ("source_hash" ~ '^[0-9a-f]{64}$'),

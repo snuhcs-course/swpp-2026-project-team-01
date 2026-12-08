@@ -12,8 +12,6 @@ export default await withEve({
     { src: "^/agentmail/(.*)$", destination: { type: "service", service: "eve" } },
     // So is the Photon webhook receiver (host-imessage-channel design 2).
     { src: "^/photon/(.*)$", destination: { type: "service", service: "eve" } },
-    // And the Telegram bot's webhook (host-telegram-channel design 2).
-    { src: "^/telegram/(.*)$", destination: { type: "service", service: "eve" } },
     // And the SMS gateway phone's webhook (sms-channel design 2).
     { src: "^/sms/(.*)$", destination: { type: "service", service: "eve" } },
     // And the KakaoTalk relay phone's routes (host-kakaotalk-channel design 2).

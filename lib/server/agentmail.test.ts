@@ -104,7 +104,7 @@ describe("turn reply text", () => {
     const events = [
       event(["d1"], "[iMessage] [iMessage] Booked for Friday."),
       event(["d1"], "**[WhatsApp]** See you then."),
-      event(["d1"], "[Telegram]"),
+      event(["d1"], "[SMS]"),
       event(["d1"], "[Email] Thanks."),
     ];
     expect(turnReplyText(events, ["d1"])).toBe("Booked for Friday.\n\nSee you then.\n\nThanks.");

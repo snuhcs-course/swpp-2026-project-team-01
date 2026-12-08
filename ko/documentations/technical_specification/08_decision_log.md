@@ -558,6 +558,8 @@
 
 ## 10단계 — `host-telegram-channel`
 
+> 나중에 제거됨: Telegram 채널은 2026-12-04에 폐기되었습니다([`remove-telegram-channel`](../../openspec/changes/archive/2026-12-08-remove-telegram-channel/proposal.md), #653; [Telegram 채널 폐기](#telegram-channel-dropped) 참조). 이 절은 당시에 내린 결정을 기록합니다.
+
 [제안서](../../openspec/changes/archive/2026-11-24-host-telegram-channel/proposal.md#decisions)가 D1–D13을 기록합니다. 2026-11-04에 사용자가 봇 `@findmeatime_bot`을 만들고 호스트 채널을 Telegram에 설정해 달라고 요청했습니다. 변경을 작성한 세션은 같은 날 D1–D13을 결정했습니다. 이는 팀원 검토를 기다리는 제안입니다. 레인 A(작업 2.1~2.4)는 그 검토 전에 사용자의 요청으로 웹훅, 기록, Bot API 전송을 구현하고, 레인 B(작업 3.1과 3.2)는 카드, 연결 단계, `/?flow=telegram`에서 Telegram 발신자를 연결하며, 레인 C(작업 4.1~4.3)는 버튼, Telegram 부가 기능, 채널의 동작을 다룹니다. 추적 이슈: #111.
 
 **이전 경위.** 2026-11-03에 Meta는 9단계의 WhatsApp Business 계정을 메시지를 하나도 보내기 전에 "허용 가능한 사용 약관 위반"으로 비활성화했고, 2026-11-04에 사용자의 요청으로 프로덕션에서 `PHOTON_WHATSAPP_NUMBER`를 제거하여 카드는 iMessage만 제공합니다([제공자 설정](03_provider_setup.md#whatsapp-business), PR #110).
@@ -800,6 +802,8 @@ Dohyeon Park이 2026-11-16에 이를 결정하여, 2026-11-14 UAT 회의가 [이
 
 ## `guest-telegram-link`
 
+> 나중에 제거됨: Telegram 채널은 2026-12-04에 폐기되었습니다([`remove-telegram-channel`](../../openspec/changes/archive/2026-12-08-remove-telegram-channel/proposal.md), #653; [Telegram 채널 폐기](#telegram-channel-dropped) 참조). 이 절은 당시에 내린 결정을 기록합니다.
+
 [제안서](../../openspec/changes/archive/2026-11-24-guest-telegram-link/proposal.md#decisions)가 WhatsApp이 숨겨진 뒤 게스트가 Telegram에서 업데이트를 받게 해 달라는 사용자의 요청(#221; 추적 이슈 #227)에 따라 변경을 작성한 세션에서 2026-11-16에 결정한 D1–D6을 기록합니다. 이는 `host-telegram-channel`이 범위에서 뺐던 Telegram을 통한 요청자 메시징을 범위에 넣고 `guest-whatsapp-link` D4의 "Telegram은 호스트 전용으로 유지"를 대체합니다. 아직 팀원 검토를 받지 않았습니다.
 
 | # | 선택 | 대안 | 기록된 위치 | 바꾸는 방법 |
@@ -1009,3 +1013,11 @@ Dohyeon Park이 2026-11-25에 Photon의 10DLC 캠페인 등록을 시작한 뒤 
 | D5 | `output-error` 상태의 도구 부분은 미안한 고양이를 가져오며, 출력으로 반환된 거부는 가져오지 않습니다 | 모든 `recorded: false` | 제안서 | 제안서, 그다음 `lib/contracts/thyme-cat.ts` |
 | D6 | 메시지당 고양이 한 마리: 요청된 행복한 고양이, 그다음 미안한 고양이, 그다음 기록된 행복한 고양이이며, 요청되지 않는 한 이전 Thyme 메시지의 고양이를 다시 쓰지 않습니다 | 여러 마리; 반복 규칙 없음 | 제안서; `chat-workspaces` 델타 | 제안서, 그다음 `catsOfThread` |
 | D7 | 웹과 게스트의 Telegram 답장: 턴의 기록된 도구 결과에서 고른, 답장의 마지막 텍스트 뒤에 URL로 보내는 최선 노력 `sendSticker`(소유자, 2026-11-28) | 답장 텍스트의 이모지; 별도의 아웃박스 행; 호스트의 Telegram 답장; iMessage, WhatsApp, KakaoTalk | 제안서 | `lib/server/thyme-cat-turns.ts`, `lib/server/telegram.ts` |
+
+## Telegram 채널 폐기
+
+저장소 소유자가 2026-12-04에 Telegram 채널을 폐기했으며, 기록은 2026-12-08에 했습니다. 제품의 메신저는 iMessage, SMS, WhatsApp, KakaoTalk입니다. [`remove-telegram-channel`](../../openspec/changes/archive/2026-12-08-remove-telegram-channel/proposal.md) 변경(#653)이 이를 제거합니다. 이 결정은 [`host-telegram-channel`](#phase-10--host-telegram-channel)과 [`guest-telegram-link`](#guest-telegram-link) 절의 Telegram 결정, 그리고 [`thyme-mood-cats`](#thyme-mood-cats)의 D7을 대체하며, 이들은 당시에 결정된 내용의 기록으로 남습니다. 이 항목은 팀원이 변경을 검토하기 전까지 **보류 중**입니다.
+
+| # | 선택 | 대안 | 기록된 위치 | 바꾸는 방법 |
+|---|---|---|---|---|
+| D1 | Telegram을 완전히 폐기(소유자, 2026-12-04). 제품은 iMessage, SMS, WhatsApp, KakaoTalk만 유지하며, 게이트웨이 전화를 통한 SMS가 이제 앱 없이 비 Apple 기기를 지원합니다 | 호스트에게만 Telegram 유지; WhatsApp처럼 숨기기 | `remove-telegram-channel` 제안서 | 채널을 추가하는 새 변경; 기존 변경은 보관함에 남음 |

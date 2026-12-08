@@ -108,7 +108,6 @@ test.describe("on Android", () => {
 
     // The device default stays: WhatsApp asks for its number, with the switches beside it.
     await expect(card.getByRole("heading", { name: "Use Find Me a Time from WhatsApp" })).toBeVisible({ timeout: 45_000 });
-    await expect(card.getByRole("button", { name: "Use Telegram instead" })).toBeVisible();
     await card.getByRole("button", { name: "Use KakaoTalk instead" }).click();
 
     await expect(card.getByRole("heading", { name: "Use Find Me a Time from KakaoTalk" })).toBeVisible();
@@ -147,15 +146,15 @@ test.describe("on Android", () => {
     expect(await activeChannel(db, host.hostAccountId)).toEqual([{ channel: "kakaotalk" }]);
   });
 
-  test("the /app link step offers Use KakaoTalk instead beside Telegram, and moves to Linked by itself", async ({ baseURL, context, db, page }) => {
+  test("the /app link step offers Use KakaoTalk instead beside WhatsApp, and moves to Linked by itself", async ({ baseURL, context, db, page }) => {
     test.setTimeout(120_000);
     const host = await signedInHost(db, context, baseURL!, { imessageStep: true });
     await page.goto("/app");
 
     await expect(page.getByRole("heading", { level: 1, name: "Connect a messaging app" })).toBeVisible({ timeout: 45_000 });
     await expect(page.getByRole("button", { exact: true, name: "KakaoTalk" })).toHaveCount(0);
-    await page.getByRole("button", { exact: true, name: "Telegram" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Connect Thyme to your Telegram" })).toBeVisible({ timeout: 45_000 });
+    await page.getByRole("button", { exact: true, name: "WhatsApp" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Which number do you use for WhatsApp?" })).toBeVisible({ timeout: 45_000 });
     await page.getByRole("button", { name: "Use KakaoTalk instead" }).click();
 
     await expect(page.getByRole("heading", { level: 1, name: "Connect Thyme to your KakaoTalk" })).toBeVisible({ timeout: 45_000 });
@@ -163,7 +162,7 @@ test.describe("on Android", () => {
     await expect(page.getByTestId("kakaotalk-id")).toHaveText(TEST_KAKAOTALK_ID);
     await expect(page.getByRole("button", { name: "Copy code" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Copy ID" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Use Telegram instead" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Use WhatsApp instead" })).toBeVisible();
     const code = (await page.getByTestId("imessage-link-message").textContent())!.trim();
     expect(code).toMatch(CODE);
 
@@ -178,9 +177,8 @@ test.describe("on Android", () => {
     await signedInHost(db, context, baseURL!, { imessageStep: true });
     await withoutKakaoTalk(page);
     await page.goto("/app");
-    await page.getByRole("button", { exact: true, name: "Telegram" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Connect Thyme to your Telegram" })).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByRole("button", { name: "Use WhatsApp instead" })).toBeVisible();
+    await page.getByRole("button", { exact: true, name: "WhatsApp" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Which number do you use for WhatsApp?" })).toBeVisible({ timeout: 45_000 });
     await expect(page.getByRole("button", { name: "Use KakaoTalk instead" })).toHaveCount(0);
     await expect(page.getByText(/KakaoTalk/)).toHaveCount(0);
   });
@@ -190,7 +188,6 @@ test.describe("on Android", () => {
     await withoutKakaoTalk(page);
     const card = await openMessagingCard(page);
     await expect(card.getByRole("heading", { name: "Use Find Me a Time from WhatsApp" })).toBeVisible({ timeout: 45_000 });
-    await expect(card.getByRole("button", { name: "Use Telegram instead" })).toBeVisible();
     await expect(card.getByRole("button", { name: "Use KakaoTalk instead" })).toHaveCount(0);
   });
 });

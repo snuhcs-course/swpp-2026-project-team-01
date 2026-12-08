@@ -11,7 +11,7 @@ import { createRequesterImessageLinkCommand, readRequesterImessageStatus } from 
 import { testDatabase } from "./support/database";
 import { type FakePhoton, startFakePhoton } from "./support/fake-photon";
 import { smsGateEvents } from "./support/fake-sms-gate";
-import { imessageHarness, TEST_TELEGRAM_BOT } from "./support/imessage";
+import { imessageHarness } from "./support/imessage";
 import { newSender, TEST_LINE, TEST_WHATSAPP_NUMBER } from "./support/photon";
 import { makeHostReady, newHostAccount } from "./support/ready-host";
 import { createTestRequest, testTokenKey } from "./support/requests";
@@ -21,7 +21,7 @@ import { newSmsNumber, setGatewaySeen, smsSenderHash, TEST_SMS_NUMBER } from "./
 // (sms-channel tasks 4.2 and 4.6): /?flow=sms needs the consent before any
 // code, records the arriving number, and binds it with its consent at sign-in;
 // a guest links a request by SMS from the booking page with the same consent,
-// a code on another channel voids the attempt, an SMS link replaces a Telegram
+// a code on another channel voids the attempt, an SMS link replaces a WhatsApp
 // one, the guest's text reaches the requester discussion marked [SMS], and STOP
 // ends it; the agent's SMS connect link creates nothing until the box is ticked.
 
@@ -46,7 +46,6 @@ const options = {
   lineNumber: TEST_LINE,
   registrar: im.registrar,
   smsNumber: TEST_SMS_NUMBER,
-  telegramUsername: TEST_TELEGRAM_BOT,
   tokenKey: testTokenKey,
   tokenKeys: [testTokenKey],
   whatsappNumber: TEST_WHATSAPP_NUMBER,
@@ -58,7 +57,7 @@ function asGuest(requestId: string, input: unknown) {
 }
 
 function status(requestId: string) {
-  return readRequesterImessageStatus(db, [testTokenKey], requestId, TEST_LINE, TEST_WHATSAPP_NUMBER, TEST_TELEGRAM_BOT, TEST_SMS_NUMBER);
+  return readRequesterImessageStatus(db, [testTokenKey], requestId, TEST_LINE, TEST_WHATSAPP_NUMBER, TEST_SMS_NUMBER);
 }
 
 async function bindingOf(requestId: string) {
@@ -141,17 +140,17 @@ describe("guest SMS linking", () => {
     expect(link!.state).toBe("voided");
   });
 
-  it("replaces a Telegram guest binding", async () => {
+  it("replaces a WhatsApp guest binding", async () => {
     const request = await createTestRequest(db);
-    const [telegram] = await db<{ id: string }[]>`
+    const [whatsapp] = await db<{ id: string }[]>`
       insert into app.requester_imessage_bindings (request_id, channel, sender_hash, sender_ciphertext, sealed_key_id)
-      values (${request.requestId}, 'telegram', ${"a".repeat(64)}, 'sealed', ${testTokenKey.id}) returning id
+      values (${request.requestId}, 'whatsapp', ${"a".repeat(64)}, 'sealed', ${testTokenKey.id}) returning id
     `;
     expect((await asGuest(request.requestId, { channel: "sms", consentVersion: SMS_CONSENT_VERSION })).ok).toBe(true);
     const pending = await status(request.requestId);
     if (pending.state !== "pending") throw new Error("Expected a pending code.");
     await im.deliverSms(smsGateEvents.received({ message: pending.message, sender: newSmsNumber() }));
-    const [ended] = await db<{ state: string }[]>`select state from app.requester_imessage_bindings where id = ${telegram!.id}`;
+    const [ended] = await db<{ state: string }[]>`select state from app.requester_imessage_bindings where id = ${whatsapp!.id}`;
     expect(ended!.state).toBe("unlinked");
     expect(await bindingOf(request.requestId)).toMatchObject({ channel: "sms", state: "active" });
   });

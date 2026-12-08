@@ -3,7 +3,7 @@
 import { MAX_CALENDAR_IMAGE_BYTES, type ScreenshotMark } from "@lib/contracts/calendar-screenshot";
 import { EMAIL_LINK_CREATE_OPERATION, EMAIL_LINK_UNLINK_OPERATION, type EmailLinkStatus } from "@lib/contracts/email-link";
 import { deepLinkFor, qrDeepLink, smsQrPayload } from "@lib/contracts/imessage";
-import { channelName, displayWhatsAppNumber, telegramLinkFor, whatsAppLinkFor } from "@lib/contracts/messaging-channel";
+import { channelName, displayWhatsAppNumber, whatsAppLinkFor } from "@lib/contracts/messaging-channel";
 import { type GuestChannel, REQUESTER_IMESSAGE_OPERATIONS, type RequesterImessageStatus } from "@lib/contracts/requester-imessage";
 import type { GroupReview, GroupUnavailableTime } from "@lib/contracts/group-meeting";
 import type { HostProfileItem, OpenRequesterView } from "@lib/contracts/requester-view";
@@ -24,8 +24,7 @@ import { withDayTimes } from "./times";
 // The guest thread's request cards (design decision 12; DESIGN.md: conversation
 // card): the Calendar connection and selection, the status lines with the
 // creation email, **Use verified Google email** and **Continue by email**, and
-// the waiting card with **Get updates in iMessage**, **Get updates in WhatsApp**
-// and **Get updates in Telegram**.
+// the waiting card with **Get updates in iMessage** and **Get updates in WhatsApp**.
 // **Withdraw request** and
 // **Edit details** are in the thread's menu beside the composer
 // (guest-workspace.tsx). The
@@ -785,11 +784,6 @@ export function EmailOnlyReceipt({ onSwitch }: { readonly onSwitch?: () => void 
 // same message, opened at once on a phone, and elsewhere a QR code of it with
 // **Open WhatsApp** (WhatsApp Web or the app). One link at a time: a code or
 // binding on one channel replaces the other's. WhatsApp has no contact card.
-// **Get updates in Telegram** sits beside them wherever the bot is configured
-// (guest-telegram-link design 2): no number, then the bot's telegram.me start link,
-// opened at once on a phone, and elsewhere a QR code of it with **Open
-// Telegram** (Telegram Desktop or Telegram Web) and Copy. The sender shows by
-// their Telegram name, and the card says where Telegram keeps the chat.
 // **Get updates by text** sits beside them wherever SMS is configured and its
 // gateway is healthy (guest-sms-channel): the SMS consent checkbox unticked with
 // the encryption and rates sentence and **Get my code**, disabled until ticked;
@@ -852,10 +846,8 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   const phone = platform === "ios" || platform === "android";
   const pending = status?.state === "pending" ? status : null;
   const whatsapp = pending?.channel === "whatsapp";
-  const telegram = pending?.channel === "telegram";
-  // wa.me opens WhatsApp on a phone and WhatsApp Web or the app on a computer;
-  // so does the bot's telegram.me start link for Telegram.
-  const appLink = pending ? (whatsapp ? whatsAppLinkFor(pending.lineNumber, pending.message) : telegram ? telegramLinkFor(pending.lineNumber, pending.message) : null) : null;
+  // wa.me opens WhatsApp on a phone and WhatsApp Web or the app on a computer.
+  const appLink = pending && whatsapp ? whatsAppLinkFor(pending.lineNumber, pending.message) : null;
   const link = pending && phone ? (appLink ?? deepLinkFor(platform, pending.lineNumber, pending.message)) : null;
   // A Mac has Messages too, offered beside the QR code and Copy as on the host's link screens (D17).
   const macLink = pending && pending.channel === "imessage" && platform === "mac" ? deepLinkFor("mac", pending.lineNumber, pending.message) : null;
@@ -863,9 +855,9 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   const qr = useMemo(
     () =>
       pending && !phone
-        ? renderSVG(appLink ?? (whatsapp || telegram ? "" : sms ? smsQrPayload(pending.lineNumber, pending.message) : qrDeepLink(pending.lineNumber, pending.message)), { border: 2 })
+        ? renderSVG(appLink ?? (whatsapp ? "" : sms ? smsQrPayload(pending.lineNumber, pending.message) : qrDeepLink(pending.lineNumber, pending.message)), { border: 2 })
         : null,
-    [pending, phone, whatsapp, telegram, sms, appLink],
+    [pending, phone, whatsapp, sms, appLink],
   );
 
   // SMS needs no number, only the consent: the code is made once the box is ticked.
@@ -888,26 +880,11 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
     if (opened) window.location.assign(opened);
   }
 
-  // Telegram needs no number: the code is made at once and the bot's start link opened on a phone.
-  async function startTelegram() {
-    setBusy(true);
-    setError(null);
-    const outcome = await run(REQUESTER_IMESSAGE_OPERATIONS.create, { channel: "telegram" });
-    setBusy(false);
-    if (!outcome.ok) {
-      setError(outcome.error.category === "rate_limited" ? "Too many codes this hour. Try again later." : outcome.error.message);
-      return;
-    }
-    const next = await check();
-    const opened = next?.state === "pending" && next.channel === "telegram" && phone ? telegramLinkFor(next.lineNumber, next.message) : null;
-    if (opened) window.location.assign(opened);
-  }
-
   if (!status || status.state === "unavailable") return null;
   if (onlyLinked && status.state !== "linked") return null;
 
   if (status.state === "none" && status.emailOnly && !switching) {
-    const messenger = Boolean(status.lineNumber || status.whatsappNumber || status.telegramUsername || status.smsNumber);
+    const messenger = Boolean(status.lineNumber || status.whatsappNumber || status.smsNumber);
     return <EmailOnlyReceipt onSwitch={entryMode || !messenger ? undefined : () => setSwitching(true)} />;
   }
 
@@ -985,11 +962,6 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
               Get updates in WhatsApp
             </Button>
           ) : null}
-          {!entryMode && status.telegramUsername ? (
-            <Button className="min-h-11" disabled={busy} onClick={() => void startTelegram()} type="button" variant="outline">
-              Get updates in Telegram
-            </Button>
-          ) : null}
           {!entryMode && status.smsNumber ? (
             <Button className="min-h-11" disabled={busy} onClick={() => setAskConsent(true)} type="button" variant="outline">
               Get updates by text
@@ -1046,51 +1018,6 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
         </Button>
         <ErrorLine message={error} />
       </div>
-    );
-  }
-
-  if (telegram) {
-    return (
-      <InnerStep
-        description={phone ? "Telegram should open at Thyme's bot. Tap Start there." : "Open Thyme's bot in Telegram on your phone or this computer, and tap Start."}
-        title="Get updates in Telegram"
-      >
-        <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-secondary px-3 py-2">
-          <p className="text-xs font-medium text-muted-foreground">Bot</p>
-          <p className="font-mono text-sm">@{status.lineNumber}</p>
-          <p className="pt-1 text-xs font-medium text-muted-foreground">Code</p>
-          <p className="font-mono text-sm break-all select-all" data-imessage-link-message="">
-            {status.message}
-          </p>
-          {appLink ? <CopyButton label="Copy the Telegram link" text={appLink} /> : null}
-        </div>
-        {qr ? (
-          <div
-            aria-label="QR code that opens Thyme's bot in Telegram on your phone"
-            className="size-40 rounded-lg bg-white p-1 [&_svg]:size-full"
-            // The SVG is generated locally from the bot's start link.
-            dangerouslySetInnerHTML={{ __html: qr }}
-            role="img"
-          />
-        ) : null}
-        <p className="text-sm text-muted-foreground">{GUEST_TELEGRAM_PRIVACY}</p>
-        <p className="text-sm text-muted-foreground" role="status">
-          Waiting for you to tap Start. The code works until {displayTime(new Date(status.expiresAt), context.timezone)}.
-        </p>
-        <GuestCardActions>
-          {appLink ? (
-            <Button asChild>
-              <a href={appLink} rel={phone ? undefined : "noreferrer"} target={phone ? undefined : "_blank"}>
-                Open Telegram
-              </a>
-            </Button>
-          ) : null}
-          <Button disabled={busy} onClick={() => void command(REQUESTER_IMESSAGE_OPERATIONS.unlink, { pendingOnly: true })} type="button" variant="ghost">
-            Cancel
-          </Button>
-        </GuestCardActions>
-        <ErrorLine message={error} />
-      </InnerStep>
     );
   }
 
@@ -1153,10 +1080,6 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
     </InnerStep>
   );
 }
-
-// Where Telegram keeps the chat, said beside the code, since the code links as soon as it arrives
-// (guest-telegram-link design 2, link-on-code D1).
-export const GUEST_TELEGRAM_PRIVACY = "Telegram keeps bot chats on its servers. Find Me a Time sends your request updates here.";
 
 export function ClosedImessageUpdates({ bookingId, timezone }: { readonly bookingId: string; readonly timezone: string }) {
   const run = useCallback(async (operation: string, input: unknown = {}): Promise<CommandOutcome> => {
@@ -1264,7 +1187,7 @@ export function AwaitingDecisionDetails({
       <p className="font-semibold">Your meeting request has been submitted.</p>
       <p>
         You’ll receive an email{email ? <> at <strong className="break-all font-medium">{email}</strong></> : null} as soon as the host approves your request.
-        {" "}You can also link iMessage or Telegram to receive updates through those channels.
+        {" "}You can also link a messaging app to receive updates there.
       </p>
       {agreementEmailSentTo ? (
         <p>

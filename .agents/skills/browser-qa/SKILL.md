@@ -11,7 +11,7 @@ It changes nothing on GitHub, Vercel or any hosted Supabase project. It resets t
 
 ## Ground rules
 
-- **Localhost only.** Every page you open is `http://localhost:<port>` or `http://127.0.0.1:<port>`. Never open findmeatime.com, a preview deployment, Supabase Studio of a hosted project, or a real Google, Telegram, Photon or AgentMail page. If a click would leave localhost (Continue with Google on the host landing, an Open iMessage link, a Join meeting link), do not follow it; record the row as not covered.
+- **Localhost only.** Every page you open is `http://localhost:<port>` or `http://127.0.0.1:<port>`. Never open findmeatime.com, a preview deployment, Supabase Studio of a hosted project, or a real Google, Photon or AgentMail page. If a click would leave localhost (Continue with Google on the host landing, an Open iMessage link, a Join meeting link), do not follow it; record the row as not covered.
 - **Test data only.** Use the accounts the QA control page creates (`qa-host-…@example.test`), guest names and addresses on `example.test`, and values from the repository's tests and fixtures. Never type a real person's name, address, phone number or password.
 - **No env files, no keys.** Run in a fresh worktree that has no `.env`, `.env.local` or other env file. `npm run qa:stack` refuses to start otherwise, because `eve dev` would load real provider keys from them. Never copy env files into the QA worktree and never print a secret.
 - **The shared and release projects are off limits.** Everything here talks to the local stack (`127.0.0.1:54321`/`54322`); `npm run qa:stack` and the Playwright config refuse anything else, as `npm run dev` and `jobs:dev` refuse `anelszynxtvxoxqvzgqt` and `mriseqztcwmezvtawnbo`.
@@ -23,7 +23,7 @@ It changes nothing on GitHub, Vercel or any hosted Supabase project. It resets t
 
 List these in every report as not covered:
 
-- **Real devices and messengers.** iMessage, WhatsApp and Telegram linking and conversations (H01 W-A4–W-A7, W-B*, every `Message ·` table, A01 messenger rows, R01), and anything on a phone other than a 375 px browser viewport. The local Photon and Telegram stand-ins only receive outbound sends; nothing can play a person replying from a phone.
+- **Real devices and messengers.** iMessage, SMS and WhatsApp linking and conversations (H01 W-A4–W-A7, W-B*, every `Message ·` table, A01 messenger rows, R01), and anything on a phone other than a 375 px browser viewport. The local Photon stand-in only receives outbound sends; nothing can play a person replying from a phone.
 - **Real Google.** Host Continue with Google (H01 W-A2) goes through Supabase Auth to accounts.google.com; the QA control page signs hosts in through the same local Auth flow with only Google's leg simulated. Calendar reads and writes go to the fake Google with fixed fixtures.
 - **AgentMail.** There is no AgentMail stand-in, so email replies in a thread (`email_reply` jobs) and inbound email (G02/G03/M01 `Email ·` rows that need a reply) stay pending. Outbound notices through Cloudflare Email are covered and readable on the control page.
 - **AI judgment.** With the model stand-in, Thyme answers every message with "Hello from Thyme." Rows whose verdict is **AI judgment** or that say *Expected AI behavior* need the real model (paid, explicit approval) or the eval suites in `evals/`; mark them not covered otherwise.
@@ -149,7 +149,7 @@ Take a screenshot at each scenario's last step and at every failure. Save them u
 
 Walk them in this order. For each row, compare what you see with the `Then` column of the baseline table it names, quote the screen text you saw in the report, and mark the result.
 
-**H01 · Host sign-up and onboarding (Web · start with Google).** New host, setup not started. Check W-A3: the link step "Connect a messaging app" with iMessage and Telegram, WhatsApp hidden. W-A4: press iMessage, enter a malformed number and check the error, then the browser tests' sample number `10-1234-5678` and check the send screen with a code appears (the Photon stand-in accepts the registration; nothing is sent). W-A5–W-A7 need a real iPhone: not covered. The QA stack runs the browser tests' build (`NEXT_PUBLIC_E2E_TEST=1`), whose test-only escape hatches (such as "Set up here in web chat", W-A3 **never** in production) may appear; do not report those.
+**H01 · Host sign-up and onboarding (Web · start with Google).** New host, setup not started. Check W-A3: the link step "Connect a messaging app" with iMessage and SMS, WhatsApp hidden. W-A4: press iMessage, enter a malformed number and check the error, then the browser tests' sample number `10-1234-5678` and check the send screen with a code appears (the Photon stand-in accepts the registration; nothing is sent). W-A5–W-A7 need a real iPhone: not covered. The QA stack runs the browser tests' build (`NEXT_PUBLIC_E2E_TEST=1`), whose test-only escape hatches (such as "Set up here in web chat", W-A3 **never** in production) may appear; do not report those.
 
 **H02 · Host booking settings (Web · settings dialog).** Ready host. W-1–W-5: open the gear, edit hours, a weekly limit out of range (expect "Enter 1–50 meetings per week…"), save, review and confirm ("Your public schedule is updated."), then turn Accept new meeting requests off and check W-5.1 by opening the booking link (neutral not-found page), and back on.
 

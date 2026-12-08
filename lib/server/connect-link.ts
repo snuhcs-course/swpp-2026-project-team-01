@@ -7,7 +7,6 @@ import type { CommandDefinition } from "./commands";
 import type { Queryable } from "./database";
 import type { LinkOptions } from "./imessage-links";
 import { offeredWhatsappNumber, photonConfig } from "./photon";
-import { telegramConfig } from "./telegram";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
 import { smsLinkNumber, withSmsHealth } from "./sms";
 
@@ -36,7 +35,7 @@ export function linkOptions(deps: AgentToolDependencies): LinkOptions {
   if (deps.chatLinkOptions) return deps.chatLinkOptions;
   const key = deps.tokenKey();
   const photon = photonConfig();
-  return { ...photon, whatsappNumber: offeredWhatsappNumber(photon), telegramUsername: telegramConfig().username, smsNumber: smsLinkNumber(), tokenKey: key, tokenKeys: [key], origin: deps.origin };
+  return { ...photon, whatsappNumber: offeredWhatsappNumber(photon), smsNumber: smsLinkNumber(), tokenKey: key, tokenKeys: [key], origin: deps.origin };
 }
 
 export function chatStatus(status: ImessageStatus | RequesterImessageStatus) {

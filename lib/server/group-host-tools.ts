@@ -23,8 +23,8 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 // The host's group meeting tools (group-scheduling: Group link created in the
 // host's chat, Host follows the group's progress, Host closes the group early,
 // Host told when the group closes, Host's choice books one group event). Each
-// acts only for a message from the host's linked iMessage, WhatsApp or
-// Telegram conversation, like set_request_intake: a turn from anywhere else
+// acts only for a message from the host's linked iMessage, WhatsApp, SMS or
+// KakaoTalk conversation, like set_request_intake: a turn from anywhere else
 // changes nothing and says that group meetings start in the linked messenger.
 
 export const MESSENGER_ONLY = "Group meetings start in the linked messenger conversation.";

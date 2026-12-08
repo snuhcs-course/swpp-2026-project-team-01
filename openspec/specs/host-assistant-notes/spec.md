@@ -27,7 +27,7 @@ The service SHALL let a host keep one optional free-text note for the guest's as
 
 ### Requirement: Setting the notes in setup, Settings and in words
 
-The service SHALL ask for the notes as the last, optional step of host setup, which the host can answer with notes, with none, or skip for now. The setup review SHALL show the notes with Edit, and Settings SHALL show and save them. The host's assistant SHALL save the notes from the host's words, on the web and in the host's linked iMessage, WhatsApp or Telegram conversation, by sending the whole notes after the change, and SHALL NOT add anything the host did not say.
+The service SHALL ask for the notes as the last, optional step of host setup, which the host can answer with notes, with none, or skip for now. The setup review SHALL show the notes with Edit, and Settings SHALL show and save them. The host's assistant SHALL save the notes from the host's words, on the web and in the host's linked iMessage or WhatsApp conversation, by sending the whole notes after the change, and SHALL NOT add anything the host did not say.
 
 #### Scenario: Setup asks last and allows a skip
 

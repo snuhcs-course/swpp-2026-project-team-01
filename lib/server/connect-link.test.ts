@@ -49,15 +49,15 @@ describe("link tools", () => {
     const guest = REQUESTER_TOOLS.find(tool => tool.name === "start_updates_link")!;
     expect(host.scope).toBe("host:write");
     expect(guest.scope).toBe("request:write");
-    for (const channel of ["imessage", "whatsapp", "telegram"]) {
-      expect(host.input.safeParse({ channel, ...(channel === "telegram" ? {} : { number: "+821012345678" }), retryKey: "link-0001" }).success).toBe(true);
-      expect(guest.input.safeParse({ channel, ...(channel === "telegram" ? {} : { number: "+821012345678" }), retryKey: "link-0001" }).success).toBe(true);
+    for (const channel of ["imessage", "whatsapp", "sms"]) {
+      expect(host.input.safeParse({ channel, ...(channel === "sms" ? {} : { number: "+821012345678" }), retryKey: "link-0001" }).success).toBe(true);
+      expect(guest.input.safeParse({ channel, ...(channel === "sms" ? {} : { number: "+821012345678" }), retryKey: "link-0001" }).success).toBe(true);
     }
-    // A guest's Telegram link takes no number, and iMessage needs one (guest-telegram-link D2).
-    expect(guest.input.safeParse({ channel: "telegram", number: "+821012345678", retryKey: "link-0001" }).success).toBe(false);
+    // An SMS link takes no number, and iMessage needs one.
+    expect(guest.input.safeParse({ channel: "sms", number: "+821012345678", retryKey: "link-0001" }).success).toBe(false);
     expect(guest.input.safeParse({ channel: "imessage", retryKey: "link-0001" }).success).toBe(false);
     expect(host.input.safeParse({ channel: "imessage", retryKey: "link-0001" }).success).toBe(false);
-    expect(host.input.safeParse({ channel: "telegram", number: "+821012345678", retryKey: "link-0001" }).success).toBe(false);
+    expect(host.input.safeParse({ channel: "sms", number: "+821012345678", retryKey: "link-0001" }).success).toBe(false);
     expect([...HOST_TOOLS, ...REQUESTER_TOOLS].some(tool => /confirm.*link/.test(tool.name))).toBe(false);
   });
   it("returns only link state, channel and sender to agents", () => {

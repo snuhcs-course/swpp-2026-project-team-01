@@ -177,10 +177,10 @@ describe("void_code hash", () => {
 });
 
 describe("KakaoTalk sender identity", () => {
-  it("hashes a room ID in its own namespace, apart from the same value on Telegram or iMessage", () => {
+  it("hashes a room ID in its own namespace, apart from the same value on WhatsApp or iMessage", () => {
     const key = { id: "k1", key: Buffer.alloc(32, 7) };
     const kakaotalk = channelHash(key, "kakaotalk", "sender", "486083133936417");
-    expect(kakaotalk).not.toBe(channelHash(key, "telegram", "sender", "486083133936417"));
+    expect(kakaotalk).not.toBe(channelHash(key, "whatsapp", "sender", "486083133936417"));
     expect(kakaotalk).not.toBe(channelHash(key, "imessage", "sender", "486083133936417"));
   });
 

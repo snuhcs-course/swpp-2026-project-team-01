@@ -74,8 +74,8 @@ The main specs name three channels in these requirements. This change adds Kakao
 
 | Specification | Requirement | Change |
 |---|---|---|
-| [`host-telegram-channel`](../../specs/host-telegram-channel/spec.md) | One messaging channel across three | Four channels; specified here in "Linking KakaoTalk by a code" |
-| [`host-telegram-channel`](../../specs/host-telegram-channel/spec.md) | Channel offered by device with Telegram | Specified here in "KakaoTalk offered beside the device default" |
+| [`host-telegram-channel`](../archive/2026-11-24-host-telegram-channel/specs/host-telegram-channel/spec.md) | One messaging channel across three | Four channels; specified here in "Linking KakaoTalk by a code" |
+| [`host-telegram-channel`](../archive/2026-11-24-host-telegram-channel/specs/host-telegram-channel/spec.md) | Channel offered by device with Telegram | Specified here in "KakaoTalk offered beside the device default" |
 | [`host-imessage-channel`](../../specs/host-imessage-channel/spec.md) | Approval in the host's own words; No session for unlinked or group senders | KakaoTalk added to the channels named |
 | [`chat-workspaces`](../../specs/chat-workspaces/spec.md) | Guided host setup in the linked chat | On KakaoTalk the review is a link to `/app` (Q5) |
 | [`host-schedule-lookup`](../../specs/host-schedule-lookup/spec.md) | Schedule image in the linked chat | On KakaoTalk the image is a link to `/app` (Q5) |

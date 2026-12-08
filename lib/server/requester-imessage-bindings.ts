@@ -15,11 +15,10 @@ import { recordSmsConsent } from "./sms";
 // conversation. Closing never ends it: a declined, expired or withdrawn request
 // continues as a revised request (U16), and a booked one answers questions
 // about its meeting (U18).
-// A binding records its channel, iMessage, WhatsApp or Telegram
-// (guest-whatsapp-link design 1, guest-telegram-link design 1): outbox rows
+// A binding records its channel, iMessage, WhatsApp or SMS
+// (guest-whatsapp-link design 1, guest-sms-channel): outbox rows
 // naming it go out there, and on WhatsApp its last_inbound_at starts the
-// 24-hour window, from the link message on. A Telegram binding keeps the
-// sender's first name and @username sealed beside the sender, for the card.
+// 24-hour window, from the link message on.
 
 export function requesterBindingContext(bindingId: string) {
   return `requester_imessage_binding:${bindingId}`;
@@ -58,12 +57,6 @@ export function requesterBindingRecipient(
   return { address: open(binding.sender_ciphertext), spaceId: binding.space_ciphertext ? open(binding.space_ciphertext) : null };
 }
 
-// A Telegram binding's sealed sender name, or null on other channels.
-export function requesterBindingName(keys: readonly TokenKey[], binding: Pick<RequesterBinding, "id" | "sender_name_ciphertext" | "sealed_key_id">) {
-  if (!binding.sender_name_ciphertext) return null;
-  return openToken(keys, { ciphertext: binding.sender_name_ciphertext, keyId: binding.sealed_key_id }, requesterBindingContext(binding.id));
-}
-
 export const REQUESTER_LINK_TEXTS = {
   linked: (host: string) =>
     `Linked. You'll get updates about your request with ${host} here, and you can reply here to keep talking with Thyme. Your booking link stays in your email.`,
@@ -90,7 +83,7 @@ export async function bindRequester(
     // Null when the guest-host's own host conversation is bound (design 6).
     readonly linkId: string | null;
     readonly sender: string;
-    // A Telegram sender's display name, sealed beside the sender.
+    // A sender's display name where the channel gives one, sealed beside the sender.
     readonly senderName?: string | null;
     readonly senderHash: string;
     readonly spaceId: string | null;

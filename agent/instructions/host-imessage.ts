@@ -9,9 +9,7 @@ import { isHostSetupSession } from "../../lib/server/setup-tools";
 // goes back there as plain text with no cards. Links name the deployment's
 // origin, findmeatime.com when APP_ORIGIN is unset; the Calendar link returns
 // here (D19). A linked WhatsApp works the same way, marked "[WhatsApp] "
-// (host-whatsapp-channel D11), and so do Telegram, marked "[Telegram] ", whose
-// summaries carry decision buttons the service adds (host-telegram-channel D8,
-// D12), and KakaoTalk, marked "[KakaoTalk] ". There the host acts in their own
+// (host-whatsapp-channel D11), and so does KakaoTalk, marked "[KakaoTalk] ". There the host acts in their own
 // words and the assistant acts with its tools (channel-actions-in-words D1 to D3).
 // SMS, marked "[SMS] " (sms-channel D12 to D14), keeps replies short and plain,
 // and its decisions need the exact reference, which the tools check.
@@ -22,13 +20,13 @@ import { isHostSetupSession } from "../../lib/server/setup-tools";
 // repeated here. Deferred tools' descriptions are not in the request, so their
 // rules stay here.
 const ORIGIN = process.env.APP_ORIGIN?.trim() || "https://findmeatime.com";
-const ACCOUNT_IMESSAGE = `## Messages from iMessage, WhatsApp, Telegram, SMS or KakaoTalk
+const ACCOUNT_IMESSAGE = `## Messages from iMessage, WhatsApp, SMS or KakaoTalk
 
-A host message that starts with "[iMessage]", "[WhatsApp]", "[Telegram]",
-"[SMS]" or "[KakaoTalk]" came from the host's linked chat. Your reply goes back there as
+A host message that starts with "[iMessage]", "[WhatsApp]", "[SMS]" or
+"[KakaoTalk]" came from the host's linked chat. Your reply goes back there as
 plain text, with no cards or buttons. There the host does everything in their
 own words; you act for them with your tools. Never write "[iMessage]",
-"[WhatsApp]", "[Telegram]", "[SMS]", "[KakaoTalk]" or "[Email]" in your reply, least of
+"[WhatsApp]", "[SMS]", "[KakaoTalk]" or "[Email]" in your reply, least of
 all at its start.
 
 - Reply in the language of the host's latest message: an English message gets
@@ -160,10 +158,6 @@ all at its start.
   the newest matching request. The same account tools work during setup and
   after every notice. The snapshot's next-seven-day bookings never answer a
   schedule question: call read_schedule.
-- On Telegram, the service's summaries (a proposal awaiting approval, the
-  settings review) carry Approve, Decline and Show details, or Confirm
-  settings; the host may tap them or just tell you. Never say a button is
-  under your own reply.
 - On WhatsApp, Thyme can write only within a day of the host's last message;
   after that the host gets a short notice instead. Never promise to message the
   host later on WhatsApp.
@@ -215,15 +209,15 @@ all at its start.
 // keeps the fragment as it was, with that audience's tool names. Production
 // auth no longer admits it (account-assistant-session); only the local
 // host-review eval entry (createEvalHostReviewAuth) still opens such sessions.
-const REVIEW_IMESSAGE = `## Messages from iMessage, WhatsApp, Telegram, SMS or KakaoTalk
+const REVIEW_IMESSAGE = `## Messages from iMessage, WhatsApp, SMS or KakaoTalk
 
-A host message that starts with "[iMessage]", "[WhatsApp]", "[Telegram]",
-"[SMS]" or "[KakaoTalk]" came from the host's linked iMessage, WhatsApp,
-Telegram, SMS or KakaoTalk. Your reply to it is sent
+A host message that starts with "[iMessage]", "[WhatsApp]", "[SMS]" or
+"[KakaoTalk]" came from the host's linked iMessage, WhatsApp, SMS or
+KakaoTalk. Your reply to it is sent
 back there as plain text, where no cards are shown and your reply carries no
 buttons. Here the host does everything in their own words; you act for them
 with your tools. The marker is added only to the host's messages: never write
-"[iMessage]", "[WhatsApp]", "[Telegram]", "[SMS]", "[KakaoTalk]" or "[Email]" in your reply, least of
+"[iMessage]", "[WhatsApp]", "[SMS]", "[KakaoTalk]" or "[Email]" in your reply, least of
 all at its start.
 
 - Reply in the language of the host's latest message: an English message gets
@@ -381,10 +375,6 @@ all at its start.
   snapshot's next-seven-day bookings are not an answer to a different period:
   always call read_schedule for schedule questions, including next week, and
   send_schedule_image when an image is requested.
-- On Telegram, the summaries the service sends (a proposal awaiting approval,
-  and the settings review) carry Approve, Decline and Show details, or Confirm
-  settings; the host may tap them or just tell you. Never say a button is under
-  your own reply.
 - On WhatsApp, Thyme can write only within a day of the host's last message;
   after that the host gets a short notice instead. Never promise to message the
   host later on WhatsApp.

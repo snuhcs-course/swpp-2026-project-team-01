@@ -27,8 +27,8 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 // notice (guest-flow-completion design 4) goes to the request's active guest
 // binding instead, in the request's language, and never carries the booking
 // link; the booking confirmation is the last one, so the binding then ends.
-// On Telegram the awaiting-approval summary carries the proposal's decision
-// buttons (host-telegram-channel design 7, D8); other channels ignore them.
+// On WhatsApp the awaiting-approval summary carries the proposal's decision
+// buttons (host-whatsapp-channel design 11, D17); other channels ignore them.
 // A host notice follows the language of the host's conversation and asks for
 // no command (channel-actions-in-words D3, D4).
 

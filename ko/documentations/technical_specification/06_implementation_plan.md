@@ -438,6 +438,8 @@ OpenSpec 변경은 필요하지 않습니다. 1단계를 막고 있는 유지보
 
 ### 10단계 — `host-telegram-channel`
 
+나중에 제거됨: 소유자가 2026-12-04에 Telegram 채널을 폐기했으며, [`remove-telegram-channel`](../../openspec/changes/archive/2026-12-08-remove-telegram-channel/proposal.md) 변경(#653)이 이를 제거합니다. 아래의 체크된 항목은 만들어진 내용을 기록하며 그대로 둡니다.
+
 목표: 어떤 기기에서든 연결된 호스트가 iPhone 호스트가 iMessage에서 하듯이 Find Me a Time 봇과의 비공개 Telegram 채팅에서 일상적인 스케줄링을 처리합니다. 2026-11-04에 Meta가 WhatsApp Business 계정을 비활성화하고 프로덕션에서 WhatsApp을 숨긴 뒤 추가되었습니다([PRD Telegram 결정](../02_product_requirements.md#target-users), 이슈 #111).
 
 범위. 선행 조건: 6단계와 9단계 — 이 단계가 확장하는 수신 기록, `channel` 열이 있는 테이블, 명령, 아웃박스, 카드, 기기 규칙. 모든 레인은 아래의 제안서가 검토되기를 기다립니다. 레인 B와 C는 레인 A의 채널 값과 파서 위에 구축하지만 실제 봇 위에 구축하지는 않습니다.
@@ -659,9 +661,9 @@ Docker를 가진 팀원이 그 주에 마이그레이션이 필요한 레인을 
 |---|---|---|---|---|
 | #326 | 호스트 웹 | 호스트 웹에는 Thyme 채팅이 남지 않습니다: 요청 보기의 **Private messages** 채팅과 웹 설정 채팅이 제거되고, 연결된 메신저가 없는 호스트는 먼저 연결하도록 안내받습니다. **Request changes**, 규칙 카드, **Cancel meeting** / **Change meeting**은 남으며, 각각 메신저에서도 제공됩니다 | [H01](12_testing_baseline.md#h01-host-sign-up-and-onboarding), [H03](12_testing_baseline.md#h03-host-review-negotiation-and-decision), [M01](12_testing_baseline.md#m01-cancel-or-reschedule-a-booked-meeting) | Test: 호스트 웹 어디에도 Thyme 채팅이 없음; 연결되지 않은 호스트는 연결 화면에 도착함. QA: 웹이 유지하는 모든 컨트롤을 웹에서 한 번, iMessage와 Telegram에서 한 번 수행하고, 각각 수행한 뒤 요청 상태가 같음 |
 | #327 | 호스트 메신저 결정 | 모든 시간이 주간 한도로 보류될 때의 알림; MCP에 있는 것처럼 메신저에서의 `waive_weekly_limit`와 `allow_host_trip`; 호스트가 게스트에게 질문하는 도구. 도착 알림은 없음: #122의 타이밍이 유지됨 | H03 | Test: 모든 시간이 보류될 때 `weekly_limit_hold` 호스트 알림이 큐에 들어감(알림 작업은 평가에서 실행되지 않음). Eval: 도구마다 한 케이스, 세 번 모두 통과; 잘못된 결정 도구 없음. QA: M-7을 포함한 H03 메시지 행 |
-| #328 | 메신저와 MCP에서의 호스트 설정 | 캘린더 메모 검토가 두 번 실패한 뒤 건너뛰기; iMessage, Telegram, MCP에서 새 요청 일시 중지; MCP 변경 뒤 `nextStep`이 `confirm_setup`을 가리킴; 격주 시간, 주별 예외, 이번 주 미리보기 | [H01](12_testing_baseline.md#h01-host-sign-up-and-onboarding), [H02](12_testing_baseline.md#h02-host-booking-settings) | Eval: 제안 임계값에서의 호스트 설정 세트(#152), 각 부분마다 한 케이스. Test: 설정을 마친 호스트의 MCP 변경은 초안이 아니라 게시된 상태로 끝남 |
+| #328 | 메신저와 MCP에서의 호스트 설정 | 캘린더 메모 검토가 두 번 실패한 뒤 건너뛰기; iMessage와 MCP에서 새 요청 일시 중지; MCP 변경 뒤 `nextStep`이 `confirm_setup`을 가리킴; 격주 시간, 주별 예외, 이번 주 미리보기 | [H01](12_testing_baseline.md#h01-host-sign-up-and-onboarding), [H02](12_testing_baseline.md#h02-host-booking-settings) | Eval: 제안 임계값에서의 호스트 설정 세트(#152), 각 부분마다 한 케이스. Test: 설정을 마친 호스트의 MCP 변경은 초안이 아니라 게시된 상태로 끝남 |
 | #329 | 예약된 게스트 페이지 | `/booking/[bookingId]`가 예약 뒤에도 게스트의 대화를 유지 | M01, [G03](12_testing_baseline.md#g03-guest-status-follow-up-and-result) | Eval: 예약된 웹 페이지에서 말로 취소하고 변경을 시작. QA: M01 게스트 웹 행, 연결된 메신저가 없는 게스트 |
-| #330 | 호스트 일정 | 대시보드 캘린더에 결정을 기다리는 받은 요청; iMessage, Telegram, MCP에서 답하는 일정 질문; 메신저의 일정 이미지. 주간 보고서는 폐기 | [H04](12_testing_baseline.md#h04-host-schedule-and-meeting-status) | Eval: 지어낸 이벤트 없이 Google Calendar와 예약된 미팅으로 답하는 일정 질문. QA: 세 인터페이스 모두의 H04 행 |
+| #330 | 호스트 일정 | 대시보드 캘린더에 결정을 기다리는 받은 요청; iMessage와 MCP에서 답하는 일정 질문; 메신저의 일정 이미지. 주간 보고서는 폐기 | [H04](12_testing_baseline.md#h04-host-schedule-and-meeting-status) | Eval: 지어낸 이벤트 없이 Google Calendar와 예약된 미팅으로 답하는 일정 질문. QA: 세 인터페이스 모두의 H04 행 |
 | #331 | 게스트 에이전트 변경 | 게스트의 MCP 에이전트를 위한 `change_agreement`, 웹의 **Change**처럼 합의된 요청을 다시 엶 | [G02](12_testing_baseline.md#g02-guest-change-or-withdrawal-before-booking) | Test: MCP 경로가 웹 경로와 같은 요청 상태에 도달함. QA: G02 MCP 행 |
 | #332 | 게스트 이메일과 링크 | 반송 뒤 새 이메일 주소; 확인 이메일에 대한 답장이 Thyme의 대화에 도달; 채팅에서 요청하면 예약 링크 재전송 | G03 | Test: 확인 이메일에 대한 답장이 상대 참가자가 아니라 요청의 대화에 도착함. QA: 프로덕션의 G03 이메일 행 |
 | #333 | 연결 | 웹과 메신저에서의 호스트 Google Calendar 연결 해제, 설정과 열린 요청에 어떤 일이 생기는지 명시; 게스트의 STOP이 메시지를 멈추고 다시 시작하는 방법을 제공 | [A01](12_testing_baseline.md#a01-account-and-external-connections) | Test: 게스트가 다시 시작하기 전까지 STOP 이후 어떤 메시지도 게스트에게 도달하지 않음; 연결이 해제된 호스트는 저장된 허가를 남기지 않음. QA: A01 행 |
@@ -672,7 +674,7 @@ Docker를 가진 팀원이 그 주에 마이그레이션이 필요한 레인을 
 | #147, #379, #374 | 캘린더 보기 | 시간이 표시된 제안 옆의 호스트의 주간 캘린더; 연결된 경우 게스트의 캘린더 위에 그려지는 주간 그리드로서의 게스트의 **Choose a time** | H03, G01 | QA: 휴대폰과 컴퓨터에서 표시된 시간이 제안과 일치함. 사용성 테스트(#172): 테스터가 도움 없이 시간을 고름 |
 | #173 | 호스트 알림 | 호스트의 `booking_pending` 알림은 더 이상 보내지 않음; 다른 모든 알림은 즉시 감 | H03, M01 | Test: 호스트 `booking_pending`이 큐에 들어가지 않음; `booking_confirmed`와 `booking_failed`는 여전히 들어감 |
 | #411 | 게스트 세부 사항 | 게스트가 명시적으로 말한 세부 사항은 한 줄 메모와 함께 즉시 적용됨; 검토 카드는 추론되었거나 충돌하는 값에만 남음 | G01 | Eval: 명시적, 추론된, 충돌하는 세부 사항 케이스; 합의까지의 턴 수가 임계값 이하이고, Iteration 4 시뮬레이션 실행보다 검토 카드가 적음 |
-| #412, #383 | 메신저 연결 | 유효한 코드는 호스트 연결과 게스트 연결 모두에 대해 iMessage, Telegram, WhatsApp에서 즉시 연결됨; 웹 페이지는 새로고침 없이 **Linked**를 보여 주고 **Not my number — unlink**를 제공 | H01, G03, A01 | Test: 코드는 일회용이고, 만료되며, 웹 세션에 바인딩되고, 속도가 제한됨. QA: 브라우저로 돌아가지 않고 각 메신저에서 호스트와 게스트 연결 |
+| #412, #383 | 메신저 연결 | 유효한 코드는 호스트 연결과 게스트 연결 모두에 대해 iMessage와 WhatsApp에서 즉시 연결됨; 웹 페이지는 새로고침 없이 **Linked**를 보여 주고 **Not my number — unlink**를 제공 | H01, G03, A01 | Test: 코드는 일회용이고, 만료되며, 웹 세션에 바인딩되고, 속도가 제한됨. QA: 브라우저로 돌아가지 않고 각 메신저에서 호스트와 게스트 연결 |
 | #375 | Thyme 뒤의 모델 | 각 어시스턴트 뒤의 모델과 순위 모델을 설정할 수 있게 됨; 평가는 현재 Claude 모델을 포함한 적어도 세 모델에서 실행됨 | 모든 어시스턴트 스토리 | Eval: [Iteration 4 지표](13_story_path_evaluation.md#proposed-iteration-4-metrics-and-baselines)의 모델 비교 |
 | #152, #153, #155, #151, #154 | 평가 | 호스트 설정 세트, 채점기 보정, 시뮬레이션된 게스트, 과잉 거부 대조군, 어시스턴트를 바꾸는 풀 리퀘스트의 회귀 평가 | 모든 어시스턴트 스토리 | [Iteration 4 지표](13_story_path_evaluation.md#proposed-iteration-4-metrics-and-baselines) |
 

@@ -38,8 +38,6 @@ import { withSmsHealth } from "./sms";
 // code, or from the sign-in link Thyme sent that sender (D19).
 // The start also links WhatsApp (/?flow=whatsapp, host-whatsapp-channel D7): the
 // attempt records its channel, and the bounds count both channels together.
-// Telegram starts the same way (/?flow=telegram, host-telegram-channel D7): the
-// page opens the telegram.me start link, and the sender is shown by their Telegram name.
 
 export const START_COOKIE = "fmat_imessage_start";
 const START_COOKIE_SECONDS = 30 * 60;
@@ -58,7 +56,6 @@ export type StartOptions = {
   readonly tokenKeys: readonly TokenKey[];
   readonly lineNumber: string;
   readonly whatsappNumber?: string;
-  readonly telegramUsername?: string;
   readonly smsNumber?: string;
   readonly limits?: Partial<typeof IMESSAGE_START_LIMITS>;
   // Registers the entered number with Photon; the deployment's by default.

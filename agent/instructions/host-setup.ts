@@ -8,7 +8,7 @@ const steps = (language: SetupProgressLanguage) => CHAT_SETUP_STEPS.map(step => 
 // The host setup fragment (the agent configuration's host-setup.md), resolved per
 // session like the setup tools: only a host setup session receives it. Web turns
 // work through the setup cards; turns from the host's linked iMessage, WhatsApp or
-// Telegram follow the chat onboarding of host-onboarding-in-chat (D2 to D7): two
+// SMS follow the chat onboarding of host-onboarding-in-chat (D2 to D7): two
 // questions, the slot image before optional note review for a new host, and
 // the host's yes to the image saves (calendar-note-review design 8).
 // eve never names a deferred tool, so the last section lists the account tools
@@ -107,9 +107,9 @@ setup cards are shown.
 - A group meeting (meeting several people at once) starts only in the host's
   linked messenger: create nothing here, and say they can ask for it there.
 
-### From iMessage, WhatsApp, Telegram or SMS
+### From iMessage, WhatsApp or SMS
 
-For a message that starts with "[iMessage]", "[WhatsApp]", "[Telegram]" or "[SMS]",
+For a message that starts with "[iMessage]", "[WhatsApp]" or "[SMS]",
 setup is a short chat: ask the minimum and let the host answer in their own
 words. Besides the service's one question about other calendars, only two
 things are asked, hours and place; every other setting keeps its inferred

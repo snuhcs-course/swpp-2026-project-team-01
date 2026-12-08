@@ -11,7 +11,6 @@ import {
   smsQrPayload,
 } from "@lib/contracts/imessage";
 import {
-  appLinkTarget,
   askChannels,
   channelName,
   deviceKind,
@@ -20,7 +19,6 @@ import {
   type MessagingChannel,
   shownChannel,
   switchChannels,
-  telegramLinkFor,
   whatsAppLinkFor,
 } from "@lib/contracts/messaging-channel";
 import { AlertCircleIcon, CheckIcon, CopyIcon, MessageCircleIcon, RotateCcwIcon } from "lucide-react";
@@ -45,7 +43,7 @@ import { cn } from "@/lib/utils";
 //   - pending: the message to send, with Open Messages to try again on a phone;
 //     the card polls until the message arrives. Opening Messages changes nothing.
 //     The message links on arrival (link-on-code D1), so the card goes straight to
-//     linked, and what linking agrees to (WhatsApp's notice, Telegram's privacy)
+//     linked, and what linking agrees to (WhatsApp's notice)
 //     is said here, beside the code.
 //   - fallback: the masked number, the send's state and a protected code field,
 //     for an attempt the server already holds.
@@ -62,11 +60,6 @@ import { cn } from "@/lib/utils";
 // its own channel, WhatsApp opens wa.me on a phone and shows its QR code on a
 // computer, the code says what Thyme will send on WhatsApp, and a WhatsApp
 // binding offers no Add to contacts or fallback code.
-// Telegram links the same way (host-telegram-channel design 6, D6, D7, D13): Connect Telegram makes the code and,
-// on a phone, opens telegram.me/<bot>?start=<code> at once, where Start sends /start <code>; on a computer the card shows
-// Open Telegram, the link's QR code and Copy. Every device can switch to Telegram (Use Telegram instead), the app
-// question lists each configured channel, the linked sender is the Telegram name, and the card says where
-// Telegram keeps bot chats beside the code.
 // iMessage asks for the host's number first (imessage-number-registration D1, D3): Photon's shared lines read
 // only registered numbers, so "none" on iMessage is the number field, the server registers the number, and the
 // code is addressed to the number Photon assigned. The number is kept while the card is open.
@@ -152,13 +145,11 @@ export function useDeviceKind(): DeviceKind | null {
 }
 
 // The link that opens the channel's app with the message written: wa.me for
-// WhatsApp, the platform's sms: link for iMessage, and for Telegram the telegram.me
-// start link, whose message is the bare code.
+// WhatsApp and the platform's sms: link for iMessage.
 export function appLinkFor(channel: MessagingChannel, platform: MessagesPlatform, lineNumber: string, message: string) {
   // KakaoTalk has no link that adds a friend by ID or writes a message: the host sends the code themselves.
   if (channel === "kakaotalk") return null;
   if (channel === "whatsapp") return whatsAppLinkFor(lineNumber, message);
-  if (channel === "telegram") return telegramLinkFor(lineNumber, message);
   return deepLinkFor(platform, lineNumber, message);
 }
 
@@ -405,11 +396,9 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
       return (
         <CardShell
           description={
-            channel === "telegram"
-              ? "Get request summaries and approve meetings from your own Telegram. You start Thyme's bot to link it."
-              : channel === "kakaotalk"
-                ? "Get request summaries and approve meetings from your own KakaoTalk. You send Thyme a code to link it."
-                : `Get request summaries and approve meetings from your own ${name}. You send one message to link it.`
+            channel === "kakaotalk"
+              ? "Get request summaries and approve meetings from your own KakaoTalk. You send Thyme a code to link it."
+              : `Get request summaries and approve meetings from your own ${name}. You send one message to link it.`
           }
           label={name}
           title={`Use Find Me a Time from ${name}`}
@@ -518,7 +507,7 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
               >
                 {busy === "imessage.unlink"
                   ? "Unlinking..."
-                  : status.channel === "telegram" || status.channel === "kakaotalk"
+                  : status.channel === "kakaotalk"
                     ? `Not my ${name} — unlink`
                     : "Not my number — unlink"}
               </Button>
@@ -566,10 +555,6 @@ export function deliveryNotice(delivery: ImessageDelivery, name: string) {
       : `A message to your ${name} at ${when(delivery.at)} may not have arrived.`
   } Continue here; nothing about your requests changed.`;
 }
-
-// Where Telegram keeps the chat, said beside the code, since it links on arrival (host-telegram-channel D13,
-// link-on-code D1).
-export const TELEGRAM_PRIVACY = COPY.en.link.privacyTelegram;
 
 // What Thyme sends on WhatsApp, said beside the code (D12, link-on-code D1).
 export const WHATSAPP_OPT_IN =
@@ -655,7 +640,6 @@ export function PendingCode({
   readonly switchers: React.ReactNode;
 }) {
   if (status.channel === "kakaotalk") return <PendingKakaoTalk busy={busy} notice={notice} onCancel={onCancel} status={status} switchers={switchers} />;
-  if (status.channel === "telegram") return <PendingTelegram busy={busy} notice={notice} onCancel={onCancel} platform={platform} status={status} switchers={switchers} />;
   const whatsapp = status.channel === "whatsapp";
   const sms = status.channel === "sms";
   const phone = platform === "ios" || platform === "android";
@@ -722,84 +706,6 @@ export function PendingCode({
       {whatsapp ? <p className="text-sm text-muted-foreground">{WHATSAPP_OPT_IN}</p> : null}
       <p className="text-sm text-muted-foreground" role="status">
         Waiting for your message. The code works until {when(status.expiresAt)}.
-      </p>
-      <CardActions>
-        {switchers}
-        <QuietButton disabled={busy} onClick={onCancel}>
-          Cancel
-        </QuietButton>
-      </CardActions>
-    </CardShell>
-  );
-}
-
-// A Telegram code (host-telegram-channel design 6): the bot's start link, which a phone opened already; a
-// computer gets Open Telegram (Telegram Desktop or Telegram Web), the link's QR code and Copy. On a computer
-// Open Telegram opens a new tab, so this card stays to show Confirm and link once Start arrives (#369). A
-// host who opens the bot another way can send the code itself.
-function PendingTelegram({
-  busy,
-  notice,
-  onCancel,
-  platform,
-  status,
-  switchers,
-}: {
-  readonly busy: boolean;
-  readonly notice: React.ReactNode;
-  readonly onCancel: () => void;
-  readonly platform: MessagesPlatform;
-  readonly status: Extract<ImessageStatus, { state: "pending" }>;
-  readonly switchers: React.ReactNode;
-}) {
-  const phone = platform === "ios" || platform === "android";
-  const link = telegramLinkFor(status.lineNumber, status.message);
-  const qr = useMemo(() => (phone || !link ? null : renderSVG(link, { border: 2 })), [link, phone]);
-
-  return (
-    <CardShell
-      description={
-        phone ? "Telegram should open at Thyme's bot. Tap Start there." : "Open Thyme's bot in Telegram on your phone or this computer, and tap Start."
-      }
-      label="Telegram"
-      title="Start Thyme's bot in Telegram"
-    >
-      {notice}
-      <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border px-3 py-2">
-        <p className="text-xs font-medium text-muted-foreground">Bot</p>
-        <p className="font-mono text-sm">@{status.lineNumber}</p>
-        <p className="pt-1 text-xs font-medium text-muted-foreground">Code</p>
-        <p className="font-mono text-sm break-all" data-testid="imessage-link-message">
-          {status.message}
-        </p>
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          {link ? (
-            <Button asChild>
-              <a href={link} {...appLinkTarget("telegram", phone)}>
-                <MessageCircleIcon aria-hidden />
-                Open Telegram
-              </a>
-            </Button>
-          ) : null}
-          {link ? <CopyButton label="Copy the Telegram link" text={link} /> : null}
-        </div>
-      </div>
-      {qr ? (
-        <figure className="flex flex-col items-start gap-1">
-          <div
-            aria-label="QR code that opens Thyme's bot in Telegram on your phone"
-            className="size-40 rounded-lg bg-white p-1 [&_svg]:size-full"
-            data-testid="imessage-qr"
-            // The SVG is generated locally from the bot's start link.
-            dangerouslySetInnerHTML={{ __html: qr }}
-            role="img"
-          />
-          <figcaption className="text-xs text-muted-foreground">Scan with your phone&apos;s camera to open Telegram.</figcaption>
-        </figure>
-      ) : null}
-      <p className="text-sm text-muted-foreground">{TELEGRAM_PRIVACY}</p>
-      <p className="text-sm text-muted-foreground" role="status">
-        Waiting for you to tap Start. The code works until {when(status.expiresAt)}.
       </p>
       <CardActions>
         {switchers}

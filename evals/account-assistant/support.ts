@@ -92,17 +92,17 @@ export async function accountSession(t: EveEvalContext, hostAccountId: string) {
     where principal_type = 'host_account' and principal_id = ${hostAccountId} and audience = 'host_setup'`;
   const bindingId = randomUUID();
   const chat = String(Math.floor(Math.random() * 1_000_000_000) + 1);
-  const sender = channelHash(tokenKey, "telegram", "sender", chat);
+  const sender = channelHash(tokenKey, "imessage", "sender", chat);
   const sealed = sealToken(tokenKey, chat, bindingContext(bindingId));
   await db`insert into app.imessage_bindings (id, host_account_id, channel, sender_hash, sender_ciphertext, space_ciphertext, sealed_key_id)
-    values (${bindingId}, ${hostAccountId}, 'telegram', ${sender}, ${sealed.ciphertext}, ${sealed.ciphertext}, ${tokenKey.id})`;
+    values (${bindingId}, ${hostAccountId}, 'imessage', ${sender}, ${sealed.ciphertext}, ${sealed.ciphertext}, ${tokenKey.id})`;
   const session = await t.session({ headers: { [EVAL_HOST_HEADER]: hostAccountId }, stubs: [] });
   await db`insert into app.agent_sessions (session_id, session_id_hash, discussion_id, principal_type, principal_id, generation, agent_version)
     values (${session.sessionId}, ${sessionIdHash(session.sessionId)}, ${discussion!.id}, 'host_account', ${hostAccountId}, 1, 'account-eval')`;
   const delivered: PhotonContent[] = [];
   // Only the messaging transport is a stand-in. The outbox handler checks the
   // binding, decrypts the real payload and records actual delivery acceptance.
-  const transport: PhotonTransport = { endpoint: "http://127.0.0.1/account-eval-telegram", async send(request) {
+  const transport: PhotonTransport = { endpoint: "http://127.0.0.1/account-eval-imessage", async send(request) {
     delivered.push(request.content);
     return { status: "accepted", messageId: randomUUID(), spaceId: chat };
   } };
@@ -119,18 +119,13 @@ export async function accountSession(t: EveEvalContext, hostAccountId: string) {
         and o.state = 'queued' and o.kind in ('image', 'notice') order by o.created_at, o.id`;
     const handler = createImessageSendHandler(() => ({
       db, tokenKeys: [tokenKey], origin: process.env.APP_ORIGIN!, config: photonConfig({}), env: {},
-      transport, telegramTransport: transport, signingKey: "unused-eval-send-key",
+      transport, signingKey: "unused-eval-send-key",
       runtime: { async createSession() { throw new Error("No new runtime session in the sender"); },
         async sendMessage() { throw new Error("No model turns in the sender"); },
         readEvents: () => (async function* () {})(),
         readRecordedEvents: () => (async function* () {})() },
     }));
-    for (const job of sends) {
-      // Keep fake deliveries independent of wall-clock Telegram chat spacing.
-      await db`update app.imessage_outbox set dispatched_at = dispatched_at - interval '1 minute'
-        where binding_id = ${bindingId} and dispatched_at is not null`;
-      await runJob(db, job.id, handler);
-    }
+    for (const job of sends) await runJob(db, job.id, handler);
   }
   return { bindingId, delivered, sessionId: session.sessionId, flush,
     async deliverHoursQuestion() {
@@ -142,9 +137,9 @@ export async function accountSession(t: EveEvalContext, hostAccountId: string) {
     },
     async send(text: string) {
       const id = randomUUID();
-      const message = `[Telegram] ${text}`;
+      const message = `[iMessage] ${text}`;
       await db`insert into app.imessage_receipts (id, channel, message_id, webhook_id, sender_hash, space_hash, space_type, content_type, payload_sha256, outcome, processed_at)
-        values (${id}, 'telegram', ${id}, 'eval', ${sender}, ${hash(id)}, 'dm', 'text', ${hash(message)}, 'forwarded', now())`;
+        values (${id}, 'imessage', ${id}, 'eval', ${sender}, ${hash(id)}, 'dm', 'text', ${hash(message)}, 'forwarded', now())`;
       const [input] = await db<{ id: string }[]>`insert into app.conversation_inputs (discussion_id, client_input_id, fingerprint, message, state, session_id)
         values (${discussion!.id}, ${id}, ${hash(message)}, ${message}, 'sent', ${session.sessionId}) returning id`;
       await db`update app.agent_sessions set current_input_id = ${input!.id} where session_id = ${session.sessionId}`;

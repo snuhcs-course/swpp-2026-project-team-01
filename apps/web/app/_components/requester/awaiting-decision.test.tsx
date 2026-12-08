@@ -11,7 +11,7 @@ describe("AwaitingDecisionDetails", () => {
     expect(html).toContain("You’ll receive an email at");
     expect(html).toContain("as soon as the host approves your request. You can also link");
     expect(html).toContain("grace@example.test");
-    expect(html).toContain("iMessage or Telegram");
+    expect(html).toContain("a messaging app to receive updates there.");
     expect(html).not.toContain("We sent a copy of your agreement");
   });
 

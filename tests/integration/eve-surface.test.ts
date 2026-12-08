@@ -66,10 +66,6 @@ describe("agent service surface", () => {
     // deployment naming no webhook, it stores nothing and starts no work.
     ["POST", "/photon/webhook"],
     ["GET", "/photon/webhook"],
-    // The Telegram webhook (host-telegram-channel design 2): without its secret
-    // header it stores nothing and starts no work.
-    ["POST", "/telegram/webhook"],
-    ["GET", "/telegram/webhook"],
     // The SMS webhook (sms-channel design 2): unsigned, or on a deployment
     // without SMS, it stores nothing and starts no work.
     ["POST", "/sms/webhook"],

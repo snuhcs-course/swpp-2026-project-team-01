@@ -118,7 +118,7 @@ describe("inboundMessage", () => {
     expect(inboundMessage(whatsapp)).toBeNull();
     // One field saying another platform is enough to refuse it.
     expect(inboundMessage({ ...event, space: { ...event.space, platform: "WhatsApp" } })).toBeNull();
-    expect(inboundMessage({ ...event, message: { ...event.message, sender: { id: "+15551234567", platform: "telegram" } } })).toBeNull();
+    expect(inboundMessage({ ...event, message: { ...event.message, sender: { id: "+15551234567", platform: "kakaotalk" } } })).toBeNull();
   });
 
   it("drops an event that names no platform at all", () => {

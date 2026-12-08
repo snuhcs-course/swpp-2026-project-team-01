@@ -56,8 +56,8 @@ select lives_ok(
 
 select throws_ok(
   $$ insert into app.imessage_bindings (channel, host_account_id, sender_hash, sender_ciphertext, sealed_key_id)
-     values ('telegram', '00000000-0000-4000-8000-0000000000e1', repeat('e', 64), 'sealed', 'k') $$,
-  '23505', null, 'a host has one active binding across the four channels'
+     values ('sms', '00000000-0000-4000-8000-0000000000e1', repeat('e', 64), 'sealed', 'k') $$,
+  '23505', null, 'a host has one active binding across the channels'
 );
 
 select lives_ok(
@@ -76,7 +76,7 @@ select throws_ok(
 select throws_ok(
   $$ insert into app.imessage_outbox (channel, kind, dedupe_key, recipient_hash, text_ciphertext, sealed_key_id, state, dispatched_at,
                                       lease_token_hash, lease_expires_at)
-     values ('telegram', 'notice', 'kt3', repeat('f', 64), 't', 'k', 'dispatching', now(), repeat('3', 64), now() + interval '120 seconds') $$,
+     values ('whatsapp', 'notice', 'kt3', repeat('f', 64), 't', 'k', 'dispatching', now(), repeat('3', 64), now() + interval '120 seconds') $$,
   '23514', null, 'only a KakaoTalk row is leased to the relay'
 );
 
@@ -94,7 +94,7 @@ select lives_ok(
 
 select throws_ok(
   $$ insert into app.imessage_outbox (channel, kind, dedupe_key, recipient_hash, text_ciphertext, sealed_key_id)
-     values ('telegram', 'nudge', 'kt6', repeat('f', 64), 't', 'k') $$,
+     values ('whatsapp', 'nudge', 'kt6', repeat('f', 64), 't', 'k') $$,
   '23514', null, 'a nudge is KakaoTalk only'
 );
 

@@ -1,7 +1,6 @@
 // English copy for the landing, messaging-channel starts and the /app link step.
 // WhatsApp (host-whatsapp-channel D6, D7, D12) reuses the same screens: `wa` holds the words that differ, and
-// channelCopy lays them over the iMessage words for a WhatsApp code or binding. Telegram (host-telegram-channel
-// D6, D7, D13) does the same with `tg`: the host opens the bot and taps Start instead of sending a written note.
+// channelCopy lays them over the iMessage words for a WhatsApp code or binding.
 // A WhatsApp start asks for the number as iMessage does (guest-whatsapp-link D3), under `wa.number`'s heading.
 // KakaoTalk (host-kakaotalk-channel design 6) lays `kt` over them: the host adds Thyme's KakaoTalk ID as a
 // friend and sends the bare code in a 1:1 chat. It is only offered as "Use KakaoTalk instead".
@@ -44,7 +43,7 @@ const en = {
     stepsTitle: "Get set up in three steps.",
     steps: [
       ["Sign in with Google", "Connect your account and give Thyme access to your calendar."],
-      ["Choose your messenger", "Link iMessage or Telegram, then finish setup with Thyme in that conversation."],
+      ["Choose your messenger", "Link your messaging app, then finish setup with Thyme in that conversation."],
       ["Share your booking link", "Thyme sends it when setup is done. Guests can request a time without an account."],
     ],
     // What the service does, each beside a made-up example of it (product requirements: core rules 1 to 4,
@@ -234,7 +233,6 @@ const en = {
     openConnected: (name: string) => "Open " + name,
     switchTo: (name: string) => `Use ${name} instead`,
     optIn: "Thyme will message you on WhatsApp about your requests. If you have not written for a day, it sends a short notice instead.",
-    privacyTelegram: "Telegram keeps bot chats on its servers. Find Me a Time sends your request summaries here.",
   },
   // The words that differ for KakaoTalk, laid over the iMessage ones by channelCopy, and the KakaoTalk code's own.
   kt: {
@@ -346,53 +344,16 @@ const en = {
       calendarConnectedLede: "Setup continues by text message. Thyme just texted you the next step.",
     },
   },
-  // The words that differ for Telegram, laid over the iMessage ones by channelCopy.
-  tg: {
-    landing: { noImessage: "No Telegram?" },
-    send: {
-      start: "Onboard with Telegram",
-      startOpensPhone: "Telegram opens at Thyme's bot. Tap Start, then come back here.",
-      startOpensDesktop: "Opens Thyme's bot in Telegram: on this computer, or through a QR code for your phone.",
-      fine: "By tapping Start, you agree to get Telegram messages from Thyme about your meetings. Send /stop to stop anytime.",
-      open: "Open Telegram",
-      opensNote: "Telegram opens at Thyme's bot. Tap Start, then come back here.",
-      qrTag: "PHONE",
-      qrTitle: "Scan with your phone",
-      qrBody: "Telegram opens at Thyme's bot. Tap Start.",
-      qrAlt: "QR code that opens Thyme's bot in Telegram on your phone",
-      macTag: "THIS COMPUTER",
-      macTitle: "Open Telegram here",
-      macBody: "Opens Telegram Desktop or Telegram Web on this computer.",
-      copyBody: "Open this link in Telegram, or send the code to the bot.",
-      popupTitle: "Start Thyme's bot in Telegram",
-      popupLede: "Open Thyme's bot in the Telegram you use and tap Start. This page moves on by itself.",
-      waitingLede: "Tap Start in Telegram. This page moves on as soon as it arrives.",
-      waitingStartLede: "Tap Start in Telegram, then come back here. Next, you sign in with Google once.",
-      reopen: "Telegram didn't open? Open it again",
-      unavailable: "Starting from Telegram isn't available yet.",
-    },
-    link: {
-      heading: "Connect Thyme to your Telegram",
-      lede: "Open Thyme's bot in the Telegram you use and tap Start. That links this account.",
-      ledePhone: "Open Thyme's bot in Telegram and tap Start. That links this account.",
-      altDesktop: "Rather not now?",
-      altPhone: "Rather not now?",
-      connected: "Your Telegram is linked.",
-      notMine: "Not my Telegram — unlink",
-      connectedLede: "You can onboard with Thyme in Telegram. Thyme just sent you a hello there.",
-      calendarConnectedLede: "Setup continues in Telegram. Thyme just sent you the next step there.",
-    },
-  },
 };
 
 export type Copy = typeof en;
 
 export const COPY: Record<Locale, Copy> = { en, ko: en };
 
-// The words for a channel's screens: WhatsApp's, Telegram's or KakaoTalk's laid over the iMessage ones.
+// The words for a channel's screens: WhatsApp's, SMS's or KakaoTalk's laid over the iMessage ones.
 export function channelCopy(t: Copy, channel: MessagingChannel): Copy {
   if (channel === "imessage") return t;
-  const over = channel === "whatsapp" ? t.wa : channel === "kakaotalk" ? t.kt : channel === "sms" ? t.sm : t.tg;
+  const over = channel === "whatsapp" ? t.wa : channel === "kakaotalk" ? t.kt : t.sm;
   const number = channel === "whatsapp" ? { ...t.number, ...t.wa.number } : t.number;
   return { ...t, landing: { ...t.landing, ...over.landing }, link: { ...t.link, ...over.link }, number, send: { ...t.send, ...over.send } };
 }

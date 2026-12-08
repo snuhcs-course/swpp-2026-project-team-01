@@ -314,14 +314,14 @@ async function claimedReadyHost(who: Member) {
 async function kakaotalkHost(who: Member, ready = true) {
   const { hostAccountId } = await hostWithUser(db);
   if (ready) await makeHostReady(db, hostAccountId, { displayName: "이호스트" });
-  const commands = imessageCommands({ kakaotalkAccountId: TEST_KAKAOTALK_ID, lineNumber: "", origin: ORIGIN, telegramUsername: "findmeatime_test_bot", ...keys });
+  const commands = imessageCommands({ kakaotalkAccountId: TEST_KAKAOTALK_ID, lineNumber: "", origin: ORIGIN, ...keys });
   const created = await runCommand({ authenticate: async () => ({ id: hostAccountId, kind: "host_account" }), db }, commands["imessage.link.create"]!, {
     input: { channel: "kakaotalk" },
     resourceId: hostAccountId,
     retryKey: randomUUID(),
   });
   expect(created.ok).toBe(true);
-  const status = await readImessageStatus(db, [testTokenKey], hostAccountId, { imessage: null, kakaotalk: TEST_KAKAOTALK_ID, telegram: null, whatsapp: null });
+  const status = await readImessageStatus(db, [testTokenKey], hostAccountId, { imessage: null, kakaotalk: TEST_KAKAOTALK_ID, whatsapp: null });
   if (status.state !== "pending") throw new Error(status.state);
   const dm = newKakaoTalkRoom();
   lastLog += 1n;

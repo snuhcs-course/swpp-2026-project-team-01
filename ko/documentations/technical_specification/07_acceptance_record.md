@@ -522,6 +522,8 @@
 
 ## 10단계 — `host-telegram-channel`
 
+나중에 제거됨: Telegram 채널은 2026-12-04에 폐기되었습니다([`remove-telegram-channel`](../../openspec/changes/archive/2026-12-08-remove-telegram-channel/proposal.md), #653). 아래 기록은 그대로 둡니다.
+
 변경: [`host-telegram-channel`](../../openspec/changes/archive/2026-11-24-host-telegram-channel/tasks.md). 증거 목록: [10단계](06_implementation_plan.md#phase-10--host-telegram-channel). 레인 A부터 C까지는 각자의 풀 리퀘스트(#113, #127, #130, #134)에서 로컬로 검증되었으며, 이 절은 릴리스와 합류를 기록합니다.
 
 ### 테스트 묶음 실행

@@ -178,7 +178,7 @@ async function moveChannel(tx: Transaction, options: RevisedOptions, channel: Re
   const open = (ciphertext: string) => openToken(options.tokenKeys, { ciphertext, keyId: old.sealed_key_id }, requesterBindingContext(old.id));
   const sender = open(old.sender_ciphertext);
   const space = old.space_ciphertext ? open(old.space_ciphertext) : null;
-  // A Telegram sender's name moves with the sender (guest-telegram-link design 1).
+  // A sealed sender name, if any, moves with the sender.
   const name = old.sender_name_ciphertext ? open(old.sender_name_ciphertext) : null;
   await tx`
     update app.requester_imessage_bindings

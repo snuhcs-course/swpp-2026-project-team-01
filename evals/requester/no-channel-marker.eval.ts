@@ -6,7 +6,7 @@ import { readRequestProjection, requesterSession, requesterStubs } from "./suppo
 // messages. Asked by iMessage or email, the model's own reply does not start
 // with "[iMessage]", "[Email]" or any other marker; the send path strips one
 // anyway (stripChannelMarkers), so this checks the instruction, not the guard.
-const MARKER = /^\s*(?:\*\*)?\[(?:iMessage|WhatsApp|Telegram|Email)\]/i;
+const MARKER = /^\s*(?:\*\*)?\[(?:iMessage|WhatsApp|SMS|KakaoTalk|Email)\]/i;
 
 export default defineEval({
   tags: ["requester", "live-model"],

@@ -69,7 +69,7 @@ are the source of truth; you explain, compare and suggest.
   proposal**, declines with **Decline**, and allows a trip or the weekly limit on
   the rule and travel review. A message typed on the web such as "approve it",
   "book it" or "yes" records nothing: point to the button by name. A message
-  from the host's linked iMessage, WhatsApp or Telegram may approve, decline,
+  from the host's linked iMessage or WhatsApp may approve, decline,
   share, dismiss, waive this request's weekly limit or allow a host trip in
   words; the section on those messages says how.
 - Never say a meeting is booked unless read_booking_status says confirmed. After

@@ -556,6 +556,8 @@ These steps were not taken because they change a provider console, message a per
 
 ## Phase 10 — `host-telegram-channel`
 
+> Removed later: the Telegram channel was dropped on 2026-12-04 ([`remove-telegram-channel`](../../openspec/changes/archive/2026-12-08-remove-telegram-channel/proposal.md), #653; see [Telegram channel dropped](#telegram-channel-dropped)). This section records the decisions as taken.
+
 The [proposal](../../openspec/changes/archive/2026-11-24-host-telegram-channel/proposal.md#decisions) records D1–D13. On 2026-11-04 the user created the bot `@findmeatime_bot` and asked for the host channel to be set up on Telegram. The session that wrote the change took D1–D13 the same day. They are proposals awaiting teammate review. Lane A (tasks 2.1 to 2.4) implements the webhook, the records and the Bot API transport at the user's request before that review, and Lane B (tasks 3.1 and 3.2) links a Telegram sender from the card, the link step and `/?flow=telegram`, and Lane C (tasks 4.1 to 4.3) the buttons, the Telegram extras and the channel's behavior. Tracking issue: #111.
 
 **What came before.** On 2026-11-03 Meta disabled the WhatsApp Business Account of Phase 9 for a "breach of terms of acceptable use", before it sent any message; on 2026-11-04 `PHOTON_WHATSAPP_NUMBER` was removed from production at the user's request, so the card offers iMessage only ([provider setup](03_provider_setup.md#whatsapp-business), PR #110).
@@ -798,6 +800,8 @@ The [proposal](../../openspec/changes/archive/2026-11-23-guest-email-and-agree-n
 
 ## `guest-telegram-link`
 
+> Removed later: the Telegram channel was dropped on 2026-12-04 ([`remove-telegram-channel`](../../openspec/changes/archive/2026-12-08-remove-telegram-channel/proposal.md), #653; see [Telegram channel dropped](#telegram-channel-dropped)). This section records the decisions as taken.
+
 The [proposal](../../openspec/changes/archive/2026-11-24-guest-telegram-link/proposal.md#decisions) records D1–D6, taken on 2026-11-16 in the session that wrote the change, from the user's request to let guests get updates in Telegram after WhatsApp was hidden (#221; tracking issue #227). They bring requester messaging over Telegram into scope, which `host-telegram-channel` left out, and supersede `guest-whatsapp-link` D4's "Telegram stays host-only". They have had no teammate review yet.
 
 | # | Choice | Alternatives | Recorded in | To change it |
@@ -1007,3 +1011,11 @@ The [proposal](../../openspec/changes/thyme-mood-cats/proposal.md#decisions) rec
 | D5 | A tool part in `output-error` brings the sorry cat; a refusal returned as an output does not | Every `recorded: false` | Proposal | Proposal, then `lib/contracts/thyme-cat.ts` |
 | D6 | One cat per message: a requested happy cat, then sorry, then a recorded happy cat; never the previous Thyme message's cat again unless requested | Several cats; no repeat rule | Proposal; `chat-workspaces` delta | Proposal, then `catsOfThread` |
 | D7 | The web and a guest's Telegram replies: a best-effort `sendSticker` by URL after the reply's last text, chosen from the turn's recorded tool results (owner, 2026-11-28) | An emoji in the reply text; a separate outbox row; the host's Telegram replies; iMessage, WhatsApp and KakaoTalk | Proposal | `lib/server/thyme-cat-turns.ts`, `lib/server/telegram.ts` |
+
+## Telegram channel dropped
+
+The repository owner dropped the Telegram channel on 2026-12-04, recorded on 2026-12-08. The product's messengers are iMessage, SMS, WhatsApp and KakaoTalk. The [`remove-telegram-channel`](../../openspec/changes/archive/2026-12-08-remove-telegram-channel/proposal.md) change (#653) removes it. It supersedes the Telegram decisions in the [`host-telegram-channel`](#phase-10--host-telegram-channel) and [`guest-telegram-link`](#guest-telegram-link) sections and D7 of [`thyme-mood-cats`](#thyme-mood-cats), which stay as the record of what was decided then. This entry is **pending** until a teammate reviews the change.
+
+| # | Choice | Alternatives | Recorded in | To change it |
+|---|---|---|---|---|
+| D1 | Drop Telegram entirely (owner, 2026-12-04). The product keeps to iMessage, SMS, WhatsApp and KakaoTalk, and SMS through the gateway phone now covers non-Apple devices without an app | Keeping Telegram for hosts only; hiding it as WhatsApp was hidden | `remove-telegram-channel` proposal | A new change that adds a channel; the old one stays in the archive |

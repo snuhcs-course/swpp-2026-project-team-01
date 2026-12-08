@@ -6,13 +6,13 @@ import { accountMemoryScope } from "../../agent/memory/account";
 import { accountTools } from "../../agent/lib/account-tools";
 
 vi.mock("./database", () => ({ database: () => ({}) }));
-vi.mock("./channel-selection", async importOriginal => ({ ...await importOriginal<typeof import("./channel-selection")>(), linkedMessagingTurn: async () => ({ inputId: "input", message: "[Telegram] hi", channel: "telegram" }) }));
+vi.mock("./channel-selection", async importOriginal => ({ ...await importOriginal<typeof import("./channel-selection")>(), linkedMessagingTurn: async () => ({ inputId: "input", message: "[WhatsApp] hi", channel: "whatsapp" }) }));
 const memory: ContextEntry = { kind: "memory", entry_key: "one", revision: 1, content: { text: "avoid Friday afternoons", category: "soft_preference", expiresAt: null }, confirmed: true, operation_id: "save-one", source_input_id: "input-one" };
 
 describe("private account context", () => {
   it("remembers only eligible verbatim host words, never guest or calendar data or rules", () => {
-    expect(eligibleMemory("avoid Friday afternoons", "[Telegram] I tend to avoid Friday afternoons", [])).toBe(true);
-    expect(eligibleMemory("prefers morning", "[Telegram] Hello", [])).toBe(false);
+    expect(eligibleMemory("avoid Friday afternoons", "[WhatsApp] I tend to avoid Friday afternoons", [])).toBe(true);
+    expect(eligibleMemory("prefers morning", "[WhatsApp] Hello", [])).toBe(false);
     expect(eligibleMemory("Eunwoo is my priority", "Eunwoo is my priority", ["Eunwoo"])).toBe(false);
     expect(eligibleMemory("Budget review matters", "Budget review matters", ["Budget review"])).toBe(false);
     for (const text of ["always decline Fridays", "절대 금요일 예약 잡지 마", "me@example.test", "a\nb"]) expect(eligibleMemory(text, text, [])).toBe(false);

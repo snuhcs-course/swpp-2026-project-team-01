@@ -2,7 +2,7 @@
 
 ## Context
 
-The host channels so far, [iMessage](../../specs/host-imessage-channel/spec.md), [WhatsApp](../../specs/host-whatsapp-channel/spec.md) and [Telegram](../../specs/host-telegram-channel/spec.md), each run through a provider API that the product is allowed to automate. They share the `imessage_*` tables, the receipt-before-acknowledgment rule, the outbox with uncertain sends, and one active binding per host. The Telegram receiver in `agent/channels/telegram.ts` is the closest model: one authenticated route stores a deduplicated receipt and its job, and never starts a session itself.
+The host channels so far, [iMessage](../../specs/host-imessage-channel/spec.md), [WhatsApp](../../specs/host-whatsapp-channel/spec.md) and [Telegram](../archive/2026-11-24-host-telegram-channel/specs/host-telegram-channel/spec.md), each run through a provider API that the product is allowed to automate. They share the `imessage_*` tables, the receipt-before-acknowledgment rule, the outbox with uncertain sends, and one active binding per host. The Telegram receiver in `agent/channels/telegram.ts` is the closest model: one authenticated route stores a deduplicated receipt and its job, and never starts a session itself.
 
 KakaoTalk offers no such API for a personal account. This design puts an Android phone between KakaoTalk and the service. It relies on what Android shows any notification listener, which the device check on 2026-11-26 confirmed (see the proposal's Why). The relay pulls its work from the service, because a phone cannot receive inbound HTTPS.
 

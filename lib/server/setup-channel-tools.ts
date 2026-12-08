@@ -34,13 +34,12 @@ import { latestSlotImage, noteReviewLinkKey, noteStepOf, queueSlotImageAfterWait
 import { stripChannelMarkers } from "../contracts/messaging-channel";
 import { SETUP_FIELD_SCHEMAS } from "../contracts/setup";
 import { withSetupStep } from "../contracts/setup-progress";
-import { enqueueSettingsButtonRetirement } from "./telegram-jobs";
 
 // The host's actions from setup in their own words (channel-actions-in-words
 // D1, issue #138). list_host_requests answers "do I have any requests?" in setup,
 // on the web and in the linked conversation alike, since it only reads.
 // confirm_settings saves the reviewed settings when the host, writing from
-// their linked iMessage, WhatsApp, Telegram or SMS, clearly says to save them; on
+// their linked iMessage, WhatsApp or SMS, clearly says to save them; on
 // the web the host presses Confirm and save proposed settings. It names the
 // review it confirms by its reference, as `confirm <ref>` does, and runs the
 // same command, so a review that moved on saves nothing.
@@ -75,7 +74,7 @@ export async function disconnectCalendarForTool(deps: SetupDependencies, call: S
       }
     : {
         disconnected: false as const,
-        problem: "Disconnecting Google Calendar works only in your linked iMessage, WhatsApp, Telegram or SMS conversation. Nothing changed.",
+        problem: "Disconnecting Google Calendar works only in your linked iMessage, WhatsApp or SMS conversation. Nothing changed.",
       };
 }
 
@@ -104,7 +103,7 @@ export async function sendScheduleImageForTool(deps: SetupDependencies, call: Se
   const turn = await linkedMessagingTurn(deps.db, call.sessionId, actor.id);
   const binding = await activeBindingOfHost(deps.db, actor.id);
   if (!turn || binding?.channel !== turn.channel) {
-    return { queued: false as const, problem: "The schedule image goes only to the host's linked iMessage, WhatsApp or Telegram, for a message from there. Answer from read_schedule in words." };
+    return { queued: false as const, problem: "The schedule image goes only to the host's linked iMessage or WhatsApp, for a message from there. Answer from read_schedule in words." };
   }
   // SMS carries no pictures (host-schedule-lookup, sms-channel D12): the schedule is answered in words.
   if (turn.channel === "sms") {
@@ -145,7 +144,7 @@ export async function confirmSettingsForTool(deps: SetupDependencies, call: Setu
   const actor = await authorizeSetupTool(deps.db, call.auth, call.sessionId);
   const channel = await channelOfTurn(deps.db, call.sessionId, actor.id);
   if (!channel) {
-    return { problem: "Saving in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses Confirm and save proposed settings.", saved: false as const };
+    return { problem: "Saving in words works only from the host's linked iMessage, WhatsApp or SMS. On the web, the host presses Confirm and save proposed settings.", saved: false as const };
   }
 
   const binding = await activeBindingOfHost(deps.db, actor.id);
@@ -195,8 +194,6 @@ export async function confirmSettingsForTool(deps: SetupDependencies, call: Setu
   });
 
   if (outcome.ok) {
-    // Older Confirm settings buttons on Telegram stop working, as after `confirm <ref>`.
-    await deps.db.begin((tx) => enqueueSettingsButtonRetirement(tx, actor.id, retryKey));
     const language = await hostConversationLanguage(deps.db, actor.id);
     const links = agentShareLinks(deps.appOrigin, outcome.result.handle);
     return {

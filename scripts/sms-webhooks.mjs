@@ -1,6 +1,6 @@
 // `npm run sms:webhooks [-- --origin https://findmeatime.com]`: registers the
 // SMS gateway phone's webhooks (sms-channel design 1, task 3.0). An operator
-// step, like registering the Telegram webhook. In order:
+// step. In order:
 //   1. GET /3rdparty/v1/webhooks lists the registrations;
 //   2. POST /3rdparty/v1/webhooks registers {origin}/sms/webhook once for each
 //      of the seven events the service uses that is not registered yet, so a

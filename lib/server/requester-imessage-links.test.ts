@@ -44,10 +44,16 @@ function linkingAnswers(sql: string): unknown[] {
 }
 
 function create(tx: Transaction) {
-  const command = createRequesterImessageLinkCommand({ lineNumber: "", telegramUsername: "findmeatime_bot", tokenKey, tokenKeys: [tokenKey] });
+  const command = createRequesterImessageLinkCommand({
+    lineNumber: "",
+    registrar: { endpoint: "test", send: () => Promise.resolve({ lineNumber: "+15550001111", status: "registered" }) },
+    tokenKey,
+    tokenKeys: [tokenKey],
+    whatsappNumber: "15550002222",
+  });
   return command.run(tx, {
     actor: { id: REQUEST_ID, kind: "requester_request" },
-    input: { channel: "telegram" },
+    input: { channel: "whatsapp", number: "+821012345678" },
     resourceId: REQUEST_ID,
     retryKey: "retry",
   } as never);
@@ -83,7 +89,7 @@ describe("readRequesterImessageStatus for an email-only guest", () => {
 
   it("shows the code while they switch to a messenger", async () => {
     const { tx } = fakeTx(statusAnswers(true));
-    expect(await readRequesterImessageStatus(tx, [tokenKey], REQUEST_ID, "+15550001111", "", "findmeatime_bot")).toMatchObject({
+    expect(await readRequesterImessageStatus(tx, [tokenKey], REQUEST_ID, "+15550001111", "15550002222")).toMatchObject({
       channel: "imessage",
       code: CODE,
       state: "pending",
@@ -92,12 +98,11 @@ describe("readRequesterImessageStatus for an email-only guest", () => {
 
   it("shows the email-only receipt, with the channels to switch to, when no code is open", async () => {
     const { tx } = fakeTx(statusAnswers(false));
-    expect(await readRequesterImessageStatus(tx, [tokenKey], REQUEST_ID, "+15550001111", "", "findmeatime_bot")).toEqual({
+    expect(await readRequesterImessageStatus(tx, [tokenKey], REQUEST_ID, "+15550001111", "15550002222")).toEqual({
       emailOnly: true,
       lineNumber: "+15550001111",
       state: "none",
-      telegramUsername: "findmeatime_bot",
-      whatsappNumber: null,
+      whatsappNumber: "15550002222",
     });
   });
 
@@ -111,7 +116,7 @@ describe("bindRequester", () => {
   it("ends an earlier Email updates only choice once the code has arrived", async () => {
     const { queries, tx } = fakeTx((sql) => (sql.includes("gen_random_uuid()") ? [{ id: LINK_ID }] : []));
 
-    await bindRequester(tx, tokenKey, { channel: "telegram", hostName: "Haesung", linkId: LINK_ID, requestId: REQUEST_ID, sender: "12345", senderHash: "hash", spaceId: null });
+    await bindRequester(tx, tokenKey, { channel: "whatsapp", hostName: "Haesung", linkId: LINK_ID, requestId: REQUEST_ID, sender: "+821012345678", senderHash: "hash", spaceId: null });
     const cleared = queries.find((sql) => sql.includes("details - 'notificationPreference'"));
     expect(cleared).toBeDefined();
     expect(cleared).toContain("= 'email_only'");

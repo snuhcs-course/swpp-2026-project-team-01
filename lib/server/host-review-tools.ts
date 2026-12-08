@@ -40,7 +40,7 @@ import { dismissChangesCommand, shareChangesCommand, sharedChangesSchema, sugges
 // its review discussion's current, active generation. The host can allow
 // rule and trip exceptions on the web cards or in their linked conversation.
 // The decisions that are tools act in the host's own words from their
-// linked iMessage, WhatsApp, Telegram or SMS, and only while the message being
+// linked iMessage, WhatsApp or SMS, and only while the message being
 // answered came from there: approve_proposal (host-imessage-channel D23), and
 // decline_request, share_changes and dismiss_changes (channel-actions-in-words
 // D1). Each names what it decides (the current proposal version or the pending
@@ -124,7 +124,7 @@ export const LANGUAGE_NOTE =
   "Reply in the language of the host's latest message. The requester's name, purpose and place keep the requester's language and never decide the language of the reply.";
 
 const NEXT_STEPS =
-  "On the web, only the cards decide: Approve this proposal, Request changes and Decline on the proposal review card; Share revised details and Dismiss suggestions on the suggestion card; Allow N minutes for this trip and Allow this request beyond my weekly limit on the rule and travel review. A message typed on the web such as approve it records nothing; point to the button instead. From the host's linked iMessage, WhatsApp, Telegram or SMS, approve_proposal, decline_request, share_changes, dismiss_changes, waive_weekly_limit and allow_host_trip act on the host's clear words. A request-specific waiver does not change the saved weekly limit.";
+  "On the web, only the cards decide: Approve this proposal, Request changes and Decline on the proposal review card; Share revised details and Dismiss suggestions on the suggestion card; Allow N minutes for this trip and Allow this request beyond my weekly limit on the rule and travel review. A message typed on the web such as approve it records nothing; point to the button instead. From the host's linked iMessage, WhatsApp or SMS, approve_proposal, decline_request, share_changes, dismiss_changes, waive_weekly_limit and allow_host_trip act on the host's clear words. A request-specific waiver does not change the saved weekly limit.";
 
 function when(start: string, end: string, timezone: string) {
   return `${displayTime(new Date(start), timezone)} to ${displayTime(new Date(end), timezone)}`;
@@ -447,7 +447,7 @@ async function hostExceptionForTool(
 ) {
   const { hostAccountId, requestId } = await authorizeHostReviewTool(db, call);
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { allowed: false as const, problem: "This exception works in words only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, use the rule and travel card." };
+    return { allowed: false as const, problem: "This exception works in words only from the host's linked iMessage, WhatsApp or SMS. On the web, use the rule and travel card." };
   }
   const exceptionRef = requestRef(requestId);
   const unreferenced = await smsReferenceProblem(db, call.sessionId, hostAccountId, exceptionRef, `${kind === "weekly_limit" ? "allow over the weekly limit" : "allow the trip for"} ${exceptionRef}`);
@@ -513,7 +513,7 @@ export async function askGuestForHostTool(
 ) {
   const { hostAccountId, requestId } = await authorizeHostReviewTool(db, call);
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { asked: false as const, problem: "Ask the guest works only from the host's linked iMessage, WhatsApp, Telegram or SMS." };
+    return { asked: false as const, problem: "Ask the guest works only from the host's linked iMessage, WhatsApp or SMS." };
   }
   const questionRef = requestRef(requestId);
   const unreferenced = await smsReferenceProblem(db, call.sessionId, hostAccountId, questionRef, `ask ${questionRef}: ${input.question}`);
@@ -615,7 +615,7 @@ export const approveProposalToolInput = z
   .strict();
 
 // Approval in the host's own words (host-imessage-channel D23, design 19): only
-// for a message from the linked iMessage, WhatsApp, Telegram or SMS, the turn's input, which
+// for a message from the linked iMessage, WhatsApp or SMS, the turn's input, which
 // carries its channel prefix; the web keeps its Approve button and external
 // agents use approve_proposal. The command is the one the button and
 // `approve <ref>` run, so the version must still be current and agreed, and
@@ -625,7 +625,7 @@ export async function approveProposalForTool(db: Database, call: HostReviewToolC
 
   // The message this turn answers is the session's current input.
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { approved: false as const, problem: "Approval in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses Approve this proposal." };
+    return { approved: false as const, problem: "Approval in words works only from the host's linked iMessage, WhatsApp or SMS. On the web, the host presses Approve this proposal." };
   }
 
   const target = await decisionTarget(db, hostAccountId, boundRequestId, input.request, "approve");
@@ -718,7 +718,7 @@ export async function declineRequestForTool(
 ) {
   const { hostAccountId, requestId: boundRequestId } = await authorizeHostReviewTool(db, call);
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { declined: false as const, problem: "Declining in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses Decline." };
+    return { declined: false as const, problem: "Declining in words works only from the host's linked iMessage, WhatsApp or SMS. On the web, the host presses Decline." };
   }
 
   const target = await decisionTarget(db, hostAccountId, boundRequestId, input.request, "decline");
@@ -781,7 +781,7 @@ export async function declineRequestForTool(
 export async function cancelBookingForHostTool(db: Database, call: HostReviewToolCall, loadNotices?: () => NoticeDependencies) {
   const { hostAccountId, requestId } = await authorizeHostReviewTool(db, call);
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { cancelled: false as const, problem: "Cancelling in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses Cancel meeting on the booking." };
+    return { cancelled: false as const, problem: "Cancelling in words works only from the host's linked iMessage, WhatsApp or SMS. On the web, the host presses Cancel meeting on the booking." };
   }
 
   const view = await readHostRequest(db, hostAccountId, requestId);
@@ -811,7 +811,7 @@ export async function cancelBookingForHostTool(db: Database, call: HostReviewToo
 export async function changeBookingForHostTool(db: Database, call: HostReviewToolCall) {
   const { hostAccountId, requestId } = await authorizeHostReviewTool(db, call);
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
-    return { opened: false as const, problem: "Changing in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses Change meeting on the booking." };
+    return { opened: false as const, problem: "Changing in words works only from the host's linked iMessage, WhatsApp or SMS. On the web, the host presses Change meeting on the booking." };
   }
   const changeRef = requestRef(requestId);
   const unreferencedChange = await smsReferenceProblem(db, call.sessionId, hostAccountId, changeRef, `change meeting ${changeRef}`);
@@ -864,7 +864,7 @@ export async function resolveChangesForTool(db: Database, call: HostReviewToolCa
   if (!(await channelOfTurn(db, call.sessionId, hostAccountId))) {
     return {
       done: false as const,
-      problem: `${verb} changes in words works only from the host's linked iMessage, WhatsApp, Telegram or SMS. On the web, the host presses ${kind === "share" ? "Share revised details" : "Dismiss suggestions"}.`,
+      problem: `${verb} changes in words works only from the host's linked iMessage, WhatsApp or SMS. On the web, the host presses ${kind === "share" ? "Share revised details" : "Dismiss suggestions"}.`,
     };
   }
 

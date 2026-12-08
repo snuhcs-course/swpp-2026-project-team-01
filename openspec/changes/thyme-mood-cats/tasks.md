@@ -30,4 +30,4 @@
 
 - [ ] 6.1 Teammate review.
 - [ ] 6.2 Run the appended eval cases with the real model and record the result in documentation 13.
-- [ ] 6.3 Check the stickers on the deployed guest page and in a guest's Telegram chat, then archive this change.
+- [ ] 6.3 Check the stickers on the deployed guest page, then archive this change.

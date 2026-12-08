@@ -20,7 +20,6 @@
     "start:eve": "eve start",
     "perf:check": "tsx scripts/perf-check.ts",
     "restore:drill": "tsx scripts/restore-drill.ts",
-    "telegram:webhook": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/telegram-webhook.mjs",
     "sms:webhooks": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/sms-webhooks.mjs",
     "qa:stack": "tsx tests/qa/stack.ts",
     "jobs:dev": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/jobs-dev.ts",

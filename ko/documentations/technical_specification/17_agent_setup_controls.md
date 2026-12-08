@@ -6,7 +6,7 @@
 
 ## 일시중지와 재개
 
-호스트는 연결된 iMessage, Telegram의 설정 대화나 요청 검토 대화에서 “새 미팅 요청을 당분간 받지 않을게” 또는 “다시 요청 받을게”라고 말할 수 있습니다. Thyme은 접수 revision을 읽고 웹 설정 스위치와 같은 명령으로 저장합니다. 저장된 상태는 설정에도 표시됩니다. 기존 요청과 메신저 연결은 유지됩니다. STOP과 unlink는 기존처럼 연결을 해제합니다.
+호스트는 연결된 iMessage의 설정 대화나 요청 검토 대화에서 “새 미팅 요청을 당분간 받지 않을게” 또는 “다시 요청 받을게”라고 말할 수 있습니다. Thyme은 접수 revision을 읽고 웹 설정 스위치와 같은 명령으로 저장합니다. 저장된 상태는 설정에도 표시됩니다. 기존 요청과 메신저 연결은 유지됩니다. STOP과 unlink는 기존처럼 연결을 해제합니다.
 
 MCP의 `get_host_status.intake`는 `accepting`과 `revision`을 반환하고, `acceptingRequests`는 접수 선택과 준비 상태를 함께 반영합니다. `set_request_intake({accepting, expectedRevision, retryKey, hostWords})`에는 `host:write`가 필요합니다. 오래된 revision은 거절하고 같은 재시도는 원래 결과를 반환합니다. 접수를 켜도 설정 미완료, Calendar 접근 상실, 계정 정지를 우회할 수 없습니다.
 

@@ -342,7 +342,7 @@ A proposal for an online meeting SHALL record its link plan as either a Google M
 
 ### Requirement: Optional sample request after host onboarding
 
-The service SHALL offer a newly onboarded host one optional request-review tutorial after the first successful setup save. The offer SHALL say in one line, before asking, that a pretend guest sends a sample request for the host to approve or change and that no real person is messaged, with the same meaning in English and Korean. The host SHALL be able to accept or skip it on the web or in their linked Telegram, iMessage, or WhatsApp chat.
+The service SHALL offer a newly onboarded host one optional request-review tutorial after the first successful setup save. The offer SHALL say in one line, before asking, that a pretend guest sends a sample request for the host to approve or change and that no real person is messaged, with the same meaning in English and Korean. The host SHALL be able to accept or skip it on the web or in their linked iMessage or WhatsApp chat.
 
 #### Scenario: The offer explains the tutorial
 - **WHEN** the first setup save offers the tutorial
@@ -409,7 +409,7 @@ A guest whose request is linked to their host account SHALL be able to choose, w
 - **THEN** the request is bound to their host conversation, its notices arrive there, and `request <ref>` there resolves it
 
 ### Requirement: Agreement notice in the guest's linked chat
-When a guest with an active iMessage, WhatsApp or Telegram binding agrees to a proposal, and when a guest links such a chat while their agreement waits for the host's approval, the service SHALL send that chat one English message of what the guest sent: the people, the purpose, the date and time with the guest's timezone named, the duration, and online or the place. It SHALL say the request waits for the host's approval and is not booked, or, for a change to a booked meeting, that the booked meeting stands until then, and SHALL NOT contain the booking link. Each agreed version SHALL send at most one such message per binding, and a version the guest reopened or the host decided before it was sent SHALL send none. WhatsApp's 24-hour window rule SHALL apply as for every guest notice.
+When a guest with an active iMessage or WhatsApp binding agrees to a proposal, and when a guest links such a chat while their agreement waits for the host's approval, the service SHALL send that chat one English message of what the guest sent: the people, the purpose, the date and time with the guest's timezone named, the duration, and online or the place. It SHALL say the request waits for the host's approval and is not booked, or, for a change to a booked meeting, that the booked meeting stands until then, and SHALL NOT contain the booking link. Each agreed version SHALL send at most one such message per binding, and a version the guest reopened or the host decided before it was sent SHALL send none. WhatsApp's 24-hour window rule SHALL apply as for every guest notice.
 
 #### Scenario: Linked guest agrees
 - **WHEN** a guest with a linked iMessage agrees to the current proposal

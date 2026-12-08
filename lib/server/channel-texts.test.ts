@@ -212,11 +212,8 @@ describe("fixed replies in the testing baseline", () => {
     expect(CHANNEL_REPLIES.en.notCurrent("K7Q2MX-2")).toBe("That proposal is no longer current; the current one is K7Q2MX-2. Ask me to show it.");
   });
 
-  // The guest branch of imessage-receipts always sends the plain textOnly reply,
-  // even on Telegram; only the copy is pinned here.
   it("says that only text messages reach Thyme (G03 M-6)", () => {
     expect(CHANNEL_REPLIES.en.textOnly).toBe("I can read text messages only.");
-    expect(CHANNEL_REPLIES.en.textOnlyTelegram).toBe("I can read text messages only. Photos, stickers and voice messages don't reach Thyme.");
   });
 
   it("names an unknown or removed request reference (H03 M-6)", () => {

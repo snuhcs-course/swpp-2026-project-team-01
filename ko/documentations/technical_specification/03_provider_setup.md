@@ -68,7 +68,7 @@ Supabase 프로젝트 **`anelszynxtvxoxqvzgqt`**(**FindMeATime**, 리전 **`us-e
 
 - *마이그레이션.* [pg-delta 워크플로](../../AGENTS.md#supabase-schema-changes)로 생성하고 검토한 뒤 `supabase db push --remote`로 본인의 샌드박스에 적용합니다(위 스키마 흐름의 3단계). 브랜치의 마이그레이션을 공유 프로젝트에 푸시하지 마십시오. 마이그레이션 푸시와 Vercel 배포 사이의 몇 분 동안 **현재** 앱이 **새** 스키마 위에서 실행되므로, 마이그레이션은 이미 `main`에 있는 앱과 계속 동작해야 합니다. 열, 테이블, 함수는 한 풀 리퀘스트에서 추가하고, 이전 앱이 읽는 것을 삭제하거나 이름을 바꾸는 일은 그것을 읽지 않게 된 앱이 배포된 뒤의 별도 풀 리퀘스트에서만 합니다.
 - *호스팅 Auth 구성.* `supabase config push`는 머지 시 `supabase/config.toml`이 선언한 모든 설정을 공유 프로젝트에 적용하므로, 이 파일의 변경은 운영 변경으로 취급하십시오.
-- *환경 변수.* 웹과 에이전트 서비스는 하나의 Vercel 프로젝트에 속한 두 서비스이며 [`vercel.ts`](../../vercel.ts)가 `withEve`로 구성합니다. 별도의 eve 배포는 없고, 둘 다 프로젝트의 변수를 읽습니다. 새 이름마다 [`.env.example`](../../.env.example)에 추가한 다음, 저장소 소유자가 `findmeatime-release`의 Production에, Preview에도 필요하면 Preview에 설정하도록 요청합니다(`vercel env add <NAME> production`, `vercel env ls production`은 이름을 나열). 배포는 빌드 시점에 존재하는 값을 읽으므로 변수는 머지 **전에** 설정하십시오. 이후에 설정하면 재배포가 필요합니다(3단계). 2026-11-14에는 변수를 설정한 뒤 재배포하기 전까지 Telegram 웹훅이 `401`로 응답했습니다([인수 기록](07_acceptance_record.md#phase-10--host-telegram-channel)).
+- *환경 변수.* 웹과 에이전트 서비스는 하나의 Vercel 프로젝트에 속한 두 서비스이며 [`vercel.ts`](../../vercel.ts)가 `withEve`로 구성합니다. 별도의 eve 배포는 없고, 둘 다 프로젝트의 변수를 읽습니다. 새 이름마다 [`.env.example`](../../.env.example)에 추가한 다음, 저장소 소유자가 `findmeatime-release`의 Production에, Preview에도 필요하면 Preview에 설정하도록 요청합니다(`vercel env add <NAME> production`, `vercel env ls production`은 이름을 나열). 배포는 빌드 시점에 존재하는 값을 읽으므로 변수는 머지 **전에** 설정하십시오. 이후에 설정하면 재배포가 필요합니다(3단계).
 - *필요하다면 Preview.* Vercel 프로젝트에는 Git 연결이 없어서 풀 리퀘스트가 Preview를 받지 못합니다. 브랜치에서 `--prod` 없이 `vercel deploy`를 실행하면 직접 만들 수 있습니다. Preview는 Preview 변수를 사용하며, 그 `DATABASE_URL`은 공유 프로젝트를 가리키고, 이메일이나 iMessage를 보내지 않으며, 작업 워커를 실행하지 않습니다. 마이그레이션이 아직 `main`에 없는 브랜치는 미리보기하지 마십시오. 공유 스키마에 그 마이그레이션이 없습니다. 대신 샌드박스를 사용하십시오.
 
 **2. 머지.** 리뷰와 검사를 통과한 뒤 풀 리퀘스트를 `main`에 머지합니다. 그러면 `Deploy production`이 다음 순서로 실행되며, 한 단계가 실패하면 그 뒤의 모든 단계가 멈춥니다.
@@ -189,7 +189,7 @@ Photon의 [전달률 지침](https://photon.codes/docs/best-practices/imessage-d
 - **개인정보 처리방침(805, 852).** `/privacy`(그리고 같은 고지를 제공하는 `/privacy-policy`)에는 번호 입력란의 선택은 보관되지 않는다는 점, SMS 자체는 별도의 동의 상자 뒤에서 연결된다는 점, 4년간의 동의 기록을 말하는 **Text messages (SMS)** 섹션이 있으며, "Mobile information will not be sold or shared with third parties for promotional or marketing purposes."라고 밝히고 문자를 전달하는 공급자 외에는 SMS 옵트인 데이터와 동의를 모든 공유에서 제외합니다. Google Analytics 문구는 Analytics가 전화번호를 보지 않는다고 말합니다. 처리자 목록에는 [SMS Gate](#sms-gate) 게이트웨이 폰, 통신사, 선택적 종단 간 암호화를 갖춘 SMS Gate의 릴레이가 명시되며, 보존 섹션에는 폰 자체의 사본이 명시됩니다.
 - **약관(806).** `/terms-of-service`에는 **Text messages (SMS)** 섹션이 있습니다. 전송되는 내용, 메시지 빈도, 메시지 및 데이터 요금, 수신 거부를 위한 STOP 답장, 도움을 위한 HELP 또는 `support@findmeatime.com`, 통신사의 책임 문구를 담습니다.
 - **브랜드 웹사이트(804, 807).** 랜딩의 푸터는 사업체 이름, 운영 주체(SNU SWPP 2026 Team 01), `support@findmeatime.com`을 보여 줍니다.
-- **키워드 응답.** `lib/server/imessage-commands.ts`는 이미 iMessage, WhatsApp, Telegram에서 `stop`과 `help`에 답합니다. Photon이 캠페인의 키워드 응답으로 SMS의 STOP, HELP, START에 답하는지는 문서화되어 있지 않습니다. 문자 하나에 응답이 두 번이 아니라 한 번만 가도록 SMS 변경에서 확정하십시오.
+- **키워드 응답.** `lib/server/imessage-commands.ts`는 이미 iMessage, WhatsApp에서 `stop`과 `help`에 답합니다. Photon이 캠페인의 키워드 응답으로 SMS의 STOP, HELP, START에 답하는지는 문서화되어 있지 않습니다. 문자 하나에 응답이 두 번이 아니라 한 번만 가도록 SMS 변경에서 확정하십시오.
 
 아직 열려 있는 운영자 단계: 캠페인의 옵트인 항목에 쓸 체크박스가 있는 폼의 공개 스크린샷, 그리고 캠페인 재제출입니다. 사용자의 승인 없이 에이전트 세션에서 Photon 프로젝트, 회선, 캠페인을 절대 변경하지 마십시오.
 
@@ -326,7 +326,7 @@ Photon의 Beta 페이지 [WhatsApp](https://photon.codes/docs/beta/messaging/wha
 
 사용자의 승인 없이 에이전트 세션에서 Photon 프로젝트의 플랫폼, 회선, 웹훅을 절대 변경하거나 템플릿을 등록하거나 WhatsApp 메시지를 보내지 마십시오.
 
-2026-11-16부터 숨김([#221](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/221)): WhatsApp 연결이 데모나 테스트를 하기에는 너무 불안정해서 화면은 iMessage, Telegram, 그리고 구성된 곳에서는 SMS만 제공합니다. `WHATSAPP_OFFERED=1`이 아니면, `PHOTON_WHATSAPP_NUMBER`가 설정되어 있어도 웹 서비스는 모든 화면에 빈 WhatsApp 번호를 넘깁니다. 호스트의 카드와 연결 단계, 랜딩 시작(`/?flow=whatsapp`은 Telegram으로 시작), 게스트의 **Get updates in WhatsApp**, 에이전트의 채팅 링크는 WhatsApp을 구성되지 않은 것으로 취급합니다. 이미 연결된 바인딩은 계속 수신하고 전송합니다. 브라우저 테스트는 WhatsApp 화면이 계속 검증되도록 `WHATSAPP_OFFERED=1`을 설정합니다. WhatsApp을 다시 제공하려면 Vercel Production에 `WHATSAPP_OFFERED=1`을 설정하고 재배포하십시오.
+2026-11-16부터 숨김([#221](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/221)): WhatsApp 연결이 데모나 테스트를 하기에는 너무 불안정해서 화면은 iMessage, 그리고 구성된 곳에서는 SMS만 제공합니다. `WHATSAPP_OFFERED=1`이 아니면, `PHOTON_WHATSAPP_NUMBER`가 설정되어 있어도 웹 서비스는 모든 화면에 빈 WhatsApp 번호를 넘깁니다. 호스트의 카드와 연결 단계, 랜딩 시작(`/?flow=whatsapp`은 iMessage로 시작), 게스트의 **Get updates in WhatsApp**, 에이전트의 채팅 링크는 WhatsApp을 구성되지 않은 것으로 취급합니다. 이미 연결된 바인딩은 계속 수신하고 전송합니다. 브라우저 테스트는 WhatsApp 화면이 계속 검증되도록 `WHATSAPP_OFFERED=1`을 설정합니다. WhatsApp을 다시 제공하려면 Vercel Production에 `WHATSAPP_OFFERED=1`을 설정하고 재배포하십시오.
 
 ### 거부된 WhatsApp 답장 진단
 
@@ -346,19 +346,6 @@ Photon의 Beta 페이지 [WhatsApp](https://photon.codes/docs/beta/messaging/wha
 2026-11-16에 운영에는 완료된 입력 뒤에 거부된 턴 답장 둘과 거부된 이미지 하나가 있었고, 모두 `provider_rejected`로 저장되었습니다. 원래의 숫자 코드는 보관되지 않았으므로 그 과거 행으로는 어느 제한이 적용되었는지 식별할 수 없습니다. 새로운 비즈니스 거부는 위의 네 카테고리를 보존합니다. 과거의 `provider_rejected` 행에서 특정 Meta 코드를 추론하지 마십시오.
 
 이런 비즈니스 거부는 최종 실패로 남고, 속도 제한은 재시도 가능하며, 사라진 응답은 불확실한 상태로 남습니다. 완료된 작업을 재설정하거나 불확실한 메시지를 재전송하지 마십시오. 먼저 공급자 제한을 해결한 다음 새 수신 메시지와 답장을 처음부터 끝까지 검증하십시오. 코드 변경만으로는 표시 이름을 승인하거나 계정을 복구하거나 결제를 고칠 수 없습니다. 운영 전달 복구는 [#142](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/142)에서 계속 추적됩니다.
-
-
-## Telegram
-
-Telegram은 2026-11-04에 [`host-telegram-channel` 변경](../../openspec/changes/archive/2026-11-24-host-telegram-channel/proposal.md#decisions)에서 제안된 호스트 Telegram 채널의 전송 수단입니다. 웹훅, 기록, Bot API 전송(Lane A)은 구현되었고, 연결과 채널의 동작(Lane B와 C)은 아직이므로 Telegram 업데이트는 저장된 뒤 무시됩니다. Photon이 아니라 Telegram Bot API를 직접 사용합니다(D1). Photon의 Telegram 공급자인 `@spectrum-ts/telegram` 12.14.0은 봇의 웹훅을 Photon의 릴레이에 등록하고 영구 WebSocket(`wss://fusor-ws.spectrum.photon.codes/v1/subscribe`)으로 애플리케이션에 업데이트를 전달하는데, Vercel Function은 이를 유지할 수 없습니다.
-
-- **봇.** 사용자가 2026-11-04에 [@BotFather](https://t.me/BotFather)로 만든 `@findmeatime_bot`입니다. 토큰이 봇의 유일한 자격 증명이며, @BotFather의 `/revoke`가 이를 교체합니다.
-- **변수.** Vercel Production에만, 메시징 게이트 아래에 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`(`findmeatime_bot`), `TELEGRAM_WEBHOOK_SECRET`(무작위 URL 안전 문자 32자 이상)을 둡니다. 테스트는 `TELEGRAM_API_URL`을 루프백 대역으로 향하게 합니다. 사용자는 로컬 실행을 위해 토큰과 사용자 이름을 메인 체크아웃의 `.env`에 보관합니다.
-- **웹훅.** `https://findmeatime.com/telegram/webhook`이며, `npm run telegram:webhook`이 `setWebhook`(`secret_token`, `allowed_updates`는 `message`, `callback_query`, `my_chat_member`, `max_connections` 10), `setMyCommands`, `setMyProfilePhoto`([Thyme의 프로필 사진](#thymes-profile-picture))로 등록한 뒤 `getWebhookInfo`로 확인하며 토큰은 출력하지 않습니다. 스크립트는 환경 또는 루트 env 파일에서 `TELEGRAM_BOT_TOKEN`과 `TELEGRAM_WEBHOOK_SECRET`을 읽으며, 시크릿이 설정되어 있지 않으면 URL 안전 문자 48자를 생성해 출력하지 않고 체크아웃의 `.env`에 덧붙인 뒤 멈추므로, 웹훅을 등록하기 전에 같은 값을 Vercel Production에 설정하고 배포할 수 있습니다. `https://findmeatime.com` 이외의 origin과 루프백 대역이 아닌 `TELEGRAM_API_URL`은 거부합니다. Telegram은 시크릿을 `X-Telegram-Bot-Api-Secret-Token`으로 보내며 그 밖에는 아무것도 서명하지 않습니다. 응답하지 않은 업데이트는 최대 24시간 동안 재시도합니다.
-- **한도.** 한 채팅에 초당 약 1건, 전체적으로 초당 30건, 메시지당 4,096자, `callback_data` 64바이트이며, 메시지는 48시간 동안 수정할 수 있습니다. 봇은 사용자가 시작한 뒤에만 사용자에게 메시지를 보낼 수 있고, 사용자가 차단하면 `403`을 받습니다.
-- **개인정보.** 봇 채팅은 종단간 암호화되지 않으며 Telegram의 서버에 남습니다. 카드와 개인정보 처리방침이 이를 밝힙니다.
-
-사용자의 승인 없이 에이전트 세션에서 봇의 토큰을 설정하거나 웹훅을 등록하거나 Telegram 메시지를 보내지 마십시오.
 
 ## KakaoTalk 릴레이
 
@@ -395,7 +382,6 @@ KakaoTalk은 [`host-kakaotalk-channel` 변경](../../openspec/changes/host-kakao
 
 Thyme는 모든 채널에서 하나의 프로필 사진을 사용하며, 이는 [`lib/contracts/thyme-avatar.ts`](../../lib/contracts/thyme-avatar.ts)의 `THYME_AVATAR`가 고릅니다(2026-11-26부터 파란 고양이이며 분홍 고양이도 그려져 있음). 웹 대화, 랜딩의 예시 대화, 이메일 서명은 이를 코드에서 읽습니다. 메신저들은 `apps/web/public/thyme/<id>-profile.jpg`(흰 배경의 1024px JPEG)의 자체 사본을 유지하며, `THYME_AVATAR`가 바뀔 때마다 다시 설정합니다.
 
-- **Telegram.** `npm run telegram:webhook`이 웹훅과 함께 Bot API의 `setMyProfilePhoto`(Bot API 9.4)로 설정하며, `npm run telegram:webhook -- --photo-only`는 사진만 설정하고 웹훅 시크릿이 필요 없습니다. 웹훅과 마찬가지로 사용자의 승인을 받아서만 실행하십시오.
 - **iMessage.** Photon에는 Thyme가 공유하는 연락처 카드가 담는 회선의 Name and Photo를 설정하는 API가 없으며, Free 요금제 회선은 Photon의 공유 풀에서 옵니다. 대신 사진이 포함된 자체 vCard를 보내는 것은 열려 있는 후속 과제입니다.
 - **WhatsApp.** `PHOTON_WHATSAPP_NUMBER`의 비즈니스 프로필 사진이며, WhatsApp이 숨겨진 동안은 선택 사항입니다(이슈 #221).
 - **KakaoTalk.** 릴레이 폰의 릴레이 계정 프로필 사진.
@@ -444,7 +430,7 @@ Dots, Muse, Instinct, ChatGPT, Codex, Claude, Claude Code를 두 스킬 프롬�
 - `npm run admin -- diagnostics snapshot --operator <name> --project <ref>`는 열 가지 카테고리를 출력합니다. 소진된, 리스가 만료된, 기한이 지난 작업, 쓰기가 존재할 수 있는 예약(`bookings_uncertain`)과 15분보다 오래된 예약 확보, 불확실한 트랜잭션 이메일과 스레드 답장, 불확실하거나 실패한 iMessage 전송, 실패한 대화 세션, 10분 뒤에도 답이 없는 입력입니다. 이후 변경에서 KakaoTalk 릴레이의 카테고리와, 30분보다 오래 조용한 SMS 게이트웨이 폰을 뜻하는 `sms_gateway_stale`이 추가되었으며, 하트비트를 한 번도 보내지 않은 게이트웨이는 행이 없고 보고되지 않습니다. 각각은 개수, 가장 오래된 타임스탬프, 최대 20개의 식별자를 보여 줍니다(`--samples`로 줄일 수 있고 `--json`은 객체를 출력). 만료된 리스를 포함해 아무것도 변경하지 않으며, 빈 스냅샷은 공급자나 전달이 동작한다는 증거가 아닙니다.
 - `npm run admin -- diagnostics rejections --operator <name> --project <ref>`는 현재와 직전 23 UTC 시간의 인가 거부 및 오래된 동작(stale action) 개수를 출력합니다. 이들은 배포에 `DIAGNOSTICS_REJECTIONS=1`이 설정된 동안에만, 명령 파이프라인에 도달한 실패에 대해서만 기록되며, 버킷은 10,000에서 멈추고 그렇다고 알려 줍니다. 거부의 증가는 탐색 시도나 고장 난 클라이언트를, 오래된 동작의 증가는 사람들이 오래된 제안에 대해 행동하고 있음을 가리킵니다.
 - `npm run admin -- diagnostics unlinked-texts --operator <name> --project <ref> [--key-file <path>] [--shape code|unparsed|prefix_only|none] [--outcome unlinked_reply|ignored|link_refused]`는 메신저가 연결되지 않은 발신자가 보낸 1:1 메시지의 보관 텍스트를 출력합니다([`link-on-code` 설계 7](../../openspec/changes/link-on-code/design.md#7-unlinked-senders-texts-kept-for-the-operator-587)). 각 텍스트가 도착한 시각, 채널, 연결 코드 쪽으로 무엇을 담았는지, 수신 작업이 무엇을 했는지를 보여 준 뒤, 보이지 않는 문자와 `-`처럼 보이는 대시를 `\u{...}`로 풀어 쓴 텍스트를 출력합니다. 수신 작업은 어느 채널에서든 1:1 대화에서 활성 상태의 쓸 수 있는 바인딩도 게스트 바인딩도 없는 발신자가 보낸 모든 텍스트(답장했든 안 했든)와 거절된 코드를 `app.unlinked_sender_texts`에 하나씩 보관하며, 배포의 `LINK_TEXT_PUBLIC_KEY`로 봉인합니다. 이 값이 없으면 아무것도 보관하지 않고, 형식이 잘못된 값이면 아무것도 보관하지 않은 채 오류의 클래스만 로그에 남깁니다. 운영자 개인 키만 이 텍스트를 열 수 있으며, 운영자 본인 컴퓨터의 `--key-file`이나 `LINK_TEXT_PRIVATE_KEY`에서 읽습니다. 토큰 키로는 열 수 없습니다. 키 쌍은 `npm run admin -- unlinked-texts keygen --out <private-key-file>`로 한 번 만듭니다. 이 명령은 개인 키를 권한 0600의 새 파일에 쓰고, 기존 파일은 덮어쓰지 않으며, Vercel Production에 설정할 `LINK_TEXT_PUBLIC_KEY=` 값을 출력합니다. 키를 교체하려면 새 키 쌍을 만듭니다. 이전 키로 봉인된 텍스트는 만료될 때까지 다른 키로 봉인되었다고 표시됩니다. 아무것도 바꾸지 않습니다.
-- `npm run admin -- diagnostics usage --operator <name> --project <ref>`는 iMessage, WhatsApp, Telegram, KakaoTalk, SMS별로 활성 바인딩이 있는 호스트, 수신 메시지, 게스트가 채널을 연결한 요청, 그 채널에서 확정된 예약을 최근 14일에 대해 UTC 일별로 출력합니다(`--periods`는 최대 90). `--by week`는 이를 월요일부터의 ISO 주로 묶어(기본 8, 최대 52) 일별 값을 합산하고 가장 바쁜 날의 활성 호스트를 제공하며, `--until <YYYY-MM-DD>`는 보고서를 더 일찍 끝내고, `--json`은 객체를 출력합니다. 개수는 `app.channel_usage_days`에서 오며, 매시간 실행되는 `app-channel-usage` pg_cron 작업이 수신 기록, 바인딩, 예약으로부터 최근 7일을 다시 세므로 그 행들이 30일 뒤 삭제된 뒤에도 남습니다([`channel-usage-report` 설계](../../openspec/changes/archive/2026-11-23-channel-usage-report/design.md)). 개수와 날짜만 출력하며 아무것도 변경하지 않습니다. 기록되지 않았거나 부분적으로만 기록되었다고 표시된 기간은 활동이 없던 기간이 아니라 누락된 기간(첫 집계 이전이거나 pg_cron이 중단된 동안)이며, 요청은 시작된 채널을 기록하지 않으므로 게스트 링크가 가장 가까운 척도입니다.
+- `npm run admin -- diagnostics usage --operator <name> --project <ref>`는 iMessage, WhatsApp, KakaoTalk, SMS별로 활성 바인딩이 있는 호스트, 수신 메시지, 게스트가 채널을 연결한 요청, 그 채널에서 확정된 예약을 최근 14일에 대해 UTC 일별로 출력합니다(`--periods`는 최대 90). `--by week`는 이를 월요일부터의 ISO 주로 묶어(기본 8, 최대 52) 일별 값을 합산하고 가장 바쁜 날의 활성 호스트를 제공하며, `--until <YYYY-MM-DD>`는 보고서를 더 일찍 끝내고, `--json`은 객체를 출력합니다. 개수는 `app.channel_usage_days`에서 오며, 매시간 실행되는 `app-channel-usage` pg_cron 작업이 수신 기록, 바인딩, 예약으로부터 최근 7일을 다시 세므로 그 행들이 30일 뒤 삭제된 뒤에도 남습니다([`channel-usage-report` 설계](../../openspec/changes/archive/2026-11-23-channel-usage-report/design.md)). 개수와 날짜만 출력하며 아무것도 변경하지 않습니다. 기록되지 않았거나 부분적으로만 기록되었다고 표시된 기간은 활동이 없던 기간이 아니라 누락된 기간(첫 집계 이전이거나 pg_cron이 중단된 동안)이며, 요청은 시작된 채널을 기록하지 않으므로 게스트 링크가 가장 가까운 척도입니다.
 
 ### 복구
 

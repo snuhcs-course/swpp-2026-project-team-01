@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   accountTurnReads.update(() => ({ turnId: null, requestIds: [] }));
   vi.mocked(authorizeSetupTool).mockResolvedValue({ id: "owner", kind: "host_account" });
-  vi.mocked(contextAuthority).mockResolvedValue({ actor: { id: "owner", kind: "host_account" }, turn: { inputId: "input", message: "[Telegram] hello", channel: "telegram" } });
+  vi.mocked(contextAuthority).mockResolvedValue({ actor: { id: "owner", kind: "host_account" }, turn: { inputId: "input", message: "[WhatsApp] hello", channel: "whatsapp" } });
   vi.mocked(readContext).mockResolvedValue([]);
 });
 describe("account custom memory provider lifecycle", () => {

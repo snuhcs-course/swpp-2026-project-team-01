@@ -338,7 +338,7 @@ describe("fmat-admin diagnostics usage", () => {
     await db`
       insert into app.channel_usage_days (day, channel, active_hosts, inbound_messages, guest_links, guest_bookings)
       values ('1970-01-05', 'imessage', 2, 11, 1, 0), ('1970-01-06', 'imessage', 3, 5, 2, 1),
-             ('1970-01-05', 'whatsapp', 0, 0, 0, 0), ('1970-01-05', 'telegram', 1, 4, 0, 0)
+             ('1970-01-05', 'whatsapp', 0, 0, 0, 0), ('1970-01-05', 'kakaotalk', 1, 4, 0, 0)
     `;
 
     const daily = admin();
@@ -358,7 +358,7 @@ describe("fmat-admin diagnostics usage", () => {
       channels: { name: string; periods: Record<string, unknown>[] }[];
     };
     expect(report).toMatchObject({ environment: "local", from: "1970-01-05", to: "1970-01-11" });
-    expect(report.channels.map((channel) => channel.name)).toEqual(["imessage", "whatsapp", "telegram", "kakaotalk", "sms"]);
+    expect(report.channels.map((channel) => channel.name)).toEqual(["imessage", "whatsapp", "kakaotalk", "sms"]);
     expect(report.channels[0]!.periods).toEqual([
       { start: "1970-01-05", recordedDays: 2, activeHosts: 3, inboundMessages: 16, guestLinks: 3, guestBookings: 1 },
     ]);

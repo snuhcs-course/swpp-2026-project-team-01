@@ -1,10 +1,8 @@
 import type { MessageStreamEvent } from "eve/client";
 import { type StoredChannel, stripChannelMarkers } from "../contracts/messaging-channel";
-import { type ThymeCat, thymeStickerPath } from "../contracts/thyme-cat";
 import { agentUrlFromEnvironment, type ConversationRuntime, eveRuntime } from "./conversations";
 import { database, type Database, type Transaction } from "./database";
 import { turnReplyText } from "./email-replies";
-import { turnCat } from "./thyme-cat-turns";
 import { SAMPLE_NOTICE_PREFIX } from "./imessage-notices";
 import { internalSigningKey, signInternalBearer } from "./internal-bearer";
 import { JobDeferredError, type JobHandler, publishJob } from "./jobs";
@@ -22,16 +20,6 @@ import {
 } from "./photon";
 import { requestRef } from "./request-ref";
 import { redactCredentials } from "./redaction";
-import {
-  TELEGRAM_CHAT_SPACING_MS,
-  TELEGRAM_EDIT_HOURS,
-  type TelegramButtons,
-  telegramButtonsOf,
-  type TelegramConfig,
-  telegramClient,
-  telegramConfig,
-  telegramTransport,
-} from "./telegram";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 import { channelReplies, SMS_TEXTS } from "./channel-texts";
 import { hostConversationLanguage } from "./channel-language";
@@ -71,21 +59,6 @@ import { type SmsGateConfig, smsConfigured, smsGateConfig, smsGateTransport } fr
 // A guest's rows (guest-whatsapp-link design 1 and 3) take the guest binding's
 // channel and its last_inbound_at as the window; outside it they are suppressed
 // with window_closed, and no template follows, since guests have none.
-// Telegram rows (host-telegram-channel design 9, D11) go through the Bot API
-// transport instead of Photon's. Consecutive sends to one chat are at least a
-// second apart: the claim reserves the chat's next slot under a lock and the
-// send waits for it. A 429 puts the row back and a new job sends it after the
-// delay Telegram names, spending no attempt. A 403 (the user blocked or deleted
-// the bot) fails the row as blocked and ends its binding as stop does, with
-// whatever was still queued for it suppressed; a guest's Telegram binding ends
-// the same way (guest-telegram-link design 5).
-// A Telegram row may carry inline buttons (design 7, D8), sent on its last part
-// and kept on the row with Telegram's message ID; an edit_markup row removes
-// them again within Telegram's 48-hour edit limit (D9), and a callback_answer row
-// answers a tap. A booking confirmation or a booking still in progress needs
-// nothing from the host, so it goes out silently (D10). Signals, callback
-// answers and failed edits are best-effort and take no slot in the chat's
-// one-second spacing, since none is a message.
 // KakaoTalk rows (host-kakaotalk-channel design 5) are not sent from here: the
 // job freezes the text and runs the same checks, then leaves the row queued for
 // the relay phone, which claims it (kakaotalk-outbox.ts). A row the relay has
@@ -149,8 +122,6 @@ export type OutboxKind =
   | "contact_card"
   | "signal"
   | "template"
-  | "edit_markup"
-  | "callback_answer"
   // The fixed KakaoTalk nudge the relay's claim records (host-kakaotalk-channel design 1).
   | "nudge"
   // A request for the Mac relay to leave a group room, with no text (host-kakaotalk-mac-relay design 7).
@@ -180,13 +151,12 @@ export type RecordOutbound = {
   readonly requesterBindingId?: string | null;
   readonly linkId?: string | null;
   readonly requestId?: string | null;
-  // A turn reply, its Telegram typing signals and a preview that replaces it name the same input.
+  // A turn reply and a preview that replaces it name the same input.
   readonly inputId?: string;
   // The frozen text; none for a turn reply or a contact card.
   readonly text?: string;
   // A decision summary's buttons: on WhatsApp, reply buttons sealed with the
-  // text (host-whatsapp-channel design 11, D17); on Telegram, an inline
-  // keyboard kept on the row (host-telegram-channel design 7). Dropped on iMessage.
+  // text (host-whatsapp-channel design 11, D17). Dropped on every other channel.
   readonly buttons?: WhatsAppButtons;
   // Records the message as already suppressed with this category, sending
   // nothing, so it still counts toward the send limits.
@@ -234,16 +204,13 @@ export async function recordOutbound(tx: Transaction, message: RecordOutbound): 
     message.kind === "image" ? JSON.stringify(message.image) : message.kind === "schedule_image" ? JSON.stringify(message.schedule) : message.text;
   const text =
     suppressed || payload === undefined ? null : sealToken(message.tokenKey, buttons ? sealedWithButtons(payload, buttons) : payload, context);
-  // Telegram keeps its keyboard on the row (design 7, D9), where button retirement finds it.
-  const keyboard = channel === "telegram" && message.buttons ? telegramButtonsOf(message.buttons) : null;
-  const keyboardJson = keyboard ? tx.json(keyboard as unknown as Parameters<typeof tx.json>[0]) : null;
 
   const [created] = await tx<{ id: string }[]>`
     insert into app.imessage_outbox
-      (id, channel, kind, review_hash, template_name, buttons, dedupe_key, host_account_id, binding_id, requester_binding_id, link_id, request_id, input_id,
+      (id, channel, kind, review_hash, template_name, dedupe_key, host_account_id, binding_id, requester_binding_id, link_id, request_id, input_id,
        recipient_hash, recipient_ciphertext, text_ciphertext, sealed_key_id, state, failure_category, completed_at, created_at)
     values
-      (${id}, ${channel}, ${message.kind}, ${message.reviewHash ?? null}, ${message.templateName ?? null}, ${keyboardJson}, ${message.dedupeKey}, ${message.hostAccountId ?? null},
+      (${id}, ${channel}, ${message.kind}, ${message.reviewHash ?? null}, ${message.templateName ?? null}, ${message.dedupeKey}, ${message.hostAccountId ?? null},
        ${message.bindingId ?? null}, ${message.requesterBindingId ?? null}, ${message.linkId ?? null}, ${message.requestId ?? null},
        ${message.inputId ?? null}, ${message.recipientHash},
        ${recipient?.ciphertext ?? null}, ${text?.ciphertext ?? null}, ${message.tokenKey.id},
@@ -352,9 +319,6 @@ export type ImessageSendDependencies = {
   readonly origin: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly transport?: PhotonTransport;
-  // The Telegram bot (TELEGRAM_BOT_TOKEN, TELEGRAM_API_URL) and, in tests, its transport.
-  readonly telegram?: TelegramConfig;
-  readonly telegramTransport?: PhotonTransport;
   // SMS Gate (SMSGATE_*) and, in tests, its transport.
   readonly sms?: SmsGateConfig;
   readonly smsTransport?: PhotonTransport;
@@ -380,7 +344,6 @@ type OutboxRow = {
   readonly recipient_hash: string;
   readonly kind: OutboxKind;
   readonly template_name: string | null;
-  readonly buttons: TelegramButtons | null;
   readonly dedupe_key: string;
   readonly host_account_id: string | null;
   readonly request_id: string | null;
@@ -490,9 +453,9 @@ async function turnReply(deps: ImessageSendDependencies, outboxId: string) {
   `;
 
   if (input?.preview_queued) return { previewQueued: true } as const;
-  if (!input || input.session_state === "failed") return { cat: null, text: null };
+  if (!input || input.session_state === "failed") return { text: null };
   if (input.state !== "completed") throw new TurnNotEndedError();
-  if (!input.session_id || input.delivery_ids.length === 0) return { cat: null, text: null };
+  if (!input.session_id || input.delivery_ids.length === 0) return { text: null };
 
   const bearer = signInternalBearer(
     {
@@ -510,7 +473,7 @@ async function turnReply(deps: ImessageSendDependencies, outboxId: string) {
     events.push(event);
   }
 
-  return { cat: turnCat(events, input.delivery_ids), text: turnReplyText(events, input.delivery_ids) };
+  return { text: turnReplyText(events, input.delivery_ids) };
 }
 
 export type SendJobOutcome = { readonly outboxId: string | null; readonly state: OutboxState | "missing" };
@@ -522,13 +485,12 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
 
     const deps = load();
     const transport = deps.transport ?? photonTransport(deps.config, deps.env);
-    const telegram = () => deps.telegramTransport ?? telegramTransport(telegramClient(deps.telegram ?? telegramConfig(deps.env ?? process.env), deps.env));
     const smsConfig = () => deps.sms ?? smsGateConfig(deps.env ?? process.env);
     const sms = () => deps.smsTransport ?? smsGateTransport(smsConfig(), deps.env);
     // A denied environment touches no outbound state.
     assertMessagingAdmitted(transport.endpoint, deps.env);
     const select = (q: Transaction | Database) => q<OutboxRow[]>`
-      select id, channel, recipient_hash, kind, template_name, buttons, dedupe_key, host_account_id, request_id, binding_id, requester_binding_id, input_id,
+      select id, channel, recipient_hash, kind, template_name, dedupe_key, host_account_id, request_id, binding_id, requester_binding_id, input_id,
              recipient_ciphertext, text_ciphertext, sealed_key_id, state,
              created_at < now() - make_interval(mins => ${TURN_REPLY_WAIT_MINUTES}) as stale,
              created_at > now() - make_interval(mins => ${WHATSAPP_WINDOW_MINUTES}) as fresh
@@ -545,7 +507,6 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
     if (!peek) return { outboxId, state: "missing" };
 
     let readText: string | null | undefined;
-    let readCat: ThymeCat | null = null;
     const groupTurn = peek.kind === "turn" && peek.input_id !== null && peek.dedupe_key.startsWith("group-input:");
 
     if (peek.kind === "turn" && peek.state === "waiting" && peek.input_id) {
@@ -556,7 +517,6 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
           return { outboxId, state: "suppressed" };
         }
         readText = reply.text;
-        readCat = reply.cat;
       } catch (error) {
         if (!(error instanceof TurnNotEndedError)) throw error;
         // A turn that has not ended within the wait gets no reply.
@@ -593,19 +553,6 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
 
       // A leased KakaoTalk row is left to the relay, as a final row is.
       if (row.state !== "waiting" && row.state !== "queued") return { state: row.state as Exclude<OutboxState, "dispatching"> };
-
-      // A Telegram typing signal can be queued before its reply and claimed after it.
-      if (row.channel === "telegram" && row.kind === "signal" && row.input_id) {
-        const [reply] = await claimTx<{ id: string }[]>`
-          select id from app.imessage_outbox
-          where kind = 'turn' and dedupe_key = ${`input:${row.input_id}`}
-            and completed_at is null and created_at > now() - make_interval(mins => ${TURN_REPLY_WAIT_MINUTES})
-        `;
-        if (!reply) {
-          await finish(claimTx, row.id, row.state, "suppressed", { category: "reply_finished" });
-          return { state: "suppressed" as const };
-        }
-      }
 
       let inWindow = row.fresh;
 
@@ -653,21 +600,9 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
         return { state: "suppressed" as const };
       }
 
-      // An edit past Telegram's limit would only fail; a stale tap is refused anyway (D9).
-      if (row.kind === "edit_markup") {
-        const [edited] = await claimTx<{ editable: boolean }[]>`
-          select completed_at > now() - make_interval(hours => ${TELEGRAM_EDIT_HOURS}) as editable
-          from app.imessage_outbox where id::text = ${row.dedupe_key.slice("edit:".length)} and state = 'accepted'
-        `;
-        if (!edited?.editable) {
-          await finish(claimTx, row.id, row.state, "suppressed", { category: "edit_expired" });
-          return { state: "suppressed" as const };
-        }
-      }
-
       // Denied environments fail the attempt before dispatching; nothing is
       // marked and nothing falls back.
-      const rowTransport = row.channel === "telegram" ? telegram() : row.channel === "sms" ? sms() : transport;
+      const rowTransport = row.channel === "sms" ? sms() : transport;
       assertMessagingAdmitted(rowTransport.endpoint, deps.env);
 
       const recipientJson = open(deps, row, row.recipient_ciphertext);
@@ -677,15 +612,12 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
       }
 
       let text: string | null = null;
-      // A guest's Telegram reply ends with its cat as a sticker (thyme-mood-cats D7).
-      let sticker: string | null = null;
 
       if (row.kind === "turn" && row.state === "waiting") {
         if (readText === undefined) throw new TurnNotEndedError();
         // A KakaoTalk group's reply has neither binding (kakaotalk-group-conversations design 4).
         const audience = row.dedupe_key.startsWith("group-input:") ? "group" : row.requester_binding_id ? "requester" : "host";
         text = imessageTurnText(readText, deps.origin, audience);
-        if (readCat && readText && audience === "requester" && row.channel === "telegram") sticker = `${deps.origin.replace(/\/+$/, "")}${thymeStickerPath(readCat)}`;
       } else if (row.kind !== "contact_card" && !(row.kind === "template" && row.text_ciphertext === null)) {
         // A template with no parameter (the weekly note notice) has no text.
         // Every other message, a turn reply already frozen by an attempt that
@@ -738,16 +670,15 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
         `;
         return { state: "queued" as const };
       }
-      const waitMs = row.channel === "telegram" && !UNSPACED.has(row.kind) ? await telegramSlot(claimTx, row.recipient_hash) : 0;
       await claimTx`
         update app.imessage_outbox
         set state = 'dispatching', text_ciphertext = coalesce(${frozen?.ciphertext ?? null}, text_ciphertext),
             -- The cap's notice is marked as it leaves, so it counts even if its answer is lost.
             failure_category = case when ${smsNotice} then ${SMS_LIMIT_NOTICE} else failure_category end,
-            dispatched_at = now() + make_interval(secs => ${waitMs / 1000}), updated_at = now()
+            dispatched_at = now(), updated_at = now()
         where id = ${row.id}
       `;
-      return { recipient: JSON.parse(recipientJson) as PhotonRecipient, row, smsNotice, state: "dispatching" as const, sticker, text: row.channel === "sms" ? smsText : text, transport: rowTransport, waitMs };
+      return { recipient: JSON.parse(recipientJson) as PhotonRecipient, row, smsNotice, state: "dispatching" as const, text: row.channel === "sms" ? smsText : text, transport: rowTransport };
     });
 
     if (claim.state === "parked") {
@@ -764,14 +695,13 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
     }
     if (claim.state === "unavailable") throw new Error("SMS is not configured.");
     if (claim.state !== "dispatching") return { outboxId, state: claim.state };
-    if (claim.waitMs > 0) await new Promise((resolve) => setTimeout(resolve, claim.waitMs));
 
     let result;
 
     try {
       result = await claim.transport.send({
         channel: claim.row.channel,
-        content: claim.row.channel === "sms" ? { kind: "text", text: claim.text ?? "" } : withSticker(contentOf(claim.row, claim.text, whatsAppButtonsEnabled(deps.env)), claim.sticker),
+        content: claim.row.channel === "sms" ? { kind: "text", text: claim.text ?? "" } : contentOf(claim.row, claim.text, whatsAppButtonsEnabled(deps.env)),
         idempotencyKey: claim.row.id,
         recipient: claim.recipient,
       });
@@ -781,8 +711,7 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
 
     // A signal is best-effort: it is never retried or reported as a delivery
     // problem, so a missed read mark or typing bubble never holds a reply back.
-    // A callback answer is too: a late one is refused by Telegram anyway.
-    if ((claim.row.kind === "signal" || claim.row.kind === "callback_answer") && result.status !== "accepted") {
+    if (claim.row.kind === "signal" && result.status !== "accepted") {
       await finish(tx, outboxId, "dispatching", "failed", { category: result.status === "rejected" ? result.category : result.status });
       return { outboxId, state: "failed" };
     }
@@ -794,11 +723,6 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
 
     if (result.status === "rejected") {
       await finish(tx, outboxId, "dispatching", "failed", { category: result.category });
-      if (result.category === "blocked" && claim.row.binding_id) await endBlockedBinding(tx, claim.row.binding_id);
-      // A guest who blocked the bot is unlinked the same way (guest-telegram-link design 5).
-      if (result.category === "blocked" && claim.row.requester_binding_id) {
-        await endBlockedRequesterBindings(tx, { bindingId: claim.row.requester_binding_id });
-      }
       if (result.category === WINDOW_CLOSED && claim.row.kind !== "template") await queueTemplate(tx, deps, claim.row);
       return { outboxId, state: "failed" };
     }
@@ -817,25 +741,6 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
         maxAttempts: job.maxAttempts,
         payload: { ...job.payload, outboxId, parks: parks + 1 },
         runAfter: new Date(Date.now() + SMS_RETRY_SECONDS * 1000),
-      });
-      return { outboxId, state: "queued" };
-    }
-
-    const rateLimits = typeof job.payload.rateLimits === "number" ? job.payload.rateLimits : 0;
-
-    if (result.status === "unavailable" && typeof result.retryAfterSeconds === "number" && rateLimits < RATE_LIMIT_RETRIES) {
-      // Rate limited: nothing was sent. A new job sends the row once the delay
-      // Telegram named has passed, so the limit spends no attempt.
-      await tx`
-        update app.imessage_outbox set state = 'queued', failure_category = 'rate_limited', updated_at = now()
-        where id = ${outboxId} and state = 'dispatching'
-      `;
-      await publishJob(tx, {
-        dedupeKey: `outbox:${outboxId}:rate:${rateLimits + 1}`,
-        kind: IMESSAGE_SEND_JOB,
-        maxAttempts: job.maxAttempts,
-        payload: { ...job.payload, outboxId, rateLimits: rateLimits + 1 },
-        runAfter: new Date(Date.now() + Math.max(result.retryAfterSeconds, 1) * 1000),
       });
       return { outboxId, state: "queued" };
     }
@@ -935,67 +840,6 @@ function smsSlotText(sealed: string, origin: string) {
   return `${image.summary ?? texts.onboarding.slotSummary(image.preview)}\n\n${texts.smsSlotReview(`${origin.replace(/\/+$/, "")}/app`)}`;
 }
 
-// Rate limits a Telegram row waits out before an ordinary failed attempt.
-export const RATE_LIMIT_RETRIES = 10;
-
-// Telegram rows that are not messages, and so take no slot in the chat's spacing.
-const UNSPACED: ReadonlySet<OutboxKind> = new Set(["signal", "callback_answer"]);
-
-// The wait before the next send to a Telegram chat may start, reserved under a
-// per-chat lock: the row claimed here dispatches at least a second after the
-// last one claimed for the same chat. A preview also reserves a slot for its text.
-async function telegramSlot(tx: Transaction, recipientHash: string) {
-  await tx`select pg_advisory_xact_lock(hashtextextended(${`app.telegram_chat:${recipientHash}`}, 0))`;
-  const spacingSeconds = TELEGRAM_CHAT_SPACING_MS / 1000;
-  const [slot] = await tx<{ wait_ms: number }[]>`
-    select greatest(0, ceil(extract(epoch from (
-      max(dispatched_at + make_interval(secs => ${spacingSeconds}::double precision * case when kind = 'image' then 2 else 1 end)) - now()
-    )) * 1000))::int as wait_ms
-    from app.imessage_outbox
-    where channel = 'telegram' and recipient_hash = ${recipientHash} and dispatched_at is not null
-  `;
-  return slot?.wait_ms ?? 0;
-}
-
-// The user blocked or deleted the bot (D11): the binding ends as stop ends it,
-// and nothing still queued for it goes out.
-export async function endBlockedBinding(tx: Transaction, bindingId: string) {
-  await tx`
-    update app.imessage_bindings set state = 'unlinked', ended_at = now(), sender_ciphertext = null, space_ciphertext = null
-    where id = ${bindingId} and state = 'active'
-  `;
-  await tx`
-    update app.imessage_outbox
-    set state = 'suppressed', failure_category = 'blocked', recipient_ciphertext = null, text_ciphertext = null,
-        completed_at = now(), updated_at = now()
-    where binding_id = ${bindingId} and state in ('waiting', 'queued')
-  `;
-}
-
-// The guest blocked the bot (guest-telegram-link design 5): each active Telegram
-// guest binding of the sender, or the one binding a refused send went to, ends
-// as unlinked, and what was still queued for it is suppressed as blocked.
-export async function endBlockedRequesterBindings(tx: Transaction, owner: { readonly senderHash: string } | { readonly bindingId: string }) {
-  const senderHash = "senderHash" in owner ? owner.senderHash : null;
-  const bindingId = "bindingId" in owner ? owner.bindingId : null;
-  const ended = await tx<{ id: string }[]>`
-    update app.requester_imessage_bindings
-    set state = 'unlinked', ended_at = now(), sender_ciphertext = null, space_ciphertext = null
-    where state = 'active' and channel = 'telegram'
-      and (${senderHash}::text is null or sender_hash = ${senderHash})
-      and (${bindingId}::uuid is null or id = ${bindingId})
-    returning id
-  `;
-  if (ended.length === 0) return false;
-  await tx`
-    update app.imessage_outbox
-    set state = 'suppressed', failure_category = 'blocked', recipient_ciphertext = null, text_ciphertext = null,
-        completed_at = now(), updated_at = now()
-    where requester_binding_id in ${tx(ended.map((row) => row.id))} and state in ('waiting', 'queued')
-  `;
-  return true;
-}
-
 // The summary a closed window stopped becomes one template (design 8): only for
 // the events that have one, only to an active WhatsApp binding, and only within
 // the per-host and per-line limits. Its one parameter is the request reference;
@@ -1080,16 +924,13 @@ export function whatsAppButtonsEnabled(env: Readonly<Record<string, string | und
 // Templates are registered in en_US (design 8); the sealed text is the request reference.
 export const TEMPLATE_LANGUAGE = "en_US";
 
-// Host notices that need nothing from the host go out silently on Telegram (D10).
-const SILENT_NOTICES = ["notice:booking_confirmed:", "notice:booking_pending:"];
-
 // A row reaches contentOf only inside the WhatsApp window (outside it, it was
 // suppressed and a template queued), so buttons need only the switch; a template
-// never carries them. A Telegram row carries its keyboard from the row itself.
+// never carries them.
 // The slot preview is an image on every channel; each transport sends the
 // timetable and its summary. The schedule image is a picture alone.
 export function contentOf(
-  row: Pick<OutboxRow, "kind" | "template_name" | "channel" | "buttons" | "dedupe_key">,
+  row: Pick<OutboxRow, "kind" | "template_name" | "channel">,
   text: string | null,
   buttonsOn: boolean,
 ): PhotonContent {
@@ -1098,15 +939,6 @@ export function contentOf(
     return { kind: "image", ...image };
   }
   if (row.kind === "schedule_image") return { kind: "schedule_image", schedule: JSON.parse(text!) as ScheduleImageContent };
-  if (row.kind === "edit_markup") return { kind: "edit_markup", messageId: text ?? "" };
-  if (row.kind === "callback_answer") {
-    const answer = JSON.parse(text ?? "{}") as Partial<CallbackAnswer>;
-    return { answer: answer.text ?? null, callbackId: answer.callbackId ?? "", kind: "callback_answer" };
-  }
-  if (row.channel === "telegram" && text !== null && row.kind !== "signal") {
-    const silent = row.kind === "notice" && SILENT_NOTICES.some((prefix) => row.dedupe_key.startsWith(prefix));
-    return { kind: "text", text, ...(row.buttons ? { keyboard: row.buttons } : {}), ...(silent ? { silent } : {}) };
-  }
   if (row.kind === "template" && row.template_name) {
     return { kind: "template", languageCode: TEMPLATE_LANGUAGE, name: row.template_name, params: text === null ? [] : [text] };
   }
@@ -1121,12 +953,6 @@ export function contentOf(
     : { kind: "text", text: opened.text };
 }
 
-// A Telegram text reply with the sticker URL to send after it; any other
-// content is unchanged.
-export function withSticker(content: PhotonContent, sticker: string | null): PhotonContent {
-  return sticker && content.kind === "text" ? { ...content, sticker } : content;
-}
-
 // What a signal row asks for (host-imessage-channel design 18, and on WhatsApp
 // host-whatsapp-channel design 11): read the host's message, react to it, show
 // typing. Sealed as JSON in text_ciphertext.
@@ -1134,14 +960,6 @@ export type ImessageSignal = { readonly messageId: string | null; readonly typin
 
 export function signalText(signal: ImessageSignal) {
   return JSON.stringify(signal);
-}
-
-// What a callback_answer row sends (design 7): the tap's callback ID and the
-// answer Telegram shows, if any. Sealed as JSON in text_ciphertext.
-export type CallbackAnswer = { readonly callbackId: string; readonly text: string | null };
-
-export function callbackAnswerText(answer: CallbackAnswer) {
-  return JSON.stringify(answer);
 }
 
 function keyOf(deps: ImessageSendDependencies, keyId: string) {

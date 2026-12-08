@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  appLinkTarget,
   askChannels,
   channelName,
   deviceKind,
@@ -11,12 +10,11 @@ import {
   smsGatewayHealthy,
   stripChannelMarkers,
   switchChannels,
-  telegramLinkFor,
   whatsAppLinkFor,
 } from "./messaging-channel";
 
-// Which channel a device is offered across iMessage, WhatsApp and Telegram (host-whatsapp-channel D7,
-// host-telegram-channel D7), the wa.me link (WhatsApp D6) and the telegram.me start link (Telegram D6).
+// Which channel a device is offered across iMessage, WhatsApp and SMS (host-whatsapp-channel D7, sms-channel D8)
+// and the wa.me link (WhatsApp D6).
 
 const agents = {
   android: "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36",
@@ -26,7 +24,7 @@ const agents = {
   windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36",
 };
 
-const all = { imessage: "+15550001111", telegram: "findmeatime_bot", whatsapp: "15550002222" };
+const all = { imessage: "+15550001111", whatsapp: "15550002222" };
 const noWhatsApp = { ...all, whatsapp: null };
 
 describe("deviceKind", () => {
@@ -41,7 +39,7 @@ describe("deviceKind", () => {
 
 describe("isMessagingChannel", () => {
   it("accepts the channels and nothing else", () => {
-    expect(["imessage", "whatsapp", "telegram", "sms", "kakaotalk"].every(isMessagingChannel)).toBe(true);
+    expect(["imessage", "whatsapp", "sms", "kakaotalk"].every(isMessagingChannel)).toBe(true);
     expect(isMessagingChannel("email")).toBe(false);
     expect(isMessagingChannel(null)).toBe(false);
   });
@@ -64,79 +62,53 @@ describe("whatsAppLinkFor", () => {
   });
 });
 
-describe("appLinkTarget", () => {
-  it("opens Telegram's start link in a new tab on a computer, so the page that shows Confirm and link stays (#369)", () => {
-    expect(appLinkTarget("telegram", false)).toEqual({ rel: "noopener noreferrer", target: "_blank" });
-  });
-
-  it("keeps the same tab on a phone and for WhatsApp and Messages", () => {
-    expect(appLinkTarget("telegram", true)).toEqual({});
-    expect(appLinkTarget("whatsapp", false)).toEqual({});
-    expect(appLinkTarget("imessage", false)).toEqual({});
-  });
-});
-
-describe("telegramLinkFor", () => {
-  it("builds the bot's start link with the code as its payload", () => {
-    expect(telegramLinkFor("findmeatime_bot", "FMAT-ABCDEFGHJK")).toBe("https://telegram.me/findmeatime_bot?start=FMAT-ABCDEFGHJK");
-    expect(telegramLinkFor("@findmeatime_bot", "FMAT-ABCDEFGHJK")).toBe("https://telegram.me/findmeatime_bot?start=FMAT-ABCDEFGHJK");
-  });
-
-  it("refuses a username or a payload Telegram would not take", () => {
-    expect(telegramLinkFor("", "FMAT-ABCDEFGHJK")).toBeNull();
-    expect(telegramLinkFor("bot", "FMAT-ABCDEFGHJK")).toBeNull();
-    expect(telegramLinkFor("findmeatime_bot", "FMAT ABC")).toBeNull();
-    expect(telegramLinkFor("findmeatime_bot", "x".repeat(65))).toBeNull();
-    expect(telegramLinkFor("findmeatime_bot", "")).toBeNull();
-  });
-});
-
 describe("shownChannel", () => {
-  it("gives Android WhatsApp when configured and Telegram otherwise", () => {
+  it("gives Android WhatsApp when configured, then KakaoTalk, and iMessage only when nothing else is configured", () => {
     expect(shownChannel("android", all)).toBe("whatsapp");
-    expect(shownChannel("android", noWhatsApp)).toBe("telegram");
+    expect(shownChannel("android", { ...noWhatsApp, kakaotalk: "findmeatime" })).toBe("kakaotalk");
+    expect(switchChannels("android", { ...noWhatsApp, kakaotalk: "findmeatime" }, "kakaotalk")).toEqual([]);
+    expect(shownChannel("android", noWhatsApp)).toBe("imessage");
   });
 
   it("gives Apple devices iMessage, and asks on other computers until the host chooses", () => {
     expect(shownChannel("apple", all)).toBe("imessage");
     expect(shownChannel("other", all)).toBeNull();
-    expect(shownChannel("other", all, "telegram")).toBe("telegram");
-    expect(shownChannel("apple", all, "telegram")).toBe("telegram");
+    expect(shownChannel("other", all, "whatsapp")).toBe("whatsapp");
+    expect(shownChannel("apple", all, "whatsapp")).toBe("whatsapp");
   });
 
   it("goes straight to the only configured channel, and never to one that is not configured", () => {
-    expect(shownChannel("other", { imessage: null, telegram: "findmeatime_bot", whatsapp: null })).toBe("telegram");
-    expect(shownChannel("apple", { imessage: null, telegram: "findmeatime_bot", whatsapp: null })).toBe("telegram");
-    expect(shownChannel("android", { imessage: "+15550001111", telegram: null, whatsapp: null })).toBe("imessage");
-    expect(shownChannel("apple", { imessage: "+15550001111", telegram: null, whatsapp: null }, "whatsapp")).toBe("imessage");
-    expect(shownChannel("other", { imessage: null, telegram: null, whatsapp: null })).toBeNull();
+    expect(shownChannel("other", { imessage: null, whatsapp: "15550002222" })).toBe("whatsapp");
+    expect(shownChannel("apple", { imessage: null, whatsapp: "15550002222" })).toBe("whatsapp");
+    expect(shownChannel("android", { imessage: "+15550001111", whatsapp: null })).toBe("imessage");
+    expect(shownChannel("apple", { imessage: "+15550001111", whatsapp: null }, "whatsapp")).toBe("imessage");
+    expect(shownChannel("other", { imessage: null, whatsapp: null })).toBeNull();
   });
 });
 
 describe("switchChannels", () => {
-  it("offers Android the other of WhatsApp and Telegram, never iMessage", () => {
-    expect(switchChannels("android", all, "whatsapp")).toEqual(["telegram"]);
-    expect(switchChannels("android", all, "telegram")).toEqual(["whatsapp"]);
-    expect(switchChannels("android", noWhatsApp, "telegram")).toEqual([]);
+  it("offers Android only WhatsApp and SMS, never iMessage", () => {
+    expect(switchChannels("android", all, "whatsapp")).toEqual([]);
+    expect(switchChannels("android", { ...all, sms: "+821000000000" }, "whatsapp")).toEqual(["sms"]);
+    expect(switchChannels("android", noWhatsApp, "imessage")).toEqual([]);
   });
 
-  it("offers Apple devices Telegram, then WhatsApp, each if configured", () => {
-    expect(switchChannels("apple", all, "imessage")).toEqual(["telegram", "whatsapp"]);
-    expect(switchChannels("apple", noWhatsApp, "imessage")).toEqual(["telegram"]);
-    expect(switchChannels("apple", { ...all, telegram: null }, "imessage")).toEqual(["whatsapp"]);
-    expect(switchChannels("apple", all, "telegram")).toEqual(["imessage", "whatsapp"]);
+  it("offers Apple devices WhatsApp, each if configured", () => {
+    expect(switchChannels("apple", all, "imessage")).toEqual(["whatsapp"]);
+    expect(switchChannels("apple", noWhatsApp, "imessage")).toEqual([]);
+    expect(switchChannels("apple", all, "whatsapp")).toEqual(["imessage"]);
   });
 
   it("offers other computers every other configured channel", () => {
-    expect(switchChannels("other", all, "whatsapp")).toEqual(["imessage", "telegram"]);
-    expect(switchChannels("other", noWhatsApp, "imessage")).toEqual(["telegram"]);
+    expect(switchChannels("other", all, "whatsapp")).toEqual(["imessage"]);
+    expect(switchChannels("other", noWhatsApp, "imessage")).toEqual([]);
   });
 });
 
 describe("askChannels", () => {
   it("lists only the configured channels", () => {
-    expect(askChannels(all)).toEqual(["imessage", "whatsapp", "telegram"]);
-    expect(askChannels(noWhatsApp)).toEqual(["imessage", "telegram"]);
+    expect(askChannels(all)).toEqual(["imessage", "whatsapp"]);
+    expect(askChannels(noWhatsApp)).toEqual(["imessage"]);
   });
 });
 
@@ -144,7 +116,6 @@ describe("channelName", () => {
   it("names each channel", () => {
     expect(channelName("imessage")).toBe("iMessage");
     expect(channelName("whatsapp")).toBe("WhatsApp");
-    expect(channelName("telegram")).toBe("Telegram");
   });
 });
 
@@ -153,10 +124,9 @@ describe("stripChannelMarkers", () => {
   it.each([
     ["[iMessage] Booked for Friday.", "Booked for Friday."],
     ["[WhatsApp] Booked for Friday.", "Booked for Friday."],
-    ["[Telegram] Booked for Friday.", "Booked for Friday."],
     ["[Email] Booked for Friday.", "Booked for Friday."],
     ["[iMessage] [iMessage] Booked for Friday.", "Booked for Friday."],
-    ["[iMessage][Telegram]Booked for Friday.", "Booked for Friday."],
+    ["[iMessage][WhatsApp]Booked for Friday.", "Booked for Friday."],
     ["  [imessage]: Booked for Friday.", "Booked for Friday."],
     ["**[iMessage]** Booked for Friday.", "Booked for Friday."],
     ["[iMessage]\n금요일로 예약했어요.", "금요일로 예약했어요."],
@@ -173,20 +143,20 @@ describe("stripChannelMarkers", () => {
 });
 
 describe("KakaoTalk beside the device default (host-kakaotalk-channel D6)", () => {
-  const withKakaoTalk = { ...noWhatsApp, kakaotalk: "findmeatime" };
+  const withKakaoTalk = { ...all, kakaotalk: "findmeatime" };
 
   it("keeps each device's default and offers Use KakaoTalk instead beside it", () => {
-    expect(shownChannel("android", withKakaoTalk)).toBe("telegram");
-    expect(switchChannels("android", withKakaoTalk, "telegram")).toEqual(["kakaotalk"]);
+    expect(shownChannel("android", withKakaoTalk)).toBe("whatsapp");
+    expect(switchChannels("android", withKakaoTalk, "whatsapp")).toEqual(["kakaotalk"]);
     expect(shownChannel("apple", withKakaoTalk)).toBe("imessage");
-    expect(switchChannels("apple", withKakaoTalk, "imessage")).toEqual(["telegram", "kakaotalk"]);
-    expect(switchChannels("other", withKakaoTalk, "kakaotalk")).toEqual(["imessage", "telegram"]);
-    expect(askChannels(withKakaoTalk)).toEqual(["imessage", "telegram"]);
+    expect(switchChannels("apple", withKakaoTalk, "imessage")).toEqual(["whatsapp", "kakaotalk"]);
+    expect(switchChannels("other", withKakaoTalk, "kakaotalk")).toEqual(["imessage", "whatsapp"]);
+    expect(askChannels(withKakaoTalk)).toEqual(["imessage", "whatsapp"]);
   });
 
   it("is not offered when it is not configured", () => {
-    expect(switchChannels("android", noWhatsApp, "telegram")).toEqual([]);
-    expect(askChannels(noWhatsApp)).not.toContain("kakaotalk");
+    expect(switchChannels("android", all, "whatsapp")).toEqual([]);
+    expect(askChannels(all)).not.toContain("kakaotalk");
   });
 
   it("names and marks KakaoTalk text, and drops a copied marker from a reply", () => {
@@ -201,25 +171,25 @@ describe("KakaoTalk beside the device default (host-kakaotalk-channel D6)", () =
 // is left out of the channels, exactly as an unconfigured one.
 describe("SMS by device (sms-channel D8)", () => {
   const withSms = { ...all, sms: "+821000000000" };
-  const smsAndTelegram = { imessage: null, sms: "+821000000000", telegram: "findmeatime_bot", whatsapp: null };
+  const smsOnly = { imessage: null, sms: "+821000000000", whatsapp: null };
   const stale = { ...all, sms: null };
 
-  it("gives Android SMS first, then WhatsApp and Telegram, never iMessage", () => {
+  it("gives Android SMS first, then WhatsApp, never iMessage", () => {
     expect(shownChannel("android", withSms)).toBe("sms");
-    expect(switchChannels("android", withSms, "sms")).toEqual(["whatsapp", "telegram"]);
-    expect(shownChannel("android", smsAndTelegram)).toBe("sms");
-    expect(switchChannels("android", smsAndTelegram, "sms")).toEqual(["telegram"]);
+    expect(switchChannels("android", withSms, "sms")).toEqual(["whatsapp"]);
+    expect(shownChannel("android", smsOnly)).toBe("sms");
+    expect(switchChannels("android", smsOnly, "sms")).toEqual([]);
   });
 
   it("gives Apple devices iMessage with SMS as a choice", () => {
     expect(shownChannel("apple", withSms)).toBe("imessage");
-    expect(switchChannels("apple", withSms, "imessage")).toEqual(["telegram", "whatsapp", "sms"]);
+    expect(switchChannels("apple", withSms, "imessage")).toEqual(["whatsapp", "sms"]);
   });
 
   it("gives other computers SMS without asking, with every other channel as a choice", () => {
     expect(shownChannel("other", withSms)).toBe("sms");
-    expect(switchChannels("other", withSms, "sms")).toEqual(["imessage", "whatsapp", "telegram"]);
-    expect(shownChannel("other", withSms, "telegram")).toBe("telegram");
+    expect(switchChannels("other", withSms, "sms")).toEqual(["imessage", "whatsapp"]);
+    expect(shownChannel("other", withSms, "whatsapp")).toBe("whatsapp");
   });
 
   it("falls back to the earlier rule when SMS is not configured or stale", () => {
@@ -227,7 +197,7 @@ describe("SMS by device (sms-channel D8)", () => {
       expect(shownChannel("android", channels)).toBe("whatsapp");
       expect(shownChannel("apple", channels)).toBe("imessage");
       expect(shownChannel("other", channels)).toBeNull();
-      expect(askChannels(channels)).toEqual(["imessage", "whatsapp", "telegram"]);
+      expect(askChannels(channels)).toEqual(["imessage", "whatsapp"]);
       expect(switchChannels("apple", channels, "imessage")).not.toContain("sms");
     }
   });

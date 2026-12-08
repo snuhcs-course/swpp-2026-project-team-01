@@ -15,7 +15,7 @@ const call = { auth: { principalType: "user", principalId: owner, attributes: { 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(authorizeSetupTool).mockResolvedValue({ id: owner, kind: "host_account" });
-  vi.mocked(channelOfTurn).mockResolvedValue("telegram");
+  vi.mocked(channelOfTurn).mockResolvedValue("whatsapp");
   vi.mocked(readAccountSentAccess).mockResolvedValue({ host_account_id: "receiving-host", closed: false, booked: false });
 });
 describe("account requester projection fence", () => {

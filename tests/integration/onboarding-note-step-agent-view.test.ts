@@ -24,8 +24,7 @@ import { hostCommandDeps, seedHost, setupDependencies, type SeededHost } from ".
 // tool result the agent saw is preview_next_week's noteReviewSent note ("the
 // image follows by itself"). read_setup_state therefore reports the step
 // (chatOnboarding), and preview_next_week sends no copy of an image already sent
-// for the current review. Run on iMessage and WhatsApp; Telegram changes only how
-// the image is rendered. Fixtures and helpers follow onboarding-note-step.test.ts.
+// for the current review. Run on iMessage and WhatsApp. Fixtures and helpers follow onboarding-note-step.test.ts.
 
 const db = testDatabase();
 let google: FakeGoogle;
@@ -99,7 +98,7 @@ async function deliver(outboxId: string) {
   expect(sent[0]?.content).toMatchObject({ kind: "image" });
 }
 
-// The host is at the point the Telegram report describes: the review link went
+// The host is at the point the original report describes: the review link went
 // out, the host pressed 확인, and the job recorded the slot image (delivered
 // unless asked not to).
 async function imageSentAfterReview(channel: Channel, options: { deliver?: boolean } = {}) {

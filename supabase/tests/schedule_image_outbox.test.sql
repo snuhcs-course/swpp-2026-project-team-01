@@ -12,7 +12,7 @@ select lives_ok(
   $$ insert into app.imessage_outbox (channel, kind, dedupe_key, recipient_hash, text_ciphertext, sealed_key_id)
      values ('imessage', 'schedule_image', 'si1', repeat('f', 64), 'sealed', 'k'),
             ('whatsapp', 'schedule_image', 'si2', repeat('f', 64), 'sealed', 'k'),
-            ('telegram', 'schedule_image', 'si3', repeat('f', 64), 'sealed', 'k') $$,
+            ('kakaotalk', 'schedule_image', 'si3', repeat('f', 64), 'sealed', 'k') $$,
   'a schedule image is queued on every channel'
 );
 

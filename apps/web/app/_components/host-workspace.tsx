@@ -79,7 +79,7 @@ function SetupWorkspace({ initialImessageOpen, onOpenDashboard, onOpenRequests }
               <section aria-labelledby="setup-handoff-heading" className="flex flex-col gap-2 rounded-3xl bg-card p-5" role="region">
                 <h2 className="text-lg font-semibold" id="setup-handoff-heading">Finish setup with Thyme in your messaging app</h2>
                 <p className="text-sm text-muted-foreground">
-                  Setup happens in conversation with Thyme in iMessage or Telegram. Connect one below if you have not yet. Your settings, requests and dashboard stay here.
+                  Setup happens in conversation with Thyme in your messaging app. Connect one below if you have not yet. Your settings, requests and dashboard stay here.
                 </p>
               </section>
             ) : null}

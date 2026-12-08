@@ -176,7 +176,7 @@ describe("the iMessage start", () => {
     const sender = newSender();
     const pending = await started(browser);
     expect(pending.message).toBe(`Link my Find Me a Time account: ${pending.code}`);
-    expect(await readStartStatus(db, options, secret())).toEqual({ channels: { imessage: TEST_LINE, telegram: null, whatsapp: null }, lineNumber: TEST_LINE, state: "none" });
+    expect(await readStartStatus(db, options, secret())).toEqual({ channels: { imessage: TEST_LINE, whatsapp: null }, lineNumber: TEST_LINE, state: "none" });
 
     expect((await im.deliver({ sender, text: pending.message })).outcome).toBe("link_received");
     expect(await readStartStatus(db, options, browser)).toMatchObject({ sender: sender, state: "received" });
@@ -193,7 +193,7 @@ describe("the iMessage start", () => {
     expect(await claimStartedLink(db, bindOptions, hostAccountId, secret())).toBe(false);
     expect(await im.bindingOf(hostAccountId)).toBeNull();
     expect(await claimStartedLink(db, bindOptions, hostAccountId, browser)).toBe(true);
-    expect(await readStartStatus(db, options, browser)).toEqual({ channels: { imessage: TEST_LINE, telegram: null, whatsapp: null }, lineNumber: TEST_LINE, state: "none" });
+    expect(await readStartStatus(db, options, browser)).toEqual({ channels: { imessage: TEST_LINE, whatsapp: null }, lineNumber: TEST_LINE, state: "none" });
 
     expect(await im.bindingOf(hostAccountId)).toMatchObject({ sender_hash: imessageHash(testTokenKey, "sender", sender), state: "active" });
     expect(await im.status(hostAccountId)).toMatchObject({ sender: masked(sender), state: "linked" });
@@ -224,7 +224,7 @@ describe("the iMessage start", () => {
     expect((await im.deliver({ sender: newSender(), text: first.message })).outcome).toBe("link_refused");
 
     await db`update app.imessage_links set expires_at = now() - interval '1 second' where code_hash is not null and host_account_id is null and state = 'pending' and created_at > now() - interval '1 minute'`;
-    expect(await readStartStatus(db, options, browser)).toEqual({ channels: { imessage: TEST_LINE, telegram: null, whatsapp: null }, lineNumber: TEST_LINE, state: "none" });
+    expect(await readStartStatus(db, options, browser)).toEqual({ channels: { imessage: TEST_LINE, whatsapp: null }, lineNumber: TEST_LINE, state: "none" });
     expect(await claimStartedLink(db, bindOptions, await newHostAccount(db), browser)).toBe(false);
   });
 

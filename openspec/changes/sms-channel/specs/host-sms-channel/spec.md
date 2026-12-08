@@ -69,7 +69,7 @@ Where SMS is configured and the gateway is healthy, **Connect SMS** SHALL show t
 - **THEN** the sender is bound to the host, the card shows the masked number with **Not my number — unlink**, and the welcome is queued on SMS
 
 #### Scenario: Code from another channel
-- **WHEN** an SMS attempt's code arrives on Telegram
+- **WHEN** an SMS attempt's code arrives on WhatsApp
 - **THEN** the attempt is voided and nothing is bound
 
 #### Scenario: SMS not configured

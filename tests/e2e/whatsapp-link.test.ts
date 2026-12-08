@@ -15,7 +15,7 @@ import { E2E_TOKEN_ENCRYPTION_KEY } from "./support/token-key";
 
 // Linking WhatsApp from the browser (host-whatsapp-channel design 5, 6 and 8; D5 to D7, D12; task 3.2),
 // against the real web and agent services, the local stack and the Photon stand-in. The channel follows the
-// device: Android gets WhatsApp (with Use Telegram instead since host-telegram-channel D7), an iPhone gets iMessage with Use WhatsApp instead, and another computer
+// device: Android gets WhatsApp, an iPhone gets iMessage with Use WhatsApp instead, and another computer
 // first asks which app the host uses. The host's WhatsApp message is driven through the real receiver and the
 // receipt job as a WhatsApp Business event; it links on arrival (link-on-code D1), so the opt-in sentence sits
 // beside the code.
@@ -106,9 +106,8 @@ test.describe("on Android", () => {
     await expect(page.getByRole("link", { name: "Open WhatsApp" })).toHaveAttribute("href", waLink(message));
     await expect(page.getByText(`Thyme · +${WHATSAPP}`)).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Messages" })).toHaveCount(0);
-    // Android never switches to iMessage; Telegram is the other choice (host-telegram-channel D7).
+    // Android never switches to iMessage.
     await expect(page.getByRole("button", { name: "Use iMessage instead" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Use Telegram instead" })).toBeVisible();
     await expect(page.getByText(OPT_IN)).toBeVisible();
     expect(await activeChannel(db, host.hostAccountId)).toHaveLength(0);
 
@@ -134,7 +133,6 @@ test.describe("on Android", () => {
     await expect(card.getByRole("heading", { name: "Use Find Me a Time from WhatsApp" })).toBeVisible({ timeout: 45_000 });
     await expect(card.getByRole("button", { name: "Connect iMessage" })).toHaveCount(0);
     await expect(card.getByRole("button", { name: "Use iMessage instead" })).toHaveCount(0);
-    await expect(card.getByRole("button", { name: "Use Telegram instead" })).toBeVisible();
     // The card's number field sends with Connect WhatsApp (guest-whatsapp-link D3).
     await enterNumber(page);
     await page.waitForURL(/^https:\/\/wa\.me\//, { timeout: 45_000 });
