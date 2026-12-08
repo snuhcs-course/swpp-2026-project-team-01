@@ -114,6 +114,49 @@ async function entersNumber(page: Page) {
   await page.keyboard.press("Enter");
 }
 
+test("a guest starts from the host link and continues the request in iMessage", async ({ db, page }) => {
+  test.setTimeout(180_000);
+  const host = await readyRequestHost(db);
+  const email = `imessage-guest-${randomUUID()}@example.test`;
+  const sender = newSender();
+
+  await page.goto(`/${host.handle}`);
+  await page.getByRole("button", { name: "Start in iMessage" }).click();
+  await expect(page.getByRole("heading", { name: `Connect iMessage to meet ${host.displayName}` })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect iMessage" })).toBeVisible();
+  await page.getByRole("button", { name: "Connect iMessage" }).click();
+  await entersNumber(page);
+
+  const card = page.locator('[data-guest-card="imessage-link"]');
+  const message = (await card.locator("[data-imessage-link-message]").textContent())!.trim();
+  expect(message).toMatch(/^Get Find Me a Time updates: FMAT-[0-9A-HJKMNP-TV-Z]{10}$/);
+  const [draft] = await db<{ id: string; state: string; requester_name: string | null; contact_email: string | null }[]>`
+    select id, state, requester_name, contact_email from app.requests where host_account_id = ${host.hostAccountId}
+  `;
+  expect(draft).toMatchObject({ state: "draft", requester_name: null, contact_email: null });
+
+  await guestSends(db, sender, message);
+  await expect(page.getByRole("heading", { name: "Continue in Messages" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('[data-imessage-link="linked"]')).toContainText(`•••• ${sender.slice(-4)}`);
+  await guestSends(db, sender, "Grace Hopper");
+  await guestSends(db, sender, email);
+  const [identified] = await db<{ state: string; requester_name: string; contact_email: string }[]>`
+    select state, requester_name, contact_email from app.requests where id = ${draft!.id}
+  `;
+  expect(identified).toEqual({ state: "gathering", requester_name: "Grace Hopper", contact_email: email });
+
+  await guestSends(db, sender, "skip");
+  const [calendar] = await db<{ settled: boolean }[]>`select calendar_settled_at is not null as settled from app.requests where id = ${draft!.id}`;
+  expect(calendar?.settled).toBe(true);
+  await guestSends(db, sender, "Talk about compilers next week.");
+  const [input] = await db<{ message: string }[]>`
+    select i.message from app.conversation_inputs i join app.discussions d on d.id = i.discussion_id
+    where d.principal_type = 'requester_request' and d.principal_id = ${draft!.id} and d.audience = 'requester'
+    order by i.accepted_at desc limit 1
+  `;
+  expect(input?.message).toBe("[iMessage] Talk about compilers next week.");
+});
+
 for (const width of [390, 1280]) {
   test(`at ${width}px a guest links and unlinks iMessage updates by keyboard`, async ({ db, page }) => {
     await page.setViewportSize({ height: 800, width });
