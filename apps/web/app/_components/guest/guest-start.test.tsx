@@ -11,6 +11,7 @@ describe("GuestStart landing", () => {
     const html = renderToStaticMarkup(<GuestStart host={host} />);
 
     expect(html).toContain("No account needed.");
+    expect(html).toContain("Start in iMessage");
     expect(html).toContain("Continue with web");
     expect(html).not.toContain("Continue your request");
     expect(html).not.toContain('href="/app"');
@@ -23,7 +24,7 @@ describe("GuestStart landing", () => {
 
     expect(html).toContain("You&#x27;re signed in as Ada Lovelace");
     expect(html.indexOf('href="/booking/1234"')).toBeGreaterThan(-1);
-    expect(html.indexOf("Continue your request")).toBeLessThan(html.indexOf("Start a new request"));
+    expect(html.indexOf("Continue your request")).toBeLessThan(html.indexOf("Start in iMessage"));
     expect(html).not.toContain("You need no account.");
   });
 

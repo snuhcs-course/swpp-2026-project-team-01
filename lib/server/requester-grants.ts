@@ -12,6 +12,7 @@ import {
   requesterGrantContext,
 } from "./requester-calendar";
 import { sealToken, type TokenKey } from "./token-encryption";
+import { enqueueGuestMeetingQuestion } from "./requester-imessage-bindings";
 
 // A requester's request-bound Google grants (design decision 3;
 // requester-calendar-access). Identity and Calendar are separate rows even when
@@ -222,6 +223,7 @@ export function selectCalendarsCommand(options: {
 
       if (updated.count === 0) throw new CommandError("invalid_input");
       await tx`update app.requests set calendar_settled_at = now() where id = ${requestId}`;
+      await enqueueGuestMeetingQuestion(tx, options.tokenKey, requestId);
       return { calendarIds };
     },
   };

@@ -115,7 +115,9 @@ export function createRequesterImessageLinkCommand(
       if (!channelAddress(options, channel)) throw new CommandError("unavailable_configuration");
       const consent = await smsConsentOf(tx, channel, context.input.consentVersion);
       const request = await lockRequestLinking(tx, requestId);
-      assertIdentified(request);
+      // A guest starting on a public host page links this draft before Thyme
+      // asks for their name and email in iMessage (guest-imessage-first).
+      if (request.state === "draft" && channel !== "imessage") throw new CommandError("invalid_input");
       if (request.details.notificationPreference === "email_only") throw new CommandError("invalid_input");
 
       const [recent] = await tx<{ count: number }[]>`

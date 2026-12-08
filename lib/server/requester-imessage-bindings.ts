@@ -67,6 +67,16 @@ export function requesterBindingName(keys: readonly TokenKey[], binding: Pick<Re
 export const REQUESTER_LINK_TEXTS = {
   linked: (host: string) =>
     `Linked. You'll get updates about your request with ${host} here, and you can reply here to keep talking with Thyme. Your booking link stays in your email.`,
+  firstQuestion: (host: string, language: string | null) =>
+    language === "ko"
+      ? `연결됐어요. ${host}님과 어떤 주제로 만나고 싶으세요? 편한 날짜나 시간도 알고 계시면 함께 알려주세요. 캘린더 연결과 요청 상태는 이메일에 보낸 전용 링크에서 확인할 수 있어요.`
+      : `Linked. What would you like to meet ${host} about? If you know when suits you, tell me that too. Your private request link for Calendar and status is in your email.`,
+  askName: (host: string, language: string | null) => language === "ko"
+    ? `안녕하세요, ${host}님의 일정 도우미 Thyme이에요. ${host}님과의 미팅을 도와드릴게요. 먼저 성함을 알려주세요.`
+    : `Hi, I'm Thyme, ${host}'s scheduling assistant. I'll help you book a meeting with ${host}. What is your name?`,
+  askCalendar: (language: string | null) => language === "ko"
+    ? "예약 전용 링크를 이메일로 보냈어요. 그 링크에서 Google 캘린더를 연결하거나, 이 대화에 '건너뛰기'라고 보내주세요."
+    : "I sent your private request link by email. Connect Google Calendar there, or reply 'skip' here to continue without it.",
 } as const;
 
 // Binds the sender to the request, ending its earlier binding, and queues the
@@ -109,6 +119,14 @@ export async function bindRequester(
   // A guest SMS binding keeps its consent record (guest-sms-channel, design 4).
   if (binding.channel === "sms") await recordSmsConsent(tx, "guest", bindingId, binding.senderHash, binding.linkId);
   if (binding.welcome === false) return bindingId;
+  const [opening] = await tx<{ language: string | null; state: string; calendar_ready: boolean; first_turn: boolean }[]>`
+    select r.details->>'language' as language, r.state, r.calendar_settled_at is not null as calendar_ready,
+      not exists (
+        select 1 from app.discussions d join app.conversation_inputs i on i.discussion_id = d.id
+        where d.principal_type = 'requester_request' and d.principal_id = r.id and d.audience = 'requester'
+      ) and coalesce(r.details->>'purpose', '') = '' as first_turn
+    from app.requests r where r.id = ${binding.requestId}
+  `;
   await recordOutbound(tx, {
     dedupeKey: `requester-binding:${bindingId}`,
     kind: "linked",
@@ -117,7 +135,13 @@ export async function bindRequester(
     recipientHash: binding.senderHash,
     requestId: binding.requestId,
     requesterBindingId: bindingId,
-    text: REQUESTER_LINK_TEXTS.linked(binding.hostName),
+    text: binding.channel === "imessage" && opening?.state === "draft"
+      ? REQUESTER_LINK_TEXTS.askName(binding.hostName, opening.language)
+      : binding.channel === "imessage" && opening?.first_turn
+        ? opening.calendar_ready
+          ? REQUESTER_LINK_TEXTS.firstQuestion(binding.hostName, opening.language)
+          : REQUESTER_LINK_TEXTS.askCalendar(opening.language)
+      : REQUESTER_LINK_TEXTS.linked(binding.hostName),
     tokenKey,
   });
   // A guest who links while their agreement waits for the host gets what they
@@ -125,6 +149,39 @@ export async function bindRequester(
   const agreed = await awaitingAgreementVersion(tx, binding.requestId);
   if (agreed !== null) await enqueueAgreementNotice(tx, binding.requestId, agreed);
   return bindingId;
+}
+
+// Calendar selection on the private page resumes a new iMessage intake at the
+// same meeting question that follows the web Calendar card.
+export async function enqueueGuestMeetingQuestion(tx: Transaction, tokenKey: TokenKey, requestId: string) {
+  const binding = await activeRequesterBinding(tx, requestId);
+  if (binding?.channel !== "imessage") return;
+  const [request] = await tx<{ host_name: string | null; language: string | null; ready: boolean }[]>`
+    select s.settings->>'displayName' as host_name, r.details->>'language' as language,
+      r.state = 'gathering' and r.calendar_settled_at is not null and coalesce(r.details->>'purpose', '') = ''
+      and not exists (select 1 from app.discussions d join app.conversation_inputs i on i.discussion_id = d.id
+        where d.principal_type = 'requester_request' and d.principal_id = r.id and d.audience = 'requester') as ready
+    from app.requests r left join app.host_settings s on s.host_account_id = r.host_account_id
+    where r.id = ${requestId}
+  `;
+  if (!request?.ready) return;
+  let recipient: ReturnType<typeof requesterBindingRecipient>;
+  try {
+    recipient = requesterBindingRecipient([tokenKey], binding);
+  } catch {
+    // A binding sealed under a retired key still has its booking-page path.
+    return;
+  }
+  await recordOutbound(tx, {
+    dedupeKey: `guest-calendar-ready:${requestId}`,
+    kind: "command",
+    recipient,
+    recipientHash: binding.sender_hash,
+    requestId,
+    requesterBindingId: binding.id,
+    text: REQUESTER_LINK_TEXTS.firstQuestion(request.host_name ?? "your host", request.language),
+    tokenKey,
+  });
 }
 
 // Ends the request's active binding with its sealed values cleared. Unlinking
