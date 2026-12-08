@@ -118,7 +118,9 @@ export function createRequesterImessageLinkCommand(
       // A guest starting on a public host page links this draft before Thyme
       // asks for their name and email in iMessage (guest-imessage-first).
       if (request.state === "draft" && channel !== "imessage") throw new CommandError("invalid_input");
-      if (request.details.notificationPreference === "email_only") throw new CommandError("invalid_input");
+      // An email-only guest may still choose a messenger (#652). The preference
+      // stays until the code arrives and bindRequester clears it, so a code left
+      // unsent or cancelled leaves the guest where they were: email only.
 
       const [recent] = await tx<{ count: number }[]>`
         select count(*)::int as count from app.imessage_links
@@ -205,7 +207,8 @@ export function shareRequesterContactCardCommand(options: RequesterLinkOptions):
   };
 }
 
-// The card's status: an open attempt first, also while a sender is linked
+// The card's status: an open attempt first, also while a sender is linked or
+// the guest chose email only
 // (its code arriving moves the link to the new sender), then the binding, whose
 // sender is masked or, on Telegram, named (link-on-code D4).
 export async function readRequesterImessageStatus(
@@ -225,8 +228,8 @@ export async function readRequesterImessageStatus(
     select details ->> 'notificationPreference' = 'email_only' as email_only
     from app.requests where id = ${requestId}
   `;
-  if (preference?.email_only) return { emailOnly: true, lineNumber, state: "none", telegramUsername: telegramUsername || null, whatsappNumber: whatsappNumber || null, ...sms };
-  if (!lineNumber && !whatsappNumber && !telegramUsername && !smsNumber && !configuredSmsNumber) return { state: "unavailable" };
+  const emailOnly = { emailOnly: true, lineNumber, state: "none", telegramUsername: telegramUsername || null, whatsappNumber: whatsappNumber || null, ...sms } as const;
+  if (!lineNumber && !whatsappNumber && !telegramUsername && !smsNumber && !configuredSmsNumber) return preference?.email_only ? emailOnly : { state: "unavailable" };
   const numberOf = (channel: GuestChannel) => channelAddress({ lineNumber, smsNumber: configuredSmsNumber, telegramUsername, whatsappNumber }, channel);
 
   const [link] = await db<
@@ -261,6 +264,10 @@ export async function readRequesterImessageStatus(
   } catch {
     // Sealed under a key the service no longer holds: start again.
   }
+
+  // An email-only guest's code shows above, while they switch to a messenger
+  // (#652); without one they still see their email-only receipt.
+  if (preference?.email_only) return emailOnly;
 
   const binding = await activeRequesterBinding(db, requestId);
   if (!binding) {
