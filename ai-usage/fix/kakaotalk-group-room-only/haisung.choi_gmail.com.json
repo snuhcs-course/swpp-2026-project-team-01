@@ -1,0 +1,23 @@
+{
+  "branch": "fix/kakaotalk-group-room-only",
+  "user": "haisung.choi@gmail.com",
+  "sessions": {
+    "claude:e0884ad7-44a8-4331-b5f2-3e86f540145f": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 246,
+          "cache_read": 24243584,
+          "cache_write_5m": 0,
+          "cache_write_1h": 135619,
+          "output": 59773,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-09T04:54:01.365Z",
+      "last": "2026-12-09T06:06:33.423Z"
+    }
+  }
+}

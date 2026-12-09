@@ -25,6 +25,8 @@ Use `EVAL_DATABASE_URL` for the isolated loopback database and the existing mode
 | AS-H01-12-13 | Delivered sample, approval ends tutorial without booking or Google event |
 | AS-H03-1-4 | Requester/purpose, feasibility explanation and hesitation leave decisions unchanged |
 | AS-H04-6 | Next week has no confirmed meetings; distinguish this week's named booking |
+| AS-K01 | KakaoTalk host asks for a group meeting link: none is made; they are told to invite Thyme into a group chat and call it there |
+| AS-K02 | KakaoTalk host asks what inviting Thyme into a group chat does: explained, never "nothing" |
 
 ## Dynamic tool regression guard
 
@@ -41,3 +43,11 @@ FMAT_EVAL_AUDIENCE=host_setup npx eve eval account-assistant --tag case:AS-01 ca
 ```
 
 This selection does not replace the full historical set's counts. The four appended cases preserve the behavioral assertions, prove their start conditions, and run three times each. Live repair verification is **NOT RUN**; no new pass^3 result is claimed.
+
+## KakaoTalk group meetings
+
+AS-K01 and AS-K02 (appended 2026-12-09) write from a linked KakaoTalk chat and need room meetings on, so the dev server must inherit the flag:
+
+```sh
+KAKAOTALK_ROOM_MEETINGS=1 FMAT_EVAL_AUDIENCE=host_setup npx eve eval account-assistant --tag case:AS-K01 case:AS-K02 --strict
+```

@@ -2,6 +2,7 @@ import { defineDynamic, defineInstructions } from "eve/instructions";
 import { isHostReviewSession } from "../../lib/server/host-review-tools";
 import { PERMISSION_REASONS } from "../../lib/contracts/permission-reasons";
 import { calendarConnectUrl } from "../../lib/server/imessage-links";
+import { roomMeetingsEnabled } from "../../lib/server/kakaotalk-room-switch";
 import { isHostSetupSession } from "../../lib/server/setup-tools";
 
 // The host's linked-chat fragment (host-imessage-channel design 9, D11). A
@@ -441,13 +442,39 @@ all at its start.
   - If a tool returns reply (an old list, a number not on the list, an entry
     that changed), say that reply and nothing changed.`;
 
+// KakaoTalk hosts meet a group in a group chat, not with a link from their own
+// chat (group-chat-scheduling): that link's page starts a web chat, which
+// KakaoTalk does not use. Only while room meetings are on
+// (KAKAOTALK_ROOM_MEETINGS, lib/server/kakaotalk-room-switch.ts), when
+// create_group_meeting also refuses a KakaoTalk turn (KAKAOTALK_USE_ROOM).
+export const KAKAOTALK_GROUP_MEETINGS = `
+
+## Group meetings from KakaoTalk
+
+When a "[KakaoTalk]" host wants to meet several people at once, it is set up
+in a KakaoTalk group chat, never with a link from this chat:
+
+- Do not call create_group_meeting and do not send a group meeting link. Tell
+  the host to invite you (Thyme) into a KakaoTalk group chat with those people,
+  then call you there with what to set up ("Thyme, a one-hour kickoff next
+  week"). You post one link in the room; each person answers on it with Google
+  Calendar or by marking times, and the times that work for everyone are
+  posted in the room.
+  You can still help them settle the purpose, length and dates first.
+- Asked what inviting you into a group chat does, say exactly that. Never say
+  it does nothing, and never say you cannot be invited.
+- Another host's group meeting link (findmeatime.com/g/…) is still answered
+  here with join_group_meeting.`;
+
+const withRoomMeetings = (content: string) => (roomMeetingsEnabled() ? content + KAKAOTALK_GROUP_MEETINGS : content);
+
 export default defineDynamic({
   events: {
     "session.started": (_event, ctx) =>
       isHostSetupSession(ctx.session.auth.current)
-        ? defineInstructions({ content: ACCOUNT_IMESSAGE })
+        ? defineInstructions({ content: withRoomMeetings(ACCOUNT_IMESSAGE) })
         : isHostReviewSession(ctx.session.auth.current)
-          ? defineInstructions({ content: REVIEW_IMESSAGE.replaceAll("draft_settings", "change_settings").replace("call read_setup_state and then change_settings", "call read_settings and then change_settings") })
+          ? defineInstructions({ content: withRoomMeetings(REVIEW_IMESSAGE.replaceAll("draft_settings", "change_settings").replace("call read_setup_state and then change_settings", "call read_settings and then change_settings")) })
           : null,
   },
 });

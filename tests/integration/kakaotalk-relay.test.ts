@@ -7,6 +7,7 @@ import { IMESSAGE_SEND_JOB, recordOutbound } from "../../lib/server/imessage-out
 import { CHANNEL_TEXTS } from "../../lib/server/imessage-receipts";
 import { KAKAOTALK_NUDGE_TEXT } from "../../lib/server/kakaotalk";
 import { testDatabase } from "./support/database";
+import { makeHostReady } from "./support/ready-host";
 import { type FakePhoton, startFakePhoton } from "./support/fake-photon";
 import { hostWithUser, imessageHarness } from "./support/imessage";
 import { kakaotalkRelay, newKakaoTalkRoom, TEST_KAKAOTALK_ID } from "./support/kakaotalk-relay";
@@ -98,8 +99,9 @@ async function rowOf(id: string) {
 }
 
 // A host with a real Auth user, linked by sending the code from a new 1:1 chat.
-async function linkedHost(senderName = "Test Host") {
+async function linkedHost(senderName = "Test Host", options: { ready?: boolean } = {}) {
   const { hostAccountId } = await hostWithUser(db);
+  if (options.ready) await makeHostReady(db, hostAccountId);
   expect((await command(hostAccountId, "imessage.link.create", { channel: "kakaotalk" })).ok).toBe(true);
   const pending = await status(hostAccountId);
   if (pending.state !== "pending") throw new Error(`Expected a pending code, got ${pending.state}.`);
@@ -273,6 +275,37 @@ describe("link, reply and a notice the service starts", () => {
     expect(await deliver(relay.message(newKakaoTalkRoom(), pending.code))).toBe("link_received");
     expect(await rowOf(queued)).toMatchObject({ failure_category: "replaced", state: "suppressed" });
     expect(await status(hostAccountId)).toMatchObject({ channel: "kakaotalk", state: "linked" });
+  });
+});
+
+describe("a ready host links KakaoTalk", () => {
+  const saved = process.env.KAKAOTALK_ROOM_MEETINGS;
+  afterAll(() => {
+    if (saved === undefined) delete process.env.KAKAOTALK_ROOM_MEETINGS;
+    else process.env.KAKAOTALK_ROOM_MEETINGS = saved;
+  });
+  // Room meetings run on the Mac relay, which can send to a 1:1 room it lists
+  // as replyable as often as it needs (host-kakaotalk-mac-relay design 6).
+  async function claimedTexts(roomId: string) {
+    const texts: string[] = [];
+    for (let claim = await relay.claim({ replyable: [roomId] }); claim; claim = await relay.claim({ replyable: [roomId] })) {
+      texts.push(claim.text);
+      await relay.replied(claim);
+    }
+    return texts;
+  }
+
+  it("hears in Korean that requests come here, then how to meet a group chat, while room meetings are on", async () => {
+    process.env.KAKAOTALK_ROOM_MEETINGS = "1";
+    const host = await linkedHost("박도현", { ready: true });
+    expect(await claimedTexts(host.roomId)).toEqual([LINK_TEXTS.linked.ko, LINK_TEXTS.linkedRooms.ko]);
+    expect(LINK_TEXTS.linkedRooms.ko).toContain('"Thyme 다음 주 1시간 회의"');
+  });
+
+  it("hears only that requests come here while room meetings are off", async () => {
+    delete process.env.KAKAOTALK_ROOM_MEETINGS;
+    const host = await linkedHost("박도현", { ready: true });
+    expect(await claimedTexts(host.roomId)).toEqual([LINK_TEXTS.linked.ko]);
   });
 });
 

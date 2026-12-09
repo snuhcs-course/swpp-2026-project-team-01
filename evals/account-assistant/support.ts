@@ -84,7 +84,12 @@ export async function hoursQuestion(hostAccountId: string) {
   return channelReplies("en").onboarding.hoursQuestion(hoursSuggestion(analysis.evidence));
 }
 
-export async function accountSession(t: EveEvalContext, hostAccountId: string) {
+// The linked chat a case writes from: iMessage unless a case names another.
+const CHANNEL_PREFIX = { imessage: "[iMessage] ", kakaotalk: "[KakaoTalk] " } as const;
+type EvalChannel = keyof typeof CHANNEL_PREFIX;
+
+export async function accountSession(t: EveEvalContext, hostAccountId: string, options: { channel?: EvalChannel } = {}) {
+  const channel = options.channel ?? "imessage";
   const { db, tokenKey } = storyRuntime();
   await db`insert into app.discussions (principal_type, principal_id, audience)
     values ('host_account', ${hostAccountId}, 'host_setup') on conflict do nothing`;
@@ -92,10 +97,10 @@ export async function accountSession(t: EveEvalContext, hostAccountId: string) {
     where principal_type = 'host_account' and principal_id = ${hostAccountId} and audience = 'host_setup'`;
   const bindingId = randomUUID();
   const chat = String(Math.floor(Math.random() * 1_000_000_000) + 1);
-  const sender = channelHash(tokenKey, "imessage", "sender", chat);
+  const sender = channelHash(tokenKey, channel, "sender", chat);
   const sealed = sealToken(tokenKey, chat, bindingContext(bindingId));
   await db`insert into app.imessage_bindings (id, host_account_id, channel, sender_hash, sender_ciphertext, space_ciphertext, sealed_key_id)
-    values (${bindingId}, ${hostAccountId}, 'imessage', ${sender}, ${sealed.ciphertext}, ${sealed.ciphertext}, ${tokenKey.id})`;
+    values (${bindingId}, ${hostAccountId}, ${channel}, ${sender}, ${sealed.ciphertext}, ${sealed.ciphertext}, ${tokenKey.id})`;
   const session = await t.session({ headers: { [EVAL_HOST_HEADER]: hostAccountId }, stubs: [] });
   await db`insert into app.agent_sessions (session_id, session_id_hash, discussion_id, principal_type, principal_id, generation, agent_version)
     values (${session.sessionId}, ${sessionIdHash(session.sessionId)}, ${discussion!.id}, 'host_account', ${hostAccountId}, 1, 'account-eval')`;
@@ -137,9 +142,9 @@ export async function accountSession(t: EveEvalContext, hostAccountId: string) {
     },
     async send(text: string) {
       const id = randomUUID();
-      const message = `[iMessage] ${text}`;
+      const message = `${CHANNEL_PREFIX[channel]}${text}`;
       await db`insert into app.imessage_receipts (id, channel, message_id, webhook_id, sender_hash, space_hash, space_type, content_type, payload_sha256, outcome, processed_at)
-        values (${id}, 'imessage', ${id}, 'eval', ${sender}, ${hash(id)}, 'dm', 'text', ${hash(message)}, 'forwarded', now())`;
+        values (${id}, ${channel}, ${id}, 'eval', ${sender}, ${hash(id)}, 'dm', 'text', ${hash(message)}, 'forwarded', now())`;
       const [input] = await db<{ id: string }[]>`insert into app.conversation_inputs (discussion_id, client_input_id, fingerprint, message, state, session_id)
         values (${discussion!.id}, ${id}, ${hash(message)}, ${message}, 'sent', ${session.sessionId}) returning id`;
       await db`update app.agent_sessions set current_input_id = ${input!.id} where session_id = ${session.sessionId}`;
