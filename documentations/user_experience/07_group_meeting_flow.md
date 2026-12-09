@@ -112,6 +112,7 @@ Before the decision of 2026-11-30, a caller the service did not know got a claim
 | `Thyme 맞아` | The organizer, after a claim of a link from before | The claiming account is theirs (above) |
 | `Thyme 그만` or `Thyme stop` | Anyone | Thyme says no more about the meeting in the room; the meeting goes on on its link (and in the host's chat, when it has one), and the organizer's next call brings it back |
 | `/kickout`, the whole message | Anyone | A goodbye, and the account leaves the room |
+| `/help`, `/guide` or `/도움말` (the whole message), or `Thyme 도움말` | Anyone | One message on how to call the account, answer, and use the commands ([design 22](../../openspec/changes/group-chat-scheduling/design.md#22-a-help-command-and-a-shorter-introduction-2026-12-10)) |
 
 The organizer is known only by the KakaoTalk user ID the relay reports, never by a profile name: from anyone else, the organizer's commands are ordinary messages. A bare `그만` or `stop` is ordinary too. Every command also works with the account's earlier names (`타임래빗 마감`), with a suffixed name the deployment lists (`@Thyme(dev) 마감`), and with a vocative or a question mark after the name (`Thyme아 그만`, `Thyme? 마감`). A room gets at most three lines with no new result (a refusal, a repost of the link) in ten minutes.
 

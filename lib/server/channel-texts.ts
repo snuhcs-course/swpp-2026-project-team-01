@@ -1029,15 +1029,13 @@ const termsSentence = (meeting: RoomIntroduction, host: string | null) => {
 // The privacy notice is linked from the meeting's page, not the room.
 function introductionParts(meeting: RoomIntroduction, opening: string): readonly [string, string, string] {
   const host = meeting.host === null ? null : (roomName(meeting.host) ?? "주최자");
-  const change = `아무도 답하기 전이면 ${callerWho(meeting.caller)}이 다시 불러 바꿀 수 있고(예: Thyme, 다음 주 금요일 2시간 5명), 누구든 'Thyme 그만'을 보내면 이 방에서는 더 말하지 않아요.`;
   return [
     `${opening} ${termsSentence(meeting, host)}`,
     host === null
       ? `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${meeting.link}`
       : `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보이고, 답은 ${host}님에게만 가요.\n${meeting.link}`,
-    host === null
-      ? `각자의 일정 내용은 다른 사람에게 보여 주지 않고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 여기 올릴게요. ${change}`
-      : `모두 되는 시간을 찾아 여기 올리고, 일정 내용은 방에 공유하지 않아요. ${change}`,
+    // Short since 2026-12-10 (the owner: "말이 너무 길어"); the rest is in /help (design 22).
+    `일정 내용은 방에 공유하지 않고, 모두 되는 시간을 찾아 여기 올릴게요. 사용법은 /help를 보내 주세요.`,
   ];
 }
 
@@ -1052,6 +1050,16 @@ export const ROOM_LINES = {
   // Since 2026-12-10 it asks for an @ mention (the owner chose to recommend it
   // and keep the name alone working): KakaoTalk fills the mention with the
   // account's profile name, which holds "Thyme", so it calls the account.
+  // The one line /help, /guide or 'Thyme 도움말' posts (design 22, the owner on 2026-12-10:
+  // "/help /guide 같은 명령어를 추가하자"), which holds what the introduction no longer says.
+  help: () =>
+    [
+      "Thyme 사용법이에요.",
+      "• 모임 잡기: @로 Thyme을 멘션하고 날짜를 넣어 불러 주세요(예: 다음 주 금요일 저녁 2시간 5명).",
+      "• 답하기: 올라온 링크에서 구글로 계속하거나 되는 시간을 직접 칠해 주세요. 일정 내용은 방에 공유하지 않아요.",
+      "• 부른 분만: 'Thyme 마감'은 지금 답으로 후보 올리기, '2번으로 확정'은 정하기, 'Thyme 더'는 다른 시간, 'Thyme 취소'는 모임 취소예요. 아무도 답하기 전이면 다시 불러 조건을 바꿀 수 있어요.",
+      "• 누구나: 'Thyme 그만'을 보내면 이 방에서는 더 말하지 않고, '/kickout'을 보내면 방에서 나가요.",
+    ].join("\n"),
   greeting: () =>
     `안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 @를 입력해 저(${GREETING_NAME})를 멘션해서 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!`,
   // The room's meeting, its host and its link again: a call to a bound room, and group_meeting_link.

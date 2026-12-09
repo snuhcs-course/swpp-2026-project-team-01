@@ -489,6 +489,19 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect(await db`select 1 from app.kakaotalk_room_meetings where host_account_id = ${hostAccountId}`).toHaveLength(0);
   });
 
+  it("answers /help and 'Thyme 도움말' from anyone with the one help line, with or without a meeting (design 22)", async () => {
+    const room = newRoom();
+    const asked = await say(room, member("궁금이"), "/help");
+    expect(asked.outcome).toBe("command");
+    expect(await texts(room)).toEqual([ROOM_LINES.help()]);
+    expect(await roomRow(room)).toBeNull();
+    const meeting = newRoom();
+    await callAccount(meeting, member("부른이"), `Thyme, ${WEEK} 1시간 잡아줘`, start());
+    const named = await say(meeting, member("다른이"), "@티메 Thyme 도움말");
+    expect(named.outcome).toBe("command");
+    expect((await texts(meeting)).at(-1)).toBe(ROOM_LINES.help());
+  });
+
   it("starts nothing for a suspended host and tells the room only a neutral line", async () => {
     const organizer = member("정지됨");
     const hostAccountId = await claimedReadyHost(organizer);
@@ -514,7 +527,7 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect(lines).toHaveLength(3);
     expect(lines[0]).toBe(`안녕하세요, Thyme이에요. ${roomRangeText(day(0), day(4))} 중 2시간, 6명 기준으로 '스터디' 시간을 정할게요.`);
     expect(lines[1]).toBe(`아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${ORIGIN}/g/${openGroupToken([testTokenKey], group)}`);
-    expect(lines[2]).toContain("아무도 답하기 전이면 새사람님이 다시 불러 바꿀 수 있고");
+    expect(lines[2]).toBe("일정 내용은 방에 공유하지 않고, 모두 되는 시간을 찾아 여기 올릴게요. 사용법은 /help를 보내 주세요.");
     expect(lines.join("\n")).not.toMatch(/claim|주최|개인정보/);
     // Its link admits members at once.
     expect((await harness.startGroup(openGroupToken([testTokenKey], group), randomUUID())).status).toBe(201);
@@ -530,9 +543,9 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect(called.tool).toMatchObject({ outcome: "created" });
     expect((await readGroup(db, (await roomRow(room))!.group_meeting_id!))!).toMatchObject({ host_account_id: null, organizer_hash: copycat.hash });
     expect(await db`select 1 from app.group_meetings where host_account_id = ${hostAccountId}`).toHaveLength(0);
-    // The copied name is only the caller's, in the change hint, never a host's.
+    // The copied name is never shown as a host's.
     const lines = await texts(room);
-    expect(lines[2]).toContain("아무도 답하기 전이면 박주최님이 다시 불러 바꿀 수 있고");
+    expect(lines[2]).toBe("일정 내용은 방에 공유하지 않고, 모두 되는 시간을 찾아 여기 올릴게요. 사용법은 /help를 보내 주세요.");
     expect(lines.join("\n")).not.toContain("정하려고 해요");
   });
 

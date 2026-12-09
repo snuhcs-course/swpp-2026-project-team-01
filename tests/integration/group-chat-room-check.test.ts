@@ -364,7 +364,7 @@ describe("the room check (design 10)", () => {
     expect(current.ui.roomPosts.map((post) => post.chatId)).toEqual([roomId, roomId, roomId]);
     expect(current.ui.roomPosts[0]!.text).toMatch(INTRODUCTION);
     expect(current.ui.roomPosts[1]!.text).toMatch(/\nhttp:\/\/localhost:3000\/g\/[A-Za-z0-9_-]+$/);
-    expect(current.ui.roomPosts[2]!.text).toContain("'Thyme 그만'");
+    expect(current.ui.roomPosts[2]!.text).toContain("/help");
     // A call in the room with its meeting goes to the conversation, and its reply names that call.
     const called = await say(roomId, kim, "Thyme, 안녕");
     expect(called.outcome).toBe("forwarded");
@@ -393,7 +393,7 @@ describe("the room check (design 10)", () => {
     expect(posted(roomId)).toEqual([]);
     current.ui.probed = { ...current.ui.probed, roomCheck: true };
     expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted", "accepted", "accepted"]);
-    expect(posted(roomId)).toEqual([expect.stringMatching(INTRODUCTION), expect.stringContaining("/g/"), expect.stringContaining("'Thyme 그만'")]);
+    expect(posted(roomId)).toEqual([expect.stringMatching(INTRODUCTION), expect.stringContaining("/g/"), expect.stringContaining("/help")]);
   });
 
   it("two rooms with the same name: the meeting's lines and the leave reach only the room they belong to", async () => {
@@ -416,7 +416,7 @@ describe("the room check (design 10)", () => {
       expect.stringContaining("주최자가 정해졌어요"),
       expect.stringMatching(INTRODUCTION),
       expect.stringContaining("/g/"),
-      expect.stringContaining("'Thyme 그만'"),
+      expect.stringContaining("/help"),
       expect.stringContaining("마감"),
       GOODBYE,
     ]);
@@ -437,7 +437,7 @@ describe("the room check (design 10)", () => {
     expect(rows.map((row) => row.dedupe_key.slice(-14))).toEqual(["introduction:1", "introduction:2", "introduction:3"]);
     const done = await drain();
     expect(done.map((entry) => entry.id)).toEqual(rows.map((row) => row.id));
-    expect(posted(roomId)).toEqual([expect.stringMatching(INTRODUCTION), expect.stringContaining("/g/"), expect.stringContaining("'Thyme 그만'")]);
+    expect(posted(roomId)).toEqual([expect.stringMatching(INTRODUCTION), expect.stringContaining("/g/"), expect.stringContaining("/help")]);
   });
 
   it("a fixed line for a call's input names that call as the message it answers, and never another room's", async () => {
