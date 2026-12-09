@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextInstructions, contradicts, extractionInstructions, givesTerms, parseContextExtraction, parseExtraction } from "./kakaotalk-room-terms";
+import { contextInstructions, contradicts, extractionInstructions, givesTerms, parseContextExtraction, parseExtraction, wholePurpose } from "./kakaotalk-room-terms";
 
 // The calling message read again on its own (group-chat-scheduling design 3).
 describe("parseExtraction", () => {
@@ -104,5 +104,17 @@ describe("contradicts", () => {
     expect(contradicts({ rangeEnd: "2026-12-12", rangeStart: "2026-12-11" }, read)).toBe(false);
     expect(contradicts({ durationMinutes: 90 }, { ...read, durationMinutes: null })).toBe(false);
     expect(contradicts({}, read)).toBe(false);
+  });
+});
+
+// A purpose kept whole (group-chat-scheduling design 21).
+describe("wholePurpose", () => {
+  it("puts back the word that ends the purpose's phrase in the message", () => {
+    expect(wholePurpose("저녁먹을", "Thyme 다음 주에 저녁먹을 일정 잡아줘")).toBe("저녁먹을 일정");
+    expect(wholePurpose("동아리", "동아리 모임 잡아줘")).toBe("동아리 모임");
+    expect(wholePurpose("저녁먹을 일정", "저녁먹을 일정 잡아줘")).toBe("저녁먹을 일정");
+    expect(wholePurpose("스터디", "스터디 잡아줘")).toBe("스터디");
+    expect(wholePurpose("스터디", "스터디 일정표 보내줘")).toBe("스터디");
+    expect(wholePurpose(null, "일정 잡아줘")).toBeNull();
   });
 });

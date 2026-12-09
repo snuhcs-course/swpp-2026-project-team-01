@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WeeklyWindow } from "../contracts/setup";
 import type { BusyInterval, HostRules, LegQuery, RouteOutcome } from "./feasibility";
-import { findGroupOptions, type GroupParticipantInput, type GroupSearch, hostlessRules, OPTIONS_SHOWN } from "./group-options";
+import { findGroupOptions, type GroupParticipantInput, type GroupSearch, hostlessRules, OPTIONS_SHOWN, mealHours, withinMeal } from "./group-options";
 
 // The group meeting search (group-scheduling: Host told when the group closes).
 
@@ -261,5 +261,25 @@ describe("a meeting with no host's options", () => {
       expect(option.start.getTime()).toBeGreaterThanOrEqual(kst("2026-11-07", "08:00").getTime());
       expect(new Date(option.start.getTime() + 9 * 3_600_000).getUTCMinutes() % 30).toBe(0);
     }
+  });
+});
+
+// A meal named in the purpose keeps the options in its hours (group-chat-scheduling design 21).
+describe("mealHours and withinMeal", () => {
+  it("reads one meal from the purpose, and none from two or from none", () => {
+    expect(mealHours("저녁먹을 일정")).toEqual({ end: "22:00", start: "17:00" });
+    expect(mealHours("팀 회식")).toEqual({ end: "22:00", start: "17:00" });
+    expect(mealHours("점심 약속")).toEqual({ end: "14:00", start: "11:00" });
+    expect(mealHours("스터디")).toBeNull();
+    expect(mealHours("점심이나 저녁")).toBeNull();
+    expect(mealHours(null)).toBeNull();
+  });
+
+  it("narrows the windows to the meal, and keeps them when none meets it", () => {
+    const day = (start: string, end: string) => ({ end, start, weekday: "friday" as const });
+    expect(withinMeal([day("08:00", "24:00")], mealHours("저녁"))).toEqual([day("17:00", "22:00")]);
+    expect(withinMeal([day("09:00", "18:00")], mealHours("저녁"))).toEqual([day("17:00", "18:00")]);
+    expect(withinMeal([day("09:00", "12:00")], mealHours("저녁"))).toEqual([day("09:00", "12:00")]);
+    expect(withinMeal([day("08:00", "24:00")], null)).toEqual([day("08:00", "24:00")]);
   });
 });

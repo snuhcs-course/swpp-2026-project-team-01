@@ -186,8 +186,8 @@ describe("the room's fixed lines", () => {
   });
 
   it("greets an invited room in one short message that says how to call the account by a name that calls it (design 14)", () => {
-    expect(ROOM_LINES.greeting()).toBe("안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 'Thyme'이라고 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!");
-    expect(ROOM_LINES.greeting()).toContain(`'${GREETING_NAME}'`);
+    expect(ROOM_LINES.greeting()).toBe("안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 @를 입력해 저(Thyme)를 멘션해서 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!");
+    expect(ROOM_LINES.greeting()).toContain(`저(${GREETING_NAME})를 멘션해서`);
     expect(ROOM_LINES.greeting()).not.toMatch(/\n|https?:/);
     // The name it gives calls the account by default, and as a call's first word.
     expect(callsAssistant(`${GREETING_NAME} 다음 주 스터디 잡아줘`, GROUP_NAMES)).toBe(true);

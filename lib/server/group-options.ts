@@ -94,6 +94,35 @@ export type GroupSearch = {
 
 // The "host" of a meeting with no host: the hours the room's grid draws,
 // every day in the meeting's zone, and nothing else.
+// The part of the day a meeting's purpose names (the owner, 2026-12-10: a
+// dinner was offered at 10:00 and 13:00). A purpose that names a meal or a
+// drink keeps the options in its hours; any other purpose leaves them as they are.
+const MEALS: readonly { readonly words: RegExp; readonly start: string; readonly end: string }[] = [
+  { end: "11:00", start: "08:00", words: /아침|조식|breakfast/iu },
+  { end: "15:00", start: "10:00", words: /브런치|brunch/iu },
+  { end: "14:00", start: "11:00", words: /점심|중식|런치|lunch/iu },
+  { end: "22:00", start: "17:00", words: /저녁|석식|디너|dinner|회식|술|맥주|한잔|저녁식사/iu },
+];
+
+export function mealHours(purpose: string | null | undefined) {
+  if (!purpose) return null;
+  const meal = MEALS.filter((entry) => entry.words.test(purpose));
+  // Two meals named ("점심이나 저녁") say nothing about the hour.
+  return meal.length === 1 ? { end: meal[0]!.end, start: meal[0]!.start } : null;
+}
+
+// The weekly windows narrowed to a meal's hours; the windows as they were when
+// no window meets those hours, so a host whose hours miss them still gets options.
+export function withinMeal<W extends { readonly start: string; readonly end: string }>(windows: readonly W[], meal: { readonly start: string; readonly end: string } | null): readonly W[] {
+  if (!meal) return windows;
+  const narrowed = windows.flatMap((window) => {
+    const start = window.start > meal.start ? window.start : meal.start;
+    const end = window.end < meal.end ? window.end : meal.end;
+    return start < end ? [{ ...window, end, start }] : [];
+  });
+  return narrowed.length > 0 ? narrowed : windows;
+}
+
 export function hostlessRules(timezone: string): HostRules {
   const clock = (hour: number) => `${String(hour % 24).padStart(2, "0")}:00`;
   return {

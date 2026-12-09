@@ -16,7 +16,7 @@ import {
 } from "./google-calendar";
 import { enqueueGroupInvitations, type GroupInvitee, groupMeetingUid } from "./group-invitations";
 import { ACTIVE_PARTICIPANT, doneCount, type GroupRow, groupUrl, openGroupToken, readGroup, roomBound } from "./group-meetings";
-import { findGroupOptions, type GroupOption, type GroupSearch, hostlessRules, OPTIONS_SHOWN, type PlaceRef } from "./group-options";
+import { findGroupOptions, type GroupOption, type GroupSearch, hostlessRules, mealHours, OPTIONS_SHOWN, type PlaceRef, withinMeal } from "./group-options";
 import { groupRange } from "./group-participants";
 import { hostPlaces, hostRulesOf } from "./evaluation";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
@@ -214,7 +214,9 @@ export async function computeGroupOptions(tx: Transaction | Database, deps: Grou
   const host = hostAccountId ? await hostContext(tx, hostAccountId) : null;
   if (hostAccountId && !host) return [];
   const hash = endpointHasher(deps.tokenKeys[0]!);
-  const base = hostAccountId && host ? await hostSearch(tx, deps, { ...group, host_account_id: hostAccountId }, host) : hostlessSearch(deps, group);
+  const found = hostAccountId && host ? await hostSearch(tx, deps, { ...group, host_account_id: hostAccountId }, host) : hostlessSearch(deps, group);
+  // A purpose that names a meal keeps the options in its hours.
+  const base = { ...found, host: { ...found.host, weeklyWindows: withinMeal(found.host.weeklyWindows, mealHours(group.purpose)) } };
   const participants = [];
   for (const row of await doneParticipants(tx, group.id)) {
     participants.push({
