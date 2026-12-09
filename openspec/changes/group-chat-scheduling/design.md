@@ -602,6 +602,8 @@ In a real room the account told the owner: "확정하려면 “1번으로 확정
 
 **Mentions in front (2026-12-09).** In a real room the organizer's "@티메 Thyme 2번으로 확정", twice, booked nothing: KakaoTalk puts a mention of a profile name in front of the typed text, and the command was read only with the account's name at the very front, so the message went to the group conversation. Up to three one-word mentions at the front are now passed over before the name and the command are read, for every room command; anything after them is read as before, and only the organizer's user ID acts. A profile name with a space in it is not passed over.
 
+**A repeated order (2026-12-09).** In the same room the organizer's second message was "@티메 Thyme 2번으로 확정하라고", an order said again because the first was not read, and the deciding words had no imperative or emphatic ending. `해라`, `하라`, `하라고`, `하라구`, `하라니까`, `해 달라고` and `해 달라니까` now decide as `해 줘` does; with a question mark ("2번으로 확정하라고?") the message is still a question and books nothing.
+
 Not covered: a typo in the number's word ("1번으러"), Sino-Korean numbers ("일번", which "이번" would collide with), English ("option 2"), and a choice inside a longer sentence. Not seen in a real room.
 
 ### 19. A sent screen after an answer (2026-12-04)

@@ -33,6 +33,16 @@ describe("parseRoomCommand", () => {
     expect(parse("@a @b @c @d 2번으로 확정")).toBeNull();
   });
 
+  it("reads an organizer's repeated order to confirm, as the same room sent it next (2026-12-09)", () => {
+    const chosen = (position: number) => ({ exact: false, kind: "confirm", position });
+    expect(parse("@티메 Thyme 2번으로 확정하라고")).toEqual(chosen(2));
+    for (const text of ["2번으로 확정하라고", "2번으로 하라니까", "2번 확정해라", "2번으로 확정해 달라고", "2번으로 하라구"]) {
+      expect(parse(text), text).toEqual(chosen(2));
+    }
+    // Asked back, it is still a question.
+    expect(parse("2번으로 확정하라고?")).toBeNull();
+  });
+
   it("reads a choice of an option in words, with or without the account's name (design 18)", () => {
     const chosen = (position: number) => ({ exact: false, kind: "confirm", position });
     for (const text of [
