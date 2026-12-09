@@ -137,3 +137,8 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 - [x] 14.6 The owning documents: the PRD's FR-45, the group meeting flow, the decision log and the technical documents that list email kinds or the `requests` constraints.
 - [x] 14.7 After review: a typed address stays off a hosted meeting's Google event and gets the service's own invitation with the event's UID and place; at most three invitations a day to one address; the email says the address was given when answering; no room promise where the account no longer posts; the refusal tied to the email field; design 20 points 4, 6 and the rollback limit; tests for the hosted path, the cap, the per-meeting bound, the deletion and expiry exclusions and the stopped room.
 - [ ] 14.8 See an invitation arrive from a real room.
+
+## 15. A help command and a shorter introduction (owner, 2026-12-10)
+
+- [x] 15.1 `/help`, `/guide`, `/도움말`, `/사용법` and `<name> 도움말` post `ROOM_LINES.help`; the introduction's third message points to it (design 22, the spec delta "Help in the room").
+- [ ] 15.2 See it in a real room.

@@ -257,7 +257,8 @@ describe("room lines clean what members chose", () => {
     expect(introduction({ ...meeting, host: "https://evil.example" })).toMatch(/^안녕하세요, Thyme이에요\. 주최자님이 /);
     expect(introduction({ ...meeting, purpose: "공지 www.evil.com" })).toContain("'모임' 시간을 정하려고 해요");
     expect(introduction({ ...meeting, host: null, purpose: "공지 www.evil.com" })).toContain("5명 기준으로 '모임' 시간을 정할게요");
-    expect(introduction({ ...meeting, caller: "evil.com 관리자", host: null })).toContain("아무도 답하기 전이면 부른 분이 다시 불러 바꿀 수 있고");
+    // The caller's name is in no introduction since design 22.
+    expect(introduction({ ...meeting, caller: "evil.com 관리자", host: null })).not.toContain("evil.com");
     expect(ROOM_LINES.lapsedUnclaimed("https://evil.example")).toBe("'모임' 모임은 주최자가 정해지지 않아 닫혔어요. 다시 잡으려면 Thyme을 불러 주세요.");
   });
 

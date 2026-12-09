@@ -475,6 +475,13 @@ The organizer SHALL be able to book an offered option by the fixed command `<n>�
 - **WHEN** the organizer confirms an option that is now busy on the host's calendar
 - **THEN** nothing is booked, and the room is told the option is no longer open, with no reason
 
+### Requirement: Help in the room
+Any member's `/help`, `/guide` or `/도움말` sent as the whole message, or `<account name> 도움말`, `사용법`, `help` or `guide`, with or without mentions in front, SHALL get one fixed message on how to call the account, answer a meeting and use the room's commands, handled before the group conversation, as one of the room's limited lines. A meeting's introduction SHALL end with one short message that says the schedules stay private, the times are posted in the room, and `/help` gives the rest.
+
+#### Scenario: Help asked
+- **WHEN** any member sends "/help" in a room, with or without a meeting
+- **THEN** the room gets the help message and nothing is started
+
 ### Requirement: Commands and tools in the group conversation
 The organizer's confirmation, the organizer's `<account name> 마감`, `<account name> 취소` and `<account name> 맞아`, `<account name> stop` or `<account name> 그만` from any member, and `/kickout` SHALL be handled before a group message reaches eve's group conversation, whatever the model would do. In a room with a live meeting, a call SHALL get the tool that starts (or replaces) a group meeting; a call in a room with no live meeting SHALL start one, or be asked for its dates, before the conversation, unless it asks about something else ("Group meeting started from a KakaoTalk group"). While a room is bound, a call SHALL also get the room projection and the shared link. The account SHALL be called, and its commands named, by any of the deployment's names, by default `Thyme`, `TimeRabbit` and `타임래빗`, with the longest name taken off the front of a message first, a Korean vocative or honorific and a question mark accepted after any name (`Thyme아 그만`, `Thyme? 마감`), and every fixed line SHALL name it `Thyme`. Every such tool SHALL take its sender from the relay event and SHALL have no sender argument. The claim lines, the introduction, the done-count line, the options, the confirmation, the lapse line and the goodbye SHALL be fixed templates, and the claim link SHALL be posted only in the service's fixed line.
 

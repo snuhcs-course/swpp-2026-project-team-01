@@ -41,6 +41,8 @@ import { requestRef } from "./request-ref";
 //   <name> 취소                  the organizer cancels the start, or the meeting that is not booked
 //   <name> stop / <name> 그만    anyone detaches the room; the meeting stays open on its link
 //   /kickout (the whole message) anyone makes the account post a goodbye and leave
+//   /help, /guide, /도움말, or <name> 도움말 / 사용법 / help
+//                               anyone gets the one line on how to use the account (design 22)
 //   <name> 더                    the organizer asks for the closed meeting's next options
 //   <name> 맞아                  the organizer says the account that claimed their start is theirs
 //
@@ -57,6 +59,7 @@ import { requestRef } from "./request-ref";
 
 export type RoomCommand =
   | { readonly kind: "kickout" }
+  | { readonly kind: "help" }
   // exact: the command as the room's lines give it; otherwise a choice in words (design 18).
   | { readonly kind: "confirm"; readonly position: number; readonly exact: boolean }
   | { readonly kind: "close" }
@@ -175,6 +178,7 @@ export function chosenOption(rest: string, named: boolean): number | null {
 // account's name is an ordinary message: they are common words in a chat.
 export function parseRoomCommand(text: string, names: readonly string[] = groupSettings().names): RoomCommand | null {
   if (text.trim() === "/kickout") return { kind: "kickout" };
+  if (HELP_COMMANDS.test(text.trim())) return { kind: "help" };
   const { named, rest } = withoutName(text, names);
   const bare = rest.replace(/[.!~]+$/u, "").trim();
   const confirm = /^(\d{1,2})\s*번\s*(?:으로\s*)?확정$/u.exec(bare);
@@ -187,8 +191,12 @@ export function parseRoomCommand(text: string, names: readonly string[] = groupS
   if (/^(?:stop|그만)$/iu.test(bare)) return { kind: "stop" };
   if (/^(?:더|더 보여\s?줘|다른 시간)$/u.test(bare)) return { kind: "more" };
   if (bare === "맞아") return { kind: "own_claim" };
+  if (/^(?:도움말|사용법|help|guide|도움)$/iu.test(bare)) return { kind: "help" };
   return null;
 }
+
+// The help commands that need no name: the whole message (design 22).
+const HELP_COMMANDS = /^\/(?:help|guide|도움말|사용법)$/iu;
 
 export type RoomCommandDependencies = RoomMeetingDependencies & {
   // KAKAOTALK_ROOM_MEETINGS (kakaotalk-room-switch.ts): off, nothing here runs.
@@ -298,6 +306,11 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
 
   if (command?.kind === "kickout") {
     await kickoutRoom(tx, deps, group.id, key);
+    return "command";
+  }
+  // Anyone's help (design 22): the one fixed line, one of the room's limited lines.
+  if (command?.kind === "help") {
+    await postRoomLine(tx, deps, group.id, `help:${key}`, ROOM_LINES.help(), { answers: key, limited: true });
     return "command";
   }
   if (command?.kind === "stop") {
