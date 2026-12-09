@@ -115,6 +115,15 @@ Supabase 프로젝트 **`anelszynxtvxoxqvzgqt`**(**FindMeATime**, 리전 **`us-e
 
 MVP는 Supabase Auth를 통한 Google 전용 호스트 로그인을 요구합니다. 호스트 로그인과 요청자의 **Continue with Google**은 각각 하나의 동의 화면에서 신원 및 캘린더 스코프를 요청하지만, 신원 로그인, 호스트 자격, 호스트 캘린더 동의, 요청자 신원 미리 채우기, 요청자 캘린더 동의, 개인 에이전트 OAuth는 서로 별개의 인가 경계로 유지됩니다. 캘린더 스코프와 오프라인 접근은 Supabase Auth를 통해 전달하고, Google이 사용자가 스코프를 해제하도록 허용하는데 Supabase는 이를 전달하지 않으므로 부여된 스코프는 Google의 토큰 정보 엔드포인트에서 읽으며, 공급자 리프레시 토큰은 Supabase가 로그인 시점에만 반환하고 공급자 토큰을 갱신하지 않으므로 로그인 시점에 서버 측에 저장합니다. 호스트가 캘린더 스코프를 해제했거나 읽지 못한 경우에도 그 토큰을 봉인한 채로 보관합니다. Google은 첫 동의에서만 리프레시 토큰을 돌려주므로 로그인은 방문할 때마다 `prompt=consent`를 강제하지 않으며, 나중에 캘린더를 허용하는 호스트는 이미 토큰이 보관되어 있습니다. 예외는 iMessage 대화를 연결하는 로그인(iMessage 시작, Thyme의 로그인 링크, `return=imessage`)입니다. 이 로그인은 `prompt=consent`와 `include_granted_scopes=true`를 보내는데, 이 클라이언트를 이전에 승인한 Google 계정은 그렇지 않으면 리프레시 토큰 없이 로그인되어 iMessage에서 다시 캘린더를 요구받기 때문입니다([`imessage-onboarding-calendar-consent`](../../openspec/changes/imessage-onboarding-calendar-consent/proposal.md) D1, #407). 캘린더를 요청하는 그 밖의 로그인은 동의 화면을 건너뛰었다는 사실을 HTTP 전용 `fmat_auth_consent` 쿠키에 기록하며, 그 콜백이 모든 캘린더 스코프가 부여되었는데 사용 가능한 권한 부여가 없음(리프레시 토큰이 없거나 Google이 거부한 경우)을 발견하면 곧바로 `/auth/sign-in?consent=calendar`로 이어지므로, 그렇지 않으면 다시 요구받을 호스트만 두 번째 Google 화면을 봅니다(D3). 저장되는 스코프는 Google이 보고한 캘린더 스코프만 기록하며, 이를 생략한 이후의 동의가 아무것도 철회하지 않습니다. 이메일/비밀번호, 이메일 OTP, 매직 링크 호스트 로그인은 활성화하지 마십시오.
 
+### Maps APIs (Routes, Geocoding, Places)
+
+`GOOGLE_MAPS_API_KEY`는 Google Cloud 프로젝트 **Find Me a Time**(`findmeatime`)의 API 키 "Routes API key"입니다. 2026-12-10(#487)에 외부에서 실제 호출로 확인했습니다.
+
+- **프로젝트에서 활성화되어 있고, 키의 API 제한도 허용함:** Routes API(`routes.googleapis.com`), Geocoding API(`geocoding-backend.googleapis.com`), Places API (New)(`places.googleapis.com`). 같은 키가 세 API를 모두 처리하므로 Vercel에 새 변수는 필요하지 않았습니다.
+- **결제**가 프로젝트에 연결되어 있습니다(2026-12-10 이전에는 연결되지 않았으며, Geocoding API는 결제가 없으면 모든 호출을 거부합니다. Routes와 Places는 결제 없이도 응답했습니다).
+- **한국에서 응답하는 범위:** Routes는 대중교통 경로를 반환하지만(강남역 → 홍대입구역, 강남역 → 역삼역), 도보와 자동차는 오류 없이 빈 목록을 반환합니다. 앱은 이런 구간을 추정할 수 없는 구간으로 처리합니다. Geocoding은 강남역을 찾고, Places (New) `searchNearby`는 그 근처의 지하철역을 찾습니다.
+- **비용:** Geocoding과 Places는 호출당 과금되며, 대면 그룹 모임에서 참석자들 사이의 역을 찾을 때만 호출됩니다(`lib/server/place-lookup.ts`). 결제 계정의 예산 알림은 소유자가 설정할 일입니다.
+
 ### 호스트 로그인 값
 
 2026-10-19에 [기반 변경](../../openspec/changes/archive/2026-11-24-application-foundation/design.md#12-authentication-details)이 기록했습니다.
