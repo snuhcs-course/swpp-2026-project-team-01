@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  prefersKorean,
   askChannels,
   channelName,
   deviceKind,
@@ -142,16 +143,41 @@ describe("stripChannelMarkers", () => {
   });
 });
 
-describe("KakaoTalk beside the device default (host-kakaotalk-channel D6)", () => {
+describe("KakaoTalk among the device's channels (host-kakaotalk-channel D6)", () => {
   const withKakaoTalk = { ...all, kakaotalk: "findmeatime" };
+  const withSms = { ...withKakaoTalk, sms: "+15550003333" };
 
-  it("keeps each device's default and offers Use KakaoTalk instead beside it", () => {
+  it("lists KakaoTalk in the app question and beside every device's default", () => {
+    expect(askChannels(withKakaoTalk)).toEqual(["imessage", "whatsapp", "kakaotalk"]);
+    expect(askChannels(withSms)).toEqual(["imessage", "whatsapp", "sms", "kakaotalk"]);
     expect(shownChannel("android", withKakaoTalk)).toBe("whatsapp");
     expect(switchChannels("android", withKakaoTalk, "whatsapp")).toEqual(["kakaotalk"]);
     expect(shownChannel("apple", withKakaoTalk)).toBe("imessage");
     expect(switchChannels("apple", withKakaoTalk, "imessage")).toEqual(["whatsapp", "kakaotalk"]);
+    expect(shownChannel("other", withKakaoTalk)).toBeNull();
+    expect(shownChannel("other", withSms)).toBe("sms");
     expect(switchChannels("other", withKakaoTalk, "kakaotalk")).toEqual(["imessage", "whatsapp"]);
-    expect(askChannels(withKakaoTalk)).toEqual(["imessage", "whatsapp"]);
+  });
+
+  it("puts KakaoTalk first and shows it straight away for a Korean browser", () => {
+    expect(shownChannel("android", withSms, null, true)).toBe("kakaotalk");
+    expect(shownChannel("apple", withSms, null, true)).toBe("kakaotalk");
+    expect(shownChannel("other", withSms, null, true)).toBe("kakaotalk");
+    expect(shownChannel("other", withKakaoTalk, null, true)).toBe("kakaotalk");
+    expect(switchChannels("apple", withSms, "kakaotalk", true)).toEqual(["imessage", "whatsapp", "sms"]);
+    // The host's own choice still wins.
+    expect(shownChannel("apple", withSms, "imessage", true)).toBe("imessage");
+    // Without KakaoTalk a Korean browser keeps the device default.
+    expect(shownChannel("apple", all, null, true)).toBe("imessage");
+  });
+
+  it("reads Korean from the browser's first preferred language", () => {
+    expect(prefersKorean(["ko-KR", "en-US"])).toBe(true);
+    expect(prefersKorean(["ko"])).toBe(true);
+    expect(prefersKorean([undefined, "ko-KR"])).toBe(true);
+    expect(prefersKorean(["en-US", "ko-KR"])).toBe(false);
+    expect(prefersKorean(["kok"])).toBe(false);
+    expect(prefersKorean([])).toBe(false);
   });
 
   it("is not offered when it is not configured", () => {

@@ -18,8 +18,9 @@ import { E2E_TOKEN_ENCRYPTION_KEY } from "./support/token-key";
 
 // Linking KakaoTalk from the browser (host-kakaotalk-channel design 6, task 3.2), against the real web and
 // agent services, the local stack and the relay stand-in. KakaoTalk is configured for the browser tests
-// (KAKAOTALK_ACCOUNT_ID), so every device keeps its default and gets Use KakaoTalk instead beside it; the app
-// question never lists it. The KakaoTalk card says first that the chat passes through Kakao and the relay phone
+// (KAKAOTALK_ACCOUNT_ID), so the app question lists it on every device beside the others (D6): last and not
+// recommended for an English browser, first and Recommended for a browser that asks for Korean first, and
+// every other channel's screen still offers Use KakaoTalk instead. The KakaoTalk card says first that the chat passes through Kakao and the relay phone
 // and, for a host linked elsewhere, that linking ends that link; then it shows Thyme's KakaoTalk ID and the code
 // with Copy code. The host's code is driven through the real webhook, signed as the relay app signs, and the
 // receipt job: it links on arrival and the card moves to Linked by itself. "Without KakaoTalk" hides the ID from
@@ -38,8 +39,19 @@ const runtime: ConversationRuntime = {
 
 const AGENTS = {
   android: "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
+  iphone:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
   windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
 };
+
+// The app question's choices in order, and the one marked Recommended.
+async function appChoices(page: Page) {
+  await expect(page.getByRole("heading", { level: 1, name: "Connect a messaging app" })).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator(".choice-btn").first()).toBeVisible();
+  const names = (await page.locator(".choice-btn").allTextContents()).map((name) => name.trim());
+  const recommended = (await page.locator(".choice-btn[aria-describedby='channel-recommended']").textContent())?.trim();
+  return { names, recommended };
+}
 
 // The host sends the code in a new 1:1 chat with Thyme's account: the relay app's event through the webhook,
 // sealed under the web service's key, then the receipt job.
@@ -146,13 +158,18 @@ test.describe("on Android", () => {
     expect(await activeChannel(db, host.hostAccountId)).toEqual([{ channel: "kakaotalk" }]);
   });
 
-  test("the /app link step offers Use KakaoTalk instead beside WhatsApp, and moves to Linked by itself", async ({ baseURL, context, db, page }) => {
+  test("the /app link step lists KakaoTalk with the other apps, Use KakaoTalk instead makes its code, and it links by itself", async ({ baseURL, context, db, page }) => {
     test.setTimeout(120_000);
     const host = await signedInHost(db, context, baseURL!, { imessageStep: true });
     await page.goto("/app");
 
-    await expect(page.getByRole("heading", { level: 1, name: "Connect a messaging app" })).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByRole("button", { exact: true, name: "KakaoTalk" })).toHaveCount(0);
+    // An English browser keeps the device default recommended; KakaoTalk is in the same row, last.
+    const { names, recommended } = await appChoices(page);
+    expect(names.at(-1)).toBe("KakaoTalk");
+    expect(recommended).not.toBe("KakaoTalk");
+    await page.screenshot({ path: "output/kakaotalk-choice-android.png" });
+
+    // Another app's screen still offers it as Use KakaoTalk instead.
     await page.getByRole("button", { exact: true, name: "WhatsApp" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Which number do you use for WhatsApp?" })).toBeVisible({ timeout: 45_000 });
     await page.getByRole("button", { name: "Use KakaoTalk instead" }).click();
@@ -177,6 +194,7 @@ test.describe("on Android", () => {
     await signedInHost(db, context, baseURL!, { imessageStep: true });
     await withoutKakaoTalk(page);
     await page.goto("/app");
+    expect((await appChoices(page)).names).not.toContain("KakaoTalk");
     await page.getByRole("button", { exact: true, name: "WhatsApp" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Which number do you use for WhatsApp?" })).toBeVisible({ timeout: 45_000 });
     await expect(page.getByRole("button", { name: "Use KakaoTalk instead" })).toHaveCount(0);
@@ -226,3 +244,28 @@ test.describe("on a Windows computer", () => {
     expect(await activeChannel(db, host.hostAccountId)).toEqual([{ channel: "kakaotalk" }]);
   });
 });
+
+// A browser that asks for Korean first gets KakaoTalk first and recommended on every device (D6).
+for (const [device, userAgent, viewport] of [
+  ["Android", AGENTS.android, { height: 915, width: 412 }],
+  ["an iPhone", AGENTS.iphone, { height: 844, width: 390 }],
+  ["a Windows computer", AGENTS.windows, { height: 900, width: 1280 }],
+] as const) {
+  test.describe(`in Korean on ${device}`, () => {
+    test.use({ locale: "ko-KR", userAgent, viewport });
+
+    test("the app question lists KakaoTalk first and recommends it", async ({ baseURL, context, db, page }) => {
+      await signedInHost(db, context, baseURL!, { imessageStep: true });
+      await page.goto("/app");
+      const { names, recommended } = await appChoices(page);
+      expect(names[0]).toBe("KakaoTalk");
+      expect(recommended).toBe("KakaoTalk");
+      expect(names.length).toBeGreaterThan(1);
+      await page.screenshot({ path: `output/kakaotalk-choice-ko-${userAgent === AGENTS.windows ? "windows" : userAgent === AGENTS.iphone ? "iphone" : "android"}.png` });
+      // Choosing it makes a KakaoTalk code at once: no number is asked.
+      await page.getByRole("button", { exact: true, name: "KakaoTalk" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Connect Thyme to your KakaoTalk" })).toBeVisible({ timeout: 45_000 });
+      await expect(page.getByTestId("kakaotalk-id")).toHaveText(TEST_KAKAOTALK_ID);
+    });
+  });
+}

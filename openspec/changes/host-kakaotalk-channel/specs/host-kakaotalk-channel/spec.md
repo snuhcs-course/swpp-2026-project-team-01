@@ -79,12 +79,20 @@ An authenticated active host SHALL be able to create a KakaoTalk link attempt wh
 - **WHEN** a host bound on Telegram sends a KakaoTalk code
 - **THEN** in the same transaction the Telegram binding ends and its undispatched messages are suppressed, and later notices go to KakaoTalk
 
-### Requirement: KakaoTalk offered beside the device default
-The channel card SHALL keep each device's default channel and SHALL offer **Use KakaoTalk instead** beside it on every device when KakaoTalk is configured. KakaoTalk SHALL NOT be offered when it is not configured.
+### Requirement: KakaoTalk offered like the other messengers
+When KakaoTalk is configured, the `/app` link step's app question and the messaging card's app question SHALL list KakaoTalk on every device, beside the other configured messengers, and every other channel's screen SHALL offer **Use KakaoTalk instead**. When the browser's first preferred language is Korean, the link step SHALL list KakaoTalk first and mark it as the recommended choice, and the messaging card SHALL show KakaoTalk first instead of asking; otherwise the device's default channel SHALL stay recommended and first, and KakaoTalk SHALL NOT be the recommended choice. KakaoTalk SHALL NOT be offered when it is not configured.
 
-#### Scenario: Android host
-- **WHEN** a host on Android opens the channel card while Telegram and KakaoTalk are configured
-- **THEN** the card offers Telegram with **Use KakaoTalk instead**
+#### Scenario: English browser on Android
+- **WHEN** a host on Android whose browser prefers English opens `/app` while SMS and KakaoTalk are configured
+- **THEN** the app question lists SMS, recommended, and KakaoTalk, and choosing KakaoTalk shows Thyme's KakaoTalk ID and a link code
+
+#### Scenario: Korean browser on any device
+- **WHEN** a host whose browser's first language is Korean opens `/app` on an iPhone, Android phone or computer while KakaoTalk is configured
+- **THEN** the app question lists KakaoTalk first and marks it Recommended, followed by the device's other channels
+
+#### Scenario: KakaoTalk is not configured
+- **WHEN** a host opens `/app` while KakaoTalk is not configured
+- **THEN** neither the app question nor any channel's screen offers KakaoTalk
 
 ### Requirement: KakaoTalk available in public web onboarding
 When KakaoTalk is configured, the public landing and the iMessage start page SHALL offer a KakaoTalk start. The pre-sign-in KakaoTalk start SHALL show Thyme's KakaoTalk ID, a one-time link code, separate copy actions, and the privacy sentence before asking the host to add Thyme and send the code in a 1:1 chat. It SHALL wait for that message and then offer Google sign-in in the same browser. A successful sign-in SHALL bind the received KakaoTalk chat to the authenticated host through the existing link-on-code flow. Setup SHALL continue in the linked conversation.

@@ -10,7 +10,7 @@ This document breaks host onboarding into states, steps, server checks and recor
 
 ## Scope
 
-Covered: from the first visit or pasted prompt to a **ready** host with a public booking link. New hosts sign in with Google, choose a messaging app on `/app`, verify its sender, and complete setup in that conversation. Browser Calendar consent may be opened from the conversation. Not covered: request handling after a requester arrives (see the [guest booking flow](06_guest_booking_flow.md)), proposal review (J-04 to J-06) and operator suspension (administrator CLI).
+Covered: from the first visit or pasted prompt to a **ready** host with a public booking link. New hosts sign in with Google, choose a messaging app on `/app` (iMessage, SMS or KakaoTalk where configured; KakaoTalk is recommended for a browser that asks for Korean first), verify its sender, and complete setup in that conversation. Browser Calendar consent may be opened from the conversation. Not covered: request handling after a requester arrives (see the [guest booking flow](06_guest_booking_flow.md)), proposal review (J-04 to J-06) and operator suspension (administrator CLI).
 
 Three entry paths share every server check:
 

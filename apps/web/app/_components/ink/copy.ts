@@ -3,7 +3,8 @@
 // channelCopy lays them over the iMessage words for a WhatsApp code or binding.
 // A WhatsApp start asks for the number as iMessage does (guest-whatsapp-link D3), under `wa.number`'s heading.
 // KakaoTalk (host-kakaotalk-channel design 6) lays `kt` over them: the host adds Thyme's KakaoTalk ID as a
-// friend and sends the bare code in a 1:1 chat. It is only offered as "Use KakaoTalk instead".
+// friend and sends the bare code in a 1:1 chat. It is one of the app question's choices (D6) and
+// "Use KakaoTalk instead" on every other channel's screen.
 import { SMS_CONSENT_TEXT } from "@lib/contracts/sms-consent";
 
 import type { MessagingChannel } from "@lib/contracts/messaging-channel";
