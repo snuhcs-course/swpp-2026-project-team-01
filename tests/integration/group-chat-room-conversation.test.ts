@@ -1120,6 +1120,10 @@ describe("booking from the room (task 4.2)", () => {
 
     // With the account's name and an ordinal, and a number that was not shown.
     const second = await closedMeeting();
+    // A KakaoTalk mention in front, as a real room sent it (2026-12-09), is passed over.
+    const mentioned = await say(second.room, second.organizer, "@티메 Thyme 9번으로 확정");
+    expect(mentioned.outcome).toBe("command");
+    expect((await texts(second.room)).at(-1)).toBe("9번 후보는 없어요. 올린 후보의 번호로 확정해 주세요.");
     const missing = await say(second.room, second.organizer, "Thyme 9번으로 해줘");
     expect(missing.outcome).toBe("command");
     expect((await texts(second.room)).at(-1)).toBe("9번 후보는 없어요. 올린 후보의 번호로 확정해 주세요.");

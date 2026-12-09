@@ -600,6 +600,8 @@ In a real room the account told the owner: "확정하려면 “1번으로 확정
 
 **The cost.** The organizer's short message that happens to be only an option and a deciding word books the meeting when the options are up, whether or not it was meant for the account. That is the intent of a message like that in a room that has just been shown numbered options, and it is the organizer's to say; a hosted meeting's booking sends Google's invitations, so a mistaken pick is undone by the host in their calendar, not in the room, and a meeting with no host, the usual one, cannot be unbooked at all: the room can only call for a new one. That is why an option alone needs the account's name. In a room the bot was stopped in, a pick in words books nothing and re-attaches the room as any call of the organizer does (§8); the pick is then said again.
 
+**Mentions in front (2026-12-09).** In a real room the organizer's "@티메 Thyme 2번으로 확정", twice, booked nothing: KakaoTalk puts a mention of a profile name in front of the typed text, and the command was read only with the account's name at the very front, so the message went to the group conversation. Up to three one-word mentions at the front are now passed over before the name and the command are read, for every room command; anything after them is read as before, and only the organizer's user ID acts. A profile name with a space in it is not passed over.
+
 Not covered: a typo in the number's word ("1번으러"), Sino-Korean numbers ("일번", which "이번" would collide with), English ("option 2"), and a choice inside a longer sentence. Not seen in a real room.
 
 ### 19. A sent screen after an answer (2026-12-04)

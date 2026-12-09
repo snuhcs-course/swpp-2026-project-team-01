@@ -15,6 +15,19 @@ describe("parseRoomCommand", () => {
     expect(parse("@타임래빗, 1 번 확정")).toEqual({ exact: true, kind: "confirm", position: 1 });
   });
 
+  it("passes over KakaoTalk mentions in front of a command, as a real room sent them (2026-12-09)", () => {
+    expect(parse("@티메 Thyme 2번으로 확정")).toEqual({ exact: true, kind: "confirm", position: 2 });
+    expect(parse("@티메 2번으로 확정")).toEqual({ exact: true, kind: "confirm", position: 2 });
+    expect(parse("@티메 @김철수 Thyme 마감")).toEqual({ kind: "close" });
+    expect(parse("@티메 2번으로 할게요")).toEqual({ exact: false, kind: "confirm", position: 2 });
+    // A mention alone, or before an ordinary message, is no command.
+    expect(parse("@티메")).toBeNull();
+    expect(parse("@티메 마감")).toBeNull();
+    expect(parse("@김철수 2번 어때?")).toBeNull();
+    // At most three mentions are passed over.
+    expect(parse("@a @b @c @d 2번으로 확정")).toBeNull();
+  });
+
   it("reads a choice of an option in words, with or without the account's name (design 18)", () => {
     const chosen = (position: number) => ({ exact: false, kind: "confirm", position });
     for (const text of [
