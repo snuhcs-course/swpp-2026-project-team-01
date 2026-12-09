@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RoomAnswerView } from "../../lib/contracts/group-meeting";
 import { runCommand } from "../../lib/server/commands";
-import { createGroupCalendarHandler } from "../../lib/server/group-calendar-file";
+import { bookedRoomMeeting, createGroupCalendarHandler, googleCalendarAddUrl } from "../../lib/server/group-calendar-file";
 import { createEmailDeliveryHandler, EMAIL_DELIVERY_JOB } from "../../lib/server/email-delivery";
 import { chooseGroupOption, createGroupCloseHandler, createGroupLapseHandler, groupEventId, readOptions } from "../../lib/server/group-close";
 import { enqueueGroupInvitations } from "../../lib/server/group-invitations";
@@ -1173,8 +1173,16 @@ describe("booking from the room (task 4.2)", () => {
     expect(line.endsWith(`${ORIGIN}/g/${token}/calendar`)).toBe(true);
     expect((await hostNotices(host.hostAccountId)).at(-1)).toMatch(/^The organizer confirmed "스터디" \([A-Z0-9]+\) in its KakaoTalk group: 2\. /);
 
+    // The room links the calendar page (design 23): the meeting, Google Calendar's add page and the file.
+    const meeting = (await bookedRoomMeeting(db, token))!;
+    expect(meeting).toMatchObject({ purpose: "스터디", start: options[1]!.start });
+    const google = new URL(googleCalendarAddUrl(meeting));
+    expect(google.origin).toBe("https://calendar.google.com");
+    expect(google.searchParams.get("text")).toBe("스터디");
+    expect(await bookedRoomMeeting(db, "x".repeat(43))).toBeNull();
+
     // The calendar file holds the time and place, and no one's email.
-    const file = await createGroupCalendarHandler(() => ({ db }))(new Request(`${ORIGIN}/g/${token}/calendar`), { params: Promise.resolve({ token }) });
+    const file = await createGroupCalendarHandler(() => ({ db }))(new Request(`${ORIGIN}/g/${token}/calendar/ics`), { params: Promise.resolve({ token }) });
     expect(file.status).toBe(200);
     const ics = await file.text();
     expect(ics).toContain(`DTSTART:${options[1]!.start.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")}`);

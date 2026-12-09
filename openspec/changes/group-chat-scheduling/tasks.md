@@ -142,3 +142,8 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 
 - [x] 15.1 `/help`, `/guide`, `/도움말`, `/사용법` and `<name> 도움말` post `ROOM_LINES.help`; the introduction's third message points to it (design 22, the spec delta "Help in the room").
 - [ ] 15.2 See it in a real room.
+
+## 16. A calendar page instead of a file at a tap (owner, 2026-12-10)
+
+- [x] 16.1 `/g/<token>/calendar` is a page with Google Calendar's add link and the file at `/g/<token>/calendar/ics` (design 23).
+- [ ] 16.2 Open the page from a real room on a phone.
