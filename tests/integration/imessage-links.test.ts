@@ -152,7 +152,7 @@ describe("linking by a host-sent code", () => {
 
     const ready = await newHostAccount(db);
     await makeHostReady(db, ready);
-    expect(await welcomeOf(ready)).toEqual(["Linked. Send help for what I can do here."]);
+    expect(await welcomeOf(ready)).toEqual([LINK_TEXTS.linked.en]);
   });
 
   it("refuses an unknown, expired, replayed or group code and voids the attempt it names", async () => {

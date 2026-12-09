@@ -22,8 +22,9 @@ export function textLanguage(text: string | null | undefined): ChannelLanguage |
   return LETTER.test(body) ? "en" : null;
 }
 
-// The language of the host's conversation, from their latest message to Thyme.
-export async function hostConversationLanguage(q: Queryable, hostAccountId: string): Promise<ChannelLanguage> {
+// The language of the host's conversation, from their latest message to Thyme;
+// `fallback` when they have written nothing Thyme can read a language from.
+export async function hostConversationLanguage(q: Queryable, hostAccountId: string, fallback: ChannelLanguage = "en"): Promise<ChannelLanguage> {
   const [latest] = await q<{ message: string }[]>`
     select i.message from app.conversation_inputs i
     join app.discussions d on d.id = i.discussion_id
@@ -31,7 +32,7 @@ export async function hostConversationLanguage(q: Queryable, hostAccountId: stri
     order by i.accepted_at desc, i.id desc
     limit 1
   `;
-  return textLanguage(latest?.message) ?? "en";
+  return textLanguage(latest?.message) ?? fallback;
 }
 
 // The language a reply to `text` takes: the text's own when it is not a command,

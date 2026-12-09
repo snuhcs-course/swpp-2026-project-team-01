@@ -112,7 +112,7 @@ describe("a host's code", () => {
     expect(ran("set state = 'received'")).toBe(false);
     expect(kinds()).toEqual(["linked", "contact_card"]);
     const linked = mocks.recordOutbound.mock.calls[0] as unknown as [unknown, { text: string }];
-    expect(linked[1].text).toBe(LINK_TEXTS.linked);
+    expect(Object.values(LINK_TEXTS.linked)).toContain(linked[1].text);
     expect(linked[1].text).not.toMatch(/Confirm and link/);
   });
 

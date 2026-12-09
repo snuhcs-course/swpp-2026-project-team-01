@@ -14,7 +14,8 @@ import { configuredChannels, type MessagingChannel } from "../contracts/messagin
 import { recordSmsConsent, SMS_CONSENT_INPUT, smsConsentOf, withSmsHealth } from "./sms";
 import { defaultCalendarRoles, readDefaultRoleCalendars } from "./calendar-roles";
 import { SETUP_OVERVIEW, withoutSetupStep, withSetupStep } from "../contracts/setup-progress";
-import { hostConversationLanguage } from "./channel-language";
+import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
+import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { channelReplies } from "./channel-texts";
 import { googleCalendarConfigFromEnvironment, type GoogleCalendarDependencies, type CalendarListEntry } from "./google-calendar";
 import { lockActiveHost, queueHoursQuestion, readLatestAnalysis } from "./analysis";
@@ -167,8 +168,18 @@ export const LINK_TEXTS = {
   refusedWhatsApp: "That link code is not valid any more. Start again from Connect WhatsApp in Find Me a Time.",
   refusedKakaoTalk: "That link code is not valid any more. Start again from Use KakaoTalk instead in Find Me a Time.",
   refusedSms: "Find Me a Time: That link code is not valid any more. Start again from Connect SMS at findmeatime.com. Reply STOP to opt out.",
-  // A ready host gets this; one still setting up gets a welcome into setup here (D19).
-  linked: "Linked. Send help for what I can do here.",
+  // A ready host gets this, in their language; one still setting up gets a
+  // welcome into setup here (D19).
+  linked: {
+    en: "Linked! I'll tell you here when a meeting request comes in. You can approve or decline it here too.",
+    ko: "연결됐어요! 미팅 요청이 오면 여기로 알려 드릴게요. 승인과 거절도 여기서 하실 수 있어요.",
+  } satisfies Record<ChannelLanguage, string>,
+  // Then, on KakaoTalk with room meetings on, how to meet a group: invite Thyme
+  // into a group chat and call it there (group-chat-scheduling).
+  linkedRooms: {
+    en: 'Invite me into a group chat to set up a group meeting.\nAfter inviting me, call me with "Thyme, a one-hour meeting next week".',
+    ko: '단톡방에 저를 초대하시면 그룹 미팅을 잡을 수 있습니다.\n초대한 뒤 "Thyme 다음 주 1시간 회의"라고 불러 주세요.',
+  } satisfies Record<ChannelLanguage, string>,
   // With the reason Calendar is still not usable when the host has a Google
   // grant (#407); a host with none is simply asked.
   welcomeCalendar: (url: string, cause: CalendarAskCause | null = null) =>
@@ -388,9 +399,25 @@ async function bind(
     linkId,
     recipient: { address: sender, spaceId },
     recipientHash: senderHash,
-    text: await linkedText(tx, hostAccountId, options),
+    text: await linkedText(tx, hostAccountId, options, channel),
     tokenKey: options.tokenKey,
   });
+  // A ready KakaoTalk host also hears how to meet a group, right after the
+  // linked message; a host still setting up hears it once setup is done.
+  if (channel === "kakaotalk" && roomMeetingsEnabled() && (await readReadiness(tx, hostAccountId)).ready) {
+    await recordOutbound(tx, {
+      bindingId,
+      dedupeKey: `binding:${bindingId}:rooms`,
+      hostAccountId,
+      kind: "linked",
+      linkId,
+      recipient: { address: sender, spaceId },
+      recipientHash: senderHash,
+      sequence: 1,
+      text: LINK_TEXTS.linkedRooms[await linkedLanguage(tx, hostAccountId, channel)],
+      tokenKey: options.tokenKey,
+    });
+  }
   const analysis = await readLatestAnalysis(tx, hostAccountId);
   if (analysis && analysis.state !== "pending") {
     await queueHoursQuestion(tx, hostAccountId, options.tokenKeys, analysis.state === "completed" ? analysis.evidence : null, analysis.id);
@@ -436,11 +463,18 @@ export function calendarConnectUrl(origin: string) {
   return `${origin}/auth/sign-in?consent=calendar&return=imessage`;
 }
 
+// The ready host's linked messages are in their conversation's language; a
+// KakaoTalk host who has not written to Thyme yet gets Korean, the language
+// KakaoTalk is used in.
+function linkedLanguage(tx: Transaction, hostAccountId: string, channel: MessagingChannel) {
+  return hostConversationLanguage(tx, hostAccountId, channel === "kakaotalk" ? "ko" : "en");
+}
+
 // The linked message (D19): a ready host is told what Thyme can do; a host still
 // setting up is welcomed into setup in this conversation, with Calendar first when
 // it is not usable yet, since setup cannot go further without it.
-async function linkedText(tx: Transaction, hostAccountId: string, options: BindOptions) {
-  if ((await readReadiness(tx, hostAccountId)).ready) return LINK_TEXTS.linked;
+async function linkedText(tx: Transaction, hostAccountId: string, options: BindOptions, channel: MessagingChannel) {
+  if ((await readReadiness(tx, hostAccountId)).ready) return LINK_TEXTS.linked[await linkedLanguage(tx, hostAccountId, channel)];
   const [grant] = await tx<{ cause: CalendarAskCause; usable: boolean }[]>`
     select ${calendarUsable(tx)} as usable,
       case
