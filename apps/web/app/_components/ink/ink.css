@@ -136,10 +136,12 @@
 /* KakaoTalk's yellow, with its dark brown mark */
 .ink .kt-glyph { background: #FEE500; color: #3A1D1D; }
 .ink .blue.wa { background: #008069; }
-/* Compact messaging choices keep every configured app on one row. */
+/* Compact messaging choices keep up to three configured apps on one row. */
 .ink .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 10px; width: 100%; }
 .ink .choices.choices-1 { grid-template-columns: minmax(0, 1fr); }
 .ink .choices.choices-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* four apps (WhatsApp offered beside iMessage, SMS and KakaoTalk) sit in two rows of two */
+.ink .choices.choices-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ink .choice-wrap { position: relative; min-width: 0; padding-top: 22px; }
 .ink .choice-badge { position: absolute; top: 0; left: 50%; z-index: 1; transform: translateX(-50%); padding: 3px 9px; border-radius: 9999px; background: var(--primary); color: var(--on-primary); font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; }
 .ink .choice-badge::after { position: absolute; left: 50%; bottom: -4px; transform: translateX(-50%); border: 4px solid transparent; border-top-color: var(--primary); content: ""; }

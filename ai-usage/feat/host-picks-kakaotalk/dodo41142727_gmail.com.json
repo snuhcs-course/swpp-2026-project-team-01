@@ -1,0 +1,23 @@
+{
+  "branch": "feat/host-picks-kakaotalk",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:15350fde-d5fd-42bd-a81c-1695a3b148c5": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 84,
+          "cache_read": 6960914,
+          "cache_write_5m": 0,
+          "cache_write_1h": 54688,
+          "output": 20432,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-09T07:44:54.914Z",
+      "last": "2026-12-09T07:48:59.037Z"
+    }
+  }
+}

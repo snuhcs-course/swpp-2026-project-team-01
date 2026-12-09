@@ -942,6 +942,7 @@ Dohyeon Park이 2026-11-25에 Photon의 10DLC 캠페인 등록을 시작한 뒤 
 | D2 | 메서드, 경로, 타임스탬프, 논스, 본문에 대한 HMAC-SHA256이며, 각각 교체 가능한 별도의 인바운드와 아웃박스 시크릿을 씁니다 | 공유 시크릿 하나; 본문만 서명 | 제안서; 설계 2 | `lib/server/kakaotalk.ts`와 릴레이의 서명기 |
 | D3 | 1:1 방 ID가 발신자를 대신합니다. 그룹과 오픈채팅 텍스트는 폰을 절대 떠나지 않으며, 그곳에서 본 코드는 그 시도를 무효화합니다 | 표시 이름을 신원으로 사용 | 제안서; 설계 3 | 설계 3 |
 | D5 | 토큰이 있는 120초 임대. 결과는 `accepted`, `failed`, `uncertain`과, 다시 대기열에 넣는 `not_started`로 매핑됩니다 | 폰으로 푸시; 불확실한 메시지 재전송 | 제안서; 설계 5 | 설계 5와 아웃박스 클레임 |
+| D6 | KakaoTalk은 모든 기기에서 `/app` 앱 질문의 선택지 중 하나로 다른 메신저와 나란히 나오고, 다른 모든 채널의 화면에는 **Use KakaoTalk instead**로 남습니다. 브라우저의 첫 언어가 한국어이면 KakaoTalk을 맨 앞에 두고 추천합니다(오너, 2026-12-09, [#666](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/666)) | 각 기기의 기본 채널 옆에 **Use KakaoTalk instead**만 제공(2026-12-09까지의 첫 D6); 모든 기기에서 KakaoTalk을 기본값으로; Android에서만 | 제안서; 설계 6 | `lib/contracts/messaging-channel.ts`의 `prefersKorean`, `askChannels`, `shownChannel` |
 | D7 | 매분 하트비트로 보는 릴레이 상태. 5분 동안 응답이 없으면 클레임하지 않고, 폰이 잠겨 있는 동안에는 넛지를 보내지 않습니다 | 하트비트 없음 | 제안서; 설계 7 | 설계 7 |
 
 

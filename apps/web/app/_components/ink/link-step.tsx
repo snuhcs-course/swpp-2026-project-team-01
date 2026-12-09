@@ -8,6 +8,7 @@ import {
   deviceKind,
   type DeviceKind,
   type MessagingChannel,
+  prefersKorean,
   switchChannels,
 } from "@lib/contracts/messaging-channel";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -28,7 +29,8 @@ import { clock, isPhone, MessagePreview, type SendCode, SendPanel, shownNumber, 
 // addressed to the number Photon assigned. The number is kept for this visit, so a new code needs no new entry.
 // A WhatsApp code asks for the number the same way (guest-whatsapp-link D3); it is registered, and the code
 // stays addressed to the WhatsApp number. Each channel's number is kept apart.
-// KakaoTalk (host-kakaotalk-channel design 6) is offered only as Use KakaoTalk instead. Its code has a screen of
+// KakaoTalk (host-kakaotalk-channel design 6, D6) is one of the app question's choices on every device where it
+// is configured, recommended and listed first when the browser asks for Korean first. Its code has a screen of
 // its own on every device: the privacy sentence and what linking ends, then Thyme's KakaoTalk ID and the code,
 // each with Copy, since no link adds a friend by ID or writes the message.
 // SMS (sms-channel design 5, D8) is the first choice on every non-Apple device where it is configured and its
@@ -64,6 +66,8 @@ export function LinkStep({
   const [error, setError] = useState("");
   // What this device is offered, the app question while it is open, and the channel last asked for.
   const [device, setDevice] = useState<DeviceKind>("other");
+  // The browser asks for Korean first: KakaoTalk is recommended (host-kakaotalk-channel D6).
+  const [korean, setKorean] = useState(false);
   const [asking, setAsking] = useState(false);
   const [wanted, setWanted] = useState<MessagingChannel | null>(null);
   // The numbers entered for iMessage and WhatsApp on this visit, and whether the step is asking for the
@@ -173,6 +177,7 @@ export function LinkStep({
       const first = await readStatus();
       const kind = deviceKind(navigator.userAgent);
       setDevice(kind);
+      setKorean(prefersKorean([...(navigator.languages ?? []), navigator.language]));
       // Legacy setup E2E suites still exercise the web workspace. Only their
       // isolated test server may honor the old fixture flag; deployed builds
       // never set this variable and cannot defer linking.
@@ -271,16 +276,17 @@ export function LinkStep({
         : (code?.channel ?? wanted ?? "imessage");
   const c = channelCopy(base, channel);
   // The device's own channel comes first and is recommended (sms-channel D8): iMessage on Apple devices and,
-  // where it is configured, SMS on every other device.
-  const recommended = shownChannel(device, status.channels) ?? "imessage";
+  // where it is configured, SMS on every other device; KakaoTalk where the browser asks for Korean first
+  // (host-kakaotalk-channel D6).
+  const recommended = shownChannel(device, status.channels, null, korean) ?? "imessage";
   const availableChannels = askChannels(status.channels)
     .filter((option) => device !== "android" || option !== "imessage")
     .sort((a, b) => Number(b === recommended) - Number(a === recommended));
   const others =
     screen === "number" || screen === "consent"
-      ? switchChannels(device, status.channels, channel)
+      ? switchChannels(device, status.channels, channel, korean)
       : code && (screen === "panel" || screen === "send" || screen === "waiting" || screen === "kakaotalk")
-        ? switchChannels(device, status.channels, code.channel)
+        ? switchChannels(device, status.channels, code.channel, korean)
         : [];
 
   const toChat = () => {
