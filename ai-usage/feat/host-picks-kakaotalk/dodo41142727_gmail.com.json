@@ -1,0 +1,40 @@
+{
+  "branch": "feat/host-picks-kakaotalk",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:15350fde-d5fd-42bd-a81c-1695a3b148c5": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 108,
+          "cache_read": 8963709,
+          "cache_write_5m": 0,
+          "cache_write_1h": 69270,
+          "output": 27342,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-09T07:44:54.914Z",
+      "last": "2026-12-09T07:52:58.744Z"
+    },
+    "claude:15350fde-d5fd-42bd-a81c-1695a3b148c5/agent-aeb91f2918bf4a4a2": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 40,
+          "cache_read": 2502613,
+          "cache_write_5m": 161162,
+          "cache_write_1h": 0,
+          "output": 20027,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-09T07:49:15.632Z",
+      "last": "2026-12-09T07:51:55.846Z"
+    }
+  }
+}

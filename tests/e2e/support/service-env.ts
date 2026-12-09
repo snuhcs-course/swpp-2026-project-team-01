@@ -84,8 +84,8 @@ export function serviceEnv(stack: LocalStack, ports: StandInPorts): Record<strin
     // WhatsApp is hidden unless offered (issue #221); the browser tests keep its screens covered.
     // WHATSAPP_OFFERED=0 runs them with WhatsApp hidden.
     WHATSAPP_OFFERED: process.env.WHATSAPP_OFFERED ?? "1",
-    // The product's KakaoTalk ID (host-kakaotalk-channel D6) and both relay secrets, so the screens offer Use
-    // KakaoTalk instead: a deployment without both secrets never offers it. The relay stand-in
+    // The product's KakaoTalk ID (host-kakaotalk-channel D6) and both relay secrets, so the app question lists
+    // KakaoTalk and the other screens offer Use KakaoTalk instead: a deployment without both secrets never offers it. The relay stand-in
     // (tests/integration/support/kakaotalk-relay.ts) plays the relay phone in-process with these same values
     // (RELAY_INBOUND_SECRET, RELAY_OUTBOX_SECRET), so the code the card shows hashes as the webhook expects.
     KAKAOTALK_ACCOUNT_ID: "findmeatime_test",

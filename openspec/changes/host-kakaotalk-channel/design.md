@@ -99,7 +99,11 @@ When a lease ends with no report, the message becomes `uncertain`. A later repor
 
 ### 6. Linking
 
-The card keeps the device's default channel and adds **Use KakaoTalk instead**. The KakaoTalk card shows these, after the privacy sentence:
+KakaoTalk is offered like the other messengers (D6, revised 2026-12-09). The `/app` link step's app question ("Connect a messaging app") and the messaging card's "Which app do you use on your phone?" list it on every device where it is configured, in the same row as iMessage, SMS and WhatsApp, and every other channel's screen keeps **Use KakaoTalk instead**. Which choice is recommended and listed first follows the browser's language: when its first preferred language (`navigator.languages`, else `navigator.language`) is Korean (`ko` or `ko-*`), KakaoTalk; otherwise the device's default, iMessage on an Apple device and SMS elsewhere, with KakaoTalk last. A Korean browser on a card that shows one channel directly shows KakaoTalk first. `prefersKorean`, `askChannels`, `shownChannel` and `switchChannels` in `lib/contracts/messaging-channel.ts` hold the rule.
+
+The first version of this decision kept KakaoTalk off the app question and offered it only as **Use KakaoTalk instead** beside each device's default (Q4). The owner reversed it on 2026-12-09 ([#666](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/666)): a host who reads KakaoTalk had to choose another messenger first to find it.
+
+The KakaoTalk card shows these, after the privacy sentence:
 
 - The account's KakaoTalk ID (`KAKAOTALK_ACCOUNT_ID`) with **Copy ID**. KakaoTalk has no public link that adds a personal account as a friend, so the host searches the ID in KakaoTalk.
 - The `FMAT-` code with **Copy code**.

@@ -85,59 +85,68 @@ export function configuredChannels(channels: ConfiguredChannels): MessagingChann
 }
 
 // The channels each device kind is offered, first channel first (D7, sms-channel
-// D8): an Apple device gets iMessage, then WhatsApp and SMS; every other device
-// gets SMS first when it is configured, then Android WhatsApp, and another
-// computer the rest, by its host's answer.
-// KakaoTalk is never a device's default (host-kakaotalk-channel D6, Q4): it is
-// offered as "Use KakaoTalk instead" beside the default on every device.
+// D8, host-kakaotalk-channel D6): an Apple device gets iMessage, then WhatsApp
+// and SMS; every other device gets SMS first when it is configured, then Android
+// WhatsApp, and another computer the rest, by its host's answer. KakaoTalk is
+// offered on every device in the same list, last, except for a host whose
+// browser asks for Korean first: there it comes first (prefersKorean).
 const OFFERED: Readonly<Record<DeviceKind, readonly MessagingChannel[]>> = {
-  android: ["sms", "whatsapp"],
-  apple: ["imessage", "whatsapp", "sms"],
-  other: ["sms", "imessage", "whatsapp"],
+  android: ["sms", "whatsapp", "kakaotalk"],
+  apple: ["imessage", "whatsapp", "sms", "kakaotalk"],
+  other: ["sms", "imessage", "whatsapp", "kakaotalk"],
 };
 
-function offered(device: DeviceKind, channels: ConfiguredChannels) {
-  const list = OFFERED[device].filter((channel) => Boolean(channels[channel]));
-  if (list.length > 0) return list;
-  // While SMS is down and WhatsApp is hidden, Android has no iMessage, so it
-  // gets any other configured channel (KakaoTalk) before iMessage. A deployment
-  // whose only channel the device would not be offered still shows it.
-  const rest = configuredChannels(channels);
-  const usable = device === "android" ? rest.filter((channel) => channel !== "imessage") : rest;
-  return usable.length > 0 ? usable : rest;
+// The host's browser asks for Korean before any other language: its first
+// preferred language (navigator.languages, else navigator.language) is ko or a
+// ko- variant.
+export function prefersKorean(languages: readonly (string | null | undefined)[]) {
+  return /^ko(?:-|$)/i.test(languages.find(Boolean)?.trim() ?? "");
 }
 
-// The device's channels with KakaoTalk beside them, when it is configured.
-function offeredWithKakaoTalk(device: DeviceKind, channels: ConfiguredChannels) {
-  const list = offered(device, channels);
-  return channels.kakaotalk && !list.includes("kakaotalk") ? [...list, "kakaotalk" as const] : list;
+function offered(device: DeviceKind, channels: ConfiguredChannels, korean = false) {
+  const list = withKoreanFirst(OFFERED[device].filter((channel) => Boolean(channels[channel])), korean);
+  if (list.length > 0) return list;
+  // A deployment whose only channel the device would not be offered (iMessage on
+  // Android) still shows it.
+  return configuredChannels(channels);
+}
+
+function withKoreanFirst(list: MessagingChannel[], korean: boolean) {
+  return korean && list.includes("kakaotalk") ? ["kakaotalk" as const, ...list.filter((channel) => channel !== "kakaotalk")] : list;
 }
 
 // The channels "Which app do you use on your phone?" lists: every configured
-// one but KakaoTalk, which is only ever offered as "Use KakaoTalk instead"
-// (host-kakaotalk-channel D6). With one or none there is no question.
+// one, KakaoTalk included (host-kakaotalk-channel D6). The screens put the
+// recommended one first. With one or none there is no question.
 export function askChannels(channels: ConfiguredChannels) {
-  return configuredChannels(channels).filter((channel) => channel !== "kakaotalk");
+  return configuredChannels(channels);
 }
 
-// The channel a card or link step shows before any attempt exists (D7): the
-// host's choice, else the device's first configured channel; null when another
-// computer must first ask which app the host uses, or nothing is configured. A
-// computer with SMS configured goes straight to SMS (sms-channel D8). An
-// attempt or a binding names its own channel, which wins over this.
-export function shownChannel(device: DeviceKind, channels: ConfiguredChannels, chosen: MessagingChannel | null = null): MessagingChannel | null {
-  const list = offered(device, channels);
+// The channel a card or link step shows, or recommends, before any attempt
+// exists (D7): the host's choice, else the device's first configured channel;
+// null when another computer must first ask which app the host uses, or nothing
+// is configured. A computer with SMS configured goes straight to SMS
+// (sms-channel D8), and a Korean browser straight to KakaoTalk where it is
+// configured (host-kakaotalk-channel D6). An attempt or a binding names its own
+// channel, which wins over this.
+export function shownChannel(
+  device: DeviceKind,
+  channels: ConfiguredChannels,
+  chosen: MessagingChannel | null = null,
+  korean = false,
+): MessagingChannel | null {
+  const list = offered(device, channels, korean);
   if (list.length === 0) return null;
   if (chosen && channels[chosen]) return chosen;
   if (list.length === 1) return list[0]!;
-  return device === "other" && list[0] !== "sms" ? null : list[0]!;
+  return device === "other" && list[0] !== "sms" && list[0] !== "kakaotalk" ? null : list[0]!;
 }
 
 // The other channels a device may switch to from `current`, each as "Use …
-// instead" (D7): on Android the other of SMS and WhatsApp; on an
+// instead" (D7): on Android the others of SMS, WhatsApp and KakaoTalk; on an
 // Apple device or another computer every other configured channel.
-export function switchChannels(device: DeviceKind, channels: ConfiguredChannels, current: MessagingChannel): MessagingChannel[] {
-  return offeredWithKakaoTalk(device, channels).filter((channel) => channel !== current);
+export function switchChannels(device: DeviceKind, channels: ConfiguredChannels, current: MessagingChannel, korean = false): MessagingChannel[] {
+  return offered(device, channels, korean).filter((channel) => channel !== current);
 }
 
 // The channel's name as the screens show it.

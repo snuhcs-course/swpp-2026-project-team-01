@@ -17,6 +17,7 @@ import {
   type DeviceKind,
   displayWhatsAppNumber,
   type MessagingChannel,
+  prefersKorean,
   shownChannel,
   switchChannels,
   whatsAppLinkFor,
@@ -65,8 +66,8 @@ import { cn } from "@/lib/utils";
 // code is addressed to the number Photon assigned. The number is kept while the card is open.
 // WhatsApp asks for the number the same way (guest-whatsapp-link D3): it is registered, and the code stays
 // addressed to the WhatsApp number. Each channel's number is kept apart.
-// KakaoTalk (host-kakaotalk-channel design 6, D6) is never a device's default: where it is configured every
-// device gets Use KakaoTalk instead beside its default. Its code takes no number and opens no app; the card says
+// KakaoTalk (host-kakaotalk-channel design 6, D6) is offered on every device where it is configured, in the
+// same list as the others: last, or first where the browser asks for Korean first. Its code takes no number and opens no app; the card says
 // first that the chat passes through Kakao and the relay phone and, when the host is linked elsewhere, that
 // linking KakaoTalk ends that link, then shows Thyme's KakaoTalk ID with Copy and the code with Copy code. It
 // links on arrival like the others, and the linked sender is the KakaoTalk profile name.
@@ -144,6 +145,13 @@ export function useDeviceKind(): DeviceKind | null {
   return device;
 }
 
+// The browser asks for Korean first, so KakaoTalk is the card's first channel (host-kakaotalk-channel D6).
+export function useKoreanBrowser() {
+  const [korean, setKorean] = useState(false);
+  useEffect(() => setKorean(prefersKorean([...(navigator.languages ?? []), navigator.language])), []);
+  return korean;
+}
+
 // The link that opens the channel's app with the message written: wa.me for
 // WhatsApp and the platform's sms: link for iMessage.
 export function appLinkFor(channel: MessagingChannel, platform: MessagesPlatform, lineNumber: string, message: string) {
@@ -166,6 +174,7 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
   const [expanded, setExpanded] = useState(expandedInitially);
   const platform = useMessagesPlatform();
   const device = useDeviceKind();
+  const korean = useKoreanBrowser();
   // The channel the host chose with the app question or Use ... instead.
   const [chosen, setChosen] = useState<MessagingChannel | null>(null);
   // The numbers entered for iMessage and WhatsApp while the card is open, and the channel whose number the
@@ -337,7 +346,7 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
   );
 
   if (askNumber && (status.state === "none" || status.state === "pending")) {
-    return numberCard(askNumber, device ? switchChannels(device, status.channels, askNumber) : []);
+    return numberCard(askNumber, device ? switchChannels(device, status.channels, askNumber, korean) : []);
   }
 
   switch (status.state) {
@@ -349,7 +358,7 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
       );
 
     case "none": {
-      const channel = shownChannel(device!, status.channels, chosen);
+      const channel = shownChannel(device!, status.channels, chosen, korean);
       if (!channel) {
         // Another computer: which app the host uses decides the card (D7), among the configured channels.
         return (
@@ -370,7 +379,7 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
         );
       }
       const name = channelName(channel);
-      const others = switchChannels(device!, status.channels, channel);
+      const others = switchChannels(device!, status.channels, channel, korean);
       if (needsNumber(channel) && !numbers[channel]) return numberCard(channel, others);
       if (channel === "sms") {
         return (
@@ -418,7 +427,7 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
     }
 
     case "pending": {
-      const others = device ? switchChannels(device, status.channels, status.channel) : [];
+      const others = device ? switchChannels(device, status.channels, status.channel, korean) : [];
       return (
         <PendingCode
           busy={busy !== null}

@@ -940,6 +940,7 @@ The [proposal](../../openspec/changes/host-kakaotalk-channel/proposal.md#decisio
 | D2 | HMAC-SHA256 over method, path, timestamp, nonce and body, with separate inbound and outbox secrets, each rotatable | One shared secret; a body-only signature | Proposal; design 2 | `lib/server/kakaotalk.ts` and the relay's signer |
 | D3 | The 1:1 room ID stands in for the sender. Group and open-chat text never leaves the phone, and a code seen there voids its attempt | Display names as identity | Proposal; design 3 | Design 3 |
 | D5 | A 120-second lease with a token. The outcomes map to `accepted`, `failed` and `uncertain`, plus `not_started`, which requeues | Push to the phone; resending uncertain messages | Proposal; design 5 | Design 5 and the outbox claim |
+| D6 | KakaoTalk is one of the `/app` app question's choices on every device, beside the other messengers, and stays as **Use KakaoTalk instead** on every other channel's screen. A browser whose first language is Korean lists it first and recommends it (owner, 2026-12-09, [#666](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/666)) | Only **Use KakaoTalk instead** beside each device's default (the first D6, until 2026-12-09); KakaoTalk the default on every device; Android only | Proposal; design 6 | `prefersKorean`, `askChannels` and `shownChannel` in `lib/contracts/messaging-channel.ts` |
 | D7 | Relay health from a heartbeat every minute. No claims after five minutes of silence, and no nudges while the phone is locked | No heartbeat | Proposal; design 7 | Design 7 |
 
 
