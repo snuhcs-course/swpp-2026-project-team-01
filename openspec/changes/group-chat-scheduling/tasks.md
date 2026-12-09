@@ -115,6 +115,7 @@ The account answered a pick in other words with the exact command to send (propo
 - [x] 12.2 The service: `chosenOption` in `parseRoomCommand`, acting only on a closed meeting; the group instructions and the status tool's note no longer ask for an exact message.
 - [x] 12.3 The owning documents: the group meeting flow and the decision log, with the decision log's Korean mirror regenerated.
 - [x] 12.5 Pass over KakaoTalk mentions in front of a room command (seen in a real room on 2026-12-09: "@티메 Thyme 2번으로 확정" booked nothing).
+- [x] 12.6 Read an organizer's repeated order to confirm, such as "2번으로 확정하라고", as a choice (the same room's next message on 2026-12-09).
 - [ ] 12.4 See it in a real room.
 
 ## 13. A sent screen after an answer (owner, 2026-12-04)

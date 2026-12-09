@@ -64,7 +64,7 @@ The [proposal](../../openspec/changes/archive/2026-11-02-requester-intake-and-fe
 
 These steps were not taken because they need a provider console, a person's own account or a real inbox, or because they cannot be undone:
 
-- **Google Cloud Console:** the three `/connections/google/callback` redirect URIs and the `calendar.events.readonly` scope were added on 2026-10-22, and the redirect URIs check out from outside. **Still open:** confirm that the **Routes API** is enabled for `GOOGLE_MAPS_API_KEY`, and submit Google app verification for the sensitive Calendar scopes.
+- **Google Cloud Console:** the three `/connections/google/callback` redirect URIs and the `calendar.events.readonly` scope were added on 2026-10-22, and the redirect URIs check out from outside. The **Routes API** was confirmed enabled for `GOOGLE_MAPS_API_KEY` on 2026-12-10, with Geocoding and Places (New) ([Maps APIs](03_provider_setup.md#maps-apis-routes-geocoding-places), #487). **Still open:** submit Google app verification for the sensitive Calendar scopes.
 - **Cloudflare sender verification:** the Email Sending DNS records for `findmeatime.com` exist, but no message has been sent to a controlled inbox yet.
 - **Phase 3 production evidence (task 7.1):**
   - the creation email and confirmation, and a resent link, in a team-controlled inbox;
