@@ -91,13 +91,25 @@ const flagsOf = (name: string) => (LATIN.test(name) ? "iu" : "u");
 // whether it was there. The longest name is tried first, so "@Thyme(dev) 마감"
 // is a command when "Thyme(dev)" is one of the names.
 function withoutName(text: string, names: readonly string[]) {
-  const message = normalized(text);
-  for (const name of byLength(names)) {
-    const match = new RegExp(`^@?${namePattern(name)}(?:[\\s,.!~:?]+|$)`, flagsOf(name)).exec(message);
-    if (match) return { named: true, rest: message.slice(match[0].length).trim() };
+  let message = normalized(text);
+  // KakaoTalk puts a mention ("@티메", the account's or anyone's profile name)
+  // in front of what is typed after it, so up to three mentions of one word
+  // are passed over first: "@티메 Thyme 2번으로 확정" and "@티메 2번으로 확정"
+  // read as "Thyme 2번으로 확정" and "2번으로 확정" (seen in a real room,
+  // 2026-12-09). The sender still has to be the organizer for anything to act.
+  for (let mentions = 0; mentions <= MAX_LEADING_MENTIONS; mentions += 1) {
+    for (const name of byLength(names)) {
+      const match = new RegExp(`^@?${namePattern(name)}(?:[\\s,.!~:?]+|$)`, flagsOf(name)).exec(message);
+      if (match) return { named: true, rest: message.slice(match[0].length).trim() };
+    }
+    const mention = /^@[^\s@]+[\s,]+(?=\S)/u.exec(message);
+    if (!mention || mentions === MAX_LEADING_MENTIONS) break;
+    message = message.slice(mention[0].length);
   }
   return { named: false, rest: message };
 }
+
+const MAX_LEADING_MENTIONS = 3;
 
 // What a call says after the account's name, when it addresses the account:
 // the name at its front, or an @ mention of it anywhere ("야 @Thyme 잡아줘").
