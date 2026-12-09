@@ -587,12 +587,14 @@ export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinit
           // Each time keeps its own source (a room meeting takes no stated
           // commitments, since its participants are never asked the question).
           // A meeting with no host keeps no place: it checks no travel and
-          // offers none (group-chat-scheduling design 12).
-          const hostless = group.host_account_id === null;
+          // offers none (group-chat-scheduling design 12), unless its call
+          // named its place, when its events' places check the trips to it (design 24).
+          const noHost = group.host_account_id === null;
+          const keepPlaces = !noHost || group.place !== null;
           await insertTimes(
             tx,
             participant.request_id,
-            times.map((time) => ({ allDay: time.allDay, end: time.endAt, place: hostless ? null : time.place, source: time.source, start: time.startAt })),
+            times.map((time) => ({ allDay: time.allDay, end: time.endAt, place: keepPlaces ? time.place : null, source: time.source, start: time.startAt })),
           );
           await tx`
             update app.group_participants set answered_at = coalesce(answered_at, now()), done_at = now(), updated_at = now()
@@ -601,7 +603,8 @@ export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinit
           // Its calendar is read only at this send: nothing reads it again
           // (changes edit only the stored times, and the close reads none), so
           // a meeting with no host gives up the calendar grant now.
-          if (hostless) await revokeRequestGrants(tx, participant.request_id, ["calendar"]);
+          // With a place or without one: the places were taken from this read.
+          if (noHost) await revokeRequestGrants(tx, participant.request_id, ["calendar"]);
         } else {
           await assertNotChangedRecently(tx, participant.request_id);
           await tx`update app.group_participants set updated_at = now() where request_id = ${participant.request_id}`;

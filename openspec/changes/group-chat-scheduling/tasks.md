@@ -147,3 +147,11 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 
 - [x] 16.1 `/g/<token>/calendar` is a page with Google Calendar's add link and the file at `/g/<token>/calendar/ics` (design 23).
 - [ ] 16.2 Open the page from a real room on a phone.
+
+## 17. Place-aware options with a reason (owner, 2026-12-10)
+
+- [x] 17.1 The call and context readings give an optional `place`; it is kept on `group_meetings.place` (migration `room_meeting_place`), cleaned as the purpose, changes like the other terms, and is shown in the introduction, the options, a meeting with no host's confirmation and invitation, and the calendar page and file (design 24, the spec delta "Meeting place and short reasons").
+- [x] 17.2 A meeting with no host and a place is searched in person at it; its Google members' event places are kept and their trips checked, an unestimated trip keeping the time.
+- [x] 17.3 Each option line in the room ends with a short reason built from the count, the meal's hours, the weekend or a weekday evening, and the travel check (`group_meeting_options.travel_checked`).
+- [x] 17.4 After review: the travel fact only from three done and three Google members, meaning no trip too long or unestimated; an off-topic call's place is no term; a hosted meeting keeps no call place; a context place bounded as a context purpose; after the second review, the calendar grant still revoked at the send, a place alone with no ask is no term, and a joining host keeps no usual place or travel mode.
+- [ ] 17.5 See it in a real room, with the real extraction model and production's Routes setup.

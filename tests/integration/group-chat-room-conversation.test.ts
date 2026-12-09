@@ -194,6 +194,8 @@ function readCall(message: string): ExtractedCall {
     asksToSchedule: /잡아\s*줘/.test(message),
     durationMinutes: hours ? Number(hours[1]) * 60 : null,
     participants: people ? Number(people[1]) : null,
+    // A place these tests' travel model knows, as a call names it (design 24).
+    place: /강남역 스터디카페|강남역/.exec(message)?.[0] ?? null,
     purpose: /회식|스터디|저녁/.exec(message)?.[0] ?? null,
     rangeEnd: dates.at(-1) ?? null,
     rangeStart: dates[0] ?? null,
@@ -1046,7 +1048,7 @@ describe("posts to the room (task 4.1)", () => {
     expect(options.length).toBeGreaterThan(3);
     const posted = (await texts(room)).at(-1)!;
     expect(posted.split("\n").slice(1, 4).map((line) => Number(line.split(")")[0]))).toEqual([1, 2, 3]);
-    expect(posted).toMatch(/— 3명 중 \d명 가능/);
+    expect(posted).toMatch(/— (?:모두 가능|3명 중 \d명 가능)/);
     for (const person of members) {
       expect(posted).not.toContain(person.person.name);
       expect(posted).not.toContain(person.email);
@@ -1761,7 +1763,8 @@ describe("a meeting with no host (design 12)", () => {
     }
     const posted = (await texts(room)).at(-1)!;
     expect(posted).toMatch(/^'스터디' 후보예요\.\n1\) \d+월 \d+일\(.\) \d\d:\d\d–\d\d:\d\d/);
-    expect(posted).not.toContain(" · ");
+    // No place after the time: the " · " parts are the reason's (design 24).
+    expect(posted).not.toMatch(/\d · /);
     expect(posted).not.toContain("칠한사람");
     expect(posted).not.toContain("메일남김");
     // Nobody else hears of it: no host message of the close, and no email before the confirmation.
@@ -1959,6 +1962,156 @@ describe("a meeting with no host (design 12)", () => {
   });
 });
 
+// The meeting's place from the call (design 24): kept with its terms, shown
+// in the introduction, the options and the confirmation, and with no host the
+// options are at it, each member's trips from their own events checked.
+describe("a meeting with no host and a place (design 24)", () => {
+  const PLACE = "강남역 스터디카페";
+
+  async function placedMeeting(room: Room, organizer: Member) {
+    const called = await callAccount(room, organizer, `Thyme, ${WEEK} 1시간 스터디 ${PLACE}에서 잡아줘`);
+    expect(called.tool).toMatchObject({ outcome: "created" });
+    const group = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    return { group, token: openGroupToken([testTokenKey], group) };
+  }
+
+  const localStart = (option: { start: Date }) => new Date(option.start.getTime() + 9 * 3_600_000);
+
+  it("keeps the call's place, says it in the introduction, offers times there that each member can reach, and confirms with it", async () => {
+    const organizer = member("장소");
+    const room = newRoom({ members: 4 });
+    const { group, token } = await placedMeeting(room, organizer);
+    expect(group).toMatchObject({ host_account_id: null, place: PLACE, purpose: "스터디" });
+    expect((await texts(room))[0]).toBe(`안녕하세요, Thyme이에요. ${roomRangeText(day(0), day(4))} 중 1시간, 3명 기준으로 ${PLACE}에서 '스터디' 시간을 정할게요.`);
+
+    // A Pangyo engineer, an SNU student and a Jamsil worker who works until 18:00: their events' places are kept for the trips.
+    const pangyo = await googleMember(token, PEOPLE[1]!);
+    const snu = await googleMember(token, PEOPLE[2]!);
+    const jamsil = await googleMember(token, PEOPLE[4]!);
+    expect(await db`select 1 from app.group_unavailable_times where request_id = ${jamsil.requestId} and place = '잠실 롯데월드타워'`).not.toHaveLength(0);
+    // Its calendar grant is still given up at the send, the places taken from that one read.
+    for (const joined of [pangyo, snu, jamsil]) {
+      expect(await db`select 1 from app.requester_grants where request_id = ${joined.requestId} and kind = 'calendar' and revoked_at is null`).toHaveLength(0);
+      expect(await db`select 1 from app.requester_grants where request_id = ${joined.requestId} and kind = 'calendar' and revoked_at is not null`).toHaveLength(1);
+    }
+    expect((await readGroup(db, group.id))!.state).toBe("closed");
+    const options = await runClose(group.id);
+    expect(options.length).toBeGreaterThan(0);
+    expect(options.every((option) => option.mode === "in_person" && option.place === PLACE)).toBe(true);
+    // Work ends at 18:00 in Jamsil, about half an hour from the place: no time that fits everyone starts at 18:00 or 18:30.
+    const full = options.filter((option) => option.missing.length === 0);
+    expect(full.length).toBeGreaterThan(0);
+    for (const option of full) expect([18 * 60, 18 * 60 + 30]).not.toContain(localStart(option).getUTCHours() * 60 + localStart(option).getUTCMinutes());
+    // Three answered with Google, and none of their trips is too long or unestimated.
+    expect(options[0]!.travelChecked).toBe(true);
+    const posted = (await texts(room)).at(-1)!;
+    const first = options[0]!;
+    expect(posted.split("\n")[1]).toMatch(new RegExp(`^1\\) ${roomTimeText(first.start, first.end, "Asia/Seoul").replace(/[()]/g, "\\$&")} · ${PLACE} — .*이동 여유 있음$`));
+    // Nobody named, and nothing of anyone's events.
+    for (const secret of [pangyo.person.name, snu.person.name, jamsil.person.name, "잠실", "판교", "서울대", "근무"]) expect(posted).not.toContain(secret);
+
+    const confirmed = await say(room, organizer, "1번으로 확정");
+    expect(await runChoice(confirmed.receiptId)).toBe("completed");
+    expect((await texts(room)).at(-1)).toMatch(new RegExp(`^'스터디' 모임이 정해졌어요: .+ · ${PLACE}\\. `));
+    const file = await createGroupCalendarHandler(() => ({ db }))(new Request(`${ORIGIN}/g/${token}/calendar`), { params: Promise.resolve({ token }) });
+    expect(await file.text()).toContain(`LOCATION:${PLACE}`);
+    const [invitation] = await invitationsOf(group.id);
+    expect(fromBase64(invitation!.attachments[0]!.content)).toContain(`LOCATION:${PLACE}`);
+  });
+
+  it("says nothing about travel in a room of two, whatever their trips", async () => {
+    const room = newRoom({ members: 3 });
+    const { group, token } = await placedMeeting(room, member("둘이서"));
+    await googleMember(token, PEOPLE[1]!);
+    await googleMember(token, PEOPLE[4]!);
+    const options = await runClose(group.id);
+    expect(options.length).toBeGreaterThan(0);
+    expect(options.every((option) => !option.travelChecked)).toBe(true);
+    expect((await texts(room)).at(-1)).not.toContain("이동 여유");
+  });
+
+  it("keeps only the event places of a host who joins from their own chat, never their usual place or travel mode", async () => {
+    const room = newRoom({ members: 4 });
+    const { group } = await placedMeeting(room, member("합류장소"));
+    const joiner = await linkedHost(HOST_EVENTS, { displayName: "장소합류" });
+    const link = `${ORIGIN}/g/${openGroupToken([testTokenKey], group)}`;
+    const first = await joinGroupForTool(harness.toolDeps(), await harness.hostSays(joiner, link), { commitments: [], link, usualPlace: "잠실 롯데월드타워" });
+    if (!("queued" in first)) throw new Error(JSON.stringify(first));
+    expect(await joinGroupForTool(harness.toolDeps(), await harness.hostSays(joiner, "응"), { commitments: [], confirm: first.fingerprint, link, usualPlace: "잠실 롯데월드타워" })).toMatchObject({ joined: true });
+    const [request] = await db<{ id: string }[]>`select id from app.requests where group_meeting_id = ${group.id} and requester_name = '장소합류'`;
+    expect(await db`select usual_place, travel_mode from app.group_participants where request_id = ${request!.id}`).toEqual([{ travel_mode: null, usual_place: null }]);
+    expect(await db`select 1 from app.group_unavailable_times where request_id = ${request!.id} and place is not null`).not.toHaveLength(0);
+  });
+
+  it("keeps a time whose trip the route service cannot estimate, and claims nothing about travel", async () => {
+    const organizer = member("경로없음");
+    const room = newRoom({ members: 3 });
+    const { group, token } = await placedMeeting(room, organizer);
+    await googleMember(token, PEOPLE[1]!);
+    await googleMember(token, PEOPLE[4]!);
+    // The route service is unreachable, as when Routes is not set up (#487), and nothing is saved from before.
+    await db`delete from app.route_estimates`;
+    const unreachable = () => createGroupCloseHandler(() => closeDeps({ origin: ORIGIN, routes: { apiKey: "geo-key", baseUrl: "http://127.0.0.1:9", timeoutMs: 1_000 } }));
+    expect(await runOne(GROUP_CLOSE_JOB, `group:${group.id}`, unreachable())).toBe("completed");
+    const options = await readOptions(db, group.id);
+    // Nothing is dropped for a trip it could not estimate: a time right after the Jamsil worker's day fits everyone.
+    expect(options.some((option) => option.missing.length === 0 && localStart(option).getUTCHours() === 18)).toBe(true);
+    expect(options.every((option) => !option.travelChecked)).toBe(true);
+    expect((await texts(room)).at(-1)).not.toContain("이동 여유");
+  });
+
+  it("lets the organizer change the place before anyone answers, as the other terms", async () => {
+    const organizer = member("장소변경");
+    const room = newRoom({ members: 3 });
+    await callAccount(room, organizer, `Thyme, ${WEEK} 1시간 스터디 잡아줘`);
+    const before = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    expect(before.place).toBeNull();
+    expect((await texts(room))[0]).not.toContain("에서 '스터디'");
+    // The organizer's call with a place, a term like the others, replaces the meeting with its other terms kept.
+    const changed = await callAccount(room, organizer, `Thyme, ${PLACE}에서 잡아줘`, start());
+    expect(changed.tool).toMatchObject({ outcome: "replaced", started: true });
+    const group = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    expect(group).toMatchObject({ duration_minutes: 60, place: PLACE, purpose: "스터디" });
+    expect((await readGroup(db, before.id))!.state).toBe("cancelled");
+    expect((await texts(room)).slice(-3)[0]).toContain(`${PLACE}에서 '스터디' 시간을`);
+    // The same place again changes nothing.
+    expect((await callAccount(room, organizer, `Thyme, ${PLACE}에서 잡아줘`, start())).tool).toMatchObject({ outcome: "bound" });
+  });
+});
+
+describe("a place in a call, after review (design 24)", () => {
+  it("hands an off-topic call that names a place to the conversation, and changes nothing", async () => {
+    const room = newRoom();
+    const asked = await say(room, member("맛집"), "Thyme, 강남역 근처 맛집 알려줘");
+    expect(asked.started).toMatchObject({ outcome: "other", started: false });
+    expect(asked.turn).not.toBeNull();
+    await im.endTurn(asked.turn!.inputId, "맛집은 잘 몰라요.");
+    expect(await roomRow(room)).toBeNull();
+    // In a room with its own meeting, the organizer's off-topic call keeps the meeting as it is.
+    const organizer = member("모임주인");
+    const bound = newRoom();
+    await callAccount(bound, organizer, `Thyme, ${WEEK} 1시간 스터디 잡아줘`);
+    const before = (await roomRow(bound))!.group_meeting_id!;
+    const offTopic = await callAccount(bound, organizer, "Thyme, 강남역 근처 맛집 알려줘", start());
+    expect(offTopic.tool).not.toMatchObject({ started: true });
+    expect((await roomRow(bound))!.group_meeting_id).toBe(before);
+    expect((await readGroup(db, before))!).toMatchObject({ place: null, state: "collecting" });
+  });
+
+  it("neither keeps nor announces the call's place for a hosted meeting, whose host's places decide", async () => {
+    const organizer = member("호스트장소");
+    const host = await linkedHost();
+    const { groupId, room } = await roomMeeting(host.hostAccountId, organizer, newRoom({ members: 6 }), `${WEEK} 1시간 스터디 강남역 스터디카페에서 잡아줘`);
+    expect((await readGroup(db, groupId))!.place).toBeNull();
+    const introduction = await texts(room);
+    expect(introduction[0]).toContain("'스터디' 시간을 정하려고 해요.");
+    expect(introduction.join("\n")).not.toContain("에서 '스터디'");
+    // The place alone from the organizer changes nothing: it is no term of a hosted meeting.
+    expect((await callAccount(room, organizer, "Thyme, 강남역 스터디카페에서", start())).tool).toMatchObject({ outcome: "not_asked", started: false });
+    expect((await roomRow(room))!.group_meeting_id).toBe(groupId);
+  });
+});
+
 describe("starting with no host, after review (design 12)", () => {
   // A meeting with no host closed with a Google member and a painted one, and its options in the room.
   async function closedHostless(members = 4) {
@@ -1980,7 +2133,7 @@ describe("starting with no host, after review (design 12)", () => {
     expect((await say(room, organizer, "Thyme 더")).outcome).toBe("command");
     const posted = (await texts(room)).at(-1)!;
     expect(posted).toMatch(/^'스터디' 후보예요\.\n4\) /);
-    expect(posted).not.toContain(" · ");
+    expect(posted).not.toMatch(/\d · /);
     expect(await db`select 1 from app.imessage_outbox where kind = 'notice' and dedupe_key like ${`room-host:${(await roomRow(room))!.id}:%`}`).toHaveLength(0);
     expect((await readGroup(db, group.id))!.notice_shown).toBe(Math.min(6, options.length));
   });

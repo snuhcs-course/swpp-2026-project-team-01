@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { ConfirmedSettings } from "../contracts/setup";
 import { buildEventPayload, eventIdFor } from "./calendar-events";
 import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
-import { googleMeetLink, locale, PAINTED_NAME, ROOM_LINES, type RoomOption, roomTimeText } from "./channel-texts";
+import { googleMeetLink, locale, PAINTED_NAME, ROOM_LINES, type RoomOption, type RoomReason, roomTimeText } from "./channel-texts";
 import { database, type Database, type Transaction } from "./database";
-import { type BusyInterval, evaluateFeasibility, legQueryKey, normalizeBusy, travelQueries } from "./feasibility";
+import { type BusyInterval, evaluateFeasibility, legQueryKey, localParts, normalizeBusy, travelQueries } from "./feasibility";
 import {
   type CalendarEvent,
   type CreatedEvent,
@@ -191,19 +191,22 @@ function estimator(deps: GroupCloseDependencies, now: Date) {
 }
 
 // The search's half for a meeting with no host: the grid's hours as its
-// rules, and no busy time, booking, place or Meet of anyone's.
-function hostlessSearch(deps: GroupCloseDependencies, group: GroupRow): Omit<GroupSearch, "participants"> {
+// rules, and no busy time, booking, place or Meet of anyone's; in person at
+// the meeting's own place when its call named one (design 24).
+function hostlessSearch(deps: GroupCloseDependencies, group: GroupRow, hash: (text: string) => string): Omit<GroupSearch, "participants"> {
   const range = groupRange(group);
   const now = new Date((deps.now ?? Date.now)());
+  const rules = hostlessRules(group.timezone);
   return {
     bookedStarts: [],
     durationMinutes: group.duration_minutes,
-    host: hostlessRules(group.timezone),
+    host: group.place ? { ...rules, meetingMode: "in_person" } : rules,
     hostBusy: [],
     hostPlaces: [],
     meetAvailable: false,
     now,
     range: { end: range.end, start: new Date(Math.max(range.start.getTime(), now.getTime())) },
+    meetingPlace: group.place ? { key: hash(group.place), text: group.place } : null,
     timezone: group.timezone,
     unplaced: true,
   };
@@ -214,13 +217,14 @@ export async function computeGroupOptions(tx: Transaction | Database, deps: Grou
   const host = hostAccountId ? await hostContext(tx, hostAccountId) : null;
   if (hostAccountId && !host) return [];
   const hash = endpointHasher(deps.tokenKeys[0]!);
-  const found = hostAccountId && host ? await hostSearch(tx, deps, { ...group, host_account_id: hostAccountId }, host) : hostlessSearch(deps, group);
+  const found = hostAccountId && host ? await hostSearch(tx, deps, { ...group, host_account_id: hostAccountId }, host) : hostlessSearch(deps, group, hash);
   // A purpose that names a meal keeps the options in its hours.
   const base = { ...found, host: { ...found.host, weeklyWindows: withinMeal(found.host.weeklyWindows, mealHours(group.purpose)) } };
   const participants = [];
   for (const row of await doneParticipants(tx, group.id)) {
     participants.push({
       busy: await participantBusy(tx, row.request_id, hash),
+      painted: row.painted,
       preferredHours: row.preferred_hours,
       requestId: row.request_id,
       timezone: row.timezone ?? group.timezone,
@@ -247,11 +251,14 @@ export type StoredOption = {
   // For each of missing, whether that participant painted their times
   // without Google, so the host reads the name as typed, not verified.
   readonly missingPainted?: readonly boolean[];
+  // No trip of those who answered with Google, at least ROOM_COUNT_MINIMUM
+  // of them, is too long or unestimated (design 24).
+  readonly travelChecked?: boolean;
 };
 
 export async function readOptions(q: Transaction | Database, groupId: string): Promise<StoredOption[]> {
-  const rows = await q<{ ends_at: Date; missing: string[] | null; missing_painted: boolean[] | null; mode: StoredOption["mode"]; place: string | null; position: number; starts_at: Date }[]>`
-    select o.position, o.mode, o.place, o.starts_at, o.ends_at,
+  const rows = await q<{ ends_at: Date; missing: string[] | null; missing_painted: boolean[] | null; mode: StoredOption["mode"]; place: string | null; position: number; starts_at: Date; travel_checked: boolean }[]>`
+    select o.position, o.mode, o.place, o.starts_at, o.ends_at, o.travel_checked,
            (select array_agg(r.requester_name order by r.requester_name, r.id) from app.requests r where r.id = any(o.missing_request_ids)) as missing,
            (select array_agg(r.edit_token_hash is not null order by r.requester_name, r.id) from app.requests r where r.id = any(o.missing_request_ids)) as missing_painted
     from app.group_meeting_options o where o.group_meeting_id = ${groupId} order by o.position
@@ -264,6 +271,7 @@ export async function readOptions(q: Transaction | Database, groupId: string): P
     place: row.place,
     position: row.position,
     start: row.starts_at,
+    travelChecked: row.travel_checked,
   }));
 }
 
@@ -379,14 +387,35 @@ function roomKeys(deps: Pick<GroupCloseDependencies, "tokenKeys">): RoomPostKeys
   return { tokenKey: deps.tokenKeys[0]!, tokenKeys: deps.tokenKeys };
 }
 
+// An option's short reason besides its count (design 24), from its time, the
+// meal the purpose names and the search's travel check alone: inside the
+// meal's hours; on a weekend, or a weekday evening when no meal is named for
+// it; and the travel check the search stored (travelChecked).
+export function optionReasons(group: Pick<GroupRow, "timezone" | "purpose">, option: Pick<StoredOption, "start" | "end" | "travelChecked">): RoomReason[] {
+  const from = localParts(option.start.getTime(), group.timezone);
+  const until = localParts(option.end.getTime(), group.timezone);
+  const clock = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+  const meal = mealHours(group.purpose);
+  const inMeal = meal !== null && from.date === until.date && clock(from.minute) >= meal.start && clock(until.minute) <= meal.end;
+  const weekend = from.weekday === "saturday" || from.weekday === "sunday";
+  const reasons: RoomReason[] = [];
+  if (inMeal) reasons.push({ kind: "meal", meal: meal.label });
+  if (weekend) reasons.push({ kind: "weekend" });
+  else if (!inMeal && from.minute >= 18 * 60 && from.minute < 22 * 60) reasons.push({ kind: "weekday_evening" });
+  if (option.travelChecked) reasons.push({ kind: "travel" });
+  return reasons;
+}
+
 // The options as the room reads them: the time in the meeting's zone, the
-// place or online, and how many of the done participants can make each.
-export function roomOptions(group: Pick<GroupRow, "timezone">, options: readonly StoredOption[], done: number): RoomOption[] {
+// place or online, how many of the done participants can make each, and its
+// short reason.
+export function roomOptions(group: Pick<GroupRow, "timezone" | "purpose">, options: readonly StoredOption[], done: number): RoomOption[] {
   return options.map((option) => ({
     canMake: done - option.missing.length,
     online: option.mode === "online",
     place: option.place,
     position: option.position,
+    reasons: optionReasons(group, option),
     unplaced: option.mode === "unplaced",
     when: roomTimeText(option.start, option.end, group.timezone),
   }));
@@ -455,8 +484,8 @@ export function createGroupCloseHandler(load: () => GroupCloseDependencies = gro
     await tx`delete from app.group_meeting_options where group_meeting_id = ${group.id}`;
     for (const [index, option] of options.entries()) {
       await tx`
-        insert into app.group_meeting_options (group_meeting_id, position, mode, place, starts_at, ends_at, missing_request_ids)
-        values (${group.id}, ${index + 1}, ${option.mode}, ${option.place}, ${option.start}, ${option.end}, ${option.missing as string[]})
+        insert into app.group_meeting_options (group_meeting_id, position, mode, place, starts_at, ends_at, missing_request_ids, travel_checked)
+        values (${group.id}, ${index + 1}, ${option.mode}, ${option.place}, ${option.start}, ${option.end}, ${option.missing as string[]}, ${option.travelChecked})
       `;
     }
     const stored = await readOptions(tx, group.id);
@@ -789,7 +818,7 @@ async function confirmInRoom(tx: Transaction, deps: Pick<GroupCloseDependencies,
   // A meeting with no host: the members with an address get the service's
   // invitation by email (design 20), and everyone else adds the file.
   if (group.host_account_id === null) {
-    return postRoomLine(tx, roomKeys(deps), binding.group_id, `${binding.id}:confirmed`, ROOM_LINES.confirmationNoHost({ calendarUrl, purpose: group.purpose, when }));
+    return postRoomLine(tx, roomKeys(deps), binding.group_id, `${binding.id}:confirmed`, ROOM_LINES.confirmationNoHost({ calendarUrl, place: option.place, purpose: group.purpose, when }));
   }
   const text = ROOM_LINES.confirmation({
     calendarUrl,
@@ -831,6 +860,8 @@ async function bookWithNoHost(tx: Transaction, deps: Pick<GroupCloseDependencies
     end: option.end,
     group,
     invitees: mailed,
+    // The meeting's place, when its call named one (design 24).
+    place: option.place,
     start: option.start,
     tokenKey: deps.tokenKeys[0]!,
   });

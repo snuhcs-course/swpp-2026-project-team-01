@@ -1,5 +1,6 @@
 import type { RequesterTravelMode } from "../contracts/request";
 import { ROOM_GRID_HOURS, ROOM_SLOT_MINUTES } from "../contracts/room-grid";
+import { ROOM_COUNT_MINIMUM } from "./channel-texts";
 import { WEEKDAYS } from "../contracts/setup";
 import {
   type BusyInterval,
@@ -54,6 +55,19 @@ import {
 // it can be, and the hours before 10:00 and after 22:00 only after those);
 // only the first CANDIDATE_LIMIT go in, so the engine's own cap drops none
 // of the best ones. The options are ordered the same way.
+//
+// A meeting with no host whose call named a place (group-chat-scheduling
+// design 24) is searched the same way, but in person at that one place
+// (meetingPlace): each done participant's trips from and to their adjacent
+// events' places are checked by the engine, so a time a participant cannot
+// reach drops them from it, and a trip the route service cannot estimate
+// keeps the time (the engine holds such a candidate as unresolved, never
+// excluded). Each option says whether, among the participants who answered
+// with Google, no trip to or from the place is too long and none could not be
+// estimated (travelChecked); a member with no event that day has no trip and
+// does not withhold it. It is set only when at least ROOM_COUNT_MINIMUM
+// participants answered with Google, so it is never a fact about one person;
+// the room line also needs that many done.
 
 export const OPTIONS_SHOWN = 3;
 export const OPTIONS_KEPT = 30;
@@ -68,6 +82,8 @@ export type GroupParticipantInput = {
   readonly usualPlace: PlaceRef | null;
   readonly travelMode: RequesterTravelMode | null;
   readonly preferredHours: readonly { readonly start: string; readonly end: string }[];
+  // Painted by hand with no calendar: never counted for travelChecked.
+  readonly painted?: boolean;
 };
 
 export type GroupSearch = {
@@ -90,6 +106,9 @@ export type GroupSearch = {
   readonly participantPlaces?: boolean;
   // A meeting with no host: times only (mode unplaced), on the half hour.
   readonly unplaced?: boolean;
+  // A meeting with no host whose call named a place: its times on the half
+  // hour as unplaced, but in person at this place (design 24).
+  readonly meetingPlace?: PlaceRef | null;
 };
 
 // The "host" of a meeting with no host: the hours the room's grid draws,
@@ -97,18 +116,19 @@ export type GroupSearch = {
 // The part of the day a meeting's purpose names (the owner, 2026-12-10: a
 // dinner was offered at 10:00 and 13:00). A purpose that names a meal or a
 // drink keeps the options in its hours; any other purpose leaves them as they are.
-const MEALS: readonly { readonly words: RegExp; readonly start: string; readonly end: string }[] = [
-  { end: "11:00", start: "08:00", words: /아침|조식|breakfast/iu },
-  { end: "15:00", start: "10:00", words: /브런치|brunch/iu },
-  { end: "14:00", start: "11:00", words: /점심|중식|런치|lunch/iu },
-  { end: "22:00", start: "17:00", words: /저녁|석식|디너|dinner|회식|술|맥주|한잔|저녁식사/iu },
+// The label is the word an option's reason names the meal by (design 24).
+const MEALS: readonly { readonly words: RegExp; readonly start: string; readonly end: string; readonly label: string }[] = [
+  { end: "11:00", label: "아침", start: "08:00", words: /아침|조식|breakfast/iu },
+  { end: "15:00", label: "브런치", start: "10:00", words: /브런치|brunch/iu },
+  { end: "14:00", label: "점심", start: "11:00", words: /점심|중식|런치|lunch/iu },
+  { end: "22:00", label: "저녁", start: "17:00", words: /저녁|석식|디너|dinner|회식|술|맥주|한잔|저녁식사/iu },
 ];
 
 export function mealHours(purpose: string | null | undefined) {
   if (!purpose) return null;
   const meal = MEALS.filter((entry) => entry.words.test(purpose));
   // Two meals named ("점심이나 저녁") say nothing about the hour.
-  return meal.length === 1 ? { end: meal[0]!.end, start: meal[0]!.start } : null;
+  return meal.length === 1 ? { end: meal[0]!.end, label: meal[0]!.label, start: meal[0]!.start } : null;
 }
 
 // The weekly windows narrowed to a meal's hours; the windows as they were when
@@ -145,6 +165,9 @@ export type GroupOption = {
   readonly place: string | null;
   // The done participants who cannot make it.
   readonly missing: readonly string[];
+  // Whether at least ROOM_COUNT_MINIMUM participants answered with Google and
+  // none of their trips to or from its place is too long or unestimated (design 24).
+  readonly travelChecked: boolean;
 };
 
 export type Estimator = (queries: readonly LegQuery[]) => Promise<ReadonlyMap<string, RouteOutcome>>;
@@ -159,6 +182,7 @@ type Found = {
   readonly tier: number;
   readonly missing: readonly string[];
   readonly preferred: number;
+  readonly travelChecked: boolean;
 };
 
 function baseInput(search: GroupSearch, mode: "in_person" | "online", places: readonly PlaceRef[], windows: FeasibilityInput["request"]["windows"]): FeasibilityInput {
@@ -227,10 +251,13 @@ async function searchTier(
   if (candidates.length === 0) return [];
 
   const fits = new Map<string, Set<string>>();
+  // Per participant, the candidates with a trip that could not be estimated (design 24).
+  const unresolved = new Map<string, Set<string>>();
   const groups = mode === "online" ? [{ candidates, place: null as PlaceRef | null }] : places.map((place) => ({ candidates: candidates.filter((candidate) => candidate.location === place.text), place }));
 
   for (const participant of search.participants) {
     const fit = new Set<string>();
+    const unknown = new Set<string>();
     for (const group of groups) {
       if (group.candidates.length === 0) continue;
       const windows = group.candidates.map((candidate) => ({ end: new Date(candidate.end), start: new Date(candidate.start) }));
@@ -243,10 +270,24 @@ async function searchTier(
           ? { timezone: participant.timezone, usualPlace: participant.usualPlace, weekCounts: {}, weeklyLimit: null, weeklyWindows: [] }
           : null,
       };
-      for (const candidate of (await evaluated(input, estimate)).candidates) fit.add(key(Date.parse(candidate.start), candidate.location));
+      for (const candidate of (await evaluated(input, estimate)).candidates) {
+        fit.add(key(Date.parse(candidate.start), candidate.location));
+        if (candidate.legs.some((leg) => leg.party === "requester" && leg.status === "unresolved")) unknown.add(key(Date.parse(candidate.start), candidate.location));
+      }
     }
     fits.set(participant.requestId, fit);
+    unresolved.set(participant.requestId, unknown);
   }
+  const google = search.participants.filter((participant) => !participant.painted);
+  const busyAt = (participant: GroupParticipantInput, start: number, end: number) => participant.busy.some((interval) => interval.start < end && interval.end > start);
+  // No Google member's trip is too long (a member who is not busy then but
+  // cannot make it was dropped by a trip) and none is unresolved.
+  const travelFits = (start: number, end: number, location: string | null) =>
+    google.every((participant) => {
+      const at = key(start, location);
+      if (!fits.get(participant.requestId)?.has(at)) return busyAt(participant, start, end);
+      return !unresolved.get(participant.requestId)?.has(at);
+    });
 
   return candidates.map((candidate: EvaluatedCandidate) => {
     const start = Date.parse(candidate.start);
@@ -260,6 +301,7 @@ async function searchTier(
       preferred: search.participants.filter((participant) => inPreferredHours(participant, start, end)).length,
       start,
       tier,
+      travelChecked: Boolean(search.meetingPlace) && mode === "in_person" && google.length >= ROOM_COUNT_MINIMUM && travelFits(start, end, candidate.location),
     };
   });
 }
@@ -322,10 +364,11 @@ export function halfHourWindows(windows: Windows, durationMinutes: number, timez
 // OPTIONS_SHOWN distinct times fit everyone.
 async function collect(search: GroupSearch, providers: Providers, windows: Windows): Promise<Found[]> {
   // With no host, one tier of times: the online search, with no link, over
-  // the grid's half-hour starts.
+  // the grid's half-hour starts; in person at the meeting's place when it has one.
   if (search.unplaced) {
     const starts = bestStarts(search, halfHourWindows(windows, search.durationMinutes, search.timezone));
-    return starts.length > 0 ? searchTier(search, "online", [], 0, providers.estimate, starts) : [];
+    if (starts.length === 0) return [];
+    return search.meetingPlace ? searchTier(search, "in_person", [search.meetingPlace], 0, providers.estimate, starts) : searchTier(search, "online", [], 0, providers.estimate, starts);
   }
   const found: Found[] = [];
   const fullCount = () => new Set(found.filter(fitsEveryone).map((entry) => entry.start)).size;
@@ -430,8 +473,9 @@ export async function findGroupOptions(search: GroupSearch, providers: Providers
   return unique.slice(0, OPTIONS_KEPT).map((entry) => ({
     end: new Date(entry.end),
     missing: entry.missing,
-    mode: search.unplaced ? ("unplaced" as const) : entry.mode,
+    mode: search.unplaced && !search.meetingPlace ? ("unplaced" as const) : entry.mode,
     place: entry.place?.text ?? null,
     start: new Date(entry.start),
+    travelChecked: entry.travelChecked,
   }));
 }
