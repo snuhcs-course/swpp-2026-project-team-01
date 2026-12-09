@@ -278,10 +278,10 @@ export function LinkStep({
   // The device's own channel comes first and is recommended (sms-channel D8): iMessage on Apple devices and,
   // where it is configured, SMS on every other device; KakaoTalk where the browser asks for Korean first
   // (host-kakaotalk-channel D6).
-  const recommended = shownChannel(device, status.channels, null, korean) ?? "imessage";
-  const availableChannels = askChannels(status.channels)
-    .filter((option) => device !== "android" || option !== "imessage")
-    .sort((a, b) => Number(b === recommended) - Number(a === recommended));
+  // A computer with neither SMS nor a Korean browser recommends its first other channel, never KakaoTalk.
+  const listed = askChannels(status.channels).filter((option) => device !== "android" || option !== "imessage");
+  const recommended = shownChannel(device, status.channels, null, korean) ?? listed.find((option) => option !== "kakaotalk") ?? listed[0];
+  const availableChannels = listed.sort((a, b) => Number(b === recommended) - Number(a === recommended));
   const others =
     screen === "number" || screen === "consent"
       ? switchChannels(device, status.channels, channel, korean)

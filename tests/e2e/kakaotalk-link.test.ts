@@ -158,7 +158,7 @@ test.describe("on Android", () => {
     expect(await activeChannel(db, host.hostAccountId)).toEqual([{ channel: "kakaotalk" }]);
   });
 
-  test("the /app link step lists KakaoTalk with the other apps, and its code moves to Linked by itself", async ({ baseURL, context, db, page }) => {
+  test("the /app link step lists KakaoTalk with the other apps, Use KakaoTalk instead makes its code, and it links by itself", async ({ baseURL, context, db, page }) => {
     test.setTimeout(120_000);
     const host = await signedInHost(db, context, baseURL!, { imessageStep: true });
     await page.goto("/app");
@@ -172,9 +172,7 @@ test.describe("on Android", () => {
     // Another app's screen still offers it as Use KakaoTalk instead.
     await page.getByRole("button", { exact: true, name: "WhatsApp" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Which number do you use for WhatsApp?" })).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByRole("button", { name: "Use KakaoTalk instead" })).toBeVisible();
-    await page.goto("/app");
-    await page.getByRole("button", { exact: true, name: "KakaoTalk" }).click();
+    await page.getByRole("button", { name: "Use KakaoTalk instead" }).click();
 
     await expect(page.getByRole("heading", { level: 1, name: "Connect Thyme to your KakaoTalk" })).toBeVisible({ timeout: 45_000 });
     await expect(page.getByText(PRIVACY)).toBeVisible();
@@ -264,6 +262,10 @@ for (const [device, userAgent, viewport] of [
       expect(recommended).toBe("KakaoTalk");
       expect(names.length).toBeGreaterThan(1);
       await page.screenshot({ path: `output/kakaotalk-choice-ko-${userAgent === AGENTS.windows ? "windows" : userAgent === AGENTS.iphone ? "iphone" : "android"}.png` });
+      // Choosing it makes a KakaoTalk code at once: no number is asked.
+      await page.getByRole("button", { exact: true, name: "KakaoTalk" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Connect Thyme to your KakaoTalk" })).toBeVisible({ timeout: 45_000 });
+      await expect(page.getByTestId("kakaotalk-id")).toHaveText(TEST_KAKAOTALK_ID);
     });
   });
 }

@@ -80,7 +80,7 @@ An authenticated active host SHALL be able to create a KakaoTalk link attempt wh
 - **THEN** in the same transaction the Telegram binding ends and its undispatched messages are suppressed, and later notices go to KakaoTalk
 
 ### Requirement: KakaoTalk offered like the other messengers
-When KakaoTalk is configured, the `/app` link step's app question and the messaging card's app question SHALL list KakaoTalk on every device, beside the other configured messengers, and every other channel's screen SHALL offer **Use KakaoTalk instead**. When the browser's first preferred language is Korean, KakaoTalk SHALL be listed first and marked as the recommended choice; otherwise the device's default channel SHALL stay recommended and first. KakaoTalk SHALL NOT be offered when it is not configured.
+When KakaoTalk is configured, the `/app` link step's app question and the messaging card's app question SHALL list KakaoTalk on every device, beside the other configured messengers, and every other channel's screen SHALL offer **Use KakaoTalk instead**. When the browser's first preferred language is Korean, the link step SHALL list KakaoTalk first and mark it as the recommended choice, and the messaging card SHALL show KakaoTalk first instead of asking; otherwise the device's default channel SHALL stay recommended and first, and KakaoTalk SHALL NOT be the recommended choice. KakaoTalk SHALL NOT be offered when it is not configured.
 
 #### Scenario: English browser on Android
 - **WHEN** a host on Android whose browser prefers English opens `/app` while SMS and KakaoTalk are configured
