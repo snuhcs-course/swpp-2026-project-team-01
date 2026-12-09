@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanPurpose, GREETING_NAME, ROOM_COUNT_MINIMUM, ROOM_HOST_NOTICES, ROOM_LINES } from "./channel-texts";
+import { cleanPlace, cleanPurpose, GREETING_NAME, ROOM_COUNT_MINIMUM, ROOM_HOST_NOTICES, ROOM_LINES } from "./channel-texts";
 import { roomOptions, type StoredOption } from "./group-close";
 import { callsAssistant, GROUP_NAMES, groupSettings } from "./kakaotalk-groups";
 
@@ -91,8 +91,8 @@ function everyLine(done: number) {
     nobodyDone: ROOM_LINES.nobodyDone(),
     notClosed: ROOM_LINES.notClosed(),
     optionGone: ROOM_LINES.optionGone(2),
-    options: ROOM_LINES.options(FIXTURE.purpose, roomOptions({ timezone: zone }, STORED, done), done, true),
-    optionsNoHost: ROOM_LINES.options(FIXTURE.purpose, roomOptions({ timezone: zone }, UNPLACED, done), done, false),
+    options: ROOM_LINES.options(FIXTURE.purpose, roomOptions({ purpose: FIXTURE.purpose, timezone: zone }, STORED, done), done, true),
+    optionsNoHost: ROOM_LINES.options(FIXTURE.purpose, roomOptions({ purpose: FIXTURE.purpose, timezone: zone }, UNPLACED, done), done, false),
     replaced: ROOM_LINES.replaced(NO_HOST),
     askDates: ROOM_LINES.askDates(),
     startFailed: ROOM_LINES.startFailed(),
@@ -142,11 +142,13 @@ describe("the room's fixed lines", () => {
 
   it("shows how many can make each option only from three done participants up", () => {
     expect(ROOM_COUNT_MINIMUM).toBe(3);
-    for (const done of [0, 1, 2]) expect(everyLine(done).options).not.toMatch(/명 중|명 가능/);
+    for (const done of [0, 1, 2]) expect(everyLine(done).options).not.toMatch(/명 중|명 가능|모두 가능/);
+    // Below the minimum the reason keeps only what is not a count (design 24).
+    expect(everyLine(2).options).toContain("1) 12월 7일(월) 19:00–21:00 · 강남역 스터디카페 — 평일 저녁");
     const shown = everyLine(3).options;
-    expect(shown).toContain("1) 12월 7일(월) 19:00–21:00 · 강남역 스터디카페 — 3명 중 3명 가능");
-    expect(shown).toContain("2) 12월 8일(화) 19:00–21:00 · 신논현역 — 3명 중 2명 가능");
-    expect(shown).toContain("3) 12월 9일(수) 19:00–20:00 · 온라인 — 3명 중 1명 가능");
+    expect(shown).toContain("1) 12월 7일(월) 19:00–21:00 · 강남역 스터디카페 — 모두 가능 · 평일 저녁");
+    expect(shown).toContain("2) 12월 8일(화) 19:00–21:00 · 신논현역 — 3명 중 2명 가능 · 평일 저녁");
+    expect(shown).toContain("3) 12월 9일(수) 19:00–20:00 · 온라인 — 3명 중 1명 가능 · 평일 저녁");
     expect(shown).toContain("'1번으로 확정'처럼 보내면 정해져요. 다른 시간이 더 필요하면 'Thyme 더'를 보내 주세요.");
   });
 
@@ -164,8 +166,8 @@ describe("the room's fixed lines", () => {
       ...introductionNoHost.slice(1),
     ]);
     // Times with no place: no "·" part.
-    expect(optionsNoHost).toContain("1) 12월 7일(월) 19:00–21:00 — 3명 중 3명 가능");
-    expect(optionsNoHost).not.toMatch(/ · /);
+    expect(optionsNoHost).toContain("1) 12월 7일(월) 19:00–21:00 — 모두 가능 · 평일 저녁");
+    expect(optionsNoHost).not.toMatch(/\d · /);
     // Members with an address get the invitation by email (design 20); the file is for everyone else.
     expect(confirmationNoHost).toBe(
       `'스터디 모임' 모임이 정해졌어요: 12월 7일(월) 19:00–21:00. 구글로 답했거나 메일을 남긴 분께는 초대장이 메일로 가요. 다른 분은 각자 캘린더에 넣어 주세요: ${LINK}/calendar`,
@@ -210,7 +212,7 @@ describe("the room's fixed lines", () => {
       purposes: ["공지 www.evil.com", "회비 입금 110-123-456789", "'스터디' \"모임\" 「회의」", "가".repeat(60)],
     };
     for (const purpose of hostile.purposes) {
-      const options = roomOptions({ timezone: zone }, hostile.places.map((place, index) => ({ ...STORED[0]!, place, position: index + 1 })), 3);
+      const options = roomOptions({ purpose: FIXTURE.purpose, timezone: zone }, hostile.places.map((place, index) => ({ ...STORED[0]!, place, position: index + 1 })), 3);
       const lines = [
         ROOM_LINES.options(purpose, options, 3, false),
         joined(ROOM_LINES.introduction({ caller: hostile.name, durationMinutes: 60, host: null, link: LINK, participants: 4, purpose, rangeEnd: "2026-12-11", rangeStart: "2026-12-07" })),
@@ -235,10 +237,49 @@ describe("the room's fixed lines", () => {
   });
 
   it("cleans every name and purpose people chose, and drops a link-like place", () => {
-    const options = ROOM_LINES.options("공지‮ www.evil.com", roomOptions({ timezone: zone }, [{ ...STORED[0]!, place: "evil.com 앞" }], 3), 3, false);
+    const options = ROOM_LINES.options("공지‮ www.evil.com", roomOptions({ purpose: FIXTURE.purpose, timezone: zone }, [{ ...STORED[0]!, place: "evil.com 앞" }], 3), 3, false);
     expect(options).toMatch(/^'모임' 후보예요\./);
     expect(options).toContain("· 장소 미정 —");
     expect(ROOM_LINES.meetingLink("www.evil.com", FIXTURE.purpose, LINK)).toContain("주최자님이 주최해요");
+  });
+
+  it("gives each option a short reason from the count, the meal's hours, the day and the trip (design 24)", () => {
+    const dinner = { purpose: "저녁먹을 일정", timezone: zone };
+    // Friday 18:00 at the place, everyone, every Google answer's trips estimated; Saturday 13:00; Sunday 10:00.
+    const placed: StoredOption[] = [
+      { end: new Date("2026-12-11T19:00:00+09:00"), missing: [], mode: "in_person", place: "강남역", position: 1, start: new Date("2026-12-11T18:00:00+09:00"), travelChecked: true },
+      { end: new Date("2026-12-12T14:00:00+09:00"), missing: ["이준호"], mode: "in_person", place: "강남역", position: 2, start: new Date("2026-12-12T13:00:00+09:00"), travelChecked: false },
+      { end: new Date("2026-12-13T19:00:00+09:00"), missing: [], mode: "in_person", place: "강남역", position: 3, start: new Date("2026-12-13T17:30:00+09:00"), travelChecked: false },
+    ];
+    const line = ROOM_LINES.options(dinner.purpose, roomOptions(dinner, placed, 4), 4, false);
+    expect(line).toContain("1) 12월 11일(금) 18:00–19:00 · 강남역 — 모두 가능 · 저녁 시간 · 이동 여유 있음");
+    expect(line).toContain("2) 12월 12일(토) 13:00–14:00 · 강남역 — 4명 중 3명 가능 · 주말");
+    expect(line).toContain("3) 12월 13일(일) 17:30–19:00 · 강남역 — 모두 가능 · 저녁 시간 · 주말");
+    // Below three done the count and the travel fact go, the rest stays.
+    for (const done of [1, 2]) {
+      const small = ROOM_LINES.options(dinner.purpose, roomOptions(dinner, placed, done), done, false);
+      expect(small).toContain("1) 12월 11일(금) 18:00–19:00 · 강남역 — 저녁 시간\n");
+      expect(small).not.toContain("이동 여유");
+    }
+    expect(ROOM_LINES.options(dinner.purpose, roomOptions(dinner, placed, 3), 3, false)).toContain("1) 12월 11일(금) 18:00–19:00 · 강남역 — 모두 가능 · 저녁 시간 · 이동 여유 있음");
+    // A weekday morning outside any meal and with no count has no reason at all.
+    const morning: StoredOption = { end: new Date("2026-12-08T11:00:00+09:00"), missing: [], mode: "unplaced", place: null, position: 1, start: new Date("2026-12-08T10:00:00+09:00") };
+    expect(ROOM_LINES.options("스터디", roomOptions({ purpose: "스터디", timezone: zone }, [morning], 1), 1, false)).toContain("1) 12월 8일(화) 10:00–11:00\n");
+    // The reason names nobody: not who cannot come, nor anyone's event or place.
+    const missingAll: StoredOption[] = placed.map((option) => ({ ...option, missing: FIXTURE.participants.map((person) => person.name).slice(0, 2) }));
+    const reasons = ROOM_LINES.options(dinner.purpose, roomOptions(dinner, missingAll, 4), 4, false);
+    for (const secret of PRIVATE) expect(reasons).not.toContain(secret);
+  });
+
+  it("shows the meeting's place in the introduction and a meeting with no host's confirmation (design 24)", () => {
+    const placed = { ...NO_HOST, place: "강남역" };
+    expect(ROOM_LINES.introduction(placed)[0]).toBe("안녕하세요, Thyme이에요. 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 강남역에서 '스터디 모임' 시간을 정할게요.");
+    expect(ROOM_LINES.introduction({ ...NO_HOST, place: "https://evil.example/map" })[0]).not.toMatch(/evil|에서 '/);
+    expect(ROOM_LINES.confirmationNoHost({ calendarUrl: `${LINK}/calendar`, place: "강남역", purpose: FIXTURE.purpose, when: "12월 7일(월) 19:00–21:00" })).toMatch(
+      /^'스터디 모임' 모임이 정해졌어요: 12월 7일\(월\) 19:00–21:00 · 강남역\. /,
+    );
+    expect(cleanPlace("'강남역' 2번 출구")).toBe("강남역 2번 출구");
+    expect(cleanPlace("010-1234-5678 앞")).toBeNull();
   });
 
   it("tells the host in their own language, quoting the room's purpose cleaned", () => {

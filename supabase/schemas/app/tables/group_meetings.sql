@@ -34,6 +34,10 @@
 -- no calendar event (group_meetings_hostless_event), so booked_at alone marks
 -- it booked (group_meetings_booked). app.cleanup_retained_records deletes it
 -- 30 days after its range ends, since no account deletion removes it.
+-- place is where a room meeting's members will meet, as its call wrote it
+-- (group-chat-scheduling design 24), cleaned as its purpose is; null when the
+-- call named none and for every meeting created in a host's conversation. A
+-- meeting with no host and a place is searched in person at it.
 CREATE TABLE "app"."group_meetings" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "host_account_id" uuid REFERENCES "app"."host_accounts" ("id") ON DELETE CASCADE,
@@ -61,6 +65,7 @@ CREATE TABLE "app"."group_meetings" (
   "closed_at" timestamptz,
   "booked_at" timestamptz,
   "organizer_hash" text CHECK ("organizer_hash" ~ '^[0-9a-f]{64}$'),
+  "place" text CHECK (char_length("place") BETWEEN 1 AND 100),
   CONSTRAINT "group_meetings_range" CHECK ("range_start" <= "range_end" AND "range_end" - "range_start" <= 30),
   CONSTRAINT "group_meetings_closed" CHECK (("state" = 'collecting') = ("closed_at" IS NULL)),
   CONSTRAINT "group_meetings_chosen" CHECK (("state" IN ('booking', 'booked')) = ("chosen_position" IS NOT NULL)),

@@ -859,6 +859,8 @@ export type RoomMeetingTerms = {
   readonly durationMinutes: number;
   readonly rangeStart: string;
   readonly rangeEnd: string;
+  // Where the members will meet, when the call named it (design 24).
+  readonly place?: string | null;
 };
 
 // Text a member or a Google profile chose, as a room post or the claim page
@@ -924,6 +926,14 @@ export function cleanPurpose(value: string | null | undefined) {
   return characters.length > PURPOSE_LIMIT ? `${characters.slice(0, PURPOSE_LIMIT - 1).join("").trimEnd()}…` : text;
 }
 
+// A meeting's place as a call names it (design 24), kept and shown as a
+// purpose is: cleaned as room text, no quote marks, cut to 40 characters;
+// null when nothing is left or it reads as a link or holds a long run of
+// digits, which a start drops (the meeting then has no place).
+export function cleanPlace(value: string | null | undefined) {
+  return cleanPurpose(value);
+}
+
 // A meeting's purpose in a room post: cleanPurpose, and "모임" (as for a room
 // with no title) when it gives nothing.
 export function roomPurpose(value: string | null | undefined) {
@@ -968,7 +978,19 @@ export type RoomOption = {
   // (group-chat-scheduling design 12).
   readonly unplaced?: boolean;
   readonly canMake: number;
+  // The facts its short reason states besides the count (design 24), each
+  // from the search or the time alone, never about one member.
+  readonly reasons?: readonly RoomReason[];
 };
+
+// meal: inside the hours of the meal the purpose names, by that meal's word;
+// weekend; weekday_evening: a weekday from 18:00 to 22:00; travel: among at
+// least ROOM_COUNT_MINIMUM members who answered with Google, no trip to or
+// from the meeting's place is too long or could not be estimated.
+export type RoomReason = { readonly kind: "meal"; readonly meal: string } | { readonly kind: "weekend" | "weekday_evening" | "travel" };
+
+const REASON_TEXT = (reason: RoomReason) =>
+  reason.kind === "meal" ? `${reason.meal} 시간` : reason.kind === "weekend" ? "주말" : reason.kind === "weekday_evening" ? "평일 저녁" : "이동 여유 있음";
 
 const ROOM_PLACE_LIMIT = 60;
 
@@ -992,9 +1014,16 @@ export function googleMeetLink(value: string | null | undefined) {
 // The counts a room may see: none below three done participants.
 export const ROOM_COUNT_MINIMUM = 3;
 
+// An option's line: its number, time and place, then its short reason
+// (design 24): how many can make it, from ROOM_COUNT_MINIMUM done up, then the
+// facts of RoomReason, joined by " · ".
 function roomOptionLine(option: RoomOption, done: number) {
-  const count = done >= ROOM_COUNT_MINIMUM ? ` — ${done}명 중 ${Math.max(0, Math.min(done, option.canMake))}명 가능` : "";
-  return `${option.position}) ${option.when}${option.unplaced ? "" : ` · ${roomPlace(option)}`}${count}`;
+  const canMake = Math.max(0, Math.min(done, option.canMake));
+  const count = done >= ROOM_COUNT_MINIMUM ? [canMake === done ? "모두 가능" : `${done}명 중 ${canMake}명 가능`] : [];
+  // The travel fact, like the count, only from ROOM_COUNT_MINIMUM done (design 24).
+  const facts = (option.reasons ?? []).filter((entry) => entry.kind !== "travel" || done >= ROOM_COUNT_MINIMUM);
+  const reason = [...count, ...facts.map(REASON_TEXT)];
+  return `${option.position}) ${option.when}${option.unplaced ? "" : ` · ${roomPlace(option)}`}${reason.length > 0 ? ` — ${reason.join(" · ")}` : ""}`;
 }
 
 // A room meeting's introduction (group-chat-scheduling design 8, 12 and 13),
@@ -1009,7 +1038,8 @@ export type RoomIntroduction = RoomMeetingTerms & {
 
 // The meeting's terms as one sentence, naming the host when it has one.
 const termsSentence = (meeting: RoomIntroduction, host: string | null) => {
-  const terms = `${roomRangeText(meeting.rangeStart, meeting.rangeEnd)} 중 ${durationText(meeting.durationMinutes, "ko")}, ${meeting.participants}명 기준으로 '${roomPurpose(meeting.purpose)}' 시간을`;
+  const place = cleanPlace(meeting.place);
+  const terms = `${roomRangeText(meeting.rangeStart, meeting.rangeEnd)} 중 ${durationText(meeting.durationMinutes, "ko")}, ${meeting.participants}명 기준으로 ${place ? `${place}에서 ` : ""}'${roomPurpose(meeting.purpose)}' 시간을`;
   return host === null ? `${terms} 정할게요.` : `${host}님이 ${terms} 정하려고 해요.`;
 };
 
@@ -1123,8 +1153,9 @@ export const ROOM_LINES = {
   // The one confirmation of a meeting with no host (design 12): the time and
   // the calendar file. Members who answered with Google or left an email get
   // the service's invitation by email (design 20); the file is for the rest.
-  confirmationNoHost: (meeting: { readonly purpose: string; readonly when: string; readonly calendarUrl: string }) =>
-    `'${roomPurpose(meeting.purpose)}' 모임이 정해졌어요: ${meeting.when}. 구글로 답했거나 메일을 남긴 분께는 초대장이 메일로 가요. 다른 분은 각자 캘린더에 넣어 주세요: ${meeting.calendarUrl}`,
+  // With the meeting's place, when its call named one (design 24).
+  confirmationNoHost: (meeting: { readonly purpose: string; readonly when: string; readonly place?: string | null; readonly calendarUrl: string }) =>
+    `'${roomPurpose(meeting.purpose)}' 모임이 정해졌어요: ${meeting.when}${meeting.place ? ` · ${roomPlace({ online: false, place: meeting.place })}` : ""}. 구글로 답했거나 메일을 남긴 분께는 초대장이 메일로 가요. 다른 분은 각자 캘린더에 넣어 주세요: ${meeting.calendarUrl}`,
   // The one confirmation (design 5 and 6): the time, the place or Meet link, and the calendar file.
   confirmation: (meeting: { readonly purpose: string; readonly when: string; readonly place: string | null; readonly online: boolean; readonly joinUrl: string | null; readonly calendarUrl: string }) => {
     // Only Google's own Meet link, never another one an event could carry.

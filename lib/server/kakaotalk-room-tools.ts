@@ -9,7 +9,7 @@ import { isGroupChatSession, readGroupCall } from "./kakaotalk-groups";
 import { type RoomMeetingDependencies, roomMeetingDependenciesFromEnvironment, ROOM_TIMEZONE, startFromCall, type StartOutcome } from "./kakaotalk-room-meetings";
 import { answeredAlready, lockRoom, postRoomLine } from "./kakaotalk-room-posts";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
-import { type CallExtractor, contradicts, givesTerms, modelCallExtractor } from "./kakaotalk-room-terms";
+import { type CallExtractor, contradicts, givesTerms, modelCallExtractor, withoutStrayPlace } from "./kakaotalk-room-terms";
 import type { Principal } from "./model-limits";
 import { redactCredentials } from "./redaction";
 import type { SessionPrincipal } from "./setup-tools";
@@ -111,7 +111,9 @@ export async function startGroupMeetingForTool(deps: RoomToolDependencies, call:
   const principal: Principal = { id: turn.groupId, type: "kakaotalk_group" };
   const extract = (deps.extractor ?? modelCallExtractor)(principal, turn.inputId);
   // The model sees the calling message redacted as any input is.
-  const read = await extract(redactCredentials(message.text, { bareUuids: true }), localDate(new Date(), ROOM_TIMEZONE));
+  const reading = await extract(redactCredentials(message.text, { bareUuids: true }), localDate(new Date(), ROOM_TIMEZONE));
+  // A stray place is no term (design 24).
+  const read = reading ? withoutStrayPlace(reading) : null;
   // A message that neither asks nor gives a term, or contradicts the tool
   // call, starts nothing; one that only gives terms goes on, and startFromCall
   // lets it change only its organizer's own open meeting.

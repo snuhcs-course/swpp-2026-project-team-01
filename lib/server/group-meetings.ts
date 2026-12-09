@@ -117,13 +117,16 @@ export type GroupRow = {
   readonly closed_at: Date | null;
   // The KakaoTalk caller's user ID hash of a room meeting, else null.
   readonly organizer_hash: string | null;
+  // Where a room meeting's members will meet, when its call named it
+  // (group-chat-scheduling design 24), else null.
+  readonly place: string | null;
 };
 
 const GROUP_COLUMNS = (q: Queryable) => q`
   id, host_account_id, state, purpose, duration_minutes, to_char(range_start, 'YYYY-MM-DD') as range_start,
   to_char(range_end, 'YYYY-MM-DD') as range_end, timezone, language, participant_limit, link_ciphertext,
   link_key_id, notice_shown, chosen_position, calendar_id, event_id, event_attempt, choice_attempt, choice_started_at,
-  created_at, closed_at, organizer_hash
+  created_at, closed_at, organizer_hash, place
 `;
 
 export async function readGroup(q: Queryable, groupId: string, options: { readonly lock?: boolean } = {}) {
@@ -165,6 +168,7 @@ export async function insertGroupMeeting(
     readonly language: RequestLanguage;
     readonly tokenKey: TokenKey;
     readonly organizerHash?: string | null;
+    readonly place?: string | null;
   },
 ) {
   const id = randomUUID();
@@ -173,11 +177,11 @@ export async function insertGroupMeeting(
   await tx`
     insert into app.group_meetings
       (id, host_account_id, purpose, duration_minutes, range_start, range_end, timezone, language, participant_limit,
-       link_hash, link_ciphertext, link_key_id, organizer_hash)
+       link_hash, link_ciphertext, link_key_id, organizer_hash, place)
     values
       (${id}, ${group.hostAccountId}, ${group.terms.purpose}, ${group.terms.durationMinutes}, ${group.terms.rangeStart},
        ${group.terms.rangeEnd}, ${group.timezone}, ${group.language}, ${group.terms.participants},
-       ${hashGroupToken(token)}, ${sealed.ciphertext}, ${sealed.keyId}, ${group.organizerHash ?? null})
+       ${hashGroupToken(token)}, ${sealed.ciphertext}, ${sealed.keyId}, ${group.organizerHash ?? null}, ${group.place ?? null})
   `;
   return { id, token };
 }
@@ -188,7 +192,7 @@ export async function insertGroupMeeting(
 // conversation language, and for a range that has not passed there.
 export async function createGroupMeetingForHost(
   tx: Transaction,
-  group: { readonly hostAccountId: string; readonly terms: GroupTerms; readonly tokenKey: TokenKey; readonly organizerHash?: string | null },
+  group: { readonly hostAccountId: string; readonly terms: GroupTerms; readonly tokenKey: TokenKey; readonly organizerHash?: string | null; readonly place?: string | null },
 ): Promise<{ readonly id: string; readonly token: string } | { readonly problem: GroupTermsProblem | "not_accepting_requests" }> {
   if (!(await hostAcceptsRequests(tx, group.hostAccountId))) return { problem: "not_accepting_requests" };
   const [settings] = await tx<{ timezone: string | null }[]>`
@@ -211,7 +215,7 @@ export const HOSTLESS_TIMEZONE = "Asia/Seoul";
 // Asia/Seoul, for a range that has not passed there.
 export async function createGroupMeetingWithNoHost(
   tx: Transaction,
-  group: { readonly organizerHash: string; readonly terms: GroupTerms; readonly tokenKey: TokenKey },
+  group: { readonly organizerHash: string; readonly terms: GroupTerms; readonly tokenKey: TokenKey; readonly place?: string | null },
 ): Promise<{ readonly id: string; readonly token: string } | { readonly problem: GroupTermsProblem }> {
   const problem = groupTermsProblem(group.terms, todayIn(new Date(), HOSTLESS_TIMEZONE));
   if (problem) return { problem };

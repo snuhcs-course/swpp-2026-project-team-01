@@ -1,17 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { contextInstructions, contradicts, extractionInstructions, givesTerms, parseContextExtraction, parseExtraction, wholePurpose } from "./kakaotalk-room-terms";
+import { contextInstructions, contradicts, extractionInstructions, givesTerms, parseContextExtraction, parseExtraction, wholePurpose, withoutStrayPlace } from "./kakaotalk-room-terms";
 
 // The calling message read again on its own (group-chat-scheduling design 3).
 describe("parseExtraction", () => {
   it("keeps what the extraction read, and drops what is not a term", () => {
     expect(
       parseExtraction({ asksToSchedule: true, durationMinutes: 120, participants: 5, purpose: "저녁", rangeEnd: "2026-12-11", rangeStart: "2026-12-11" }),
-    ).toEqual({ asksSomethingElse: false, asksToSchedule: true, durationMinutes: 120, participants: 5, purpose: "저녁", rangeEnd: "2026-12-11", rangeStart: "2026-12-11" });
+    ).toEqual({ asksSomethingElse: false, asksToSchedule: true, durationMinutes: 120, participants: 5, place: null, purpose: "저녁", rangeEnd: "2026-12-11", rangeStart: "2026-12-11" });
     expect(parseExtraction({ asksToSchedule: true, durationMinutes: 2, participants: 99, purpose: "", rangeEnd: "soon", rangeStart: "2026-12-11" })).toEqual({
       asksSomethingElse: false,
       asksToSchedule: true,
       durationMinutes: null,
       participants: null,
+      place: null,
       purpose: null,
       rangeEnd: null,
       rangeStart: null,
@@ -24,6 +25,32 @@ describe("parseExtraction", () => {
     expect(parseExtraction({ ...base, asksSomethingElse: "yes" })!.asksSomethingElse).toBe(false);
     expect(parseExtraction(base)!.asksSomethingElse).toBe(false);
     expect(extractionInstructions(["Thyme"])).toContain("A bare call, a greeting, thanks, and anything about arranging a meeting or its terms are false");
+  });
+
+  it("keeps the place the message names, and none for anything that is not one (design 24)", () => {
+    const base = { asksToSchedule: true, durationMinutes: null, participants: null, purpose: "저녁", rangeEnd: null, rangeStart: null };
+    expect(parseExtraction({ ...base, place: "강남역" })!.place).toBe("강남역");
+    expect(parseExtraction({ ...base, place: "  홍대 근처 " })!.place).toBe("홍대 근처");
+    expect(parseExtraction({ ...base, place: "" })!.place).toBeNull();
+    expect(parseExtraction({ ...base, place: 3 })!.place).toBeNull();
+    expect(parseExtraction({ ...base, place: "가".repeat(201) })!.place).toBeNull();
+    expect(parseExtraction(base)!.place).toBeNull();
+    expect(parseContextExtraction({ ...base, place: "학교 앞" })!.place).toBe("학교 앞");
+    // A place read is a term by itself; withoutStrayPlace decides when the call counts it.
+    expect(givesTerms({ ...parseExtraction({ ...base, asksToSchedule: false, purpose: null, place: "강남역" })! })).toBe(true);
+    // An off-topic call's place is no term ("강남역 근처 맛집 알려줘").
+    const offTopic = parseExtraction({ ...base, asksSomethingElse: true, asksToSchedule: false, purpose: null, place: "강남역" })!;
+    expect(withoutStrayPlace(offTopic).place).toBeNull();
+    expect(givesTerms(withoutStrayPlace(offTopic))).toBe(false);
+    expect(withoutStrayPlace({ ...offTopic, asksToSchedule: true }).place).toBe("강남역");
+    // A place that is all a call says, with no ask ("고마워요, 강남역에서 봐요"), is no term either.
+    const thanks = parseExtraction({ ...base, asksToSchedule: false, purpose: null, place: "강남역" })!;
+    expect(withoutStrayPlace(thanks).place).toBeNull();
+    expect(givesTerms(withoutStrayPlace(thanks))).toBe(false);
+    // With another term, it is one.
+    expect(withoutStrayPlace({ ...thanks, durationMinutes: 120 }).place).toBe("강남역");
+    expect(extractionInstructions(["Thyme"])).toMatch(/place is where the members will meet/);
+    expect(contextInstructions(["Thyme"])).toMatch(/"place": string\|null/);
   });
 
   it("reads anything that is not an answer as none, so nothing starts", () => {
@@ -53,6 +80,7 @@ describe("parseContextExtraction", () => {
     expect(parseContextExtraction({ durationMinutes: 120, participants: 5, purpose: "스터디", rangeEnd: "2026-12-11", rangeStart: "2026-12-11" })).toEqual({
       durationMinutes: 120,
       participants: 4,
+      place: null,
       purpose: "스터디",
       rangeEnd: "2026-12-11",
       rangeStart: "2026-12-11",
@@ -60,6 +88,7 @@ describe("parseContextExtraction", () => {
     expect(parseContextExtraction({ durationMinutes: 9_000, participants: 1, purpose: "", rangeEnd: null, rangeStart: "2026-12-11" })).toEqual({
       durationMinutes: null,
       participants: 1,
+      place: null,
       purpose: null,
       rangeEnd: null,
       rangeStart: null,

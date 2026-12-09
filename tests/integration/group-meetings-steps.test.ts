@@ -113,9 +113,11 @@ describe("the host's group tools (task 2.1)", () => {
     const [stored] = await db<{ link_ciphertext: string; link_hash: string }[]>`select link_hash, link_ciphertext from app.group_meetings where id = ${groupId}`;
     expect(stored!.link_hash).toBe(hashGroupToken(token));
     expect(stored!.link_ciphertext).not.toContain(token);
-    // Online or in person, and where, are not terms of a group: nothing holds them before the close.
+    // Online or in person, and where, are not terms of a host's group: nothing holds them before the close.
+    // Only a KakaoTalk room's call can name a place (group-chat-scheduling design 24).
     const columns = await db<{ column_name: string }[]>`select column_name from information_schema.columns where table_schema = 'app' and table_name = 'group_meetings'`;
-    expect(columns.map((row) => row.column_name).filter((name) => /mode|place|location|venue/.test(name))).toEqual([]);
+    expect(columns.map((row) => row.column_name).filter((name) => /mode|place|location|venue/.test(name))).toEqual(["place"]);
+    expect(await db`select place from app.group_meetings where id = ${groupId}`).toEqual([{ place: null }]);
     expect(await groupsOf(host.hostAccountId)).toEqual([{ id: groupId, state: "collecting" }]);
   });
 

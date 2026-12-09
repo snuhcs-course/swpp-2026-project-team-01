@@ -1,5 +1,5 @@
 import { addDays, currentTime, localDate } from "../contracts/timezone";
-import { cleanPurpose, ROOM_LINES } from "./channel-texts";
+import { cleanPlace, cleanPurpose, ROOM_LINES } from "./channel-texts";
 import { agentUrlFromEnvironment, type ConversationDependencies, eveRuntime } from "./conversations";
 import type { Queryable } from "./database";
 import { groupTermsProblem } from "./group-meetings";
@@ -19,7 +19,16 @@ import {
 import { ROOM_HORIZON_DAYS, type RoomMeetingDependencies, roomMeetingDependenciesFromEnvironment, ROOM_TIMEZONE, startFromCall } from "./kakaotalk-room-meetings";
 import { postRoomLine, roomIdOf } from "./kakaotalk-room-posts";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
-import { type CallExtractor, type CallTerms, CONTEXT_CHARACTERS, type ContextExtractor, givesTerms, modelCallExtractor, modelContextExtractor } from "./kakaotalk-room-terms";
+import {
+  type CallExtractor,
+  type CallTerms,
+  CONTEXT_CHARACTERS,
+  type ContextExtractor,
+  givesTerms,
+  modelCallExtractor,
+  modelContextExtractor,
+  withoutStrayPlace,
+} from "./kakaotalk-room-terms";
 import type { Principal } from "./model-limits";
 import { redactCredentials } from "./redaction";
 
@@ -85,7 +94,7 @@ function roomCallDependenciesFromEnvironment(): RoomCallDependencies {
   };
 }
 
-const NO_TERMS: CallTerms = { durationMinutes: null, participants: null, purpose: null, rangeEnd: null, rangeStart: null };
+const NO_TERMS: CallTerms = { durationMinutes: null, participants: null, place: null, purpose: null, rangeEnd: null, rangeStart: null };
 
 const missesTerms = (terms: CallTerms) => terms.purpose === null || terms.durationMinutes === null || terms.rangeStart === null || terms.participants === null;
 const statesTerm = (terms: CallTerms) => givesTerms(terms) || terms.purpose !== null;
@@ -111,6 +120,13 @@ function contextPurpose(purpose: string | null) {
   return text && Array.from(text).length <= CONTEXT_PURPOSE_LIMIT && /^[\p{L} ]+$/u.test(text) && cleanPurpose(text) ? text : null;
 }
 
+// A place taken from another member's words (design 24): bounded as a
+// context purpose is, a short name of letters and spaces.
+function contextPlace(place: string | null) {
+  const text = cleanPlace(place);
+  return text && Array.from(text).length <= CONTEXT_PURPOSE_LIMIT && /^[\p{L} ]+$/u.test(text) ? text : null;
+}
+
 // A context term that fails a bound is dropped; only the calling message's own
 // terms can refuse a start.
 function boundedContext(read: CallTerms | null, today: string): CallTerms {
@@ -119,7 +135,7 @@ function boundedContext(read: CallTerms | null, today: string): CallTerms {
     read.rangeStart && read.rangeEnd && read.rangeStart <= addDays(today, ROOM_HORIZON_DAYS) && !groupTermsProblem({ rangeEnd: read.rangeEnd, rangeStart: read.rangeStart }, today)
       ? { rangeEnd: read.rangeEnd, rangeStart: read.rangeStart }
       : { rangeEnd: null, rangeStart: null };
-  return { durationMinutes: read.durationMinutes, participants: read.participants, purpose: contextPurpose(read.purpose), ...range };
+  return { durationMinutes: read.durationMinutes, participants: read.participants, place: contextPlace(read.place ?? null), purpose: contextPurpose(read.purpose), ...range };
 }
 
 // What the call states, then what the context gave for the rest.
@@ -128,6 +144,7 @@ function filled(stated: CallTerms, context: CallTerms): CallTerms {
   return {
     durationMinutes: stated.durationMinutes ?? context.durationMinutes,
     participants: stated.participants ?? context.participants,
+    place: stated.place ?? context.place ?? null,
     purpose: stated.purpose ?? context.purpose,
     ...range,
   };
@@ -136,6 +153,7 @@ function filled(stated: CallTerms, context: CallTerms): CallTerms {
 const termsOf = (read: CallTerms): CallTerms => ({
   durationMinutes: read.durationMinutes,
   participants: read.participants,
+  place: read.place ?? null,
   purpose: read.purpose,
   rangeEnd: read.rangeEnd,
   rangeStart: read.rangeStart,
@@ -171,7 +189,7 @@ export function createRoomCallHandler(load: () => RoomCallDependencies = roomCal
     const principal: Principal = { id: groupId, type: "kakaotalk_group" };
     const today = localDate(new Date(), ROOM_TIMEZONE);
     const read = await (deps.callExtractor ?? modelCallExtractor)(principal, receiptId)(redactCredentials(call.text, { bareUuids: true }), today);
-    const stated = read ? termsOf(read) : NO_TERMS;
+    const stated = read ? termsOf(withoutStrayPlace(read)) : NO_TERMS;
 
     // A question about something else, and a thank-you after a booking, are
     // the conversation's, not a new meeting.

@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { ClaimedKakaotalkIdentity } from "../contracts/imessage";
 import { addDays, localDate } from "../contracts/timezone";
 import { hostConversationLanguage } from "./channel-language";
-import { cleanPurpose, ROOM_HOST_NOTICES, ROOM_LINES, type RoomIntroduction, roomName } from "./channel-texts";
+import { cleanPlace, cleanPurpose, ROOM_HOST_NOTICES, ROOM_LINES, type RoomIntroduction, roomName } from "./channel-texts";
 import { type Database, database, type Queryable, type Transaction } from "./database";
 import { CHOICE_IN_FLIGHT_MS, optionLine, postRoomOptions, showMoreOptions } from "./group-close";
 import {
@@ -732,7 +732,15 @@ async function replaceStart(tx: Transaction, deps: RoomMeetingDependencies, star
   await noticeRoomHost(tx, deps, start.host_account_id, `${start.id}:replaced`, ROOM_HOST_NOTICES[language].startReplaced(start.purpose ?? DEFAULT_PURPOSE));
 }
 
-type MeetingTerms = { readonly purpose: string; readonly durationMinutes: number; readonly rangeStart: string; readonly rangeEnd: string; readonly participants: number };
+type MeetingTerms = {
+  readonly purpose: string;
+  readonly durationMinutes: number;
+  readonly rangeStart: string;
+  readonly rangeEnd: string;
+  readonly participants: number;
+  // Where the members will meet, when a call named it (design 24).
+  readonly place: string | null;
+};
 
 // A purpose the call states: cleaned, and none when it is only a word for a
 // meeting, which the extraction may give for "모임 시간 잡아줘".
@@ -767,6 +775,9 @@ function callTerms(given: CallTerms, base: MeetingTerms, hosted: boolean): Meeti
   return {
     durationMinutes: given.durationMinutes ?? base.durationMinutes,
     participants: given.participants === null ? base.participants : givenParticipants(given.participants, hosted),
+    // A place that reads as a link or a number is dropped, not refused, and
+    // a hosted meeting keeps none: its host's places decide (design 24).
+    place: hosted ? null : (cleanPlace(given.place) ?? base.place),
     purpose: statedPurpose(given.purpose) ?? base.purpose,
     rangeEnd: usable?.rangeEnd ?? base.rangeEnd,
     rangeStart: usable?.rangeStart ?? base.rangeStart,
@@ -777,18 +788,23 @@ function callTerms(given: CallTerms, base: MeetingTerms, hosted: boolean): Meeti
 // those read from the room for it, and have no default. "no_dates" for a call
 // that gives none, or only dates that cannot be searched; the rest is
 // callTerms over the defaults.
-function freshTerms(given: CallTerms, defaults: Omit<MeetingTerms, "rangeStart" | "rangeEnd">, hosted: boolean): MeetingTerms | "invalid" | "too_far" | "no_dates" {
+function freshTerms(given: CallTerms, defaults: Omit<MeetingTerms, "rangeStart" | "rangeEnd" | "place">, hosted: boolean): MeetingTerms | "invalid" | "too_far" | "no_dates" {
   if (given.purpose && !cleanPurpose(given.purpose)) return "invalid";
   if (!given.rangeStart || !given.rangeEnd) return "no_dates";
   const range = { rangeEnd: given.rangeEnd, rangeStart: given.rangeStart };
   const today = localDate(new Date(), ROOM_TIMEZONE);
   if (range.rangeStart > addDays(today, ROOM_HORIZON_DAYS)) return "too_far";
   if (groupTermsProblem(range, today)) return "no_dates";
-  return callTerms(given, { ...defaults, ...range }, hosted);
+  return callTerms(given, { ...defaults, ...range, place: null }, hosted);
 }
 
 const sameTerms = (a: MeetingTerms, b: MeetingTerms) =>
-  samePurpose(a.purpose, b.purpose) && a.durationMinutes === b.durationMinutes && a.rangeStart === b.rangeStart && a.rangeEnd === b.rangeEnd && a.participants === b.participants;
+  samePurpose(a.purpose, b.purpose) &&
+  a.durationMinutes === b.durationMinutes &&
+  a.rangeStart === b.rangeStart &&
+  a.rangeEnd === b.rangeEnd &&
+  a.participants === b.participants &&
+  a.place === b.place;
 
 // The number of people of a meeting replaced by one whose host question came
 // out the other way: a host does not answer on the link, a meeting with no
@@ -838,8 +854,8 @@ async function openRoomMeeting(
   terms: MeetingTerms,
 ) {
   const created = host
-    ? await createGroupMeetingForHost(tx, { hostAccountId: host, organizerHash: call.organizerHash, terms, tokenKey: deps.tokenKey })
-    : await createGroupMeetingWithNoHost(tx, { organizerHash: call.organizerHash, terms, tokenKey: deps.tokenKey });
+    ? await createGroupMeetingForHost(tx, { hostAccountId: host, organizerHash: call.organizerHash, place: terms.place, terms, tokenKey: deps.tokenKey })
+    : await createGroupMeetingWithNoHost(tx, { organizerHash: call.organizerHash, place: terms.place, terms, tokenKey: deps.tokenKey });
   // Every refusal was checked before anything was ended: a refusal here is a bug, and rolls the call back.
   if ("problem" in created) throw new Error(`room meeting creation refused: ${created.problem}`);
   const [binding] = await tx<{ id: string }[]>`
@@ -941,6 +957,7 @@ export async function startFromCall(
         const current: MeetingTerms = {
           durationMinutes: group.duration_minutes,
           participants: group.participant_limit,
+          place: group.place,
           purpose: group.purpose,
           rangeEnd: group.range_end,
           rangeStart: group.range_start,
@@ -996,6 +1013,7 @@ export async function startFromCall(
         const base: MeetingTerms = {
           durationMinutes: group.duration_minutes,
           participants: convertedParticipants(group.participant_limit, group.host_account_id !== null, hosted),
+          place: group.place,
           purpose: group.purpose,
           rangeEnd: group.range_end,
           rangeStart: group.range_start,

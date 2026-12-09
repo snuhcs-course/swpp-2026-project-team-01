@@ -264,12 +264,80 @@ describe("a meeting with no host's options", () => {
   });
 });
 
+// A meeting with no host whose call named a place (group-chat-scheduling
+// design 24): in person at that place, each participant's trips checked.
+describe("a meeting with no host and a place", () => {
+  const place = ref("강남역");
+  const saturday = { end: kst("2026-11-08", "00:00"), start: kst("2026-11-07", "00:00") };
+  const placed = (participants: GroupParticipantInput[]) =>
+    search({ host: { ...hostlessRules("Asia/Seoul"), meetingMode: "in_person" }, hostPlaces: [], meetAvailable: false, meetingPlace: place, participants, range: saturday, unplaced: true });
+  // Busy until 17:00 at their own place, free after.
+  const afternoonAt = (who: string, at: string | null, painted = false) => participant(who, { busy: [busy(kst("2026-11-07", "08:00"), kst("2026-11-07", "17:00"), at)], painted });
+  // 판교 to 강남역 takes 90 minutes, 신촌 to 강남역 30; anything else is not estimated.
+  const minutes: Record<string, number> = { 신촌: 30, 판교: 90 };
+  const estimate = vi.fn(async (queries: readonly LegQuery[]) => {
+    const { legQueryKey } = await import("./feasibility");
+    return new Map<string, RouteOutcome>(
+      queries.filter((query) => query.origin in minutes).map((query) => [legQueryKey(query), { durationSeconds: minutes[query.origin]! * 60, outcome: "route" }]),
+    );
+  });
+
+  const opts = { between: vi.fn(async () => null), estimate, hash };
+  const at1730 = kst("2026-11-07", "17:30").getTime();
+
+  it("offers times at the place only, and drops a time a participant cannot reach from their last event", async () => {
+    const options = await findGroupOptions(placed([afternoonAt("a", "판교"), afternoonAt("b", "신촌"), afternoonAt("c", "신촌")]), opts);
+    expect(options.length).toBeGreaterThan(0);
+    expect(options.every((option) => option.mode === "in_person" && option.place === "강남역")).toBe(true);
+    // A leaves 판교 at 17:00 and arrives at 18:30: no option that fits everyone starts before then.
+    const full = options.filter((option) => option.missing.length === 0);
+    expect(full.length).toBeGreaterThan(0);
+    expect(full.every((option) => option.start.getTime() >= kst("2026-11-07", "18:30").getTime())).toBe(true);
+    // Three answered with Google, and no trip of theirs is too long or unestimated.
+    expect(full.every((option) => option.travelChecked)).toBe(true);
+    // A time A's trip is too long for, which B and C make, says nothing about travel.
+    const dropped = options.filter((option) => option.missing.includes("a"));
+    expect(dropped.every((option) => !option.travelChecked)).toBe(true);
+  });
+
+  it("keeps a time whose trip the route service cannot estimate, and then says nothing about travel", async () => {
+    const options = await findGroupOptions(placed([afternoonAt("a", "어딘가 먼 곳"), afternoonAt("b", "신촌"), afternoonAt("c", "신촌")]), opts);
+    expect(options.some((option) => option.start.getTime() === at1730 && option.missing.length === 0)).toBe(true);
+    expect(options.every((option) => !option.travelChecked)).toBe(true);
+  });
+
+  it("claims travel only from three members who answered with Google, and a member with no event that day does not withhold it", async () => {
+    // One and two Google members: never, whatever their trips.
+    for (const members of [[afternoonAt("a", "신촌")], [afternoonAt("a", "신촌"), afternoonAt("b", "신촌")]]) {
+      expect((await findGroupOptions(placed(members), opts)).every((option) => !option.travelChecked)).toBe(true);
+    }
+    // Two Google members and a painted one are still fewer than three Google members.
+    const withPainted = await findGroupOptions(placed([afternoonAt("a", "신촌"), afternoonAt("b", "신촌"), afternoonAt("c", null, true)]), opts);
+    expect(withPainted.every((option) => !option.travelChecked)).toBe(true);
+    // Three Google members, one of them free all day: the claim stands.
+    const three = await findGroupOptions(placed([afternoonAt("a", "신촌"), afternoonAt("b", "신촌"), participant("c")]), opts);
+    expect(three.find((option) => option.start.getTime() === at1730)?.travelChecked).toBe(true);
+    // Three Google members, one whose event has no place: its trip is unresolved, so no claim.
+    const unplaced = await findGroupOptions(placed([afternoonAt("a", "신촌"), afternoonAt("b", "신촌"), afternoonAt("c", null)]), opts);
+    expect(unplaced.find((option) => option.start.getTime() === at1730)?.travelChecked).toBe(false);
+  });
+
+  it("leaves a meeting with no place unplaced, with no travel claim", async () => {
+    const options = await findGroupOptions(
+      search({ host: hostlessRules("Asia/Seoul"), hostPlaces: [], meetAvailable: false, participants: [afternoonAt("a", "판교")], range: saturday, unplaced: true }),
+      { between: vi.fn(async () => null), estimate, hash },
+    );
+    expect(options.every((option) => option.mode === "unplaced" && option.place === null && !option.travelChecked)).toBe(true);
+    expect(options.some((option) => option.start.getTime() === kst("2026-11-07", "17:00").getTime())).toBe(true);
+  });
+});
+
 // A meal named in the purpose keeps the options in its hours (group-chat-scheduling design 21).
 describe("mealHours and withinMeal", () => {
   it("reads one meal from the purpose, and none from two or from none", () => {
-    expect(mealHours("저녁먹을 일정")).toEqual({ end: "22:00", start: "17:00" });
-    expect(mealHours("팀 회식")).toEqual({ end: "22:00", start: "17:00" });
-    expect(mealHours("점심 약속")).toEqual({ end: "14:00", start: "11:00" });
+    expect(mealHours("저녁먹을 일정")).toEqual({ end: "22:00", label: "저녁", start: "17:00" });
+    expect(mealHours("팀 회식")).toEqual({ end: "22:00", label: "저녁", start: "17:00" });
+    expect(mealHours("점심 약속")).toEqual({ end: "14:00", label: "점심", start: "11:00" });
     expect(mealHours("스터디")).toBeNull();
     expect(mealHours("점심이나 저녁")).toBeNull();
     expect(mealHours(null)).toBeNull();
