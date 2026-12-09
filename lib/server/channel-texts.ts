@@ -1049,7 +1049,11 @@ export const GREETING_NAME = "Thyme";
 export const ROOM_LINES = {
   // The one greeting when the account is invited into a group (design 14, the owner's decision of
   // 2026-12-02, "인사 + 쓰는법"): hello, and how to call it.
-  greeting: () => `안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 '${GREETING_NAME}'이라고 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!`,
+  // Since 2026-12-10 it asks for an @ mention (the owner chose to recommend it
+  // and keep the name alone working): KakaoTalk fills the mention with the
+  // account's profile name, which holds "Thyme", so it calls the account.
+  greeting: () =>
+    `안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 @를 입력해 저(${GREETING_NAME})를 멘션해서 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!`,
   // The room's meeting, its host and its link again: a call to a bound room, and group_meeting_link.
   meetingLink: (host: string | null, purpose: string, link: string) =>
     `이 방의 '${roomPurpose(purpose)}' 모임은 ${roomName(host) ?? "주최자"}님이 주최해요. 아직이면 링크에서 답해 주세요: ${link}`,
