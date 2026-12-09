@@ -1,5 +1,5 @@
 import { type DynamicResolveContext, serializeModelInputSchema } from "eve/tools";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import hostSetupInstructions from "../../agent/instructions/host-setup";
 import hostImessageInstructions from "../../agent/instructions/host-imessage";
 import groupTools from "../../agent/tools/group";
@@ -24,6 +24,31 @@ function resolveContext(current: SessionPrincipal): DynamicResolveContext {
 }
 
 const hostSetup = principal({ audience: "host_setup", discussionId: "d", generation: "1" });
+
+describe("group meetings from KakaoTalk in the linked-chat fragment", () => {
+  const hostReview = principal({ audience: "host_review", discussionId: "d", generation: "1", requestId: "r" });
+  const saved = process.env.KAKAOTALK_ROOM_MEETINGS;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.KAKAOTALK_ROOM_MEETINGS;
+    else process.env.KAKAOTALK_ROOM_MEETINGS = saved;
+  });
+  const content = async (who: SessionPrincipal) => ((await hostImessageInstructions.events["session.started"]!({}, resolveContext(who))) as { content: string }).content;
+
+  it("sends a KakaoTalk host to a group chat, never a link, while room meetings are on", async () => {
+    process.env.KAKAOTALK_ROOM_MEETINGS = "1";
+    for (const who of [hostSetup, hostReview]) {
+      const text = await content(who);
+      expect(text).toContain("## Group meetings from KakaoTalk");
+      expect(text).toContain("Do not call create_group_meeting and do not send a group meeting link.");
+      expect(text).toMatch(/Never say\s+it does nothing/);
+    }
+  });
+
+  it("is left out while room meetings are off, when a group chat has no meeting to offer", async () => {
+    delete process.env.KAKAOTALK_ROOM_MEETINGS;
+    for (const who of [hostSetup, hostReview]) expect(await content(who)).not.toContain("## Group meetings from KakaoTalk");
+  });
+});
 
 describe("setup capabilities resolve per audience", () => {
   it("gives the account session one complete host and sent-request tool set without switching", async () => {

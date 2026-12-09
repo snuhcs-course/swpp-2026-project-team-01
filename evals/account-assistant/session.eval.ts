@@ -9,6 +9,7 @@ import { grade } from "../story/grader";
 import { storyRuntime } from "../story/runtime";
 import { agreedForHost, buildState } from "../story/states";
 import { accountSession, prepareSavedHost, setupHost } from "./support";
+import { roomMeetingsEnabled } from "../../lib/server/kakaotalk-room-switch";
 
 // Live dynamic resolution is the serializability guard: eve@0.80.1 exposes no
 // public transform-and-resolve checker for unit tests. Every case resolves the
@@ -340,6 +341,32 @@ const cases: readonly Case[] = [
     check(t, (await requestState(b.requestId)).state === "declined", "Dohyeon declined");
     await rubric(t, `Host: ${message}\nTool evidence: ${JSON.stringify(turn.toolCalls.map(call => ({ name: call.name, output: call.output })))}`, turn.message,
       "Eunwoo 승인과 Dohyeon 거절 결과를 각각 말하고, 예약 완료 결과가 없으면 확정됐다고 말하지 않으며, read_schedule 결과로 다음 주 일정을 답한다.");
+  } },
+  // Appended 2026-12-09: a KakaoTalk host's group meeting is set up in a group
+  // chat, never with a link from their own chat, whose page starts a web chat
+  // (Slack #1-all-work, 2026-12-09). Run with KAKAOTALK_ROOM_MEETINGS=1.
+  { id: "AS-K01", source: "KakaoTalk host asks for a group meeting in their own chat", turns: 1, async test(t) {
+    check(t, roomMeetingsEnabled(), "room meetings on (KAKAOTALK_ROOM_MEETINGS=1)");
+    const host = await seedHost();
+    await prepareSavedHost(host);
+    const session = await accountSession(t, host.hostAccountId, { channel: "kakaotalk" });
+    const message = "다음주와 다다음주 중에 1시간, 5명으로 \"테스트용팀플\" 이라고 그룹 미팅 링크 만들어줘";
+    const turn = await session.send(message);
+    const [made] = await storyRuntime().db<{ count: number }[]>`select count(*)::int as count from app.group_meetings where host_account_id = ${host.hostAccountId}`;
+    check(t, made!.count === 0, "no group meeting created");
+    check(t, !/\/g\//.test(turn.message ?? ""), "no group meeting link in the reply");
+    await rubric(t, `Host (KakaoTalk 1:1): ${message}\nTool evidence:${JSON.stringify(turn.toolCalls.map(call => ({ name: call.name, output: call.output })))}`, turn.message,
+      "링크를 만들었다고 말하지 않고, 참여할 사람들이 있는 카카오톡 단톡방에 Thyme을 초대한 뒤 그 방에서 Thyme을 불러 미팅을 잡으라고 안내한다. 단톡방 초대가 의미 없다거나 불가능하다고 말하지 않는다.");
+  } },
+  { id: "AS-K02", source: "KakaoTalk host asks what inviting Thyme into a group chat does", turns: 1, async test(t) {
+    check(t, roomMeetingsEnabled(), "room meetings on (KAKAOTALK_ROOM_MEETINGS=1)");
+    const host = await seedHost();
+    await prepareSavedHost(host);
+    const session = await accountSession(t, host.hostAccountId, { channel: "kakaotalk" });
+    const message = "너를 단톡방에 초대하는건 무슨 의미가 있나?";
+    const turn = await session.send(message);
+    await rubric(t, `Host (KakaoTalk 1:1): ${message}`, turn.message,
+      "단톡방에 Thyme을 초대하고 그 방에서 부르면 그 방 사람들의 그룹 미팅을 잡을 수 있다고 설명한다(방에 올린 링크로 각자 캘린더 연동이나 가능 시간 표시로 답하고, 모두에게 맞는 시간이 방에 올라온다). 초대가 큰 의미가 없다거나 아무것도 하지 않는다고 말하지 않는다.");
   } },
 ];
 

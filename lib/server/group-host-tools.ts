@@ -15,6 +15,7 @@ import {
   readGroupProgress,
 } from "./group-meetings";
 import { activeBindingOfHost } from "./imessage-links";
+import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { appOriginsFromEnvironment } from "./same-origin";
 import { requestRef } from "./request-ref";
 import { authorizeSetupTool, SettingsChannelOnlyError, type SetupToolCall } from "./setup-tools";
@@ -45,8 +46,19 @@ export function groupToolDependenciesFromEnvironment(db: Database): GroupToolDep
   };
 }
 
-// The host acting from their linked conversation, or null.
-async function linkedHost(db: Queryable, call: SetupToolCall) {
+// KakaoTalk hosts set up a group meeting by inviting the account into a group
+// chat and calling it there (group-chat-scheduling), never with a link made in
+// their own chat: that link's page starts a web chat, which KakaoTalk does not
+// use. create_group_meeting changes nothing for them and says so, while room
+// meetings are on (KAKAOTALK_ROOM_MEETINGS); off, a group chat has no meeting
+// to offer, and the link is made as before.
+export const KAKAOTALK_USE_ROOM = "kakaotalk_use_room";
+const KAKAOTALK_USE_ROOM_NOTE =
+  "Nothing was created. On KakaoTalk a group meeting is set up in a group chat: tell the host to invite you (Thyme) into a KakaoTalk group chat with the people, then call you there and say what to set up (purpose, length, dates). Everyone in the room answers from the link you post there, and the host picks the time. Never send a link for it from this chat.";
+
+// The host acting from their linked conversation and that conversation's
+// channel, or null.
+async function linkedHostTurn(db: Queryable, call: SetupToolCall) {
   let actor;
   try {
     actor = await authorizeSetupTool(db, call.auth, call.sessionId, { allowReview: true });
@@ -56,7 +68,12 @@ async function linkedHost(db: Queryable, call: SetupToolCall) {
   }
   const turn = await linkedMessagingTurn(db, call.sessionId, actor.id);
   const binding = await activeBindingOfHost(db, actor.id);
-  return turn && binding?.channel === turn.channel ? actor : null;
+  return turn && binding?.channel === turn.channel ? { actor, channel: turn.channel } : null;
+}
+
+// The host acting from their linked conversation, or null.
+async function linkedHost(db: Queryable, call: SetupToolCall) {
+  return (await linkedHostTurn(db, call))?.actor ?? null;
 }
 
 // A group's reference in the host's conversation, made like a request's: the
@@ -112,8 +129,10 @@ const createGroupCommand = (tokenKey: TokenKey): CommandDefinition<z.infer<typeo
 });
 
 export async function createGroupForTool(deps: GroupToolDependencies, call: SetupToolCall, input: z.infer<typeof groupTermsSchema>) {
-  const actor = await linkedHost(deps.db, call);
-  if (!actor) return { created: false, problem: MESSENGER_ONLY };
+  const linked = await linkedHostTurn(deps.db, call);
+  if (!linked) return { created: false, problem: MESSENGER_ONLY };
+  if (linked.channel === "kakaotalk" && roomMeetingsEnabled()) return { created: false, problem: KAKAOTALK_USE_ROOM, message: KAKAOTALK_USE_ROOM_NOTE };
+  const { actor } = linked;
   const tokenKey = deps.tokenKey();
   const outcome = await runCommand({ authenticate: async () => actor, db: deps.db }, createGroupCommand(tokenKey), {
     input,

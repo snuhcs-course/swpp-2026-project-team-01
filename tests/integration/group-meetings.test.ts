@@ -555,3 +555,50 @@ describe("a five-person group meeting over the web and the host's messenger", ()
     expect(live[0]!.attendees.map((attendee) => attendee.email).sort()).toEqual([leaves.email, stays.email].sort());
   });
 });
+
+describe("a KakaoTalk host asks for a group meeting in their own chat", () => {
+  // KakaoTalk group meetings happen in a group chat (group-chat-scheduling):
+  // while room meetings are on, create_group_meeting makes no link from the
+  // host's own KakaoTalk chat, whose page would start a web chat.
+  async function kakaotalkTurn(text: string) {
+    const host = await linkedHost();
+    const turn = await hostSays(host, text);
+    await db`update app.imessage_bindings set channel = 'kakaotalk' where host_account_id = ${host.hostAccountId} and state = 'active'`;
+    await db`
+      update app.imessage_receipts set channel = 'kakaotalk'
+      where id = (select i.client_input_id from app.agent_sessions s join app.conversation_inputs i on i.id = s.current_input_id where s.session_id = ${turn.sessionId})
+    `;
+    await db`
+      update app.conversation_inputs set message = '[KakaoTalk] ' || substring(message from position('] ' in message) + 2)
+      where id = (select current_input_id from app.agent_sessions where session_id = ${turn.sessionId})
+    `;
+    return { host, turn };
+  }
+  const terms = { durationMinutes: 60, participants: 5, purpose: "테스트용팀플", rangeEnd: day(4), rangeStart: day(0) };
+
+  it("points the host to a group chat and creates nothing while room meetings are on", async () => {
+    const saved = process.env.KAKAOTALK_ROOM_MEETINGS;
+    process.env.KAKAOTALK_ROOM_MEETINGS = "1";
+    try {
+      const { host, turn } = await kakaotalkTurn("다음주와 다다음주 중에 1시간, 5명으로 테스트용팀플 만들어줘");
+      const outcome = await createGroupForTool(toolDeps(), turn, terms);
+      expect(outcome).toMatchObject({ created: false, problem: "kakaotalk_use_room" });
+      expect(outcome).not.toHaveProperty("link");
+      expect(await db`select id from app.group_meetings where host_account_id = ${host.hostAccountId}`).toHaveLength(0);
+    } finally {
+      if (saved === undefined) delete process.env.KAKAOTALK_ROOM_MEETINGS;
+      else process.env.KAKAOTALK_ROOM_MEETINGS = saved;
+    }
+  });
+
+  it("still makes the link while room meetings are off, when a group chat has no meeting to offer", async () => {
+    const saved = process.env.KAKAOTALK_ROOM_MEETINGS;
+    delete process.env.KAKAOTALK_ROOM_MEETINGS;
+    try {
+      const { turn } = await kakaotalkTurn("5명 테스트용팀플 잡아줘");
+      expect(await createGroupForTool(toolDeps(), turn, terms)).toMatchObject({ created: true });
+    } finally {
+      if (saved !== undefined) process.env.KAKAOTALK_ROOM_MEETINGS = saved;
+    }
+  });
+});
