@@ -219,7 +219,7 @@ The manual pushes repeat the exception from Phases 1 and 2: the user approved ea
 ### Known gaps
 
 - **Acceptance evidence (task 7.1).** AC-01 through intake and candidates, AC-02, AC-03 requester side, AC-12, AC-13 withdrawal and AC-27 on production, and the controlled Cloudflare delivery of a creation email with its confirmation link and of a resent link, are pending. No message was sent in production.
-- **Routes API.** Not confirmed enabled for `GOOGLE_MAPS_API_KEY`; the live Seoul routing check (task 5.2) has not run.
+- **Routes API.** Confirmed enabled for `GOOGLE_MAPS_API_KEY` on 2026-12-10, and a live Seoul transit route (강남역 → 홍대입구역) answered; walking and driving return no route in South Korea ([Maps APIs](03_provider_setup.md#maps-apis-routes-geocoding-places)).
 - **Real-model evals (task 6.4).** Not run.
 - **Requester Google consent.** The redirect URIs are registered; consent with a test user has not been completed.
 - **Shared-project data.** An earlier test intake and request remain; they were not deleted.

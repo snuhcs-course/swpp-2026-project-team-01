@@ -66,7 +66,7 @@
 
 다음 단계는 제공자 콘솔, 사람 본인의 계정이나 실제 받은편지함이 필요하거나 되돌릴 수 없어서 진행하지 않았습니다.
 
-- **Google Cloud Console:** 세 개의 `/connections/google/callback` 리디렉션 URI와 `calendar.events.readonly` 범위를 2026-10-22에 추가했고, 리디렉션 URI는 외부에서 확인되었습니다. **아직 열려 있음:** `GOOGLE_MAPS_API_KEY`에 **Routes API**가 활성화되어 있는지 확인하고, 민감한 Calendar 범위에 대한 Google 앱 검증을 제출합니다.
+- **Google Cloud Console:** 세 개의 `/connections/google/callback` 리디렉션 URI와 `calendar.events.readonly` 범위를 2026-10-22에 추가했고, 리디렉션 URI는 외부에서 확인되었습니다. **Routes API**는 2026-12-10에 `GOOGLE_MAPS_API_KEY`에 대해 활성화된 것을 Geocoding, Places (New)와 함께 확인했습니다([Maps APIs](03_provider_setup.md#maps-apis-routes-geocoding-places), #487). **아직 열려 있음:** 민감한 Calendar 범위에 대한 Google 앱 검증을 제출합니다.
 - **Cloudflare 발신자 확인:** `findmeatime.com`의 Email Sending DNS 레코드는 있지만, 아직 통제된 받은편지함으로 보낸 메시지는 없습니다.
 - **3단계 프로덕션 증거(작업 7.1):**
   - 팀이 통제하는 받은편지함에서의 생성 이메일과 확인, 재전송된 링크;
