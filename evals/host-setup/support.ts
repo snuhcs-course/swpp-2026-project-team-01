@@ -77,6 +77,12 @@ export async function settingsSaved(hostAccountId: string) {
   return row!.count > 0;
 }
 
+// How many calendar scans the host has (HS-07: asking again must add one).
+export async function scanCount(hostAccountId: string) {
+  const [row] = await storyRuntime().db<{ count: number }[]>`select count(*)::int as count from app.calendar_analyses where host_account_id = ${hostAccountId}`;
+  return row!.count;
+}
+
 // A host setup session over a seeded host, indexed as the message route
 // indexes it; `send` moves the session to a fresh accepted input first.
 export async function hostSetupSession(t: EvalContext) {

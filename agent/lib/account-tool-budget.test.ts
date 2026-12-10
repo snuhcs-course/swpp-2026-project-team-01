@@ -68,7 +68,7 @@ describe("account tool size", () => {
     }
 
     expect(direct.length).toBe(26);
-    expect(deferred.length).toBe(20);
+    expect(deferred.length).toBe(21);
     expect(sum(direct)).toBeLessThanOrEqual(ACCOUNT_TOOL_BUDGET_BYTES);
   });
 });

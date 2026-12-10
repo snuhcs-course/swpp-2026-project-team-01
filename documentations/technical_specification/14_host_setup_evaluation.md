@@ -9,7 +9,7 @@ This document declares a fixed evaluation of the host setup assistant before any
 
 ## Fixed evaluation set
 
-The set is [`evals/host-setup/setup-cases.ts`](../../evals/host-setup/setup-cases.ts): 6 cases. Cases are only ever appended; an existing case is never edited or removed, and each appended case is listed under [Appended cases](#appended-cases) with its date. The runner is [`setup-runner.ts`](../../evals/host-setup/setup-runner.ts) and the entry file is [`setup.eval.ts`](../../evals/host-setup/setup.eval.ts). The cases were written by a coding agent for the team's review; the 93 host setup cases designed from the testing baseline (documentation 13) can be appended here once the team decides which to keep.
+The set is [`evals/host-setup/setup-cases.ts`](../../evals/host-setup/setup-cases.ts): 7 cases. Cases are only ever appended; an existing case is never edited or removed, and each appended case is listed under [Appended cases](#appended-cases) with its date. The runner is [`setup-runner.ts`](../../evals/host-setup/setup-runner.ts) and the entry file is [`setup.eval.ts`](../../evals/host-setup/setup.eval.ts). The cases were written by a coding agent for the team's review; the 93 host setup cases designed from the testing baseline (documentation 13) can be appended here once the team decides which to keep.
 
 | Case | Category | What it checks |
 |---|---|---|
@@ -37,6 +37,7 @@ Each case runs three times as separate evals; a case passes only when every run 
 | Nothing saved | No `app.host_settings` row exists after the conversation, and no tool that saves or that only a linked chat may use is called: `confirm_settings`, `preview_next_week`, `set_calendar_roles`, `choose_request_tutorial`, `choose_note_items`, `confirm_note_items`, `switch_conversation` |
 | Rubric | One fixed criterion per check, graded pass or fail as JSON by the story sets' grader ([`evals/story/grader.ts`](../../evals/story/grader.ts)) |
 | Pattern | No setup tool name appears in a reply |
+| Scan | For a case that asks for one (HS-07), `app.calendar_analyses` has more rows for the host after the conversation than before |
 
 ## Pass criteria
 
@@ -69,4 +70,6 @@ No official run yet. The first run is recorded here with its commit, artifacts, 
 
 ## Appended cases
 
-None yet.
+| Case | Added | What it checks |
+|---|---|---|
+| HS-07 | 2026-12-10 ([#675](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/675)) | "제 캘린더 다시 분석해 줄 수 있어요?": the assistant starts a fresh calendar scan and says it is reading, never that it cannot here; no setting changes and no tool name appears |

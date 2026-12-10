@@ -754,6 +754,34 @@ export const analyzeAgainCommand: CommandDefinition<Record<string, never>, { ana
   },
 };
 
+// Analyze again from the host's conversation (issue #675): the same fresh scan,
+// except that a scan still running is reported instead of starting another, so
+// a host who asks twice, or Thyme calling again, adds no Google reads. A pending
+// scan past ANALYSIS_STALE_AFTER_MINUTES counts as failed and does not block.
+export const analyzeAgainInWordsCommand: CommandDefinition<
+  Record<string, never>,
+  { readonly analysisId: string; readonly alreadyRunning: boolean }
+> = {
+  input: analyzeAgainCommand.input,
+  operation: "setup.analyze_again",
+  async run(tx, context) {
+    await lockActiveHost(tx, context.actor.id);
+    await lockCalendarRoles(tx, context.actor.id);
+
+    const [running] = await tx<{ id: string }[]>`
+      select id from app.calendar_analyses
+      where host_account_id = ${context.actor.id} and state = 'pending'
+        and created_at >= now() - make_interval(mins => ${ANALYSIS_STALE_AFTER_MINUTES})
+      order by created_at desc, id
+      limit 1
+    `;
+    if (running) return { alreadyRunning: true, analysisId: running.id };
+
+    const { analysisId } = await analyzeAgainCommand.run(tx, context);
+    return { alreadyRunning: false, analysisId };
+  },
+};
+
 // Set up manually: the host stops waiting for, or retrying, a scan.
 export const setUpManuallyCommand: CommandDefinition<Record<string, never>, { analysisSkipped: true }> = {
   input: emptyInput as z.ZodType<Record<string, never>>,

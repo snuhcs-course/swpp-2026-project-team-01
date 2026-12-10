@@ -15,6 +15,7 @@ import { setupDependenciesFromEnvironment } from "../../lib/server/setup";
 import { readScheduleToolInput, scheduleImageToolInput } from "../../lib/server/host-schedule";
 import { chooseTutorialForTool, confirmSettingsForTool, confirmSettingsToolInput, disconnectCalendarForTool, listHostRequestsForSetupTool, readScheduleForSetupTool, sendScheduleImageForTool, setCalendarRolesForTool, setCalendarRolesToolInput, previewNextWeekForTool, previewNextWeekToolInput } from "../../lib/server/setup-channel-tools";
 import {
+  analyzeCalendarAgainForTool,
   draftSettingsForTool,
   draftSettingsToolInput,
   isHostSetupSession,
@@ -109,6 +110,12 @@ export default defineDynamic({
               description: "Set the conflict calendars and booking destination the host asked for in the linked conversation, by read_setup_state's indices and quoted names. The destination must be writable. Once setup is saved, savedChange reports the save.",
               inputSchema: modelSchema(setCalendarRolesToolInput),
               execute: (input, ctx) => setCalendarRolesForTool(setupDependenciesFromEnvironment(), { auth: ctx.session.auth.current, callId: ctx.callId, sessionId: ctx.session.id }, input),
+            }),
+            analyze_calendar_again: defineTool({
+              deferred: true,
+              description: "Analyze (scan) the host's chosen calendars again when they ask, on the web or in linked chat, during or after setup. Starts a fresh scan for new suggestions; changes no setting. alreadyRunning means a scan is still reading.",
+              inputSchema: z.object({}),
+              execute: (_input, ctx) => analyzeCalendarAgainForTool(setupDependenciesFromEnvironment(), { auth: ctx.session.auth.current, callId: ctx.callId, sessionId: ctx.session.id }),
             }),
             disconnect_google_calendar: defineTool({
               deferred: true,

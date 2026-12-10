@@ -14,7 +14,7 @@ import {
   type SetupNextAction,
   type ValueSource,
 } from "../contracts/setup";
-import { analysisForModel, lockDraft, writeDraft } from "./analysis";
+import { analysisForModel, analyzeAgainInWordsCommand, lockDraft, writeDraft } from "./analysis";
 import { type Actor, assertRevision, canonicalJson, type CommandDefinition, CommandError, runCommand } from "./commands";
 import type { Queryable, Transaction } from "./database";
 import { encodeDisplayName } from "./entry-documents";
@@ -551,6 +551,42 @@ export async function saveAssistantNotesForTool(
   }
 
   return { assistantNotes: outcome.result.notes?.text ?? "", saved: true };
+}
+
+// ---------------------------------------------------------------------------
+// analyze_calendar_again
+
+export type AnalyzeCalendarAgainToolResult =
+  | { readonly started: true; readonly alreadyRunning: boolean; readonly message: string }
+  | { readonly started: false; readonly problem: string };
+
+// A fresh scan of the host's saved calendars from their own words (issue #675),
+// on the web or in a linked conversation, during setup or after it. It runs the
+// command the Analyze again button runs and changes no setting: a finished scan
+// only refreshes suggestions, which a ready host's saved hours keep until the
+// host agrees to a new one.
+export async function analyzeCalendarAgainForTool(deps: SetupDependencies, call: SetupToolCall): Promise<AnalyzeCalendarAgainToolResult> {
+  const actor = await authorizeSetupTool(deps.db, call.auth, call.sessionId);
+  const outcome = await runCommand({ authenticate: async () => actor, db: deps.db }, analyzeAgainInWordsCommand, {
+    input: {},
+    resourceId: actor.id,
+    retryKey: `tool:${call.callId}`,
+  });
+
+  if (!outcome.ok) {
+    if (outcome.error.category === "invalid_input") {
+      return { problem: "No calendars are chosen to check yet, so there is nothing to analyze. Ask which calendars to check first.", started: false };
+    }
+    throw new SetupToolDeniedError();
+  }
+
+  return {
+    alreadyRunning: outcome.result.alreadyRunning,
+    message: outcome.result.alreadyRunning
+      ? "A scan of the host's calendars is already running; no second one was started. Say it is still reading and check read_setup_state's analysis next turn."
+      : "A fresh scan started. Say it is reading their calendars now; next turn, once read_setup_state's analysis is completed, compare its suggestions with the hours in place. It changes no setting.",
+    started: true,
+  };
 }
 
 // read_settings and change_settings in a request's review discussion (issue
