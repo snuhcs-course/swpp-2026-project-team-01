@@ -8,6 +8,8 @@
 - [x] 1.4 Tell the assistant to act on clear words with these tools and to answer reviews, changes and request lists in words.
 - [x] 1.5 Add `read_settings` and `change_settings` to the host-review tools, so a saved setting such as the preferred place changes in words while the linked conversation is about a request (issue #367). Verify a unit test for the tool set and instructions, and an integration test for a place change saved from a request's conversation and refused for a web message.
 
+- [x] 1.6 Add `analyze_calendar_again` to the setup tools, so a host who asks in words, on the web or in the linked conversation and before or after setup is saved, gets a fresh scan instead of a refusal (issue #675). It runs the **Analyze again** command, starts no second scan while one is still running, and changes no setting. Verify a unit test for the tool set, an integration test for the running-scan rule, and the HS-07 eval case.
+
 ## 2. Replies
 
 - [x] 2.1 Move the fixed replies to an English and Korean catalog that names no command, and choose the language per message. Verify a unit test that no reply asks for a typed command.

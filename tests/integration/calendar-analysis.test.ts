@@ -4,6 +4,7 @@ import {
   ANALYSIS_FAILED,
   analysisForModel,
   analyzeAgainCommand,
+  analyzeAgainInWordsCommand,
   createCalendarAnalysisHandler,
   readLatestAnalysis,
   setUpManuallyCommand,
@@ -303,10 +304,35 @@ describe("Analyze again and Set up manually", () => {
     expect(await analysisJobs(db, host.hostAccountId)).toHaveLength(3);
   });
 
+  it("reports a scan still running from the conversation instead of starting another", async () => {
+    const host = await hostWithSavedRoles();
+
+    // The scan from saving roles is still pending: asking again starts nothing.
+    const running = await runCommandFor(host.hostAccountId, analyzeAgainInWordsCommand);
+    expect(running).toMatchObject({ ok: true, result: { alreadyRunning: true, analysisId: host.analysisId } });
+    expect(await analysisJobs(db, host.hostAccountId)).toHaveLength(1);
+
+    await runJob(db, host.jobId, handler());
+    const fresh = await runCommandFor(host.hostAccountId, analyzeAgainInWordsCommand);
+    expect(fresh).toMatchObject({ ok: true, result: { alreadyRunning: false } });
+    expect(fresh.ok && fresh.result.analysisId).not.toBe(host.analysisId);
+    expect(await analysisJobs(db, host.hostAccountId)).toHaveLength(2);
+
+    // A pending scan past the stale limit counts as failed and does not block.
+    await db`update app.calendar_analyses set created_at = now() - interval '1 hour' where host_account_id = ${host.hostAccountId} and state = 'pending'`;
+    const afterStale = await runCommandFor(host.hostAccountId, analyzeAgainInWordsCommand);
+    expect(afterStale).toMatchObject({ ok: true, result: { alreadyRunning: false } });
+    expect(await analysisJobs(db, host.hostAccountId)).toHaveLength(3);
+  });
+
   it("requires saved roles", async () => {
     const host = await createCalendarHost(db, key);
 
     expect(await runCommandFor(host.hostAccountId, analyzeAgainCommand)).toMatchObject({
+      error: { category: "invalid_input" },
+      ok: false,
+    });
+    expect(await runCommandFor(host.hostAccountId, analyzeAgainInWordsCommand)).toMatchObject({
       error: { category: "invalid_input" },
       ok: false,
     });

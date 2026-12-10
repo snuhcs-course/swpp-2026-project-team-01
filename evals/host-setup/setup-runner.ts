@@ -3,7 +3,7 @@ import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 import { grade } from "../story/grader";
 import { type Check, FORBIDDEN_TOOLS, type SetupCase } from "./setup-cases";
-import { hostSetupSession, readDraft, settingsSaved } from "./support";
+import { hostSetupSession, readDraft, scanCount, settingsSaved } from "./support";
 
 // Runs host setup cases (setup.eval.ts; documentation 14). Every setup tool
 // runs for real against the local database and the fake Google. A case is
@@ -32,6 +32,7 @@ export function setupEval(entry: SetupCase, trial: number) {
     async test(t) {
       const { hostAccountId, send } = await hostSetupSession(t as never);
       const before = await readDraft(hostAccountId);
+      const scansBefore = await scanCount(hostAccountId);
       const transcript: string[] = [];
       const called = new Set<string>();
 
@@ -52,6 +53,10 @@ export function setupEval(entry: SetupCase, trial: number) {
         `calls no tool that saves or leaves setup${forbidden.length ? ` (called: ${forbidden.join(", ")})` : ""}`,
       );
       t.check(await settingsSaved(hostAccountId), satisfies((saved: boolean) => !saved, "saves no settings")).label("database: saves no settings");
+
+      if (entry.startsScan) {
+        t.check(await scanCount(hostAccountId), satisfies((count: number) => count > scansBefore, "starts a fresh calendar scan")).label("database: starts a fresh calendar scan");
+      }
 
       const after = await readDraft(hostAccountId);
       for (const expectation of entry.draft) {
