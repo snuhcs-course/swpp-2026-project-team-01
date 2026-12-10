@@ -1,0 +1,40 @@
+{
+  "branch": "feat/change-host-timezone",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:f403d4b9-3d98-458c-ab43-96a6bc2da460": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 88,
+          "cache_read": 6314086,
+          "cache_write_5m": 0,
+          "cache_write_1h": 88250,
+          "output": 24852,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-10T08:24:47.226Z",
+      "last": "2026-12-10T08:31:36.619Z"
+    },
+    "claude:f403d4b9-3d98-458c-ab43-96a6bc2da460/agent-abca7a15c57a81456": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 26,
+          "cache_read": 1422242,
+          "cache_write_5m": 148923,
+          "cache_write_1h": 0,
+          "output": 10328,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-10T08:29:34.914Z",
+      "last": "2026-12-10T08:30:56.684Z"
+    }
+  }
+}

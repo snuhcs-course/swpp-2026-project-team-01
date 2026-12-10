@@ -156,3 +156,53 @@ test("a handle change held back by an unanswered setting goes live from Settings
   await page.reload();
   await expect(page.getByRole("button", { name: "Copy booking link" })).toContainText(`/${next}`);
 });
+
+// A host whose confirmed zone is wrong changes it in Settings → Availability
+// (settings-timezone, #677); a ready host's change is saved at once.
+test("a ready host changes their meeting time zone from Settings", async ({ baseURL, context, db, page }) => {
+  const host = await signedInHost(db, context, baseURL!);
+  // An event makes readyReviewHost save calendar roles, which a saved change needs.
+  await readyReviewHost(db, host.hostAccountId, "Ada Lovelace", [
+    { end: "2026-12-01T03:00:00.000Z", id: "e2e-timezone-event", start: "2026-12-01T02:00:00.000Z", summary: "Standup" },
+  ]);
+  await db`update app.host_settings set settings = jsonb_set(settings, '{timezone}', '"UTC"') where host_account_id = ${host.hostAccountId}`;
+
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const availability = dialog.getByRole("region", { name: "Weekly availability" });
+  await expect(availability).toContainText("Meeting time zone: UTC");
+
+  // Only one editor at a time, and closing with the list open asks first.
+  await availability.getByRole("button", { name: "Change meeting time zone" }).click();
+  await expect(availability.getByRole("button", { name: "Edit times" })).toBeHidden();
+  let asked = "";
+  page.once("dialog", (prompt) => {
+    asked = prompt.message();
+    void prompt.dismiss();
+  });
+  await page.keyboard.press("Escape");
+  await expect.poll(() => asked).toBe("Discard your unsaved time zone change?");
+  await expect(dialog).toBeVisible();
+
+  // Cancel saves nothing.
+  await availability.getByLabel("Search time zones").fill("Tokyo");
+  await availability.getByRole("option", { name: /Asia\/Tokyo/ }).click();
+  await availability.getByRole("button", { name: "Cancel" }).click();
+  await expect(availability).toContainText("Meeting time zone: UTC");
+
+  await availability.getByRole("button", { name: "Change meeting time zone" }).click();
+
+  await availability.getByLabel("Search time zones").fill("Seoul");
+  await availability.getByRole("option", { name: /Asia\/Seoul/ }).click();
+  await expect(availability).toContainText("Selected: Asia/Seoul");
+  await availability.getByRole("button", { name: "Save time zone" }).click();
+  await expect(dialog).toContainText("Saved. Guests now see your new settings.");
+  await expect(availability).toContainText("Meeting time zone: Asia/Seoul");
+  await expect(availability.getByRole("button", { name: "Edit times" })).toBeVisible();
+
+  const [{ timezone }] = await db<{ timezone: string }[]>`select settings->>'timezone' as timezone from app.host_settings where host_account_id = ${host.hostAccountId}`;
+  expect(timezone).toBe("Asia/Seoul");
+  await page.reload();
+  await expect(page.locator(".hd-filters small")).toHaveText("Asia/Seoul");
+});
