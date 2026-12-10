@@ -156,3 +156,40 @@ test("a handle change held back by an unanswered setting goes live from Settings
   await page.reload();
   await expect(page.getByRole("button", { name: "Copy booking link" })).toContainText(`/${next}`);
 });
+
+// A host whose confirmed zone is wrong changes it in Settings → Availability
+// (settings-timezone, #677); a ready host's change is saved at once.
+test("a ready host changes their meeting time zone from Settings", async ({ baseURL, context, db, page }) => {
+  const host = await signedInHost(db, context, baseURL!);
+  await readyReviewHost(db, host.hostAccountId, "Ada Lovelace");
+  await db`update app.host_settings set settings = jsonb_set(settings, '{timezone}', '"UTC"') where host_account_id = ${host.hostAccountId}`;
+
+  await page.goto("/app");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const availability = dialog.getByRole("region", { name: "Weekly availability" });
+  await expect(availability).toContainText("Meeting time zone: UTC");
+
+  // Only one editor at a time, and closing with the list open asks first.
+  await availability.getByRole("button", { name: "Change meeting time zone" }).click();
+  await expect(availability.getByRole("button", { name: "Edit times" })).toBeHidden();
+  page.once("dialog", (prompt) => {
+    expect(prompt.message()).toBe("Discard your unsaved time zone change?");
+    void prompt.dismiss();
+  });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+
+  await availability.getByLabel("Search time zones").fill("Seoul");
+  await availability.getByRole("option", { name: /Asia\/Seoul/ }).click();
+  await expect(availability).toContainText("Selected: Asia/Seoul");
+  await availability.getByRole("button", { name: "Save time zone" }).click();
+  await expect(dialog).toContainText("Saved. Guests now see your new settings.");
+  await expect(availability).toContainText("Meeting time zone: Asia/Seoul");
+  await expect(availability.getByRole("button", { name: "Edit times" })).toBeVisible();
+
+  const [{ timezone }] = await db<{ timezone: string }[]>`select settings->>'timezone' as timezone from app.host_settings where host_account_id = ${host.hostAccountId}`;
+  expect(timezone).toBe("Asia/Seoul");
+  await page.reload();
+  await expect(page.locator(".hd-filters small")).toHaveText("Asia/Seoul");
+});

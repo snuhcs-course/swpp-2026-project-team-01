@@ -9,6 +9,7 @@ import { DeleteAccountCard } from "@/app/_components/delete-account-card";
 import { ConnectedAgentsContent, HOST_GRANT_SOURCE } from "@/app/_components/connected-agents";
 import { AssistantNotesField } from "@/app/_components/setup/assistant-notes-card";
 import { describeLocation, missingFieldsText, waitingAnswerText, weeklyPreview } from "@/app/_components/setup/format";
+import { TimezoneEditor } from "@/app/_components/setup/timezone-editor";
 import { WeeklyWindowsEditor } from "@/app/_components/setup/weekly-windows-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,13 +41,73 @@ function savedChangeNotice(savedChange: SavedChange | undefined) {
   return "Your change is recorded, but guests still see your previous settings. Review and confirm the changes below.";
 }
 
+type AvailabilityEditor = "windows" | "timezone";
+type AvailabilityChange = { field: "weeklyWindows"; value: WeeklyWindow[] } | { field: "timezone"; value: string };
+
+// The zone Settings shows: a change waiting in the draft shows the zone the host
+// just chose, as the windows do; otherwise the confirmed zone.
+export function meetingTimeZone(pendingChanges: boolean, draftZone: string | null, confirmedZone: string | null) {
+  return (pendingChanges ? draftZone : null) ?? confirmedZone ?? draftZone;
+}
+
+export function discardPrompt(editing: AvailabilityEditor) {
+  return editing === "timezone" ? "Discard your unsaved time zone change?" : "Discard your unsaved window edits?";
+}
+
+// Available times in Settings: the meeting time zone and the weekly windows,
+// each with its own editor, only one open at a time (settings-timezone).
+export function AvailabilityCard({ busy, displayWindows, editing, onEdit, onSave, timezone, windows }: {
+  readonly busy: boolean;
+  readonly displayWindows: WeeklyWindow[] | null;
+  readonly editing: AvailabilityEditor | null;
+  readonly onEdit: (editor: AvailabilityEditor | null) => void;
+  readonly onSave: (change: AvailabilityChange) => void;
+  readonly timezone: string | null;
+  readonly windows: WeeklyWindow[] | null;
+}) {
+  return (
+    <section className="rounded-2xl bg-card p-4 sm:p-5" aria-label="Weekly availability">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="font-semibold">Available times</h3>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+            <span>Meeting time zone: {timezone?.replaceAll("_", " ") ?? "Not set"}</span>
+            {!editing ? <Button aria-label="Change meeting time zone" className="h-auto p-0 text-sm" disabled={busy} onClick={() => onEdit("timezone")} type="button" variant="link">Change</Button> : null}
+          </p>
+        </div>
+        {!editing ? <Button disabled={busy} onClick={() => onEdit("windows")} size="sm" type="button" variant="outline">Edit times</Button> : null}
+      </div>
+      {editing === "timezone" ? (
+        <div className="mt-3">
+          <p className="mb-3 text-sm text-muted-foreground">Your available times keep their hours in the new time zone.</p>
+          <TimezoneEditor initial={timezone} onCancel={() => onEdit(null)} onSave={(value) => onSave({ field: "timezone", value })} saving={busy} />
+        </div>
+      ) : editing === "windows" ? <WeeklyWindowsEditor compact initial={windows} onCancel={() => onEdit(null)} onSave={(value) => onSave({ field: "weeklyWindows", value })} saving={busy} /> : (
+        <>
+          {displayWindows ? (
+            <div aria-label="Weekly available times" className="mt-3 grid grid-cols-1 gap-x-5 sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-4">
+              {weeklyPreview(displayWindows).map((day) => (
+                <div className="grid min-w-0 grid-cols-[3.25rem_minmax(0,1fr)] gap-2 border-t border-border py-1.5 text-sm" key={day.weekday}>
+                  <abbr className="font-medium no-underline" title={day.label}>{day.label.slice(0, 3)}</abbr>
+                  <span className={`min-w-0 break-words ${day.ranges.length ? "" : "text-muted-foreground"}`}>{day.ranges.length ? day.ranges.join(", ") : "Unavailable"}</span>
+                </div>
+              ))}
+            </div>
+          ) : <p className="mt-3 text-sm text-muted-foreground">No confirmed windows yet.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
 export function HostSettingsDialog() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<"availability" | "preferences" | "apps" | "account">("availability");
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [intake, setIntake] = useState<Intake | null>(null);
-  const [editing, setEditing] = useState(false);
+  // Only one editor is open at a time: the weekly windows or the time zone.
+  const [editing, setEditing] = useState<"windows" | "timezone" | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [limitRaw, setLimitRaw] = useState("");
@@ -96,18 +157,20 @@ export function HostSettingsDialog() {
     void refresh(true).catch(() => setNotice("Settings could not be loaded. Close and try again."));
   }, [open]);
 
-  async function saveWindows(windows: WeeklyWindow[]) {
+  // A ready host's change of windows or time zone is saved as the confirmed
+  // setting at once (setup-saved-change, settings-timezone).
+  async function saveAvailability(change: AvailabilityChange) {
     if (!setup) return;
     setBusy(true);
     const result = await runSetupCommand<{ revision: number; savedChange?: SavedChange }>({
       expectedRevision: setup.draft.revision,
-      input: { action: "adjust", field: "weeklyWindows", value: windows },
+      input: { action: "adjust", field: change.field, value: change.value },
       operation: "setup.update_draft",
       retryKey: crypto.randomUUID(),
     });
     setBusy(false);
     if (result.kind !== "ok") { setNotice(result.message); await refresh(); return; }
-    setEditing(false);
+    setEditing(null);
     showSaved(result.result.savedChange);
     await refresh();
   }
@@ -231,12 +294,12 @@ export function HostSettingsDialog() {
   const windows = setup?.fields.weeklyWindows.proposed?.value ?? null;
   const confirmedWindows = intake?.confirmedWindows ?? null;
   const displayWindows = setup?.pendingChanges && windows ? windows : confirmedWindows;
-  const timezone = intake?.confirmedTimezone ?? setup?.fields.timezone.proposed?.value ?? "Not set";
+  const currentTimezone = meetingTimeZone(Boolean(setup?.pendingChanges), setup?.fields.timezone.proposed?.value ?? null, intake?.confirmedTimezone ?? null);
   const locationAnswer = setup?.fields.location.proposed?.value;
   const notesDirty = Boolean(setup && cleanHostNotes(notesRaw) !== (setup.assistantNotes?.text ?? ""));
   const preferenceDirty = Boolean(setup && (limitRaw.trim() !== (setup.fields.weeklyLimit.proposed?.value?.toString() ?? "") || locationRaw.trim() !== initialLocation));
   return (
-    <Dialog onOpenChange={(next) => { if (!next && editing && !window.confirm("Discard your unsaved window edits?")) return; if (!next) { setEditing(false); setFocusDeletion(false); } setOpen(next); }} open={open}>
+    <Dialog onOpenChange={(next) => { if (!next && editing && !window.confirm(discardPrompt(editing))) return; if (!next) { setEditing(null); setFocusDeletion(false); } setOpen(next); }} open={open}>
       <DialogTrigger asChild>
         <Button aria-label="Settings" size="icon" title="Settings" type="button" variant="ghost"><SettingsIcon aria-hidden className="size-5" /></Button>
       </DialogTrigger>
@@ -255,29 +318,15 @@ export function HostSettingsDialog() {
         {section === "apps" ? <ConnectedAgentsContent appsMode open={open && section === "apps"} source={HOST_GRANT_SOURCE} /> : <div className="flex flex-col gap-4">
           {setup && intake ? (
             <div className="flex flex-col gap-3">
-              {section === "availability" ? <section className="rounded-2xl bg-card p-4 sm:p-5" aria-label="Weekly availability">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="font-semibold">Available times</h3>
-                    <p className="mt-1 text-sm text-muted-foreground">Meeting time zone: {timezone.replaceAll("_", " ")}</p>
-                  </div>
-                  {!editing ? <Button disabled={busy} onClick={() => setEditing(true)} size="sm" type="button" variant="outline">Edit times</Button> : null}
-                </div>
-                {editing ? <WeeklyWindowsEditor compact initial={windows} onCancel={() => setEditing(false)} onSave={(value) => void saveWindows(value)} saving={busy} /> : (
-                  <>
-                    {displayWindows ? (
-                      <div aria-label="Weekly available times" className="mt-3 grid grid-cols-1 gap-x-5 sm:grid-flow-col sm:grid-cols-2 sm:grid-rows-4">
-                        {weeklyPreview(displayWindows).map((day) => (
-                          <div className="grid min-w-0 grid-cols-[3.25rem_minmax(0,1fr)] gap-2 border-t border-border py-1.5 text-sm" key={day.weekday}>
-                            <abbr className="font-medium no-underline" title={day.label}>{day.label.slice(0, 3)}</abbr>
-                            <span className={`min-w-0 break-words ${day.ranges.length ? "" : "text-muted-foreground"}`}>{day.ranges.length ? day.ranges.join(", ") : "Unavailable"}</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : <p className="mt-3 text-sm text-muted-foreground">No confirmed windows yet.</p>}
-                  </>
-                )}
-              </section> : null}
+              {section === "availability" ? <AvailabilityCard
+                busy={busy}
+                displayWindows={displayWindows}
+                editing={editing}
+                onEdit={setEditing}
+                onSave={(change) => void saveAvailability(change)}
+                timezone={currentTimezone}
+                windows={windows}
+              /> : null}
               {section === "preferences" ? <section className="space-y-4 rounded-2xl bg-card p-4 sm:p-5" aria-label="Meeting preferences">
                 <h3 className="font-semibold">Meeting preferences</h3>
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -330,7 +379,7 @@ export function HostSettingsDialog() {
                           <span className="font-medium">{missingFieldsText([field])}</span>
                           <span className="block text-muted-foreground">{answer ? `You said: ${answer}` : field === "handle" ? "Choose another handle with the pencil beside your booking link." : "Tell Thyme in the conversation."}</span>
                         </span>
-                        {answer ? <Button aria-label={`Use ${answer} for ${missingFieldsText([field])}`} disabled={busy || editing} onClick={() => void acceptAnswer(field)} size="sm" type="button">Use this</Button> : null}
+                        {answer ? <Button aria-label={`Use ${answer} for ${missingFieldsText([field])}`} disabled={busy || editing !== null} onClick={() => void acceptAnswer(field)} size="sm" type="button">Use this</Button> : null}
                       </li>
                     );
                   })}
@@ -338,8 +387,8 @@ export function HostSettingsDialog() {
               </section> : null}
               {preferenceDirty || (setup.pendingChanges && setup.missingFields.length === 0) ? (
                 <div className="flex items-center justify-between gap-3 px-1">
-                  {preferenceDirty ? <Button disabled={busy || editing} onClick={() => void savePreferences()} type="button">{busy ? "Saving..." : "Save changes"}</Button>
-                    : <Button disabled={busy || editing} onClick={() => void confirmSettings()} type="button" {...cta("host_confirm_settings")}>Review and confirm changes</Button>}
+                  {preferenceDirty ? <Button disabled={busy || editing !== null} onClick={() => void savePreferences()} type="button">{busy ? "Saving..." : "Save changes"}</Button>
+                    : <Button disabled={busy || editing !== null} onClick={() => void confirmSettings()} type="button" {...cta("host_confirm_settings")}>Review and confirm changes</Button>}
                 </div>
               ) : null}
             </div>

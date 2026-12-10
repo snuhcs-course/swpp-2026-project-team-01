@@ -26,7 +26,7 @@ As a prospective host, I want to sign up and complete onboarding that sets up my
 
 As a host, I want to view and change my available times and meeting conditions and control whether new requests are accepted, so that I take bookings that fit my situation.
 
-- The web settings dialog changes weekly hours, the weekly meeting limit, one preferred place and whether new requests are accepted; the messenger and MCP change settings in words.
+- The web settings dialog changes weekly hours, the meeting time zone, the weekly meeting limit, one preferred place and whether new requests are accepted; the messenger and MCP change settings in words.
 - Decided to build (#328): pausing new requests ("stop taking requests") from iMessage and MCP, not only the web; after an MCP change for a set-up host, `nextStep` points to `confirm_setup` so the change does not stay a draft; alternate-week hours, per-week exceptions and a this-week preview.
 - Baseline: [H02](../technical_specification/12_testing_baseline.md#h02-host-booking-settings). The rows above are **not supported** or **differ from code** until built.
 
