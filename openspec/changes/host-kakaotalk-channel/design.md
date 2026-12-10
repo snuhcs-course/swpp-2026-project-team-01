@@ -106,6 +106,7 @@ The first version of this decision kept KakaoTalk off the app question and offer
 The KakaoTalk card shows these, after the privacy sentence:
 
 - The account's KakaoTalk ID (`KAKAOTALK_ACCOUNT_ID`) with **Copy ID**. KakaoTalk has no public link that adds a personal account as a friend, so the host searches the ID in KakaoTalk.
+- Under the ID, how to add Thyme (owner, 2026-12-10, [#679](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/679)): four numbered steps (open Add Friends and choose ID, with where that is on a phone and on a computer; search for the ID; add the profile 티메 Thyme and choose 1:1 Chat; send the code below) and a picture of KakaoTalk for Mac's Add Friends window whose numbers 1 to 3 mark the ID tab, the search field and **1:1 Chat**. The picture hides the line that differs per person ("already on your friends list"). The `/app` link step, the landing's KakaoTalk start and the messaging card share it (`kakaotalk-friend-guide.tsx`). The steps name only menus seen in the picture exactly; the phone's are described generally.
 - The `FMAT-` code with **Copy code**.
 - When the host has another binding, the sentence that linking KakaoTalk ends it.
 

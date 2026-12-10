@@ -69,11 +69,15 @@ The KakaoTalk sender SHALL be the room ID of the 1:1 chat that the event came fr
 - **THEN** the binding still applies and the sealed display name is updated
 
 ### Requirement: Linking KakaoTalk by a code
-An authenticated active host SHALL be able to create a KakaoTalk link attempt whose one-time code, expiry and limits are those of the iMessage channel. The card SHALL show the product's KakaoTalk ID and the code, each with a copy action. Before the code is shown, the card SHALL state in one sentence that KakaoTalk chats pass through Kakao and a relay phone. When the host has another active messaging binding, the card SHALL also say that linking KakaoTalk ends it. Only a 1:1 message whose text is the pending unexpired code SHALL bind its chat to the host, as soon as it arrives and with no confirmation in the browser. In the same transaction the host's other binding SHALL end and its undispatched messages SHALL be suppressed. The page SHALL then show **Linked** with the KakaoTalk name. A code arriving on another channel SHALL void the attempt. A linking message SHALL never reach the model or a transcript.
+An authenticated active host SHALL be able to create a KakaoTalk link attempt whose one-time code, expiry and limits are those of the iMessage channel. The card SHALL show the product's KakaoTalk ID and the code, each with a copy action, and between them numbered steps for adding the product's account as a friend by that ID and sending the code in a 1:1 chat, with a picture of KakaoTalk's add-friend window whose numbers match the steps and whose alternative text describes them. Before the code is shown, the card SHALL state in one sentence that KakaoTalk chats pass through Kakao and a relay phone. When the host has another active messaging binding, the card SHALL also say that linking KakaoTalk ends it. Only a 1:1 message whose text is the pending unexpired code SHALL bind its chat to the host, as soon as it arrives and with no confirmation in the browser. In the same transaction the host's other binding SHALL end and its undispatched messages SHALL be suppressed. The page SHALL then show **Linked** with the KakaoTalk name. A code arriving on another channel SHALL void the attempt. A linking message SHALL never reach the model or a transcript.
 
 #### Scenario: Link by sending the code
 - **WHEN** the host adds the product's account as a friend and sends the code in a 1:1 chat
 - **THEN** that chat is bound to the host, the first reply is the welcome message, and the page shows **Linked**
+
+#### Scenario: Host has not added a friend by ID before
+- **WHEN** the card shows the KakaoTalk ID and the code
+- **THEN** between them it shows four numbered steps naming the ID, the profile name and **1:1 Chat**, and the numbered picture of the add-friend window
 
 #### Scenario: Linking replaces another channel
 - **WHEN** a host bound on Telegram sends a KakaoTalk code

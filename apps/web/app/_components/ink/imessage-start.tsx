@@ -8,6 +8,7 @@ import { appLinkFor } from "@/app/_components/imessage/imessage-card";
 import { Brand, CopyButton } from "./chrome";
 import { channelCopy, COPY, type Locale } from "./copy";
 import { AppGlyph, ExternalIcon, StatusMark } from "./icons";
+import { KakaoTalkFriendGuide } from "./kakaotalk-friend-guide";
 import { GoogleStart } from "./landing-parts";
 import { NumberForm } from "./number-form";
 import { SmsConsent } from "@/app/_components/sms/sms-consent";
@@ -188,8 +189,8 @@ export function ImessageStart({
           <section className="rounded-2xl border border-border p-4" aria-label="KakaoTalk link details">
             <p className="text-xs font-medium text-muted-foreground">{code.idLabel}</p>
             <p className="font-mono text-sm break-all" data-testid="kakaotalk-id">{pending.lineNumber}</p>
-            <p className="text-xs text-muted-foreground">{code.idHelp}</p>
             <CopyButton ariaLabel={code.copyIdLabel} className="link-btn" labels={COPY[locale].copy} text={pending.lineNumber} />
+            {!expired ? <div className="mt-3"><KakaoTalkFriendGuide id={pending.lineNumber} t={code.guide} /></div> : null}
             {!expired ? (
               <>
                 <p className="mt-4 text-xs font-medium text-muted-foreground">{code.codeLabel}</p>
