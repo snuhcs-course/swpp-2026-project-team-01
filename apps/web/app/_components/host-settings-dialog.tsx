@@ -129,6 +129,13 @@ export function HostSettingsDialog() {
     setOpen(true);
   }, []);
 
+  // An editor left open in Availability would keep Save changes disabled
+  // elsewhere with no visible reason, so leaving the section closes it.
+  function changeSection(next: typeof section) {
+    if (next !== section) setEditing(null);
+    setSection(next);
+  }
+
   // Notes the host is typing survive a refresh after another setting's save.
   async function refresh(resetNotes = false) {
     const [nextSetup, response] = await Promise.all([
@@ -309,10 +316,10 @@ export function HostSettingsDialog() {
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <nav aria-label="Settings sections" className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-secondary p-2 sm:w-48 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0 sm:p-3">
-            <button aria-current={section === "availability" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "availability" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("availability")} type="button"><CalendarClockIcon aria-hidden className="size-4" />Availability</button>
-            <button aria-current={section === "preferences" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "preferences" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("preferences")} type="button"><SlidersHorizontalIcon aria-hidden className="size-4" />Preferences</button>
-            <button aria-current={section === "apps" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "apps" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("apps")} type="button"><PlugIcon aria-hidden className="size-4" />Connected apps</button>
-            <button aria-current={section === "account" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "account" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => setSection("account")} type="button"><UserRoundIcon aria-hidden className="size-4" />Account</button>
+            <button aria-current={section === "availability" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "availability" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => changeSection("availability")} type="button"><CalendarClockIcon aria-hidden className="size-4" />Availability</button>
+            <button aria-current={section === "preferences" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "preferences" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => changeSection("preferences")} type="button"><SlidersHorizontalIcon aria-hidden className="size-4" />Preferences</button>
+            <button aria-current={section === "apps" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "apps" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => changeSection("apps")} type="button"><PlugIcon aria-hidden className="size-4" />Connected apps</button>
+            <button aria-current={section === "account" ? "page" : undefined} className={`flex min-h-10 flex-none items-center gap-1.5 rounded-lg px-2 text-left text-xs font-medium sm:gap-2 sm:px-3 sm:text-sm ${section === "account" ? "bg-card text-foreground" : "text-muted-foreground hover:bg-card"}`} onClick={() => changeSection("account")} type="button"><UserRoundIcon aria-hidden className="size-4" />Account</button>
           </nav>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-secondary p-4 sm:p-5">
         {section === "apps" ? <ConnectedAgentsContent appsMode open={open && section === "apps"} source={HOST_GRANT_SOURCE} /> : <div className="flex flex-col gap-4">
