@@ -20,6 +20,7 @@ The change and its implementation land in one pull request. Groups 2, 3 and 4 ca
 - [x] 3.1 Extend `lib/contracts/messaging-channel.ts`, channel selection, the single binding and the link-code binding to four channels. Add the `[KakaoTalk]` transcript prefix, the text-only reply, and the `/app` review link that replaces images on KakaoTalk.
 - [x] 3.2 Add **Use KakaoTalk instead** and the KakaoTalk card states to `/app` ([design 6](design.md#6-linking)). A Playwright test covers the card, the copy action and the move to **Linked** against the stand-in.
 - [x] 3.2a List KakaoTalk in the app question on every device, recommended and first for a Korean browser ([design 6](design.md#6-linking), D6 revised 2026-12-09, #666). Unit tests cover `prefersKorean`, `askChannels`, `shownChannel` and `switchChannels`; Playwright covers the English and Korean app question on Android, an iPhone and Windows.
+- [x] 3.2b Show how to add Thyme by ID on every KakaoTalk code screen: numbered steps and the numbered picture of the Add Friends window ([design 6](design.md#6-linking), [#679](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/679)). A unit test renders the guide; Playwright checks it on the card, the `/app` link step and the Korean link step.
 - [x] 3.3 Add the configured KakaoTalk start to the public landing and iMessage start page. Reuse the browser-scoped link attempt and show the account ID and code with copy actions before Google sign-in.
 
 ## 4. Relay app (Android)

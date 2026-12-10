@@ -1,0 +1,40 @@
+{
+  "branch": "feat/kakaotalk-friend-guide",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:15350fde-d5fd-42bd-a81c-1695a3b148c5": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 104,
+          "cache_read": 11974687,
+          "cache_write_5m": 0,
+          "cache_write_1h": 62947,
+          "output": 33353,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-10T08:26:03.339Z",
+      "last": "2026-12-10T08:54:18.315Z"
+    },
+    "claude:15350fde-d5fd-42bd-a81c-1695a3b148c5/agent-aec4627d1ac8468a4": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 34,
+          "cache_read": 1636683,
+          "cache_write_5m": 123181,
+          "cache_write_1h": 0,
+          "output": 13329,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-10T08:51:26.392Z",
+      "last": "2026-12-10T08:53:19.942Z"
+    }
+  }
+}

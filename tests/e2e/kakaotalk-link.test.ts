@@ -83,6 +83,18 @@ async function hostSendsCode(db: Database, code: string, senderName: string) {
   );
 }
 
+// The add-friend guide between the ID and the code: four numbered steps that name the ID, and the numbered
+// picture of KakaoTalk's Add Friends window, loaded.
+async function seesFriendGuide(scope: Page | ReturnType<Page["locator"]>) {
+  const guide = scope.getByTestId("kakaotalk-friend-guide");
+  await expect(guide.getByRole("listitem")).toHaveCount(4);
+  await expect(guide.getByRole("listitem").nth(1)).toContainText(TEST_KAKAOTALK_ID);
+  await expect(guide.getByRole("listitem").nth(2)).toContainText("Add Friend, then 1:1 Chat");
+  const picture = guide.getByRole("img", { name: /Add Friends window, numbered/ });
+  await picture.scrollIntoViewIfNeeded();
+  await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(598);
+}
+
 async function activeChannel(db: Database, hostAccountId: string) {
   return db<{ channel: string }[]>`select channel from app.imessage_bindings where host_account_id = ${hostAccountId} and state = 'active'`;
 }
@@ -132,6 +144,7 @@ test.describe("on Android", () => {
     expect(code).toMatch(CODE);
     await expect(card.getByTestId("kakaotalk-id")).toHaveText(TEST_KAKAOTALK_ID);
     await expect(card.getByText(PRIVACY)).toBeVisible();
+    await seesFriendGuide(card);
     // The privacy sentence comes before the code, and nothing names a link this host does not have.
     const order = await card.evaluate((element, privacy) => {
       const text = element.textContent ?? "";
@@ -179,6 +192,8 @@ test.describe("on Android", () => {
     await expect(page.getByTestId("kakaotalk-id")).toHaveText(TEST_KAKAOTALK_ID);
     await expect(page.getByRole("button", { name: "Copy code" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Copy ID" })).toBeVisible();
+    await seesFriendGuide(page);
+    await page.screenshot({ fullPage: true, path: "output/kakaotalk-friend-guide-android.png" });
     await expect(page.getByRole("button", { name: "Use WhatsApp instead" })).toBeVisible();
     const code = (await page.getByTestId("imessage-link-message").textContent())!.trim();
     expect(code).toMatch(CODE);
@@ -266,6 +281,7 @@ for (const [device, userAgent, viewport] of [
       await page.getByRole("button", { exact: true, name: "KakaoTalk" }).click();
       await expect(page.getByRole("heading", { level: 1, name: "Connect Thyme to your KakaoTalk" })).toBeVisible({ timeout: 45_000 });
       await expect(page.getByTestId("kakaotalk-id")).toHaveText(TEST_KAKAOTALK_ID);
+      await seesFriendGuide(page);
     });
   });
 }

@@ -16,6 +16,7 @@ import { appLinkFor, readStatus, rememberedLater, sendCommand } from "@/app/_com
 import { Brand, CopyButton, InkStage } from "./chrome";
 import { channelCopy, COPY, type Locale } from "./copy";
 import { AppGlyph, ExternalIcon, StatusMark } from "./icons";
+import { KakaoTalkFriendGuide } from "./kakaotalk-friend-guide";
 import { NumberForm } from "./number-form";
 import { SmsConsent } from "@/app/_components/sms/sms-consent";
 import { clock, isPhone, MessagePreview, type SendCode, SendPanel, shownNumber, useNow, usePlatform } from "./send";
@@ -381,7 +382,7 @@ export function LinkStep({
             </span>
             <CopyButton className="copy" fallbackTarget={idRef} labels={{ ...c.copy, idle: c.kt.code.copyId }} text={code!.lineNumber} />
           </div>
-          <p className="fine">{c.kt.code.idHelp}</p>
+          <KakaoTalkFriendGuide id={code!.lineNumber} t={c.kt.code.guide} />
           <p className="sent-to">{c.kt.code.codeLabel}</p>
           <div className="copyrow" style={{ width: "100%" }}>
             <span className="val" data-testid="imessage-link-message" ref={codeRef}>

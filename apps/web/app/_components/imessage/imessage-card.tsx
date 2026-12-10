@@ -26,6 +26,7 @@ import { AlertCircleIcon, CheckIcon, CopyIcon, MessageCircleIcon, RotateCcwIcon 
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { renderSVG } from "uqr";
 import { channelCopy, COPY } from "@/app/_components/ink/copy";
+import { KakaoTalkFriendGuide } from "@/app/_components/ink/kakaotalk-friend-guide";
 import { NumberForm } from "@/app/_components/ink/number-form";
 import { SmsConsent } from "@/app/_components/sms/sms-consent";
 import { CardActions, cardHeadingId, HEADING_CLASS, QuietButton } from "@/app/_components/setup/card";
@@ -754,9 +755,11 @@ function PendingKakaoTalk({
         <p className="font-mono text-sm break-all" data-testid="kakaotalk-id">
           {status.lineNumber}
         </p>
-        <p className="text-xs text-muted-foreground">{t.idHelp}</p>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <CopyButton label={t.copyIdLabel} text={status.lineNumber} title={t.copyId} />
+        </div>
+        <div className="pt-2">
+          <KakaoTalkFriendGuide id={status.lineNumber} t={t.guide} />
         </div>
         <p className="pt-1 text-xs font-medium text-muted-foreground">{t.codeLabel}</p>
         <p className="font-mono text-sm break-all" data-testid="imessage-link-message">
