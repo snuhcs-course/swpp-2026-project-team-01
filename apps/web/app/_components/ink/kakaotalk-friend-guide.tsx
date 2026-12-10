@@ -9,7 +9,8 @@ export const KAKAOTALK_FRIEND_IMAGE = { height: 776, src: "/kakaotalk-add-friend
 
 export function KakaoTalkFriendGuide({ id, t }: { readonly id: string; readonly t: Copy["kt"]["code"]["guide"] }) {
   return (
-    <section aria-label={t.title} className="flex w-full min-w-0 flex-col gap-3 text-left" data-testid="kakaotalk-friend-guide">
+    <div className="flex w-full min-w-0 flex-col gap-3 text-left" data-testid="kakaotalk-friend-guide">
+      <p className="text-sm font-semibold">{t.title}</p>
       <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm leading-relaxed marker:font-semibold">
         <li>
           {t.add} <span className="block text-xs text-muted-foreground">{t.where}</span>
@@ -23,10 +24,9 @@ export function KakaoTalkFriendGuide({ id, t }: { readonly id: string; readonly 
         className="mx-auto h-auto w-full max-w-[240px] rounded-2xl"
         decoding="async"
         height={KAKAOTALK_FRIEND_IMAGE.height}
-        loading="lazy"
         src={KAKAOTALK_FRIEND_IMAGE.src}
         width={KAKAOTALK_FRIEND_IMAGE.width}
       />
-    </section>
+    </div>
   );
 }

@@ -89,7 +89,7 @@ async function seesFriendGuide(scope: Page | ReturnType<Page["locator"]>) {
   const guide = scope.getByTestId("kakaotalk-friend-guide");
   await expect(guide.getByRole("listitem")).toHaveCount(4);
   await expect(guide.getByRole("listitem").nth(1)).toContainText(TEST_KAKAOTALK_ID);
-  await expect(guide.getByRole("listitem").nth(2)).toContainText("1:1 Chat");
+  await expect(guide.getByRole("listitem").nth(2)).toContainText("Add Friend, then 1:1 Chat");
   const picture = guide.getByRole("img", { name: /Add Friends window, numbered/ });
   await picture.scrollIntoViewIfNeeded();
   await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(598);

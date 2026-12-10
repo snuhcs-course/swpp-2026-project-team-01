@@ -189,7 +189,7 @@ export function ImessageStart({
           <section className="rounded-2xl border border-border p-4" aria-label="KakaoTalk link details">
             <p className="text-xs font-medium text-muted-foreground">{code.idLabel}</p>
             <p className="font-mono text-sm break-all" data-testid="kakaotalk-id">{pending.lineNumber}</p>
-            <CopyButton ariaLabel={code.copyIdLabel} className="link-btn" labels={COPY[locale].copy} text={pending.lineNumber} />
+            <CopyButton ariaLabel={code.copyIdLabel} className="link-btn" labels={{ ...COPY[locale].copy, idle: code.copyId }} text={pending.lineNumber} />
             {!expired ? <div className="mt-3"><KakaoTalkFriendGuide id={pending.lineNumber} t={code.guide} /></div> : null}
             {!expired ? (
               <>

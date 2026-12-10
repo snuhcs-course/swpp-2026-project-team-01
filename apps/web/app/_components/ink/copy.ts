@@ -265,17 +265,18 @@ const en = {
       privacy: "Your KakaoTalk chat with Thyme passes through Kakao and our relay phone, which keeps the chat history.",
       replaces: (name: string) => `Linking KakaoTalk ends your ${name} link.`,
       idLabel: "Thyme's KakaoTalk ID",
-      // How to add Thyme by ID (kakaotalk-friend-guide.tsx): numbered steps beside a picture of KakaoTalk's
-      // Add Friends window, whose numbers match steps 1 to 3. The profile name is the account's KakaoTalk name.
+      // How to add Thyme by ID (kakaotalk-friend-guide.tsx): numbered steps, then a picture of KakaoTalk's
+      // Add Friends window whose numbers match steps 1 to 3. The profile name must match the account's
+      // KakaoTalk name. The picture was taken once Thyme was a friend: before that, its button 3 reads Add Friend.
       guide: {
         title: "How to add Thyme in KakaoTalk",
         add: "Open Add Friends and choose ID.",
         where: "On a phone: the Friends tab, the add-friend icon at the top, then ID. On a computer: the add-friend icon, then the ID tab.",
-        search: (id: string) => `Search for ${id}. Copy ID puts it on your clipboard.`,
-        profile: "When 티메 Thyme appears, add it as a friend, then choose 1:1 Chat.",
+        search: (id: string) => `Search for ${id}, the ID above.`,
+        profile: "When 티메 Thyme appears, choose Add Friend, then 1:1 Chat.",
         send: "Send the code below in that chat.",
         imageAlt:
-          "KakaoTalk's Add Friends window, numbered: 1, the ID tab; 2, the search field with findmeatime typed in; 3, the 1:1 Chat button under the profile 티메 Thyme.",
+          "KakaoTalk's Add Friends window, numbered: 1, the ID tab; 2, the search field with Thyme's ID typed in; 3, the button under the profile 티메 Thyme, which reads Add Friend until Thyme is a friend and 1:1 Chat after.",
       },
       copyId: "Copy ID",
       copyIdLabel: "Copy the KakaoTalk ID",

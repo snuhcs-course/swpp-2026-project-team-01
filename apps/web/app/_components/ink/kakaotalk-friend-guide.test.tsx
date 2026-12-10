@@ -13,6 +13,7 @@ describe("the KakaoTalk friend guide", () => {
 
   it("numbers the four steps in order, with the ID to search for", () => {
     const steps = [...html.matchAll(/<li>(.*?)<\/li>/g)].map((match) => match[1]!);
+    expect(html).toContain(guide.title);
     expect(html).toContain("<ol");
     expect(steps).toHaveLength(4);
     expect(steps[0]).toContain(guide.add);
@@ -28,7 +29,7 @@ describe("the KakaoTalk friend guide", () => {
     expect(html).toContain(`alt="${guide.imageAlt.replaceAll("'", "&#x27;")}"`);
     expect(html).toContain(`width="${KAKAOTALK_FRIEND_IMAGE.width}"`);
     expect(html).toContain(`height="${KAKAOTALK_FRIEND_IMAGE.height}"`);
-    expect(guide.imageAlt).toMatch(/1, the ID tab; 2, the search field.*3, the 1:1 Chat button/);
+    expect(guide.imageAlt).toMatch(/1, the ID tab; 2, the search field.*3, the button.*Add Friend.*1:1 Chat/);
   });
 
   it("ships a small picture", () => {
