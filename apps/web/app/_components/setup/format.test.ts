@@ -8,6 +8,7 @@ import {
   formatWindow,
   groupWindows,
   handleMessage,
+  missingFieldsText,
   normalizeClock,
   parseMinutes,
   rowsFromWindows,
@@ -16,6 +17,7 @@ import {
   summarizeWindows,
   topSlots,
   validateRows,
+  waitingAnswerText,
   weeklyPreview,
 } from "./format";
 
@@ -201,5 +203,28 @@ describe("grouped weekly windows", () => {
       { days: "Wed", ranges: "09:00 – 12:00" },
       { days: "Thu–Sun", ranges: null },
     ]);
+  });
+});
+
+// A ready host's change waits on the whole draft (#673): the host reads which
+// settings still need an answer, and a "You said" answer can be used as is.
+describe("settings a waiting change needs", () => {
+  it("names the missing settings as the setup cards do", () => {
+    expect(missingFieldsText(["meetingMode", "travelMode"])).toBe("Online or in person, How you travel");
+    expect(missingFieldsText(["handle"])).toBe("Handle");
+    expect(missingFieldsText([])).toBe("");
+  });
+
+  it("offers a host answer the draft holds but the host has not accepted", () => {
+    expect(waitingAnswerText("meetingMode", { accepted: false, value: "in_person" })).toBe("In person");
+    expect(waitingAnswerText("travelMode", { accepted: false, value: "transit" })).toBe("Public transit");
+    expect(waitingAnswerText("location", { accepted: false, value: { areas: ["Gangnam"], kind: "places", venue: null } })).toBe("Gangnam");
+  });
+
+  it("offers nothing for an accepted answer, another field, a missing value or an invalid one", () => {
+    expect(waitingAnswerText("meetingMode", { accepted: true, value: "online" })).toBeNull();
+    expect(waitingAnswerText("durationMinutes", { accepted: false, value: 30 })).toBeNull();
+    expect(waitingAnswerText("travelMode", null)).toBeNull();
+    expect(waitingAnswerText("meetingMode", { accepted: false, value: "teleport" })).toBeNull();
   });
 });

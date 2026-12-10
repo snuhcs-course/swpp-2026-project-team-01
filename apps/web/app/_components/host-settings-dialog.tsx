@@ -1,13 +1,14 @@
 "use client";
 
-import type { LocationAnswer, WeeklyWindow } from "@lib/contracts/setup";
+import type { LocationAnswer, SetupFieldName, WeeklyWindow } from "@lib/contracts/setup";
 import { CalendarClockIcon, PlugIcon, SettingsIcon, SlidersHorizontalIcon, UserRoundIcon } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { cleanHostNotes, HOST_NOTES_MAX_LENGTH } from "@lib/contracts/host-notes";
 import { DeleteAccountCard } from "@/app/_components/delete-account-card";
 import { ConnectedAgentsContent, HOST_GRANT_SOURCE } from "@/app/_components/connected-agents";
 import { AssistantNotesField } from "@/app/_components/setup/assistant-notes-card";
-import { describeLocation, weeklyPreview } from "@/app/_components/setup/format";
+import { describeLocation, missingFieldsText, waitingAnswerText, weeklyPreview } from "@/app/_components/setup/format";
 import { WeeklyWindowsEditor } from "@/app/_components/setup/weekly-windows-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,10 +36,12 @@ function savedChangeNotice(savedChange: SavedChange | undefined) {
   if (savedChange === "unchanged" || savedChange === undefined) return "";
   if (savedChange === "calendar_unavailable") return "Your change is recorded, but Google Calendar could not be read, so guests still see your previous settings. Try again in a moment.";
   if (savedChange === "destination_not_writable") return "Your change is recorded, but bookings can no longer be added to your booking calendar. Choose another calendar so guests see your new settings.";
+  if (savedChange === "incomplete") return "Your change is recorded, but guests still see your previous settings until you finish the settings below.";
   return "Your change is recorded, but guests still see your previous settings. Review and confirm the changes below.";
 }
 
 export function HostSettingsDialog() {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<"availability" | "preferences" | "apps" | "account">("availability");
   const [setup, setSetup] = useState<SetupState | null>(null);
@@ -81,6 +84,13 @@ export function HostSettingsDialog() {
     if (resetNotes) setNotesRaw(nextSetup.assistantNotes?.text ?? "");
   }
 
+  // A saved change can put a waiting new handle live, so the Dashboard's booking
+  // link is drawn again from the server (#673).
+  function showSaved(savedChange: SavedChange | undefined) {
+    setNotice(savedChangeNotice(savedChange));
+    if (savedChange === "saved") router.refresh();
+  }
+
   useEffect(() => {
     if (!open) return;
     void refresh(true).catch(() => setNotice("Settings could not be loaded. Close and try again."));
@@ -98,7 +108,7 @@ export function HostSettingsDialog() {
     setBusy(false);
     if (result.kind !== "ok") { setNotice(result.message); await refresh(); return; }
     setEditing(false);
-    setNotice(savedChangeNotice(result.result.savedChange));
+    showSaved(result.result.savedChange);
     await refresh();
   }
 
@@ -113,6 +123,27 @@ export function HostSettingsDialog() {
     });
     setBusy(false);
     setNotice(result.kind === "ok" ? "Your public schedule is updated." : result.message);
+    if (result.kind === "ok") router.refresh();
+    await refresh();
+  }
+
+  // Use this on a host answer waiting in the draft (a "You said" value): accepts
+  // it, and once nothing else is missing the server puts the whole waiting change
+  // live, a new handle included (setup-saved-change).
+  async function acceptAnswer(field: SetupFieldName) {
+    if (!setup) return;
+    const proposed = setup.fields[field].proposed;
+    if (!proposed) return;
+    setBusy(true);
+    const result = await runSetupCommand<{ revision: number; savedChange?: SavedChange }>({
+      expectedRevision: setup.draft.revision,
+      input: { action: "use_suggestion", field, shown: proposed.value },
+      operation: "setup.update_draft",
+      retryKey: crypto.randomUUID(),
+    });
+    setBusy(false);
+    if (result.kind === "ok") showSaved(result.result.savedChange);
+    else setNotice(result.message);
     await refresh();
   }
 
@@ -155,7 +186,7 @@ export function HostSettingsDialog() {
       savedChange = result.result.savedChange;
     }
     setBusy(false);
-    setNotice(savedChangeNotice(savedChange));
+    showSaved(savedChange);
     await refresh();
   }
 
@@ -285,10 +316,30 @@ export function HostSettingsDialog() {
                 </label>
                 <p className="text-sm text-muted-foreground">{!setup.readiness.ready ? "Complete setup or reconnect your calendar before receiving requests." : intake.accepting ? "New guests can send requests." : "New requests are paused. Existing requests remain available."}</p>
               </section> : null}
-              {preferenceDirty || setup.pendingChanges ? (
+              {setup.pendingChanges && setup.missingFields.length > 0 ? <section aria-label="Finish your change" className="space-y-3 rounded-2xl bg-card p-4 sm:p-5">
+                <div>
+                  <h3 className="font-semibold">Finish your change</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">Guests see your previous settings, and your previous link, until these have an answer.</p>
+                </div>
+                <ul className="space-y-2">
+                  {setup.missingFields.map((field) => {
+                    const answer = waitingAnswerText(field, setup.fields[field].proposed);
+                    return (
+                      <li className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-2 text-sm" key={field}>
+                        <span className="min-w-0">
+                          <span className="font-medium">{missingFieldsText([field])}</span>
+                          <span className="block text-muted-foreground">{answer ? `You said: ${answer}` : field === "handle" ? "Choose another handle with the pencil beside your booking link." : "Tell Thyme in the conversation."}</span>
+                        </span>
+                        {answer ? <Button aria-label={`Use ${answer} for ${missingFieldsText([field])}`} disabled={busy || editing} onClick={() => void acceptAnswer(field)} size="sm" type="button">Use this</Button> : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section> : null}
+              {preferenceDirty || (setup.pendingChanges && setup.missingFields.length === 0) ? (
                 <div className="flex items-center justify-between gap-3 px-1">
                   {preferenceDirty ? <Button disabled={busy || editing} onClick={() => void savePreferences()} type="button">{busy ? "Saving..." : "Save changes"}</Button>
-                    : <Button disabled={busy || editing || setup.missingFields.length > 0} onClick={() => void confirmSettings()} type="button" {...cta("host_confirm_settings")}>Review and confirm changes</Button>}
+                    : <Button disabled={busy || editing} onClick={() => void confirmSettings()} type="button" {...cta("host_confirm_settings")}>Review and confirm changes</Button>}
                 </div>
               ) : null}
             </div>
