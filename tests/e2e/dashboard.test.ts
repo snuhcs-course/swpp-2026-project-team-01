@@ -116,3 +116,43 @@ test("the host sees their handle on the dashboard and changes it from the pencil
   await page.reload();
   await expect(page.getByRole("button", { name: "Copy booking link" })).toContainText(`/${next}`);
 });
+
+// A change goes live only with the whole draft (#673). A "You said" meeting mode
+// the host never accepted holds the new handle back: the handle dialog names what
+// is missing, and Settings lists it with Use this, which puts the change live.
+test("a handle change held back by an unanswered setting goes live from Settings", async ({ baseURL, context, db, page }) => {
+  const host = await signedInHost(db, context, baseURL!);
+  await readyReviewHost(db, host.hostAccountId, "Ada Lovelace", [
+    { end: "2026-12-01T03:00:00.000Z", id: "e2e-held-handle-event", start: "2026-12-01T02:00:00.000Z", summary: "Standup" },
+  ]);
+  const [{ handle }] = await db<{ handle: string }[]>`select handle from app.host_handles where host_account_id = ${host.hostAccountId} and released_at is null`;
+  await db`
+    insert into app.setup_drafts (host_account_id, fields, revision)
+    values (${host.hostAccountId}, ${db.json({ meetingMode: { accepted: false, source: "stated", value: "either" } } as never)}, 1)
+  `;
+
+  await page.goto("/app");
+  const next = `${handle!.slice(0, 20)}-y`;
+  await page.getByRole("button", { name: "Edit handle" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Handle").fill(next);
+  await expect(dialog).toContainText("Available.");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toContainText("your old link still works until you finish Online or in person. Open Settings to finish it.");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Copy booking link" })).toContainText(`/${handle}`);
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  const finish = page.getByRole("region", { name: "Finish your change" });
+  await expect(finish).toContainText("Online or in person");
+  await expect(finish).toContainText("You said: Either");
+  await finish.getByRole("button", { name: "Use Either for Online or in person" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Saved. Guests now see your new settings.");
+  await expect(finish).toBeHidden();
+  // The Dashboard draws the new link without a reload.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Copy booking link" })).toContainText(`/${next}`);
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Copy booking link" })).toContainText(`/${next}`);
+});

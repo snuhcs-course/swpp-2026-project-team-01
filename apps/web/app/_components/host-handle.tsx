@@ -1,9 +1,10 @@
 "use client";
 
+import type { SetupFieldName } from "@lib/contracts/setup";
 import type { HandleAvailability } from "@lib/server/handles";
 import { CheckIcon, CircleAlertIcon, CopyIcon, PencilIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { handleMessage } from "@/app/_components/setup/format";
+import { handleMessage, missingFieldsText } from "@/app/_components/setup/format";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -12,11 +13,23 @@ import { browserTimeZone, checkHandle, readSetupState, runSetupCommand } from "@
 type Check = { readonly handle: string; readonly availability: HandleAvailability | "checking" | "error" };
 
 // Messages for a change the server recorded but could not put live
-// (setup-saved-change), so the host knows the old link still works.
-function notSavedMessage(savedChange: string | undefined) {
+// (setup-saved-change), so the host knows the old link still works. A change
+// waits on the whole draft, so `missing` names the required settings that still
+// need an answer, which Settings lists with their Use this buttons.
+export function notSavedMessage(savedChange: string | undefined, missing: readonly SetupFieldName[] = []) {
   if (savedChange === "calendar_unavailable") return "Your change is recorded, but Google Calendar could not be read, so your old link still works. Try again in a moment.";
   if (savedChange === "destination_not_writable") return "Your change is recorded, but your booking calendar can no longer be written to. Choose another calendar in Settings.";
+  if (missing.length > 0) return `Your change is recorded, but your old link still works until you finish ${missingFieldsText(missing)}. Open Settings to finish it.`;
   return "Your change is recorded, but your old link still works. Review and confirm the changes in Settings.";
+}
+
+// The required settings the draft still lacks, or none when they can't be read.
+async function readMissingFields(): Promise<readonly SetupFieldName[]> {
+  try {
+    return (await readSetupState(browserTimeZone())).missingFields;
+  } catch {
+    return [];
+  }
 }
 
 // The host's public handle on the Dashboard, with an icon button that edits it.
@@ -85,7 +98,8 @@ export function HostHandle({ handle: initial, origin }: { readonly handle: strin
         return;
       }
       if (result.result.savedChange !== "saved") {
-        setError(notSavedMessage(result.result.savedChange));
+        const missing = result.result.savedChange === "incomplete" ? await readMissingFields() : [];
+        setError(notSavedMessage(result.result.savedChange, missing));
         return;
       }
       setHandle(candidate);

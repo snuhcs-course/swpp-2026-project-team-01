@@ -139,7 +139,7 @@ On 2026-11-23 the repository owner decided every sub-issue of #325. #326, #329, 
 | H02 W-3/1 | Settings | Enter a weekly limit or preferred location → Save changes<br>Case: Limit out of range | "Enter 1–50 meetings per week, or leave the field empty for no limit." |  |  |  |  |  |
 | H02 W-3/2 | Settings | Enter a weekly limit or preferred location → Save changes<br>Case: Location empty or over 100 characters | "Enter a preferred area or venue of up to 100 characters." |  |  |  |  |  |
 | H02 W-3/3 | Settings | Enter a weekly limit or preferred location → Save changes<br>Case: Limit left empty | no limit |  |  |  |  |  |
-| H02 W-4/1 | A draft change exists | Review and confirm changes<br>Case: A required value missing | button disabled |  |  |  |  |  |
+| H02 W-4/1 | A draft change exists | Review and confirm changes<br>Case: A required value missing | Finish your change lists the missing values; Use this on a "You said" answer saves the change |  |  |  |  |  |
 | H02 W-4/2 | A draft change exists | Review and confirm changes<br>Case: Confirm failed | server message |  |  |  |  |  |
 | H02 W-5/1 | Settings | Turn Accept new meeting requests off / on<br>Case: Setup incomplete or calendar problem | toggle disabled + "Complete setup or reconnect your calendar before receiving requests." |  |  |  |  |  |
 | H02 W-5/2 | Settings | Turn Accept new meeting requests off / on<br>Case: Save failed | "This setting could not be saved." |  |  |  |  |  |

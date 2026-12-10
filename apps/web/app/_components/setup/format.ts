@@ -2,9 +2,11 @@ import type { AnalysisEvidence } from "@lib/contracts/analysis";
 import {
   clockSchema,
   endsNextDay,
+  HOST_ANSWER_FIELDS,
   type LocationAnswer,
   type MeetingMode,
   TRAVEL_MODE_LABELS,
+  SETUP_FIELD_SCHEMAS,
   type SetupFieldName,
   type TravelMode,
   VALUE_SOURCE_LABELS,
@@ -271,6 +273,29 @@ export const FIELD_LABELS: Readonly<Record<Exclude<SetupFieldName, "scheduleOver
   groupTrips: "Group trips by day",
   weeklyWindows: "Meeting hours",
 };
+
+// The required settings a ready host's change still waits on, named as the setup
+// cards name them: "Online or in person, How you travel".
+export function missingFieldsText(fields: readonly SetupFieldName[]) {
+  return fields.map((field) => (field === "scheduleOverrides" ? "Date exceptions" : FIELD_LABELS[field])).join(", ");
+}
+
+// A host answer (meeting mode, place, travel mode) that is in the draft but not
+// accepted yet, such as one the host told Thyme on the web, described for its
+// Use this button. Null for any other field or value, which the host sets anew.
+export function waitingAnswerText(field: SetupFieldName, proposed: { readonly value: unknown; readonly accepted: boolean } | null | undefined) {
+  if (!proposed || proposed.accepted || !HOST_ANSWER_FIELDS.includes(field)) return null;
+  if (field === "meetingMode") {
+    const mode = SETUP_FIELD_SCHEMAS.meetingMode.safeParse(proposed.value);
+    return mode.success ? MEETING_MODE_LABELS[mode.data] : null;
+  }
+  if (field === "location") {
+    const location = SETUP_FIELD_SCHEMAS.location.safeParse(proposed.value);
+    return location.success ? describeLocation(location.data) || null : null;
+  }
+  const travel = SETUP_FIELD_SCHEMAS.travelMode.safeParse(proposed.value);
+  return travel.success ? describeTravelMode(travel.data) : null;
+}
 
 // ---------------------------------------------------------------------------
 // Analysis
