@@ -47,7 +47,7 @@ import { recordHostSenderMatch } from "./requester-host-profiles";
 import { isRevisable, readRevisedSummary, reviseClosedRequest } from "./revised-requests";
 import { type SetupDependencies, setupDependenciesFromEnvironment } from "./setup";
 import { type KakaoTalkDetails, openKakaoTalkText } from "./kakaotalk";
-import { GroupAdmissionDeferred, receiveGroupMessage } from "./kakaotalk-groups";
+import { GroupAdmissionDeferred, groupRoomHash, lockGroupCalls, receiveGroupMessage } from "./kakaotalk-groups";
 import { handleRoomMessage, roomCommandDependencies, type RoomCommandDependencies } from "./kakaotalk-room-commands";
 import { recordLinkedIdentity } from "./kakaotalk-identities";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -860,6 +860,8 @@ export async function processReceipt(
   // (group-chat-scheduling design 7), from the relay event's sender alone.
   if (receipt.channel === "kakaotalk" && receipt.spaceType === "group") {
     if (receipt.contentType !== "text" || !receipt.text) return "ignored";
+    // The group's lock before anything its commands lock (design 9).
+    await lockGroupCalls(tx, groupRoomHash(deps.tokenKey, receipt.spaceId));
     const rooms = deps.rooms ?? roomCommandDependencies({ db: deps.db, origin: deps.origin, tokenKey: deps.tokenKey, tokenKeys: deps.tokenKeys }, deps.env ?? process.env);
     const commanded = await handleRoomMessage(tx, rooms, {
       receiptId: receipt.id,

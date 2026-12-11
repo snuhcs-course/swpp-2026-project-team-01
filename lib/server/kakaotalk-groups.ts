@@ -12,11 +12,12 @@ import {
 } from "./conversations";
 import type { Queryable, Transaction } from "./database";
 import { recordOutbound } from "./imessage-outbox";
+import { publishJob } from "./jobs";
 import type { KakaoTalkRoomFacts } from "./kakaotalk";
 import { signInternalBearer } from "./internal-bearer";
 import { type Principal, sessionIdHash } from "./model-limits";
 import { channelHash } from "./photon-receiver";
-import { protectInput, sameProtectedInput } from "./redaction";
+import { protectInput, redactCredentials, sameProtectedInput } from "./redaction";
 import type { SessionPrincipal } from "./setup-tools";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
 
@@ -38,6 +39,11 @@ import { openToken, sealToken, type TokenKey } from "./token-encryption";
 //     (ROOM_CALL_JOB, group-chat-scheduling design 13) included; beyond them a
 //     call is kept as context. Model costs are charged to the group as
 //     anonymous work (design 5).
+//   - Calls in a burst are answered together (design 9): a call that comes
+//     while the group's last input is still waiting for its turn joins that
+//     input instead of starting its own, and a new input waits
+//     KAKAOTALK_GROUP_BATCH_SECONDS after its first call before its turn
+//     starts (GROUP_TURN_JOB), so the calls of a burst get one reply.
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -52,6 +58,14 @@ export const GROUPS_DAILY_REPLIES = 300;
 // (group-chat-scheduling design 14): anyone can make groups, and each greeting
 // costs the Mac relay seconds of window automation. KAKAOTALK_GREETINGS_DAILY.
 export const GREETINGS_DAILY = 30;
+// How long a group's new input waits after its first call before its turn
+// starts, so the calls of a burst share one reply (design 9). Five seconds
+// covers a member's quick follow-up and two members calling at once, and adds
+// little to a reply that takes the model and the relay ten seconds or more;
+// calls that come while a turn runs join the next input whatever the window.
+// KAKAOTALK_GROUP_BATCH_SECONDS, at most MAX_GROUP_BATCH_SECONDS.
+export const GROUP_BATCH_SECONDS = 5;
+export const MAX_GROUP_BATCH_SECONDS = 30;
 export const GROUP_CONTEXT_HOURS = 24;
 export const GROUP_CONTEXT_MESSAGES = 30;
 export const GROUP_PREFIX = "[KakaoTalk group]";
@@ -61,6 +75,7 @@ export type GroupSettings = {
   readonly groupDailyReplies: number;
   readonly groupsDailyReplies: number;
   readonly greetingsDaily: number;
+  readonly batchSeconds: number;
 };
 
 function count(value: string | undefined, fallback: number) {
@@ -74,6 +89,7 @@ export function groupSettings(env: Environment = process.env): GroupSettings {
     .map((name) => name.trim())
     .filter(Boolean);
   return {
+    batchSeconds: Math.min(count(env.KAKAOTALK_GROUP_BATCH_SECONDS, GROUP_BATCH_SECONDS), MAX_GROUP_BATCH_SECONDS),
     groupDailyReplies: count(env.KAKAOTALK_GROUP_DAILY_REPLIES, GROUP_DAILY_REPLIES),
     groupsDailyReplies: count(env.KAKAOTALK_GROUPS_DAILY_REPLIES, GROUPS_DAILY_REPLIES),
     greetingsDaily: count(env.KAKAOTALK_GREETINGS_DAILY, GREETINGS_DAILY),
@@ -163,9 +179,10 @@ export async function recordGroupRoom(db: Queryable, tokenKey: TokenKey, facts: 
   return updated.count > 0;
 }
 
-// One context line: the sender's KakaoTalk name and the text.
+// One context line: the sender's KakaoTalk name and the text, each on one
+// line, so no name or text can write a line of the input's own.
 export function contextLine(name: string | null, text: string) {
-  return `${name?.trim() || "?"}: ${text.replace(/\s+/g, " ").trim()}`;
+  return `${name?.replace(/\s+/g, " ").trim() || "?"}: ${text.replace(/\s+/g, " ").trim()}`;
 }
 
 async function keepContext(tx: Transaction, tokenKey: TokenKey, groupId: string, receiptId: string, line: string, sentAt: Date | null) {
@@ -349,9 +366,45 @@ export async function dropGroupContext(tx: Transaction, groupId: string) {
 
 // The model input of one call: the context, then the calling message.
 export function groupInput(roomName: string | null, context: readonly string[], call: string) {
-  const header = roomName ? `${GROUP_PREFIX} ${roomName}` : GROUP_PREFIX;
+  // On one line, like a member's name, so no title can write a line of its own.
+  const title = roomName?.replace(/\s+/g, " ").trim();
+  const header = title ? `${GROUP_PREFIX} ${title}` : GROUP_PREFIX;
   const earlier = context.length > 0 ? `Earlier messages:\n${context.join("\n")}\n\n` : "";
   return `${header}\n${earlier}Message to you:\n${call}`;
+}
+
+const ONE_CALL = "Message to you:\n";
+// The heading of an input that holds several calls (design 9), on a line of
+// its own. The reply's send job matches it too (imessage-outbox.ts,
+// fixedRoomLine).
+const CALLS = /^Messages to you \((\d+)\), in order:$/m;
+
+// Whether a group input holds several calls: its heading on a line of its
+// own, which no member's line can be (contextLine).
+export const holdsSeveralCalls = (message: string) => CALLS.test(message);
+
+// An input waiting for its turn with one more call (design 9): its single
+// call becomes the first of a list, each call on a line that starts with
+// "[call n]", and the members' messages since it (context) come before the
+// new call, indented, as they were written. A member's line starts with its
+// sender's name, which holds no leading space, so no name can pass for a call
+// line or for an indented one. The same call again right after the last one
+// (a retried receipt, or a member sending it twice) is listed once. Null when
+// the input is not a group call's.
+export function joinGroupInput(stored: string, context: readonly string[], call: string) {
+  const between = context.map((line) => `  ${line}\n`).join("");
+  const counted = CALLS.exec(stored);
+  if (counted) {
+    const calls = Number(counted[1]);
+    if (between === "" && stored.endsWith(`\n[call ${calls}] ${call}`)) return stored;
+    const renumbered = stored.replace(CALLS, `Messages to you (${calls + 1}), in order:`);
+    return `${renumbered}\n${between}[call ${calls + 1}] ${call}`;
+  }
+  const at = stored.lastIndexOf(ONE_CALL);
+  if (at < 0 || (at > 0 && stored[at - 1] !== "\n")) return null;
+  const first = stored.slice(at + ONE_CALL.length);
+  if (between === "" && first === call) return stored;
+  return `${stored.slice(0, at)}Messages to you (2), in order:\n[call 1] ${first}\n${between}[call 2] ${call}`;
 }
 
 // A group reply's dedupe key: the one marker that tells a group's reply from a
@@ -368,6 +421,10 @@ export const GROUP_ROOM_LINE_PREFIX = "group-room:";
 // meeting, before the model (group-chat-scheduling design 13,
 // kakaotalk-room-call.ts); it counts toward the daily replies.
 export const ROOM_CALL_JOB = "kakaotalk_room_call";
+
+// The job that starts the turn of a group's new input once its batch window
+// is over (design 9, kakaotalk-group-turn.ts).
+export const GROUP_TURN_JOB = "kakaotalk_group_turn";
 
 // Calls answered in the last 24 hours, by a reply or by a start before the
 // model: in this group, and in every group. The count is taken under one lock,
@@ -437,11 +494,13 @@ async function createGroupSession(deps: ConversationDependencies, principal: Pri
 
 // Records the call as the group discussion's input (keyed by the receipt, so a
 // retried job finds it), removes the context rows it carries in the same
-// transaction, and delivers it; the input's ID.
+// transaction, and delivers it, unless it is held for its batch window
+// (design 9); the input's ID.
 export async function acceptGroupMessage(
   deps: ConversationDependencies,
   groupId: string,
   input: { readonly clientInputId: string; readonly message: string; readonly contextIds?: readonly string[] },
+  options: { readonly hold?: boolean } = {},
 ) {
   const principal: Principal = { id: groupId, type: "kakaotalk_group" };
   const recorded = await withPrincipalAuthority(deps.db, principal, async (tx) => {
@@ -454,6 +513,7 @@ export async function acceptGroupMessage(
       if (!sameProtectedInput(existing, deps.signingKey, input.message)) {
         throw new ConversationInputError("retry_conflict", "This message conflicts with an earlier one.");
       }
+      if (options.hold && existing.state === "accepted") await queueGroupTurn(tx, groupId, existing.id);
       return { discussionId, inputId: existing.id, state: existing.state };
     }
     await admitConversationInput(tx, { key: groupId, scope: "group" }, deps.admission);
@@ -466,28 +526,99 @@ export async function acceptGroupMessage(
     if (input.contextIds?.length) {
       await tx`delete from app.kakaotalk_group_messages where group_id = ${groupId} and id = any(${input.contextIds}::uuid[])`;
     }
+    // Held, the input's turn job commits with it, so no input waits with none.
+    if (options.hold) await queueGroupTurn(tx, groupId, created!.id);
     return { discussionId, inputId: created!.id, state: "accepted" };
   });
-  if (recorded.state === "accepted") {
-    try {
-      // A group has no recovery page: a failed generation is replaced by the next
-      // one here, and its unfinished input goes on in it, so one failure never
-      // silences the group.
-      let session = (await latestSession(deps.db, recorded.discussionId)) ?? (await createGroupSession(deps, principal, recorded.discussionId, 1));
-      if (session.state === "failed") {
-        session = await createGroupSession(deps, principal, recorded.discussionId, session.generation + 1);
-        await deps.db`
-          update app.conversation_inputs set state = 'accepted', session_id = null, sent_at = null, received_session_id = null
-          where discussion_id = ${recorded.discussionId} and state <> 'completed'
-        `;
-      }
-      if (session.state === "active") await deliverNext(deps, principal, recorded.discussionId);
-    } catch (error) {
-      // A runtime refusal leaves the input accepted; the next call or recovery delivers it.
-      if (!(error instanceof ConversationInputError && error.code === "runtime_unavailable")) throw error;
-    }
-  }
+  if (recorded.state === "accepted" && !options.hold) await startGroupTurn(deps, groupId, recorded.discussionId);
   return recorded.inputId;
+}
+
+// One message of a group at a time, until the transaction ends: a receipt and
+// a room call's job at once could otherwise each miss the other's input and
+// start two (design 9). Keyed by the room's hash, so a receipt takes it first,
+// before its room's commands (which may take the global reply lock, mayAnswer),
+// and the order is always this lock, then that one. An input is joined or
+// recorded on its own connection, which never takes this lock.
+export async function lockGroupCalls(tx: Transaction, roomHash: string) {
+  await tx`select pg_advisory_xact_lock(hashtextextended(${`app.kakaotalk_group_calls:${roomHash}`}, 0))`;
+}
+
+export const groupRoomHash = (tokenKey: TokenKey, roomId: string) => channelHash(tokenKey, "kakaotalk", "space", roomId);
+
+// The job that starts a held input's turn once its batch window is over
+// (design 9), once per input.
+async function queueGroupTurn(tx: Transaction, groupId: string, inputId: string) {
+  await publishJob(tx, { dedupeKey: inputId, kind: GROUP_TURN_JOB, maxAttempts: 3, payload: { groupId, inputId } });
+}
+
+// Delivers the group discussion's next waiting input, starting the group's
+// session on first use. A group has no recovery page: a failed generation is
+// replaced by the next one here, and its unfinished input goes on in it, so
+// one failure never silences the group. A turn in flight leaves the input
+// waiting; that turn's end delivers it.
+export async function startGroupTurn(deps: ConversationDependencies, groupId: string, discussionId: string) {
+  const principal: Principal = { id: groupId, type: "kakaotalk_group" };
+  try {
+    let session = (await latestSession(deps.db, discussionId)) ?? (await createGroupSession(deps, principal, discussionId, 1));
+    if (session.state === "failed") {
+      session = await createGroupSession(deps, principal, discussionId, session.generation + 1);
+      await deps.db`
+        update app.conversation_inputs set state = 'accepted', session_id = null, sent_at = null, received_session_id = null
+        where discussion_id = ${discussionId} and state <> 'completed'
+      `;
+    }
+    if (session.state === "active") await deliverNext(deps, principal, discussionId);
+  } catch (error) {
+    // A runtime refusal leaves the input accepted; the next call or recovery delivers it.
+    if (!(error instanceof ConversationInputError && error.code === "runtime_unavailable")) throw error;
+  }
+}
+
+// Joins a call to the group's input that still waits for its turn (design 9),
+// under the discussion's lock, which deliverNext takes too: the call is in the
+// input when its turn starts, or finds it delivered and starts an input of its
+// own. An input that was ever delivered is not joined. The context since the
+// input was recorded goes with the call and is removed in the same
+// transaction, as a new input's is. The input, its discussion and whether its
+// batch window is still open; null when no input waits or the call does not
+// fit in it.
+async function joinWaitingInput(deps: GroupDependencies, groupId: string, call: string, batchSeconds: number) {
+  const principal: Principal = { id: groupId, type: "kakaotalk_group" };
+  return withPrincipalAuthority(deps.conversation.db, principal, async (tx) => {
+    const discussionId = await lockGroupDiscussion(tx, groupId);
+    const [waiting] = await tx<{ id: string; message: string; open: boolean }[]>`
+      select id, message, accepted_at + make_interval(secs => ${batchSeconds}) > clock_timestamp() as open
+      from app.conversation_inputs
+      where discussion_id = ${discussionId} and state = 'accepted' and sent_at is null and cardinality(delivery_ids) = 0
+      order by accepted_at desc, id desc
+      limit 1
+    `;
+    if (!waiting) return null;
+    const context = await readContext(tx, deps.tokenKeys, groupId);
+    const redacted = (line: string) => redactCredentials(line, { bareUuids: true });
+    const joined = (sent: number) => joinGroupInput(waiting.message, context.slice(context.length - sent).map((entry) => redacted(entry.line)), redacted(call));
+    // The oldest context goes first when the input would be too long, as for a new input.
+    let sent = context.length;
+    let text = joined(sent);
+    while (text !== null && getChatMessageLengthError(text) && sent > 0) {
+      sent -= 1;
+      text = joined(sent);
+    }
+    if (text === null || getChatMessageLengthError(text)) return null;
+    if (text !== waiting.message) {
+      const protectedInput = protectInput(deps.conversation.signingKey, text, { bareUuids: true });
+      await tx`
+        update app.conversation_inputs
+        set message = ${protectedInput.message}, fingerprint = ${protectedInput.fingerprint}, protected_fingerprint = ${protectedInput.protectedFingerprint}
+        where id = ${waiting.id}
+      `;
+    }
+    if (context.length > 0) {
+      await tx`delete from app.kakaotalk_group_messages where group_id = ${groupId} and id = any(${context.map((entry) => entry.id)}::uuid[])`;
+    }
+    return { discussionId, inputId: waiting.id, open: waiting.open };
+  });
 }
 
 export type GroupMessage = {
@@ -542,7 +673,7 @@ export async function answeredLogId(q: Queryable, roomId: string, from: { readon
 
 // One member message of a group: kept as context, or a call that is answered.
 // "ignored" for context and for a group the account left; "forwarded" for a
-// call whose reply now waits for its turn.
+// call whose reply now waits for its turn, its own or the one it joined.
 export async function receiveGroupMessage(tx: Transaction, deps: GroupDependencies, message: GroupMessage): Promise<"ignored" | "forwarded"> {
   const settings = deps.settings ?? groupSettings();
   const group = await groupOfRoom(deps.conversation.db, deps.tokenKey, message.roomId);
@@ -562,10 +693,25 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
     // reaches it only through the Mac relay's room check, which the claim
     // uses while room meetings are on (group-chat-scheduling design 10). With
     // them off its calls stay context rather than running a model for nothing.
-    const answer =
-      (message.counted === true || (await mayAnswer(tx, group, settings))) &&
-      (Boolean(message.roomName?.trim()) || deps.roomMeetings === true) &&
-      callsAssistant(message.text, settings.names);
+    const call = (Boolean(message.roomName?.trim()) || deps.roomMeetings === true) && callsAssistant(message.text, settings.names);
+    // A room call's job reaches here without the receipt's lock (lockGroupCalls).
+    if (call) await lockGroupCalls(tx, group.roomHash);
+
+    // A call while the group's last input still waits for its turn joins it
+    // (design 9): it adds no reply, so no daily limit or admission applies, and
+    // the batch's reply row, recorded with its first call, answers it too. Its
+    // own facts are not kept: a room meeting tool acts for the batch's first call.
+    const joined = call ? await joinWaitingInput(deps, group.id, line, settings.batchSeconds) : null;
+    if (joined) {
+      await releaseGroupCall(tx, message.receiptId);
+      // An input whose window is over (one queued behind a running turn, or
+      // one a runtime refusal left waiting) is delivered now; deliverNext
+      // leaves it waiting while a turn is in flight.
+      if (!joined.open) await startGroupTurn(deps.conversation, group.id, joined.discussionId);
+      return "forwarded";
+    }
+
+    const answer = call && (message.counted === true || (await mayAnswer(tx, group, settings)));
     if (!answer) {
       await keepContext(tx, deps.tokenKey, group.id, message.receiptId, line, message.sentAt);
       return "ignored";
@@ -592,11 +738,12 @@ export async function receiveGroupMessage(tx: Transaction, deps: GroupDependenci
       });
     }
     try {
-      inputId = await acceptGroupMessage(deps.conversation, group.id, {
-        clientInputId: message.receiptId,
-        contextIds: context.map((entry) => entry.id),
-        message: text,
-      });
+      inputId = await acceptGroupMessage(
+        deps.conversation,
+        group.id,
+        { clientInputId: message.receiptId, contextIds: context.map((entry) => entry.id), message: text },
+        { hold: settings.batchSeconds > 0 },
+      );
     } catch (error) {
       await releaseGroupCall(deps.conversation.db, message.receiptId);
       if (error instanceof AdmissionLimitError) throw new GroupAdmissionDeferred();
