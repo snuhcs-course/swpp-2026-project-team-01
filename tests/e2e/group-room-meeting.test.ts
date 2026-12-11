@@ -634,9 +634,13 @@ test.describe("on a phone", () => {
     const box = await page.locator(".rg-scroll").evaluate((node) => ({ overflow: getComputedStyle(node).overflowY, inner: node.scrollHeight - node.clientHeight }));
     expect(box).toEqual({ inner: 0, overflow: "visible" });
     await slot(page, 0, "23:30").scrollIntoViewIfNeeded();
-    const header = await page.locator(".rg-table thead th").nth(1).boundingBox();
-    expect(header!.y).toBeGreaterThanOrEqual(60);
-    expect(header!.y).toBeLessThan(90);
+    // The day row is stuck right under the site header, not behind it.
+    const stuck = await page.locator(".rg-table thead th").nth(1).evaluate((node) => {
+      const header = document.querySelector(".site-header")!.getBoundingClientRect();
+      return { below: Math.round(node.getBoundingClientRect().top - header.bottom), scrolled: window.scrollY > 0 };
+    });
+    expect(stuck.scrolled).toBe(true);
+    expect(Math.abs(stuck.below)).toBeLessThanOrEqual(2);
     await page.getByRole("button", { name: "16시 이전 시간도 보기" }).tap();
     await expect(slot(page, 0, "08:00")).toBeVisible();
     await expect(page.getByRole("button", { name: "16시 이전 시간도 보기" })).toHaveCount(0);
