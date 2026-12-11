@@ -97,12 +97,48 @@ export function checkableGroupRooms(rooms: readonly Room[], users: ReadonlyMap<s
   return rooms.filter((room) => room.kind === "group" && !room.openChat && !named.has(room.chatId) && chatListLabel(room, users) !== "");
 }
 
+// The 1:1 rooms the name rule cannot address only because another room's
+// names contain this room's name, such as an untitled group that lists the
+// person (a host's room on 2026-12-11), while no other room's chat-list label
+// is that name (host-kakaotalk-mac-relay design 5). The helper opens the one
+// row listed under exactly that name; kakaocli, which picks a row whose label
+// contains the name, is never used for them. The other person must have
+// written (design 6). Open chats stay out.
+export function labeledDirectRooms(rooms: readonly Room[], users: ReadonlyMap<string, readonly string[]>) {
+  const named = new Set(sendableRooms(rooms).map((room) => room.chatId));
+  return rooms.filter((room) => {
+    if (room.kind !== "direct" || room.openChat || !room.memberWrote || named.has(room.chatId)) return false;
+    const name = chatListName(room);
+    if (!name) return false;
+    const needle = folded(name);
+    return !rooms.some((other) => other.chatId !== room.chatId && listedNames(other, users).some((candidate) => folded(candidate) === needle));
+  });
+}
+
+// Every name another room's chat-list row might show alone: a 1:1 room's
+// every name (the list may show a friend's nickname rather than the name the
+// database gives first), a group's label, and every name of an untitled
+// group's one display member. An untitled group of two or more lists them
+// joined by ", ", which is never one name.
+function listedNames(room: Room, users: ReadonlyMap<string, readonly string[]>) {
+  const names = room.kind === "group" ? [chatListLabel(room, users)] : namesOf(room);
+  if (room.kind === "group" && !room.chatName.trim() && room.memberUserIds.length === 1) names.push(...(users.get(room.memberUserIds[0]!) ?? []));
+  return names.map((name) => name.trim()).filter((name) => name !== "");
+}
+
+// Whether the chat list shows exactly one label that is the name, case and
+// form ignored (the room check's labeled 1:1 path, design 5).
+export function listedOnce(name: string, labels: readonly string[]) {
+  const needle = folded(name);
+  return labels.filter((label) => folded(label.trim()) === needle).length === 1;
+}
+
 // The group rooms the account is in, for leave claims (design 7).
 export function memberRooms(rooms: readonly Room[]) {
   return rooms.filter((room) => room.kind === "group");
 }
 
-// The most room IDs a claim or heartbeat lists; the service takes up to 3,000, and two full lists stay under its 64 KB body limit.
+// The most room IDs a claim or heartbeat lists; the service takes up to 3,000. A claim's lists cover different rooms, so together they stay under its 64 KB body limit for any account with fewer rooms than that.
 export const MAX_LISTED_ROOMS = 1_500;
 
 // Room IDs as the service takes them: non-negative decimals, sorted, capped.

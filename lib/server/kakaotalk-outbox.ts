@@ -127,6 +127,7 @@ const claimBody = z
   .object({
     checkedRooms: ROOMS.optional(),
     groupRooms: ROOMS.optional(),
+    labeledRooms: ROOMS.optional(),
     locked: z.boolean().optional(),
     memberRooms: ROOMS.optional(),
     postedRooms: ROOMS.optional(),
@@ -428,6 +429,10 @@ export type ClaimRooms = {
   // it reaches (no title, or one another room contains), for a room meeting's
   // fixed lines (group-chat-scheduling design 10).
   readonly checked?: ReadonlySet<string>;
+  // From a Mac relay whose helper can do the room check: the 1:1 rooms it
+  // reaches only by their exact chat-list label, because another room's names
+  // contain theirs (host-kakaotalk-mac-relay design 5).
+  readonly labeled?: ReadonlySet<string>;
 };
 
 // Whether a row the relay could not start still waits out its delay
@@ -713,7 +718,10 @@ export async function claimKakaoTalkMessage(
       // room check reaches (group-chat-scheduling design 10), while room
       // meetings are on.
       const groupRoom = rooms.group?.has(roomId) || (roomMeetingsEnabled() && rooms.checked?.has(roomId));
-      if (toGroup ? groupRoom : rooms.posted.has(roomId) || rooms.replyable.has(roomId)) {
+      // A 1:1 room the Mac relay reaches only by its exact chat-list label
+      // (host-kakaotalk-mac-relay design 5) takes replies too.
+      const directRoom = rooms.posted.has(roomId) || rooms.replyable.has(roomId) || (relay === "mac" && rooms.labeled?.has(roomId) === true);
+      if (toGroup ? groupRoom : directRoom) {
         // The host wrote again, so a nudge still waiting for this chat has no point.
         reportOutboxStages(
           tx,
@@ -910,6 +918,7 @@ export async function receiveKakaoTalkClaim(request: Request, load: () => KakaoT
   const rooms = {
     checked: new Set(body.checkedRooms ?? []),
     group: new Set(body.groupRooms ?? []),
+    labeled: new Set(body.labeledRooms ?? []),
     member: new Set(body.memberRooms ?? []),
     posted: new Set(body.postedRooms ?? []),
     relay: body.relay,

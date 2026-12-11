@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { type DeliveryDeps, leaveRoom, type Messenger, type Outcome, sendToRoom, type Ui } from "./delivery.ts";
 import { eventsFor } from "./events.ts";
 import { type DbMessage, type KakaoReader, logIdAfter, type Room } from "./kakao-db.ts";
-import { checkableGroupRooms, memberRooms, sendableGroupRooms, sendableRooms, sortedIds } from "./rooms.ts";
+import { checkableGroupRooms, labeledDirectRooms, memberRooms, sendableGroupRooms, sendableRooms, sortedIds } from "./rooms.ts";
 import { signedHeaders } from "./signer.ts";
 
 // The Mac relay's three loops (host-kakaotalk-mac-relay designs 3 to 8), on
@@ -224,8 +224,10 @@ export class MacRelay {
   async #rooms(withChecked = false) {
     const rooms = await this.#deps.db.rooms();
     this.#lastReadAt = this.#deps.now();
-    const checked = withChecked ? sortedIds(checkableGroupRooms(rooms, await this.#deps.db.users())) : [];
-    return { checked, group: sortedIds(sendableGroupRooms(rooms)), member: sortedIds(memberRooms(rooms)), replyable: sortedIds(sendableRooms(rooms)) };
+    const users = withChecked ? await this.#deps.db.users() : new Map<string, readonly string[]>();
+    const checked = withChecked ? sortedIds(checkableGroupRooms(rooms, users)) : [];
+    const labeled = withChecked ? sortedIds(labeledDirectRooms(rooms, users)) : [];
+    return { checked, group: sortedIds(sendableGroupRooms(rooms)), labeled, member: sortedIds(memberRooms(rooms)), replyable: sortedIds(sendableRooms(rooms)) };
   }
 
   #delivery(roomCheck = false): DeliveryDeps {
@@ -246,10 +248,11 @@ export class MacRelay {
     const probe = await this.#deps.ui.probe();
     if (probe.locked) return { status: "locked" };
     const rooms = await this.#rooms(probe.roomCheck);
-    // checkedRooms only while the helper can do the room check: until then a
-    // room line for such a room waits in the outbox, as it did before.
+    // checkedRooms and labeledRooms only while the helper can do the room
+    // check: until then a room line for such a group, and a reply to such a
+    // 1:1 room, waits in the outbox, as it did before.
     const body = JSON.stringify({
-      ...(probe.roomCheck ? { checkedRooms: rooms.checked } : {}),
+      ...(probe.roomCheck ? { checkedRooms: rooms.checked, labeledRooms: rooms.labeled } : {}),
       groupRooms: rooms.group,
       locked: false,
       memberRooms: rooms.member,

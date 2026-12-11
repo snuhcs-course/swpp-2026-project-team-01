@@ -1,6 +1,6 @@
 import { type KakaoReader, logIdAfter, type Room } from "./kakao-db.ts";
 import { expectedRun, matchingWindows, possibleWindows, RECENT_MESSAGES, type WindowMessage } from "./room-check.ts";
-import { chatListName, chatListPicks, memberRooms, nameIsUnique, sameLabelRooms, sendableGroupRooms, sendableRooms, shownLabel } from "./rooms.ts";
+import { chatListName, chatListPicks, labeledDirectRooms, listedOnce, memberRooms, nameIsUnique, sameLabelRooms, sendableGroupRooms, sendableRooms, shownLabel } from "./rooms.ts";
 
 // Sending and leaving with the wrong-room checks (host-kakaotalk-mac-relay
 // designs 5 and 7). kakaocli opens a chat by name, never by room ID, so:
@@ -32,6 +32,14 @@ import { chatListName, chatListPicks, memberRooms, nameIsUnique, sameLabelRooms,
 // helper must find exactly one row under the name, and posts in its window
 // only while that window still shows what it read. The room check's content
 // match is not needed: the name already picks this room and no other.
+//
+// A 1:1 room the name rule cannot address because another room's names
+// contain its name (an untitled group that lists the person) is reached by
+// its exact label instead (design 5, labeledDirectRooms): no other room may
+// have a name equal to it, case ignored, the chat list must show exactly one
+// label equal to it, and the helper posts in the one row under that label
+// while its window still shows what it read. kakaocli is never used for it.
+// Check 3 applies as before.
 
 export type Outcome = {
   readonly outcome: "accepted" | "failed" | "uncertain" | "not_started";
@@ -254,6 +262,19 @@ export async function sendToRoom(deps: DeliveryDeps, roomId: string, text: strin
     } else {
       send = () => deps.messenger.send(checked.name, text);
     }
+  } else if (deps.roomCheck && labeledDirectRooms(rooms, await deps.db.users()).some((candidate) => candidate.chatId === roomId)) {
+    // A 1:1 room whose name another room's names contain, while no other
+    // room is listed under exactly that name (design 5): kakaocli would pick
+    // any row containing the name, so the helper opens the one row whose
+    // label is the name and posts only while its window still shows what it
+    // read. The landing check below still applies.
+    const labeled = rooms.find((candidate) => candidate.chatId === roomId)!;
+    const labels = await deps.ui.chatListNames();
+    if (labels === null) return { detail: "chat list unavailable", outcome: "not_started" };
+    if (!listedOnce(chatListName(labeled), labels)) return { detail: "chat list does not show the name exactly once", outcome: "not_started" };
+    const opened = await namedWindow(deps, chatListName(labeled));
+    if ("outcome" in opened) return opened;
+    send = () => deps.ui.postInRoom(opened.label, 0, opened.digest, text);
   } else {
     const group = memberRooms(rooms).find((candidate) => candidate.chatId === roomId);
     if (!group || group.openChat) return { detail: "room not sendable", outcome: "failed" };

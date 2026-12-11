@@ -42,3 +42,10 @@ This change lands in pull request #501 together with [`host-kakaotalk-channel`](
 - [x] 6.4 Unit tests for the delays and the retry rule; integration tests for the long retry, its ends, a row that waited behind a retried one, room meeting lines, the chats' turns and the alerts; the diagnostics test's category list.
 - [x] 6.5 Update PROTOCOL.md and the provider setup's operator section.
 - [ ] 6.6 After the deploy, watch `kakaotalk_retrying` and `kakaotalk_chat_failing` in the snapshot for a week and check the delays against what the Mac relay's not_started reports show.
+
+## 7. 1:1 rooms reached by their exact label (#709)
+
+- [x] 7.1 List in the claim's `labeledRooms`, while the helper can read a chat window, each 1:1 room the name rule cannot address whose name is no other room's chat-list label, and post to it only through the helper's one row under that exact label (design 5).
+- [x] 7.2 Hand such a room's rows out on the service as for `replyableRooms`.
+- [x] 7.3 Unit tests for the room rule and the delivery; an integration test for a host whose name an untitled group's label lists; PROTOCOL.md.
+- [ ] 7.4 Install the relay on the Mac mini and watch the host's queued link confirmation go out.
