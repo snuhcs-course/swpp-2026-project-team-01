@@ -16,12 +16,13 @@
 -- recipients_key_id (context email_reply_recipients:{id}), cleared with the
 -- text. delegation_refusal answers a host's email that could not start a
 -- meeting and names neither a request nor a meeting; booked, stopped, expired
--- and cancelled are the meeting's fixed replies.
+-- and cancelled are the meeting's fixed replies, and offers gives new times
+-- when a settled time no longer fit at booking.
 CREATE TABLE "app"."email_replies" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "kind" text NOT NULL CHECK (
     "kind" IN ('turn', 'link_confirmation', 'start_refusal', 'closed', 'too_long', 'unprocessed', 'notice',
-      'delegation_refusal', 'booked', 'stopped', 'expired', 'cancelled')
+      'delegation_refusal', 'booked', 'offers', 'stopped', 'expired', 'cancelled')
   ),
   "dedupe_key" text NOT NULL CHECK (char_length("dedupe_key") BETWEEN 1 AND 300),
   "request_id" uuid REFERENCES "app"."requests" ("id") ON DELETE CASCADE,
@@ -58,9 +59,9 @@ CREATE TABLE "app"."email_replies" (
   ),
   CONSTRAINT "email_replies_one_subject" CHECK ("request_id" IS NULL OR "email_meeting_id" IS NULL),
   CONSTRAINT "email_replies_meeting_kinds" CHECK (
-    ("kind" IN ('booked', 'stopped', 'expired', 'cancelled')) <= ("email_meeting_id" IS NOT NULL)
+    ("kind" IN ('booked', 'offers', 'stopped', 'expired', 'cancelled')) <= ("email_meeting_id" IS NOT NULL)
     AND ("kind" <> 'delegation_refusal' OR ("request_id" IS NULL AND "email_meeting_id" IS NULL AND "binding_id" IS NULL))
-    AND ("email_meeting_id" IS NULL OR "kind" IN ('turn', 'booked', 'stopped', 'expired', 'cancelled'))
+    AND ("email_meeting_id" IS NULL OR "kind" IN ('turn', 'booked', 'offers', 'stopped', 'expired', 'cancelled'))
   ),
   CONSTRAINT "email_replies_meeting_recipients" CHECK (
     "completed_at" IS NOT NULL

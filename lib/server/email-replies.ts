@@ -70,6 +70,7 @@ export type ReplyKind =
   // meeting's fixed replies.
   | "delegation_refusal"
   | "booked"
+  | "offers"
   | "stopped"
   | "expired"
   | "cancelled";

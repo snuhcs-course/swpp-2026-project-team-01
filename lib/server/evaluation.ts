@@ -38,6 +38,7 @@ import {
 } from "./google-calendar";
 import { type ClaimedJob, type JobHandler, publishJob } from "./jobs";
 import { markNegotiating } from "./request-lifecycle";
+import { emailMeetingHolds } from "./email-meeting-holds";
 import type { NoticeDependencies } from "./booking-notices";
 import { enqueueHostNotice } from "./imessage-notices";
 import { settleSharedChange } from "./shared-change-settle";
@@ -891,6 +892,11 @@ async function evaluate(
         timezone: settings.timezone,
       }),
       ...(options.extraHostBusy ?? []),
+      // An email meeting being booked holds its time before its event exists
+      // (host-email-cc design 5); a written one is read from the calendar.
+      ...(await emailMeetingHolds(tx, loaded.request.hostAccountId, range))
+        .filter((entry) => !entry.eventId || !hostEvents.some((event) => event.id === entry.eventId))
+        .map((entry) => entry.busy),
       ...excludedBusy(details),
     ].sort((a, b) => a.start - b.start),
     meetAvailable: meetAvailable ?? false,

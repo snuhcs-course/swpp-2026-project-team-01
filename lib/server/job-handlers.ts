@@ -5,6 +5,7 @@ import { CALENDAR_ANALYSIS_JOB, createCalendarAnalysisHandler } from "./analysis
 import { BOOKING_CANCEL_JOB, createBookingCancelHandler } from "./booking-cancellation";
 import { BOOKING_JOB, BOOKING_PENDING_JOB, createBookingHandler, createBookingPendingHandler } from "./bookings";
 import { createEmailDeliveryHandler, EMAIL_DELIVERY_JOB } from "./email-delivery";
+import { createEmailMeetingBookingHandler, EMAIL_MEETING_BOOKING_JOB } from "./email-meeting-booking";
 import { createMeetingExpiryHandler, MEETING_EXPIRY_JOB } from "./email-meetings";
 import { createEmailReceiptHandler } from "./email-receipts";
 import { createEmailReplyHandler, EMAIL_REPLY_JOB } from "./email-replies";
@@ -44,6 +45,7 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
   [EMAIL_RECEIPT_JOB]: createEmailReceiptHandler(),
   [EMAIL_REPLY_JOB]: createEmailReplyHandler(),
   [MEETING_EXPIRY_JOB]: createMeetingExpiryHandler(),
+  [EMAIL_MEETING_BOOKING_JOB]: createEmailMeetingBookingHandler(),
   [EVALUATION_JOB]: createEvaluationHandler(),
   [GROUP_CLOSE_JOB]: createGroupCloseHandler(),
   [GROUP_LAPSE_JOB]: createGroupLapseHandler(),
@@ -104,6 +106,8 @@ export const JOB_BATCH_LIMITS: Readonly<Record<string, number>> = {
   [EMAIL_RECEIPT_JOB]: 4,
   [EVALUATION_JOB]: 4,
   [GROUP_CLOSE_JOB]: 1,
+  // Reads the host's calendars and writes one event, as a group close does.
+  [EMAIL_MEETING_BOOKING_JOB]: 1,
   [IMESSAGE_RECEIPT_JOB]: 4,
   [IMESSAGE_SEND_JOB]: 2,
   [NOTE_WRITEBACK_JOB]: 5,

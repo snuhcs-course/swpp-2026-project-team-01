@@ -282,12 +282,13 @@ ALTER TABLE "app"."email_replies"
   ADD CONSTRAINT "email_replies_kind_check"
     CHECK
     ((kind = ANY (ARRAY['turn'::text, 'link_confirmation'::text, 'start_refusal'::text, 'closed'::text, 'too_long'::text, 'unprocessed'::text, 'notice'::text,
-    'delegation_refusal'::text, 'booked'::text, 'stopped'::text, 'expired'::text, 'cancelled'::text])));
+    'delegation_refusal'::text, 'booked'::text, 'offers'::text, 'stopped'::text, 'expired'::text, 'cancelled'::text])));
 
 ALTER TABLE "app"."email_replies"
-  ADD CONSTRAINT "email_replies_meeting_kinds" CHECK ((((kind = ANY (ARRAY['booked'::text, 'stopped'::text, 'expired'::text, 'cancelled'::text])) <= (email_meeting_id IS
+  ADD CONSTRAINT "email_replies_meeting_kinds"
+    CHECK ((((kind = ANY (ARRAY['booked'::text, 'offers'::text, 'stopped'::text, 'expired'::text, 'cancelled'::text])) <= (email_meeting_id IS
     NOT NULL)) AND ((kind <> 'delegation_refusal'::text) OR ((request_id IS NULL) AND (email_meeting_id IS NULL) AND (binding_id IS NULL))) AND
-    ((email_meeting_id IS NULL) OR (kind = ANY (ARRAY['turn'::text, 'booked'::text, 'stopped'::text, 'expired'::text, 'cancelled'::text])))));
+    ((email_meeting_id IS NULL) OR (kind = ANY (ARRAY['turn'::text, 'booked'::text, 'offers'::text, 'stopped'::text, 'expired'::text, 'cancelled'::text])))));
 
 ALTER TABLE "app"."email_replies"
   ADD CONSTRAINT "email_replies_meeting_recipients" CHECK (((completed_at IS

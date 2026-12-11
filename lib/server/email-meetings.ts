@@ -534,7 +534,7 @@ export async function recordMeetingReply(
   tx: Transaction,
   deps: Pick<EmailMeetingDependencies, "tokenKey" | "tokenKeys">,
   meetingId: string,
-  kind: "booked" | "stopped" | "expired" | "cancelled",
+  kind: "booked" | "offers" | "stopped" | "expired" | "cancelled",
   text: string,
   dedupeKey: string,
   recipients?: ReplyRecipients,
