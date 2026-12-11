@@ -790,14 +790,17 @@ export function EmailOnlyReceipt({ onSwitch }: { readonly onSwitch?: () => void 
 // the encryption and rates sentence and **Get my code**, disabled until ticked;
 // then the code to text to the SMS number, opened in Messages on a phone and
 // shown with Copy and a QR code elsewhere. No number is asked for.
-export function ImessageUpdates({ context, onlyLinked = false, entryMode = false, onLinked }: { readonly context: Pick<RequesterCardContext, "bookingId" | "timezone" | "run">; readonly onlyLinked?: boolean; readonly entryMode?: boolean; readonly onLinked?: (linked: boolean) => void }) {
+// On the host's shared page (entryMode) the card offers only the channel the
+// guest chose there: iMessage, or SMS starting at its consent
+// (guest-imessage-first design 5).
+export function ImessageUpdates({ context, onlyLinked = false, entryMode = false, entryChannel = "imessage", onLinked }: { readonly context: Pick<RequesterCardContext, "bookingId" | "timezone" | "run">; readonly onlyLinked?: boolean; readonly entryMode?: boolean; readonly entryChannel?: "imessage" | "sms"; readonly onLinked?: (linked: boolean) => void }) {
   const [status, setStatus] = useState<RequesterImessageStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The channel whose number the card is asking for.
   const [askNumber, setAskNumber] = useState<GuestChannel | null>(null);
   // Get updates by text shows the SMS consent first.
-  const [askConsent, setAskConsent] = useState(false);
+  const [askConsent, setAskConsent] = useState(entryMode && entryChannel === "sms");
   // An email-only guest asked to see the messenger choices again (#652).
   const [switching, setSwitching] = useState(false);
   const platform = useMessagesPlatform();
@@ -819,8 +822,8 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   }, [check]);
 
   useEffect(() => {
-    if (status) onLinked?.(status.state === "linked" && status.channel === "imessage");
-  }, [onLinked, status]);
+    if (status) onLinked?.(status.state === "linked" && status.channel === entryChannel);
+  }, [entryChannel, onLinked, status]);
 
   // A code, or a link, ends the switch: cancelling the code returns to the receipt.
   useEffect(() => {
@@ -889,9 +892,16 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
     return <EmailOnlyReceipt onSwitch={entryMode || !messenger ? undefined : () => setSwitching(true)} />;
   }
 
+  if (status.state === "none" && entryMode && entryChannel === "sms" && !status.smsNumber) {
+    return <p className="text-sm text-muted-foreground" role="status">Texting is not available right now. Continue on the web instead.</p>;
+  }
+
   if (status.state === "none" && askConsent) {
     return (
-      <InnerStep description="Get this request's updates by text message, and reply there. You text Thyme a code to link your number." title="Get updates by text">
+      <InnerStep
+        description={entryMode ? "Book this meeting by text message. You text Thyme a code to link your number." : "Get this request's updates by text message, and reply there. You text Thyme a code to link your number."}
+        title={entryMode ? "Connect by text" : "Get updates by text"}
+      >
         <SmsConsent busy={busy} onStart={(consentVersion) => void startSms(consentVersion)} />
         <GuestCardActions>
           <Button disabled={busy} onClick={() => setAskConsent(false)} type="button" variant="ghost">
@@ -953,9 +963,14 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
       <div className="flex flex-col gap-1" data-imessage-link="none">
         {status.emailOnly ? <p className="text-muted-foreground text-sm">Emails keep coming until a messenger is linked.</p> : null}
         <GuestCardActions>
-          {status.lineNumber ? (
+          {status.lineNumber && !(entryMode && entryChannel === "sms") ? (
             <Button className="min-h-11" disabled={busy} onClick={() => setAskNumber("imessage")} type="button" variant="outline">
               {entryMode ? "Connect iMessage" : "Get updates in iMessage"}
+            </Button>
+          ) : null}
+          {entryMode && entryChannel === "sms" && status.smsNumber ? (
+            <Button className="min-h-11" disabled={busy} onClick={() => setAskConsent(true)} type="button" variant="outline">
+              Connect by text
             </Button>
           ) : null}
           {!entryMode && status.whatsappNumber ? (

@@ -10,6 +10,7 @@ The [guest booking flow](../../../documentations/user_experience/06_guest_bookin
 - Once the guest sends the code from Messages, Thyme asks for their name and email in that conversation. The creation email carries the private booking link after the guest supplies an address.
 - The Calendar step follows identity and comes before the meeting-purpose question, as on the web. Google consent uses the private booking page; skipping Calendar can be said in iMessage.
 - The subsequent details, times, proposal and decision conversation uses the existing request and assistant tools. The web remains available for consent, status and recovery.
+- **Start by text** (2026-12-11) sits beside **Start in iMessage** while SMS is configured and its gateway is healthy. It shows the SMS consent, then the code to text, and the same name, email and Calendar steps follow by text. A KakaoTalk start comes in a later change.
 
 ## Capabilities
 

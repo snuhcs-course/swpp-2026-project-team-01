@@ -16,6 +16,15 @@ export type GuestChannel = "imessage" | "whatsapp" | "sms";
 
 export const GUEST_CHANNELS = ["imessage", "whatsapp", "sms"] as const satisfies readonly GuestChannel[];
 
+// The channels a guest can start on from the host's shared page, before any
+// name or email (guest-imessage-first; design 5 adds SMS): Thyme
+// asks for the name, the email and Calendar in that conversation.
+export const GUEST_START_CHANNELS = ["imessage", "sms"] as const satisfies readonly GuestChannel[];
+
+export function isGuestStartChannel(channel: string): channel is (typeof GUEST_START_CHANNELS)[number] {
+  return (GUEST_START_CHANNELS as readonly string[]).includes(channel);
+}
+
 export const REQUESTER_IMESSAGE_OPERATIONS = {
   emailOnly: "request.notifications.email_only",
   create: "request.imessage_link.create",

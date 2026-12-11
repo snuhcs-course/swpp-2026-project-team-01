@@ -1,4 +1,4 @@
-import type { GuestChannel } from "../contracts/requester-imessage";
+import { type GuestChannel, isGuestStartChannel } from "../contracts/requester-imessage";
 import type { Queryable, Transaction } from "./database";
 import { awaitingAgreementVersion, enqueueAgreementNotice } from "./imessage-notices";
 import { recordOutbound } from "./imessage-outbox";
@@ -136,9 +136,9 @@ export async function bindRequester(
     recipientHash: binding.senderHash,
     requestId: binding.requestId,
     requesterBindingId: bindingId,
-    text: binding.channel === "imessage" && opening?.state === "draft"
+    text: isGuestStartChannel(binding.channel ?? "imessage") && opening?.state === "draft"
       ? REQUESTER_LINK_TEXTS.askName(binding.hostName, opening.language)
-      : binding.channel === "imessage" && opening?.first_turn
+      : isGuestStartChannel(binding.channel ?? "imessage") && opening?.first_turn
         ? opening.calendar_ready
           ? REQUESTER_LINK_TEXTS.firstQuestion(binding.hostName, opening.language)
           : REQUESTER_LINK_TEXTS.askCalendar(opening.language)
@@ -153,10 +153,10 @@ export async function bindRequester(
 }
 
 // Calendar selection on the private page resumes a new iMessage intake at the
-// same meeting question that follows the web Calendar card.
+// same meeting question that follows the web Calendar card, by text too.
 export async function enqueueGuestMeetingQuestion(tx: Transaction, tokenKey: TokenKey, requestId: string) {
   const binding = await activeRequesterBinding(tx, requestId);
-  if (binding?.channel !== "imessage") return;
+  if (!binding || !isGuestStartChannel(binding.channel)) return;
   const [request] = await tx<{ host_name: string | null; language: string | null; ready: boolean }[]>`
     select s.settings->>'displayName' as host_name, r.details->>'language' as language,
       r.state = 'gathering' and r.calendar_settled_at is not null and coalesce(r.details->>'purpose', '') = ''

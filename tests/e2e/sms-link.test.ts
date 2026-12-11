@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Database } from "../../lib/server/database";
 import { createImessageReceiptHandler } from "../../lib/server/imessage-receipts";
 import { photonConfig } from "../../lib/server/photon";
@@ -9,6 +10,7 @@ import { signedSmsGateRequest, smsGateEvents } from "../integration/support/fake
 import { unreachableSetup } from "../integration/support/imessage";
 import { runJob } from "../integration/support/requests";
 import { newSmsNumber, TEST_SMS_WEBHOOK_KEY, testSmsConfig } from "../integration/support/sms";
+import { readyRequestHost } from "./support/requester";
 import { expect, signedInHost, test } from "./support/session";
 import { E2E_TOKEN_ENCRYPTION_KEY } from "./support/token-key";
 
@@ -23,7 +25,8 @@ const tokenKey = parseTokenKey(E2E_TOKEN_ENCRYPTION_KEY);
 const SMS_NUMBER = "+821000000000";
 const CODE = /FMAT-[0-9A-HJKMNP-TV-Z]{10}/;
 const runtime: ConversationRuntime = {
-  createSession: async () => "unused",
+  // A session ID of its own each time: a guest message here opens a real discussion session.
+  createSession: async () => `e2e-${randomUUID()}`,
   readEvents: () => (async function* () {})(),
   readRecordedEvents: () => (async function* () {})(),
   sendMessage: async () => undefined,
@@ -156,5 +159,60 @@ test.describe("on a Windows computer", () => {
     await expect(page.getByTestId("imessage-link-message").first()).toHaveText(CODE, { timeout: 45_000 });
     await expect(page.getByText(SMS_NUMBER).first()).toBeVisible();
     await expect(page.getByTestId("imessage-qr")).toBeVisible();
+  });
+});
+
+// Start by text on a host's shared page (guest-imessage-first design 5, 2026-12-11).
+test.describe("a guest starting by text on a host's page", () => {
+  test.use({ userAgent: AGENTS.windows, viewport: { height: 900, width: 1280 } });
+
+  test("shows the consent, then the code, and runs the name, email and Calendar steps by text", async ({ db, page }) => {
+    test.setTimeout(120_000);
+    const host = await readyRequestHost(db);
+    const email = `sms-guest-${randomUUID()}@example.test`;
+
+    await page.goto(`/${host.handle}`);
+    await page.getByRole("button", { name: "Start by text" }).click();
+    await expect(page.getByRole("heading", { name: `Connect by text to meet ${host.displayName}` })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Get my code" })).toBeDisabled();
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "Get my code" }).click();
+    const shown = page.locator("[data-imessage-link-message]");
+    await expect(shown).toHaveText(CODE, { timeout: 45_000 });
+    await expect(page.getByText(SMS_NUMBER).first()).toBeVisible();
+    const message = (await shown.textContent())!.trim();
+    // The draft this page's code belongs to.
+    const [draft] = await db<{ id: string; state: string }[]>`
+      select r.id, r.state from app.requests r join app.imessage_links l on l.request_id = r.id
+      where r.host_account_id = ${host.hostAccountId} and l.channel = 'sms' and l.state = 'pending'
+    `;
+    expect(draft).toMatchObject({ state: "draft" });
+
+    const number = newSmsNumber();
+    await hostTexts(db, number, message);
+    await expect(page.getByRole("heading", { name: "Continue in Messages" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Thyme will ask for your name by text.")).toBeVisible();
+
+    await hostTexts(db, number, "Grace Hopper");
+    await hostTexts(db, number, email);
+    await hostTexts(db, number, "skip");
+    await hostTexts(db, number, "Talk about compilers next week.");
+    const [identified] = await db<{ state: string; requester_name: string; contact_email: string; settled: boolean }[]>`
+      select state, requester_name, contact_email, calendar_settled_at is not null as settled from app.requests where id = ${draft!.id}
+    `;
+    expect(identified).toEqual({ contact_email: email, requester_name: "Grace Hopper", settled: true, state: "gathering" });
+    const inputs = await db<{ message: string }[]>`
+      select i.message from app.conversation_inputs i join app.discussions d on d.id = i.discussion_id
+      where d.principal_type = 'requester_request' and d.principal_id = ${draft!.id} and d.audience = 'requester'
+    `;
+    expect(inputs.map((input) => input.message)).toEqual(["[SMS] Talk about compilers next week."]);
+  });
+
+  test("offers no Start by text while the gateway is stale", async ({ db, page }) => {
+    await gatewaySeen(db, 31);
+    const host = await readyRequestHost(db);
+    await page.goto(`/${host.handle}`);
+    await expect(page.getByRole("button", { name: "Start in iMessage" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start by text" })).toHaveCount(0);
   });
 });

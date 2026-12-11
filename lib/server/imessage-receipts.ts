@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { listSentRequests } from "./host-sent-requests";
 import { getChatMessageLengthError } from "../contracts/chat-message";
+import { isGuestStartChannel } from "../contracts/requester-imessage";
 import { IMESSAGE_PREFIX, KAKAOTALK_PREFIX, SMS_PREFIX, type StoredChannel, WHATSAPP_PREFIX } from "../contracts/messaging-channel";
 import { type NoticeDependencies, noticeDependenciesFromEnvironment } from "./booking-notices";
 import { AdmissionLimitError } from "./conversation-admission";
@@ -603,8 +604,11 @@ async function guestMessage(
   }
 
   // Link and identity commands lock the request before its binding. Keep that
-  // order for the fixed iMessage identity steps too.
-  const intakeRequest = receipt.channel === "imessage" && (request?.state === "draft" || request?.state === "gathering")
+  // order for the fixed iMessage and SMS identity steps too. Only a message one
+  // of those steps answers takes the lock: a message forwarded to the
+  // conversation must not hold it, because accepting it writes the request's
+  // discussion on another connection, which would wait on this one for good.
+  const intakeRequest = isGuestStartChannel(receipt.channel) && request && (await answersIntakeStep(tx, route.binding.request_id, request.state, text))
     ? await lockOpenRequest(tx, route.binding.request_id)
     : null;
 
@@ -678,19 +682,36 @@ async function guestMessage(
       select calendar_settled_at, details->>'purpose' as purpose from app.requests where id = ${binding.request_id}
     `;
     if (step && !step.calendar_settled_at && !step.purpose) {
-      const skip = /^(?:skip|skip for now|건너뛰기|건너뛸게요|나중에|연결 안 할게요)[.!\s]*$/i.test(text);
+      const skip = CALENDAR_SKIP.test(text);
       if (skip) await tx`update app.requests set calendar_settled_at = now() where id = ${binding.request_id} and calendar_settled_at is null`;
       await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: skip
         ? language === "ko" ? `좋아요. ${request.host_name ?? "호스트"}님과 어떤 주제로 만나고 싶으세요? 편한 날짜나 시간도 함께 알려주세요.` : `What would you like to meet ${request.host_name ?? "your host"} about? If you know when suits you, tell me that too.`
         : language === "ko" ? "먼저 캘린더를 연결하거나 '건너뛰기'라고 보내주세요. 예약 전용 링크는 이메일에 있어요." : "First connect Calendar from the private link in your email, or reply 'skip' here." });
       return "replied";
     }
-    if (step?.calendar_settled_at && !step.purpose && /^(?:done|connected|완료|연결했어요)[.!\s]*$/i.test(text)) {
+    if (step?.calendar_settled_at && !step.purpose && CALENDAR_DONE.test(text)) {
       await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: language === "ko" ? `${request.host_name ?? "호스트"}님과 어떤 주제로 만나고 싶으세요?` : `What would you like to meet ${request.host_name ?? "your host"} about?` });
       return "replied";
     }
   }
   return forwardGuest(tx, deps, receipt, binding, text);
+}
+
+const CALENDAR_SKIP = /^(?:skip|skip for now|건너뛰기|건너뛸게요|나중에|연결 안 할게요)[.!\s]*$/i;
+const CALENDAR_DONE = /^(?:done|connected|완료|연결했어요)[.!\s]*$/i;
+
+// Whether a fixed step of the messenger intake answers this message: every
+// message on a draft (name, then email), and on a gathering request before its
+// purpose, any message while Calendar is unsettled or "done" once it is.
+// Anything else goes to the conversation (guest-imessage-first design 2 and 3).
+async function answersIntakeStep(tx: Transaction, requestId: string, state: string, text: string) {
+  if (state === "draft") return true;
+  if (state !== "gathering") return false;
+  const [step] = await tx<{ settled: boolean; purpose: string | null }[]>`
+    select calendar_settled_at is not null as settled, details->>'purpose' as purpose from app.requests where id = ${requestId}
+  `;
+  if (!step || step.purpose) return false;
+  return !step.settled || CALENDAR_DONE.test(text);
 }
 
 // The closed notice, at most once per binding.

@@ -186,6 +186,9 @@ describe("linking a guest's iMessage", () => {
     expect((await im.deliver({ sender, text: "skip" })).outcome).toBe("replied");
     const [calendar] = await db<{ settled: boolean }[]>`select calendar_settled_at is not null as settled from app.requests where id = ${request.requestId}`;
     expect(calendar?.settled).toBe(true);
+    // The purpose answer goes to the conversation without waiting on the
+    // intake's request lock (2026-12-11: with no discussion yet, it waited for good).
+    expect((await im.deliver({ sender, text: "Project kickoff next week" })).outcome).toBe("forwarded");
   });
 
   it("binds nothing for a code that ran out, or that arrives once the request closed", async () => {

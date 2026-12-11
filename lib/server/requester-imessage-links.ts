@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { maskedSender } from "../contracts/imessage";
-import { type GuestChannel, guestLinkMessage, REQUESTER_IMESSAGE_OPERATIONS, type RequesterImessageStatus } from "../contracts/requester-imessage";
+import { type GuestChannel, guestLinkMessage, isGuestStartChannel, REQUESTER_IMESSAGE_OPERATIONS, type RequesterImessageStatus } from "../contracts/requester-imessage";
 import { type CommandDefinition, CommandError } from "./commands";
 import type { Queryable, Transaction } from "./database";
 import { generateLinkCode, hashLinkCode } from "./email-links";
@@ -104,8 +104,9 @@ export function createRequesterImessageLinkCommand(
       const consent = await smsConsentOf(tx, channel, context.input.consentVersion);
       const request = await lockRequestLinking(tx, requestId);
       // A guest starting on a public host page links this draft before Thyme
-      // asks for their name and email in iMessage (guest-imessage-first).
-      if (request.state === "draft" && channel !== "imessage") throw new CommandError("invalid_input");
+      // asks for their name and email in iMessage or by text (guest-imessage-first,
+      // design 5).
+      if (request.state === "draft" && !isGuestStartChannel(channel)) throw new CommandError("invalid_input");
       // An email-only guest may still choose a messenger (#652). The preference
       // stays until the code arrives and bindRequester clears it, so a code left
       // unsent or cancelled leaves the guest where they were: email only.

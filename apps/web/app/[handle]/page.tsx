@@ -2,6 +2,7 @@ import { isUsableHandle, normalizeHandle } from "@lib/contracts/handles";
 import { database } from "@lib/server/database";
 import { bookingLinkVisitor } from "@lib/server/guest-account-session";
 import { findReadyHostByHandle } from "@lib/server/readiness";
+import { offeredSmsNumber } from "@lib/server/sms";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
@@ -50,5 +51,9 @@ async function HostProfile({ params }: { readonly params: Params }) {
   // as itself or resume its open request; its own link says so.
   const visitor = await bookingLinkVisitor(await cookies(), host.hostAccountId);
 
-  return <GuestStart host={{ displayName: host.displayName, handle: host.handle }} visitor={visitor} />;
+  // Start by text shows only while SMS is configured and its gateway is healthy
+  // (guest-imessage-first design 5, sms-channel D16).
+  const sms = Boolean(await offeredSmsNumber(database()));
+
+  return <GuestStart host={{ displayName: host.displayName, handle: host.handle }} sms={sms} visitor={visitor} />;
 }

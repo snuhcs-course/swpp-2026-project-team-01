@@ -157,6 +157,9 @@ describe("guest SMS linking", () => {
 
   it("routes the guest's text into the requester discussion marked [SMS], and ends it on 중지", async () => {
     const { number, requestId } = await linkedSmsGuest();
+    // Past the Calendar step, as a web guest at the waiting card is: before it,
+    // SMS asks for Calendar first like iMessage (guest-imessage-first design 5).
+    await db`update app.requests set calendar_settled_at = now() where id = ${requestId}`;
     expect((await im.deliverSms(smsGateEvents.received({ message: "Can we meet Friday?", sender: number })))?.outcome).toBe("forwarded");
     const inputs = await db<{ message: string }[]>`
       select i.message from app.conversation_inputs i join app.discussions d on d.id = i.discussion_id
@@ -166,6 +169,40 @@ describe("guest SMS linking", () => {
 
     expect((await im.deliverSms(smsGateEvents.received({ message: "중지", sender: number })))?.outcome).toBe("command");
     expect(await bindingOf(requestId)).toMatchObject({ state: "unlinked" });
+  });
+});
+
+describe("a guest who starts by text on the host's page (guest-imessage-first design 5, 2026-12-11)", () => {
+  it("links the draft by SMS, then takes the name, the email and a Calendar skip by text", async () => {
+    const request = await createTestRequest(db);
+    await makeHostReady(db, request.hostAccountId, { displayName: "Ada Lovelace" });
+    await db`update app.requests set state = 'draft', requester_name = null, contact_email = null where id = ${request.requestId}`;
+    // A draft still refuses WhatsApp: only iMessage and SMS start here.
+    expect(await asGuest(request.requestId, { channel: "whatsapp", number: "+12025550123" })).toMatchObject({ error: { category: "invalid_input" }, ok: false });
+    expect((await asGuest(request.requestId, { channel: "sms", consentVersion: SMS_CONSENT_VERSION })).ok).toBe(true);
+    const pending = await status(request.requestId);
+    if (pending.state !== "pending") throw new Error(`Expected a pending code, got ${pending.state}.`);
+    const number = newSmsNumber();
+    const recipientHash = smsSenderHash(number);
+    expect((await im.deliverSms(smsGateEvents.received({ message: pending.message, sender: number })))?.outcome).toBe("link_received");
+    expect(await bindingOf(request.requestId)).toMatchObject({ channel: "sms", state: "active" });
+    expect((await im.outbox({ recipientHash })).map((row) => row.kind)).toEqual(["linked"]);
+
+    expect((await im.deliverSms(smsGateEvents.received({ message: "Grace Hopper", sender: number })))?.outcome).toBe("replied");
+    let [identity] = await db<{ state: string; requester_name: string | null; contact_email: string | null }[]>`
+      select state, requester_name, contact_email from app.requests where id = ${request.requestId}
+    `;
+    expect(identity).toEqual({ contact_email: null, requester_name: "Grace Hopper", state: "draft" });
+
+    expect((await im.deliverSms(smsGateEvents.received({ message: request.contactEmail, sender: number })))?.outcome).toBe("replied");
+    [identity] = await db`select state, requester_name, contact_email from app.requests where id = ${request.requestId}`;
+    expect(identity).toEqual({ contact_email: request.contactEmail, requester_name: "Grace Hopper", state: "gathering" });
+
+    expect((await im.deliverSms(smsGateEvents.received({ message: "건너뛰기", sender: number })))?.outcome).toBe("replied");
+    const [calendar] = await db<{ settled: boolean }[]>`select calendar_settled_at is not null as settled from app.requests where id = ${request.requestId}`;
+    expect(calendar?.settled).toBe(true);
+    expect((await im.deliverSms(smsGateEvents.received({ message: "Project kickoff next week", sender: number })))?.outcome).toBe("forwarded");
+    expect((await im.outbox({ recipientHash })).map((row) => row.kind)).toEqual(["linked", "command", "command", "command", "turn"]);
   });
 });
 
