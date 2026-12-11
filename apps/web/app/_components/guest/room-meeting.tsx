@@ -1043,7 +1043,9 @@ export function RoomAnswer({
       </RoomFrame>
     );
   }
-  const ready = Boolean(view && view.calendar === "read");
+  // A member without a Calendar grant paints by hand on an empty grid
+  // (2026-12-11); only a calendar that cannot be read now keeps it shut.
+  const ready = Boolean(view && view.calendar !== "unavailable");
   const toggles = ready && !done && locked.size + freedSlots.size > 0;
   const unnamed = Boolean(view && !view.done && view.calendar === "read" && !view.named && view.events.length > 0 && groupToken);
 
@@ -1103,18 +1105,7 @@ export function RoomAnswer({
             />
           </div>
           <div className="room-actions">
-            {view?.calendar === "missing" ? (
-              <form action="/connections/google/start" method="post">
-                <input name="purpose" type="hidden" value="request" />
-                <input name="bookingId" type="hidden" value={bookingId} />
-                <input name="timezone" type="hidden" value={timezone.zone} />
-                <input name="language" type="hidden" value={browserLanguage()} />
-                <button className="gbtn" type="submit" {...cta("guest_connect_calendar")}>
-                  <GoogleLogo />
-                  {words.calendarConnect}
-                </button>
-              </form>
-            ) : view?.calendar === "unavailable" ? (
+            {view?.calendar === "unavailable" ? (
               <button className="secondary-btn" disabled={loading} onClick={() => void load()} type="button">
                 {words.retry}
               </button>
@@ -1123,12 +1114,24 @@ export function RoomAnswer({
                 {busy ? words.sending : done ? words.resend : words.send}
               </button>
             )}
+            {view?.calendar === "missing" && !done ? (
+              <form action="/connections/google/start" method="post">
+                <input name="purpose" type="hidden" value="request" />
+                <input name="bookingId" type="hidden" value={bookingId} />
+                <input name="timezone" type="hidden" value={timezone.zone} />
+                <input name="language" type="hidden" value={browserLanguage()} />
+                <button className="secondary-btn" type="submit" {...cta("guest_connect_calendar")}>
+                  <GoogleLogo />
+                  {words.calendarConnect}
+                </button>
+              </form>
+            ) : null}
             {/* It names the event a press changed: out of replay and autocapture, as the grid is. */}
-            <p aria-live="polite" className={`room-status ph-no-capture${status?.error || (view && view.calendar !== "read") ? " error" : ""}`} role="status">
+            <p aria-live="polite" className={`room-status ph-no-capture${status?.error || view?.calendar === "unavailable" ? " error" : ""}`} role="status">
               {loading && !view
                 ? words.loading
                 : view?.calendar === "missing"
-                  ? words.calendarMissing
+                  ? (status?.text ?? words.calendarMissing)
                   : view?.calendar === "unavailable"
                     ? words.calendarUnavailable
                     : (status?.text ?? "")}

@@ -162,3 +162,4 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 - [x] 18.1 The member link's Google button, and the room's introduction that names it, read **구글 캘린더에서 일정 불러오기** (en "Import from Google Calendar"); the claim page's **구글로 계속하기**, which signs in an organizer, is unchanged.
 - [x] 18.2 In a phone's KakaoTalk browser, a tap that would start Google opens the page in the phone's own browser through `kakaotalk://web/openExternal` (`apps/web/lib/in-app-browser.ts`, `KakaoTalkEscape` in the root layout).
 - [ ] 18.3 See both in KakaoTalk on an iPhone and an Android phone.
+- [x] 18.4 A member who signed in with Google but left Calendar off paints by hand: the room answer view gives an empty grid with the fingerprint of no times, the first send stores only the painted times, and **캘린더 연결하기** stays beside the send.

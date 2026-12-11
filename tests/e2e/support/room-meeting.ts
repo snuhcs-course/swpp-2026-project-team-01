@@ -50,12 +50,14 @@ export async function googleAccount(name: string, events: readonly { readonly st
 }
 
 // The fake consent screen's next answer: that account, with Calendar granted.
-export async function consentAs(account: GoogleAccount) {
+// scopes: the scopes the account grants, every one asked for when left out.
+export async function consentAs(account: GoogleAccount, scopes?: readonly string[]) {
   const consent = await fetch(`${FAKE_GOOGLE_ORIGIN}/__consent`, {
     body: JSON.stringify({
       decision: "approve",
       identity: { email: account.email, email_verified: true, name: account.name, sub: account.subject },
       refreshToken: account.refreshToken,
+      ...(scopes ? { scopes } : {}),
     }),
     method: "POST",
   });
