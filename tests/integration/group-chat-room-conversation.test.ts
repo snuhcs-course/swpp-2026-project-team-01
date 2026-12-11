@@ -39,6 +39,9 @@ import { createRequestExpiryHandler } from "../../lib/server/request-lifecycle";
 import { testNotices } from "./support/requests";
 import { postRoomLine, ROOM_LIMITED_LINES, ROOM_LIMITED_MINUTES, roomOrganizerName } from "../../lib/server/kakaotalk-room-posts";
 import { createRoomProgressHandler, PROGRESS_INTERVAL_MINUTES, ROOM_PROGRESS_JOB } from "../../lib/server/kakaotalk-room-progress";
+import { createRoomOptionsRepostHandler, ROOM_OPTIONS_REPOST_JOB } from "../../lib/server/kakaotalk-room-options-repost";
+import { type AdminDependencies, runAdmin } from "../../lib/server/operator";
+import { LOCAL_DATABASE_URL } from "./support/database";
 import type { CallTerms, ExtractedCall } from "../../lib/server/kakaotalk-room-terms";
 import { groupMeetingLinkForTool, groupMeetingStatusForTool, type RoomToolCall, type RoomToolDependencies, startGroupMeetingForTool } from "../../lib/server/kakaotalk-room-tools";
 import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
@@ -2731,5 +2734,196 @@ describe("the introduction as several messages", () => {
     for (let index = 0; index < ROOM_LIMITED_LINES; index += 1) await callAccount(room, member(`재촉${index}`), `Thyme, ${WEEK} 1시간 잡아줘`, start());
     const reposts = (await roomRows(room)).filter((row) => row.dedupe_key.includes(":bound:"));
     expect(reposts.map((row) => row.state)).toEqual(["queued", "queued", "suppressed"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The operator's repost of a room's options (design 29, 2026-12-11)
+
+describe("reposting a room meeting's options for the operator (design 29)", () => {
+  const repostHandler = () => createRoomOptionsRepostHandler(() => keys);
+
+  function admin(answer = "") {
+    const out: string[] = [];
+    const err: string[] = [];
+    const deps: AdminDependencies = {
+      env: { DATABASE_URL: process.env.TEST_DATABASE_URL ?? LOCAL_DATABASE_URL },
+      interactive: false,
+      prompt: async () => answer,
+      stderr: (line) => err.push(line),
+      stdout: (line) => out.push(line),
+    };
+    return { deps, err, out };
+  }
+
+  const repostArgs = (bindingId: string) => ["kakaotalk", "repost-options", "--binding", bindingId, "--operator", "ops", "--local", "--yes"];
+
+  // The options line failed in the outbox after its last try: its sealed values are gone.
+  async function failOptionsLine(room: Room, bindingId: string, shown: number) {
+    const failed = await db`
+      update app.imessage_outbox set state = 'failed', failure_category = 'relay_failed', recipient_ciphertext = null, text_ciphertext = null,
+        lease_token_hash = null, completed_at = now()
+      where recipient_hash = ${channelSpace(room.roomId)} and dedupe_key = ${`group-room:${bindingId}:options:1-${shown}`}
+      returning id
+    `;
+    expect(failed).toHaveLength(1);
+  }
+
+  // Runs the handler on a job queued directly, as the CLI would queue it.
+  async function runRepost(bindingId: string) {
+    const jobId = await db.begin((tx) => publishJob(tx, { dedupeKey: `room-options-repost:${bindingId}:${randomUUID()}`, kind: ROOM_OPTIONS_REPOST_JOB, payload: { bindingId } }));
+    expect(await runJob(db, jobId!, repostHandler())).toBe("completed");
+    const [job] = await db<{ outcome: { posted: boolean } }[]>`select outcome from app.jobs where id = ${jobId!}`;
+    return job!.outcome;
+  }
+
+  const reposts = async (room: Room) => (await roomLines(room)).filter((line) => line.key.includes(":repost:"));
+
+  // Marks a room line as the relay left it, with its sealed values gone as a final state clears them.
+  async function settleLine(room: Room, key: string, state: "accepted" | "failed") {
+    const settled = await db`
+      update app.imessage_outbox set state = ${state}, failure_category = ${state === "failed" ? "relay_failed" : null},
+        recipient_ciphertext = null, text_ciphertext = null, lease_token_hash = null, completed_at = now()
+      where recipient_hash = ${channelSpace(room.roomId)} and dedupe_key = ${key}
+      returning id
+    `;
+    expect(settled).toHaveLength(1);
+    return settled[0]!.id as string;
+  }
+
+  it("queues a job from the CLI, once per failed line, that posts the options again under a new key, naming the organizer", async () => {
+    const { groupId, options, room } = await closedRoomMeeting();
+    const binding = (await roomRow(room))!.id;
+    const shown = Math.min(3, options.length);
+    const original = (await texts(room)).at(-1)!;
+    await failOptionsLine(room, binding, shown);
+    const [failed] = await db<{ id: string }[]>`select id from app.imessage_outbox where dedupe_key = ${`group-room:${binding}:options:1-${shown}`}`;
+
+    const cli = admin();
+    expect(await runAdmin(repostArgs(binding), cli.deps)).toBe(0);
+    expect(cli.err).toEqual([]);
+    expect(cli.out).toContain(`Meeting: closed, ${options.length} options stored, ${shown} shown`);
+    expect(cli.out).toContain("Options lines: 0 accepted, 1 failed, 0 pending, 0 other");
+    expect(cli.out).toContain("Reposted lines: 0 accepted, 0 failed, 0 pending, 0 other");
+    expect(cli.out).toContain(`Last failed: options:1-${shown}, nothing delivered since`);
+    const jobId = /^Job (\S+) /.exec(cli.out.find((line) => line.startsWith("Job "))!)![1]!;
+    expect(cli.out).toContain(`  select state, attempts, failure_category, outcome from app.jobs where id = '${jobId}';`);
+    expect(cli.out.join("\n")).not.toContain("후보예요");
+    const [queued] = await db<{ dedupe_key: string; kind: string; payload: Record<string, unknown>; producer_environment: string }[]>`
+      select kind, payload, producer_environment, dedupe_key from app.jobs where id = ${jobId}
+    `;
+    expect(queued).toMatchObject({ dedupe_key: `room-options-repost:${binding}:${failed!.id}`, kind: ROOM_OPTIONS_REPOST_JOB, payload: { bindingId: binding, operator: "ops" }, producer_environment: "local" });
+    // A second repost waits for the first.
+    const again = admin();
+    expect(await runAdmin(repostArgs(binding), again.deps)).toBe(1);
+    expect(again.err.join("\n")).toMatch(/already queued/);
+
+    expect(await runJob(db, jobId, repostHandler())).toBe("completed");
+    const [line] = await reposts(room);
+    const repostKey = `group-room:${binding}:options:1-${shown}:repost:${jobId}`;
+    expect(line).toMatchObject({ key: repostKey, state: "queued" });
+    // The same line as the one that failed, from the stored options and the done count.
+    expect(line!.text).toBe(original);
+    expect(line!.text).toMatch(/^'스터디' 후보예요\.\n1\) /);
+    expect(line!.text!.split("\n").at(-1)).toMatch(/^모임을 부른 검토주최님이 '1번으로 확정'처럼 보내면 정해져요\./);
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+    // While the repost is on its way, nothing more is queued.
+    const onItsWay = admin();
+    expect(await runAdmin(repostArgs(binding), onItsWay.deps)).toBe(1);
+    expect(onItsWay.err.join("\n")).toMatch(/on its way/);
+
+    // The repost failed too: a new job for that failure, under its own key.
+    const repostFailed = await settleLine(room, repostKey, "failed");
+    const third = admin();
+    expect(await runAdmin(repostArgs(binding), third.deps)).toBe(0);
+    expect(third.out).toContain("Reposted lines: 0 accepted, 1 failed, 0 pending, 0 other");
+    expect(third.out).toContain(`Last failed: options:1-${shown} (a repost), nothing delivered since`);
+    const [next] = await db<{ dedupe_key: string }[]>`select dedupe_key from app.jobs where kind = ${ROOM_OPTIONS_REPOST_JOB} and payload ->> 'bindingId' = ${binding} and state = 'pending'`;
+    expect(next!.dedupe_key).toBe(`room-options-repost:${binding}:${repostFailed}`);
+  });
+
+  it("queues and posts nothing while the organizer's confirmation or cancel is in flight", async () => {
+    const { groupId, options, room } = await closedRoomMeeting();
+    const binding = (await roomRow(room))!.id;
+    await failOptionsLine(room, binding, Math.min(3, options.length));
+    const choice = await db.begin((tx) => publishJob(tx, { dedupeKey: `choice:${randomUUID()}`, kind: ROOM_CHOICE_JOB, payload: { bindingId: binding, groupMeetingId: groupId } }));
+    const cli = admin();
+    expect(await runAdmin(repostArgs(binding), cli.deps)).toBe(1);
+    expect(cli.err.join("\n")).toMatch(/confirmation or cancel is in flight/);
+    expect(await runRepost(binding)).toMatchObject({ posted: false });
+    expect(await reposts(room)).toEqual([]);
+    // Once it is done, the repost goes ahead.
+    await db`update app.jobs set state = 'completed', completed_at = now() where id = ${choice!}`;
+    expect(await runRepost(binding)).toMatchObject({ posted: true });
+    expect(await reposts(room)).toHaveLength(1);
+  });
+
+  it("queues and posts nothing unless an options line failed with none delivered since", async () => {
+    // Nothing failed: the line is still on its way to the relay.
+    const fresh = await closedRoomMeeting();
+    const freshBinding = (await roomRow(fresh.room))!.id;
+    const unfailed = admin();
+    expect(await runAdmin(repostArgs(freshBinding), unfailed.deps)).toBe(1);
+    expect(unfailed.err.join("\n")).toMatch(/no options line of that binding failed/);
+    expect(await runRepost(freshBinding)).toMatchObject({ posted: false });
+    // Accepted: the room has it.
+    const shown = Math.min(3, fresh.options.length);
+    await settleLine(fresh.room, `group-room:${freshBinding}:options:1-${shown}`, "accepted");
+    expect(await runAdmin(repostArgs(freshBinding), admin().deps)).toBe(1);
+    expect(await runRepost(freshBinding)).toMatchObject({ posted: false });
+    expect(await reposts(fresh.room)).toEqual([]);
+
+    // A failed line with a later repost the relay posted: the room has the options again.
+    const { options, room } = await closedRoomMeeting();
+    const binding = (await roomRow(room))!.id;
+    await failOptionsLine(room, binding, Math.min(3, options.length));
+    const posted = await runRepost(binding);
+    expect(posted).toMatchObject({ posted: true });
+    await settleLine(room, (await reposts(room))[0]!.key, "accepted");
+    const delivered = admin();
+    expect(await runAdmin(repostArgs(binding), delivered.deps)).toBe(1);
+    expect(delivered.out).toContain("Reposted lines: 1 accepted, 0 failed, 0 pending, 0 other");
+    expect(delivered.err.join("\n")).toMatch(/delivered, or is on its way/);
+    expect(await runRepost(binding)).toMatchObject({ posted: false });
+    expect(await reposts(room)).toHaveLength(1);
+  });
+
+  it("posts nothing for a meeting still collecting, and the CLI refuses it", async () => {
+    const organizer = member("수집중");
+    const host = await linkedHost();
+    await claimFor(organizer, host.hostAccountId);
+    const { room } = await roomMeeting(host.hostAccountId, organizer, newRoom({ members: 4 }));
+    const binding = (await roomRow(room))!.id;
+    const cli = admin();
+    expect(await runAdmin(repostArgs(binding), cli.deps)).toBe(1);
+    expect(cli.err.join("\n")).toMatch(/meeting is collecting/);
+    expect(await runRepost(binding)).toMatchObject({ posted: false });
+    expect(await reposts(room)).toEqual([]);
+  });
+
+  it("posts nothing for a booked meeting, a detached room or an ended binding", async () => {
+    const booked = await closedRoomMeeting();
+    const bookedBinding = (await roomRow(booked.room))!.id;
+    const confirmed = await say(booked.room, booked.organizer, "1번으로 확정");
+    expect(await runChoice(confirmed.receiptId)).toBe("completed");
+    expect((await readGroup(db, booked.groupId))!.state).toBe("booked");
+    expect(await runRepost(bookedBinding)).toMatchObject({ posted: false });
+    expect(await reposts(booked.room)).toEqual([]);
+
+    const detached = await closedRoomMeeting();
+    const detachedBinding = (await roomRow(detached.room))!.id;
+    await say(detached.room, member("아무나"), "Thyme 그만");
+    expect((await roomRow(detached.room))!.detached).toBe(true);
+    const cli = admin();
+    expect(await runAdmin(repostArgs(detachedBinding), cli.deps)).toBe(1);
+    expect(cli.err.join("\n")).toMatch(/detached/);
+    expect(await runRepost(detachedBinding)).toMatchObject({ posted: false });
+    expect(await reposts(detached.room)).toEqual([]);
+
+    const ended = await closedRoomMeeting();
+    const endedBinding = (await roomRow(ended.room))!.id;
+    await db`update app.kakaotalk_room_meetings set ended_at = now(), organizer_name_ciphertext = null where id = ${endedBinding}`;
+    expect(await runRepost(endedBinding)).toMatchObject({ posted: false });
+    expect(await reposts(ended.room)).toEqual([]);
   });
 });

@@ -18,6 +18,7 @@ import {
 import { DIAGNOSTICS_USAGE, runDiagnosticsAdmin } from "./diagnostics-admin";
 import { RECOVERY_USAGE, runRecoveryAdmin } from "./recovery-operations";
 import { DELETION_USAGE, runDeletionAdmin } from "./data-deletion";
+import { ROOM_OPTIONS_USAGE, runRoomOptionsAdmin } from "./room-options-admin";
 import { runUnlinkedTextsAdmin, runUnlinkedTextsKeygen, UNLINKED_TEXTS_USAGE } from "./unlinked-texts-admin";
 
 export { type AdminDependencies, AdminUsageError, environmentName, sqlLiteral } from "./operator-shared";
@@ -42,6 +43,7 @@ ${DIAGNOSTICS_USAGE}
 ${UNLINKED_TEXTS_USAGE}
 ${RECOVERY_USAGE}
 ${DELETION_USAGE}
+${ROOM_OPTIONS_USAGE}
 
   --local            Use DATABASE_URL, which must point at the local stack (127.0.0.1 or localhost).
   --project <ref>    Use the Supabase Management API with your own SUPABASE_ACCESS_TOKEN.
@@ -63,7 +65,9 @@ booking starts the reconciliation of a booking whose write is uncertain. Neither
 resends an uncertain message, and each is audited. delete-host and
 delete-request erase a host's or a request's data on request; a deleted host
 keeps only a suspended, nameless account with its handle history and cannot be
-restored.`;
+restored. kakaotalk repost-options queues one job that posts a closed room
+meeting's options to its live room again, built from the stored options, when
+the relay failed to deliver them; it prints only states and counts.`;
 
 const COMMANDS = ["show", "suspend", "restore"] as const;
 type Command = (typeof COMMANDS)[number];
@@ -354,6 +358,7 @@ export async function runAdmin(argv: readonly string[], deps: AdminDependencies)
   if (argv[0] === "unlinked-texts") return runUnlinkedTextsKeygen(argv, deps, ADMIN_USAGE);
   if (argv[0] === "recover") return runRecoveryAdmin(argv, deps, ADMIN_USAGE);
   if (argv[0] === "delete-host" || argv[0] === "delete-request") return runDeletionAdmin(argv, deps, ADMIN_USAGE);
+  if (argv[0] === "kakaotalk") return runRoomOptionsAdmin(argv, deps, ADMIN_USAGE);
 
   let request: AdminRequest;
 
