@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyReplyResponse, type ReceivedMessage, senderAddress, senderAuthenticated, senderName, startsThread } from "./agentmail";
+import { agentMailTransport, classifyReplyResponse, type ReceivedMessage, recipientEntries, senderAddress, senderAuthenticated, senderName, startsThread } from "./agentmail";
 import { carriesLinkCode, messageLanguage, subjectHandles } from "./email-receipts";
 import { turnReplyText, withFooter } from "./email-replies";
 
@@ -76,6 +76,63 @@ describe("reply answers", () => {
     expect(classifyReplyResponse(409, {})).toMatchObject({ reason: "conflict", status: "uncertain" });
     expect(classifyReplyResponse(429, {})).toMatchObject({ reason: "busy", status: "uncertain" });
     expect(classifyReplyResponse(502, null)).toMatchObject({ reason: "server_error", status: "uncertain" });
+  });
+});
+
+describe("recipients (host-email-cc)", () => {
+  const config = { apiKey: "am_key", baseUrl: "http://127.0.0.1:9", inboxId: "findmeatime@agentmail.to", timeoutMs: 1000 };
+  const env = { FMAT_DEPLOYMENT_ENVIRONMENT: "local", VERCEL_ENV: undefined };
+
+  it("reads to and cc from a received message, as lists of addresses with names", async () => {
+    const fetchImpl = async () =>
+      Response.json({
+        ...message(),
+        cc: ["\"Kim, Jane\" <Jane@Example.com>", "boss@example.com"],
+        to: "Ada <ada@example.com>, findmeatime@agentmail.to",
+      });
+    const read = await agentMailTransport(config, env, fetchImpl as typeof fetch).getMessage("findmeatime@agentmail.to", "<m@example.com>");
+    expect(read.status).toBe("found");
+    if (read.status !== "found") return;
+    expect(read.message.to).toEqual(["Ada <ada@example.com>, findmeatime@agentmail.to"]);
+    expect(recipientEntries(read.message.to)).toEqual([
+      { address: "ada@example.com", name: "Ada" },
+      { address: "findmeatime@agentmail.to", name: null },
+    ]);
+    expect(recipientEntries(read.message.cc)).toEqual([
+      { address: "jane@example.com", name: "Kim, Jane" },
+      { address: "boss@example.com", name: null },
+    ]);
+  });
+
+  it("reads a missing or malformed list as none, and skips entries that are not one address", async () => {
+    const fetchImpl = async () => Response.json({ ...message(), cc: null, to: [42, "not an address", "a@example.com", "A@example.com"] });
+    const read = await agentMailTransport(config, env, fetchImpl as typeof fetch).getMessage("findmeatime@agentmail.to", "<m@example.com>");
+    if (read.status !== "found") throw new Error("expected a message");
+    expect(read.message.cc).toEqual([]);
+    expect(recipientEntries(read.message.to)).toEqual([{ address: "a@example.com", name: null }]);
+  });
+
+  it("posts a reply with explicit to and cc, never reply_all, under the caller's key", async () => {
+    const calls: { url: string; body: unknown; key: string | null }[] = [];
+    const fetchImpl = async (url: string, init: RequestInit) => {
+      calls.push({ body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("idempotency-key"), url });
+      return Response.json({ message_id: "<r@x>", thread_id: "thr_1" });
+    };
+    const transport = agentMailTransport(config, env, fetchImpl as unknown as typeof fetch);
+    const outcome = await transport.reply("findmeatime@agentmail.to", "<m@example.com>", "Hello", "key-1", {
+      cc: ["boss@example.com"],
+      to: ["host@example.com", "ada@example.com"],
+    });
+    expect(outcome).toEqual({ messageId: "<r@x>", status: "accepted", threadId: "thr_1" });
+    expect(calls).toEqual([
+      {
+        body: { cc: ["boss@example.com"], text: "Hello", to: ["host@example.com", "ada@example.com"] },
+        key: "key-1",
+        url: "http://127.0.0.1:9/v0/inboxes/findmeatime%40agentmail.to/messages/%3Cm%40example.com%3E/reply",
+      },
+    ]);
+    await transport.reply("findmeatime@agentmail.to", "<m@example.com>", "Hi", "key-2");
+    expect(calls[1]!.body).toEqual({ text: "Hi" });
   });
 });
 

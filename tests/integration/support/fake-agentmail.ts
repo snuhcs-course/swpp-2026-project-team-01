@@ -13,7 +13,9 @@ import { svixSignature } from "../../../lib/server/svix";
 // with other text answers 409. A reply can be made to drop its response after
 // recording it (a lost response) or to answer an HTTP status. POST
 // .../messages/send starts a new thread and is recorded with the replies, with
-// its recipient and subject and an empty inReplyTo.
+// its recipient and subject and an empty inReplyTo. A reply with explicit to
+// and cc (host-email-cc design 7) records them; the key's content is its text
+// and recipients together.
 
 export type FakeReply = {
   readonly inboxId: string;
@@ -24,6 +26,8 @@ export type FakeReply = {
   readonly threadId: string;
   // A new message's recipient and subject.
   readonly to?: string;
+  // A reply's explicit recipients, when it named them.
+  readonly recipients?: { readonly to: readonly string[]; readonly cc: readonly string[] };
   readonly subject?: string;
 };
 
@@ -137,7 +141,9 @@ export async function startFakeAgentMail(options: { readonly port?: number } = {
     }
 
     const idempotencyKey = String(request.headers["idempotency-key"] ?? "");
-    const { text } = JSON.parse(raw) as { text: string };
+    const body = JSON.parse(raw) as { text: string; to?: string[]; cc?: string[] };
+    const { text } = body;
+    const recipients = body.to ? { cc: body.cc ?? [], to: body.to } : undefined;
     attempts.push({ idempotencyKey, text });
     const behavior = behaviors.shift();
 
@@ -153,7 +159,7 @@ export async function startFakeAgentMail(options: { readonly port?: number } = {
 
     const earlier = idempotencyKey ? byKey.get(idempotencyKey) : undefined;
 
-    if (earlier && earlier.text !== text) {
+    if (earlier && (earlier.text !== text || JSON.stringify(earlier.recipients) !== JSON.stringify(recipients))) {
       json(response, 409, { code: "idempotency_conflict", message: "Key reused", name: "ConflictError" });
       return;
     }
@@ -165,6 +171,7 @@ export async function startFakeAgentMail(options: { readonly port?: number } = {
         inReplyTo: messageId,
         inboxId: inbox,
         messageId: `<${randomUUID()}@agentmail.test>`,
+        ...(recipients ? { recipients } : {}),
         text,
         threadId: original.thread_id,
       } satisfies FakeReply);
@@ -202,6 +209,8 @@ export async function startFakeAgentMail(options: { readonly port?: number } = {
 
 export type InboundEmail = {
   readonly from: string;
+  readonly to?: readonly string[];
+  readonly cc?: readonly string[];
   readonly subject?: string;
   readonly text: string;
   readonly threadId?: string;
@@ -222,6 +231,8 @@ export function receivedMessage(inboxId: string, email: InboundEmail): ReceivedM
     headers: email.headers ?? {},
     extracted_text: email.text,
     from: email.from,
+    to: [...(email.to ?? [inboxId])],
+    cc: [...(email.cc ?? [])],
     in_reply_to: email.inReplyTo ?? null,
     inbox_id: inboxId,
     labels: [...(email.labels ?? ["received"])],

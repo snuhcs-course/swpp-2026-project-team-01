@@ -1,0 +1,23 @@
+{
+  "branch": "feat/host-email-cc",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 8,
+          "cache_read": 1003199,
+          "cache_write_5m": 0,
+          "cache_write_1h": 11747,
+          "output": 5881,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T13:00:13.319Z",
+      "last": "2026-12-11T13:00:58.445Z"
+    }
+  }
+}
