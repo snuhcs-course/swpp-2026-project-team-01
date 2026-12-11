@@ -154,6 +154,33 @@ describe("the room check", () => {
     expect(messenger.sent).toEqual([]);
   });
 
+  it("opens a titled group the name rule addresses with the helper, not kakaocli, while the helper can do the room check", async () => {
+    const { deps, kakao, messenger, ui } = checkRooms();
+    kakao.addRoom({ activeMembersCount: 4, chatId: "703", chatName: "소개원실", kind: "group", memberUserIds: [KIM, PARK] });
+    kakao.add("703", PARK, "703 첫 말");
+    const call = kakao.add("703", KIM, "티메, 회의 잡아줘");
+    expect(await sendToRoom({ ...deps, roomCheck: true }, "703", "링크예요", call.logId)).toMatchObject({ detail: "landed", outcome: "accepted" });
+    expect(ui.scanned).toEqual(["소개원실"]);
+    expect(ui.roomPosts).toEqual([{ chatId: "703", text: "링크예요" }]);
+    expect(messenger.sent).toEqual([]);
+    // Its window need not end with the answered message: the name picks the room.
+    ui.shown.set("703", [{ sender: "김민지", text: "다른 말" }]);
+    expect(await sendToRoom({ ...deps, roomCheck: true }, "703", "또요", call.logId)).toMatchObject({ outcome: "accepted" });
+    // Without the room check it still goes by name, as before.
+    const again = kakao.add("703", KIM, "다시");
+    expect(await sendToRoom(deps, "703", "네", again.logId)).toMatchObject({ outcome: "accepted" });
+    expect(messenger.sent).toEqual([{ chatId: "703", name: "소개원실", text: "네" }]);
+  });
+
+  it("never sends to a group the name rule cannot address by its title, and keeps open chats on kakaocli", async () => {
+    const { deps, kakao, messenger, ui } = checkRooms();
+    kakao.addRoom({ activeMembersCount: 9, chatId: "704", chatName: "공개방", kind: "group", openChat: true });
+    const call = kakao.add("704", KIM, "티메?");
+    expect(await sendToRoom({ ...deps, roomCheck: true }, "704", "네", call.logId)).toMatchObject({ outcome: "accepted" });
+    expect(messenger.sent).toEqual([{ chatId: "704", name: "공개방", text: "네" }]);
+    expect(ui.roomPosts).toEqual([]);
+  });
+
   it("posts in, and leaves, an untitled group by its members' names, in the window that shows its /kickout", async () => {
     const { deps, kakao, ui } = checkRooms();
     const kickout = kakao.add("702", PARK, "/kickout");

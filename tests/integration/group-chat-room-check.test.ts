@@ -639,14 +639,15 @@ describe("the greeting when the account is invited (design 14)", () => {
     expect(posted(roomId)).toEqual([GREETING]);
   });
 
-  it("a titled group: the greeting goes by its title", async () => {
+  it("a titled group: the greeting goes by its title, opened by the helper", async () => {
     const kim = member("김민지");
     const roomId = group("새 동아리방", [kim, member("이서연")]);
     invite(roomId, kim);
     await current.relay.watchOnce();
     expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
-    expect(current.messenger.sent).toEqual([{ chatId: roomId, name: "새 동아리방", text: GREETING }]);
-    expect(current.ui.scanned).toEqual([]);
+    expect(current.ui.scanned).toEqual(["새 동아리방"]);
+    expect(posted(roomId)).toEqual([GREETING]);
+    expect(current.messenger.sent).toEqual([]);
   });
 
   it("invited back after a /kickout: greeted once more", async () => {

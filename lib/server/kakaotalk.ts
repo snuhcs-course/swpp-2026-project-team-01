@@ -39,11 +39,18 @@ export const MAX_RELAY_BODY_BYTES = 64 * 1024;
 export const KAKAOTALK_TEXT_LIMIT = 10_000;
 
 // The outbox (design 5): a claim holds one message for 120 seconds; a message
-// the relay could not start goes back to the queue at most three times; a chat
+// the relay could not start goes back to the queue at most three times, after
+// 20 s, 60 s and 180 s; a chat
 // with no posted notification gets at most one nudge an hour; a claim waits up
 // to 25 seconds for work.
 export const KAKAOTALK_LEASE_SECONDS = 120;
 export const KAKAOTALK_REQUEUES = 3;
+// How long a requeued row waits before it is handed out again, by the claim
+// it failed: a send the relay could not start is most often a window that
+// KakaoTalk had not drawn yet or that changed under the check, which passes in
+// seconds or minutes, so the retries spread over about four minutes instead of
+// failing within one.
+export const KAKAOTALK_REQUEUE_DELAYS_SECONDS = [20, 60, 180] as const;
 export const KAKAOTALK_NUDGE_MINUTES = 60;
 export const KAKAOTALK_CLAIM_WAIT_MS = 25_000;
 

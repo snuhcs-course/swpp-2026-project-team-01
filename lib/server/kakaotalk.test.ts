@@ -3,6 +3,8 @@ import {
   activeRelayOf,
   codeHashMatches,
   KAKAOTALK_NUDGE_TEXT,
+  KAKAOTALK_REQUEUE_DELAYS_SECONDS,
+  KAKAOTALK_REQUEUES,
   kakaotalkAccountIdIfConfigured,
   kakaotalkCodeHash,
   kakaotalkConfig,
@@ -341,5 +343,12 @@ describe("Mac relay group messages", () => {
     const sealed = sealedKakaoTalkText("hi", { displayName: "Kim", roomName: "방" });
     expect(openKakaoTalkText(sealed)).toEqual({ details: { displayName: "Kim", roomName: "방" }, text: "hi" });
     expect(openKakaoTalkText(sealedKakaoTalkText("hi", { displayName: "Kim" }))).toEqual({ details: { displayName: "Kim" }, text: "hi" });
+  });
+});
+
+describe("requeue delays", () => {
+  it("gives every requeue a delay, growing", () => {
+    expect(KAKAOTALK_REQUEUE_DELAYS_SECONDS).toHaveLength(KAKAOTALK_REQUEUES);
+    expect([...KAKAOTALK_REQUEUE_DELAYS_SECONDS].sort((a, b) => a - b)).toEqual([...KAKAOTALK_REQUEUE_DELAYS_SECONDS]);
   });
 });

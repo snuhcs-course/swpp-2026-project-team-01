@@ -451,7 +451,9 @@ describe("a group chat on the Mac relay", () => {
     await im.endTurn(input!.id, "화요일 저녁 7시는 어떠세요?");
     await prepareGroup();
     expect(await current.relay.claimOnce()).toMatchObject({ outcome: { outcome: "accepted" }, status: "done" });
-    expect(current.messenger.sent.at(-1)).toEqual({ chatId: RECORDED.group, name: "테스트 그룹", text: "화요일 저녁 7시는 어떠세요?" });
+    // A titled group goes through the room check while the helper can do it, never kakaocli.
+    expect(current.ui.roomPosts.at(-1)).toEqual({ chatId: RECORDED.group, text: "화요일 저녁 7시는 어떠세요?" });
+    expect(current.messenger.sent).toEqual([]);
     expect((await groupRows()).map((row) => [row.kind, row.state])).toEqual([["turn", "accepted"]]);
     // The relay's own reply in the group is not forwarded back.
     expect(await current.relay.watchOnce()).toBe(0);

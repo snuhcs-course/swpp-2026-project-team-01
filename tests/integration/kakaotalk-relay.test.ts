@@ -417,13 +417,17 @@ describe("the relay outbox", () => {
     expect((await rowOf(claim.id)).state).toBe("accepted");
   });
 
-  it("requeues a message the relay could not start three times, then fails it", async () => {
+  it("requeues a message the relay could not start three times, after 20, 60 and 180 seconds, then fails it", async () => {
     await linkedHost();
     let id = "";
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    for (const delay of [20, 60, 180]) {
       const claim = (await relay.claim())!;
       id = claim.id;
       expect((await relay.report(claim.id, claim.leaseToken, "not_started")).body).toEqual({ state: "queued" });
+      // It waits out its delay before it is handed out again.
+      await db`update app.imessage_outbox set updated_at = now() - make_interval(secs => ${delay - 5}) where id = ${id}`;
+      expect(await relay.claim()).toBeNull();
+      await db`update app.imessage_outbox set updated_at = now() - make_interval(secs => ${delay + 1}) where id = ${id}`;
     }
     const last = (await relay.claim())!;
     expect(last.id).toBe(id);
