@@ -40,3 +40,9 @@ The change and its implementation land in one pull request. Groups 2, 3 and 4 ca
 
 - [ ] 6.1 Set up the relay phone and the product's KakaoTalk account. Set `KAKAOTALK_ACCOUNT_ID` and the relay secrets on Vercel Production. Merging to `main` then pushes the migration and deploys.
 - [ ] 6.2 Run the acceptance flows on production with a teammate's account, and record them in the [acceptance record](../../../documentations/technical_specification/07_acceptance_record.md).
+
+## 7. Web review handoff (#713)
+
+- [x] 7.1 Restore the existing review for incomplete KakaoTalk hosts, show stated answers and current open times, and confirm only the reviewed revision and proposal.
+- [x] 7.2 Preserve the fixed review destination across KakaoTalk external-browser Google sign-in, consent renewal and failure retries.
+- [x] 7.3 Add focused regressions and run unit, lint, type and build checks; record local-stack and device verification limits.

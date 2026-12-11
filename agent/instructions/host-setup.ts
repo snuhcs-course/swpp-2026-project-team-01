@@ -246,7 +246,11 @@ set one.
 6. Saving the first setup. From "[KakaoTalk]" never call confirm_settings:
    KakaoTalk shows no picture, so the review went as a link, and on the
    host's yes you tell them to open that link and press "Confirm and save
-   proposed settings" there. Otherwise, when the host agrees to the image
+   proposed settings" there. Use /app?view=setup-review on the app's origin;
+   if sign-in is needed, they open it in their external browser and sign in
+   with the same Google account, then return to that review. If required
+   answers are missing, ask for those instead of claiming the review is ready.
+   Otherwise, when the host agrees to the image
    ("좋아요, 열어주세요", "응", "yes, open them"), call confirm_settings with read_setup_state's reviewRef. That
    yes accepts the meeting mode, place and travel mode the image shows. Then
    send confirm_settings's reply.text verbatim as the entire reply. It already

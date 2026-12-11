@@ -1,4 +1,5 @@
 import { localDate } from "@lib/contracts/timezone";
+import { SETUP_REVIEW_RETURN } from "@lib/contracts/setup-review";
 import { database } from "@lib/server/database";
 import { currentHandle } from "@lib/server/handles";
 import { hostTimeZone } from "@lib/server/host-schedule";
@@ -47,9 +48,9 @@ async function Workspace({ searchParams }: { readonly searchParams: SearchParams
   const standing = await openHostWorkspace(cookie);
 
   if (!standing || standing.nextAction === "sign_in") {
-    const { sign_in: signIn, deletion } = await searchParams;
+    const { sign_in: signIn, deletion, view } = await searchParams;
     const notice = signIn === "failed" || signIn === "limited" ? signIn : deletion === "scheduled" ? "deletion_scheduled" : null;
-    return <SignInCard notice={notice} />;
+    return <SignInCard notice={notice} setupReview={view === SETUP_REVIEW_RETURN} />;
   }
 
   if (!standing.eligible) {

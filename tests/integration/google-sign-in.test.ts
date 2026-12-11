@@ -69,6 +69,18 @@ async function signedInFlow() {
 }
 
 describe("Google sign-in", () => {
+  it("returns an external-browser sign-in to setup review using only that browser's PKCE cookies (#713)", async () => {
+    const user = await createGoogleUser(db);
+    const flow = await startGoogleSignIn(() => signIn(new Request(`${origin}/auth/sign-in?return=setup-review`)), origin);
+    expect(flow.response.headers.getSetCookie().join(";")).toContain(`${RETURN_COOKIE}=setup-review`);
+    const code = await completeGoogleLeg(db, flow.codeChallenge, user.userId, {
+      accessToken: `ya29.${randomUUID()}`, refreshToken: `1//${randomUUID()}`,
+    });
+    const response = await callback(new Request(`${origin}/auth/callback?code=${code}`, { headers: { cookie: flow.cookie } }));
+    expect(response.headers.get("location")).toBe(`${origin}/app?view=setup-review`);
+    expect(sessionCookies(response)).not.toHaveLength(0);
+    expect(response.headers.getSetCookie().join(";")).toMatch(/fmat_auth_return=;.*Max-Age=0/);
+  });
   it("writes HttpOnly, SameSite=Lax session cookies on path /, Secure when the app is https", async () => {
     const { code, flow } = await signedInFlow();
     const secure = createGoogleCallbackHandler(() => ({ ...deps, auth: { ...deps.auth, secureCookies: true } }));

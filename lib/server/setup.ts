@@ -107,6 +107,9 @@ export type ProposedFields = { readonly [F in SetupFieldName]?: ProposedField<F>
 export type SetupLinks = { readonly booking: string; readonly skill: string };
 
 export type SetupStateView = {
+  // KakaoTalk cannot finish setup in chat. Its web review can explicitly accept
+  // the host answers recorded as stated, without asking the questions again.
+  readonly webReview?: { readonly missingFields: readonly SetupFieldName[] } | null;
   readonly nextAction: SetupNextAction;
   readonly tutorialOffered: boolean;
   readonly account: { readonly googleEmail: string | null };
@@ -651,7 +654,15 @@ export async function readSetupState(
       ? await liveCalendars(deps, hostAccountId)
       : { calendars: null, error: null, recommendations: null };
 
+  const [kakaoTalk] = await deps.db`
+    select 1 from app.imessage_bindings
+    where host_account_id = ${hostAccountId} and state = 'active' and channel = 'kakaotalk'
+  `;
+
   return {
+    webReview: kakaoTalk && !readiness.ready
+      ? { missingFields: missingFields(withStatedAnswers(proposal.proposed), proposal.handleAvailability === "available") }
+      : null,
     account: { googleEmail: records.email },
     analysis,
     assistantNotes: await readHostNotes(deps.db, hostAccountId),
