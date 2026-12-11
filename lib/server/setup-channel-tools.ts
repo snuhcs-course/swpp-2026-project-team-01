@@ -163,7 +163,7 @@ export async function confirmSettingsForTool(deps: SetupDependencies, call: Setu
   // again and retrying (issue #704).
   if (channel === "kakaotalk") {
     return {
-      problem: `On KakaoTalk the host confirms the open times on the web; nothing was saved. Do not call confirm_settings again: tell the host to open ${deps.appOrigin.replace(/\/+$/, "")}/app and press Confirm and save there.`,
+      problem: `On KakaoTalk the host confirms the open times on the web; nothing was saved. Do not call confirm_settings again: tell the host to open ${deps.appOrigin.replace(/\/+$/, "")}/app and press "Confirm and save proposed settings" there.`,
       saved: false as const,
     };
   }
