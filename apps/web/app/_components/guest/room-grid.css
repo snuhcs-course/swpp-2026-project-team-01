@@ -108,12 +108,6 @@
 /* the board and its scroller */
 .ink .rg-board { width: 100%; box-sizing: border-box; background: var(--surface); border-radius: 16px; padding: 6px; }
 .ink .rg-scroll { overflow: auto; max-height: min(62dvh, 720px); overscroll-behavior: contain; border-radius: 12px; }
-/* On a phone the grid is no box of its own to scroll (design 26): the page scrolls it, so a swipe never stops at the
-   box's edge, and the day row sticks under the site header instead. The meal's hours make it short. */
-@media (max-width: 639px) {
-  .ink .rg-scroll { max-height: none; overflow: visible; }
-  .ink .rg-table thead th { top: var(--site-header-height); background: var(--surface); }
-}
 .ink .rg-earlier { align-self: flex-start; }
 .ink .rg-table {
   --rg-axis: 40px; --rg-col: 36px; --rg-row: 28px;
@@ -127,6 +121,13 @@
 .ink .rg-table thead th:first-child, .ink .rg-table th.rg-corner { width: var(--rg-axis); left: 0; z-index: 3; }
 .ink .rg-weekday { display: block; font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.3; }
 .ink .rg-date { display: block; font-size: 12px; color: var(--muted-ink); line-height: 1.3; font-variant-numeric: tabular-nums; }
+/* On a phone the grid is no box of its own to scroll (design 26): the page scrolls it, so a swipe never stops at the
+   box's edge, and the day row sticks under the site header instead. The meal's hours make it short. It follows
+   the day row's own rule, which it overrides. */
+@media (max-width: 639px) {
+  .ink .rg-scroll { max-height: none; overflow: visible; }
+  .ink .rg-table thead th { top: var(--site-header-height); background: var(--surface); }
+}
 .ink .rg-table tbody th { position: sticky; left: 0; z-index: 1; text-align: right; vertical-align: top; padding-right: 6px; }
 .ink .rg-clock { display: block; transform: translateY(-1px); font-size: 12px; line-height: 1; color: var(--muted-ink); font-variant-numeric: tabular-nums; }
 .ink .rg-cell { height: var(--rg-row); padding: 0; border-radius: 4px; cursor: pointer; transition: background-color 120ms; }
