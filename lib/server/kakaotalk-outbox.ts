@@ -1,3 +1,4 @@
+import { SETUP_REVIEW_PATH } from "../contracts/setup-review";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
@@ -377,7 +378,7 @@ async function textOf(tx: Transaction, deps: KakaoTalkOutboxDependencies, row: O
     // A group join is answered in this chat, not on /app (group-scheduling).
     if (image.preview.group) return groupSlotText(image.preview, image.summary ?? null, image.language);
     const texts = channelReplies(image.language);
-    return `${image.summary ?? texts.onboarding.slotSummary(image.preview)}\n\n${texts.kakaotalkSlotReview(app)}`;
+    return `${image.summary ?? texts.onboarding.slotSummary(image.preview)}\n\n${texts.kakaotalkSlotReview(`${deps.origin.replace(/\/+$/, "")}${SETUP_REVIEW_PATH}`)}`;
   }
   if (row.kind === "schedule_image") return channelReplies(await language()).kakaotalkSchedule(app);
   return openedWithButtons(row.kind, sealed).text;

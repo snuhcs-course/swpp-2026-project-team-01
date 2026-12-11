@@ -63,9 +63,9 @@ export const STEP_CARD_IDS: Readonly<Record<StepTarget, string>> = {
 type StepState = Pick<SetupState, "analysis" | "assistantNotes" | "fields" | "missingFields">;
 
 // The host's accepted meeting mode, which decides whether the in-person steps exist.
-export function acceptedMode(state: Pick<SetupState, "fields">) {
+export function acceptedMode(state: Pick<SetupState, "fields" | "webReview">) {
   const proposed = state.fields.meetingMode.proposed;
-  return proposed?.accepted ? proposed.value : null;
+  return proposed && (proposed.accepted || (state.webReview && proposed.source === "stated")) ? proposed.value : null;
 }
 
 // The note-like entries a completed scan found; the step exists only for them.
@@ -75,7 +75,7 @@ export function noteEntries(state: Pick<SetupState, "analysis">) {
 
 // Whether grouping trips by day can apply: an in-person mode with places, not a
 // place decided per meeting (same-day-trips).
-export function tripsApply(state: Pick<SetupState, "fields">) {
+export function tripsApply(state: Pick<SetupState, "fields" | "webReview">) {
   return meetsInPerson(acceptedMode(state)) && state.fields.location.proposed?.value?.kind !== "decide_per_meeting";
 }
 

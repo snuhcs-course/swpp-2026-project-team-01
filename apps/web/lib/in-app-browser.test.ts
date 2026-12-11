@@ -26,6 +26,11 @@ describe("kakaoTalkEscapeUrl", () => {
 });
 
 describe("googleStartTarget", () => {
+  it("keeps the setup review return when moving sign-in to the external browser", () => {
+    const target = googleStartTarget({ link: "/auth/sign-in?return=setup-review" }, new URL("https://findmeatime.com/app?view=setup-review"));
+    expect(target).toBe("https://findmeatime.com/auth/sign-in?return=setup-review");
+    expect(new URL(kakaoTalkEscapeUrl(target!)).searchParams.get("url")).toBe(target);
+  });
   it("opens a sign-in link itself", () => {
     expect(googleStartTarget({ link: "/auth/sign-in?return=claim&token=t" }, PAGE)).toBe("https://findmeatime.com/auth/sign-in?return=claim&token=t");
   });

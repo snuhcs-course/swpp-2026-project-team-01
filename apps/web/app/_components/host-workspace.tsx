@@ -16,7 +16,8 @@ import { HostWordmark } from "@/app/_components/host-wordmark";
 // sidebar and no chat with Thyme. The host talks to Thyme only in their linked
 // messenger, setup included (remove-host-web-chat); a host whose setup is
 // incomplete is sent to link one first (LinkStep), and if they reach this page
-// they are pointed back to the messenger. This column shows a ready host's open
+// they are pointed back to the messenger. KakaoTalk is the exception: its
+// review and confirmation are on the web. This column shows a ready host's open
 // card (the share links and the sample request offer) and the messaging card. The menu's Requests item, or
 // `?request={requestId}`, opens the request inbox and a request's view in the
 // same column instead (host-review-and-booking design 3).
@@ -58,11 +59,10 @@ function SetupWorkspace({ initialImessageOpen, onOpenDashboard, onOpenRequests }
   const setupState = setup.state;
   const setupValue = setup.value;
   const ready = setupState?.nextAction === "ready";
-  // Only a ready host's cards (the share links and the sample request offer)
-  // show here; an incomplete host finishes setup with Thyme in the messenger.
-  const showSetup = setupValue !== null && ready;
-  const handoff = setupState !== null && !ready;
-  const showImessage = imessageOpened || handoff || (showSetup && !setupState!.tutorialOffered && !imessageLater);
+  // KakaoTalk hands its review to the web; other incomplete hosts finish in chat.
+  const showSetup = setupValue !== null && (ready || !!setupState?.webReview);
+  const handoff = setupState !== null && !ready && !setupState.webReview;
+  const showImessage = imessageOpened || handoff || (ready && !setupState!.tutorialOffered && !imessageLater);
 
   return (
     <div className="flex h-dvh min-h-0 flex-col bg-background text-foreground">

@@ -91,7 +91,8 @@ export function useStepper() {
   const skippedSet = new Set(skipped.keys());
   const open = firstOpenStep(state, skippedSet);
   const edited = editing && (editing === "review" || steps.includes(editing)) ? editing : null;
-  const current: StepTarget = edited ?? (state.nextAction === "ready" ? "review" : open);
+  const webReview = !!state.webReview && (state.nextAction === "review_suggestions" || state.nextAction === "confirm_settings");
+  const current: StepTarget = edited ?? (state.nextAction === "ready" || webReview ? "review" : open);
 
   return {
     current,

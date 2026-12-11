@@ -4,6 +4,8 @@ Tracking issue: [#494](https://github.com/snuhcs-course/swpp-2026-project-team-0
 
 The [PRD](../../../documentations/02_product_requirements.md#outside-the-initial-release) lists KakaoTalk as out of scope. This change and its implementation land in one pull request, and a teammate's approval of that pull request is the team decision on Q1. Until it is approved, KakaoTalk stays out of scope and the channel stays unconfigured in production.
 
+Follow-up: [#713](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/713) restores the web review required by Q5; see [the handoff design](review-handoff.md).
+
 ## Why
 
 KakaoTalk is the messenger most people in Korea use, and the user expects Korean hosts to read it more than iMessage, WhatsApp or Telegram. Today a KakaoTalk-only host has `/app` and email, and no conversation in the app they actually read. On 2026-11-26 the user asked for a KakaoTalk host channel that connects to eve, as the Telegram channel does. The channel must reply to incoming messages, and it must also be able to write first: proposal summaries, booking confirmations and reminders.

@@ -1,6 +1,6 @@
 "use client";
 
-import { displayNameSchema, meetsInPerson, type SetupFieldName } from "@lib/contracts/setup";
+import { displayNameSchema, HOST_ANSWER_FIELDS, meetsInPerson, type SetupFieldName } from "@lib/contracts/setup";
 import type { HandleAvailability } from "@lib/server/handles";
 import { CircleCheckIcon, CircleIcon, ListChecksIcon, ShieldCheckIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
@@ -9,7 +9,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { Input } from "@/components/ui/input";
-import { checkHandle } from "@/lib/setup/client";
+import { checkHandle, type SetupState } from "@/lib/setup/client";
 import { cn } from "@/lib/utils";
 import { CALENDARS_CARD_ID } from "./calendar-cards";
 import { CardActions, EditorForm, focusCard, QuietButton, SetupCard, SourceBadge } from "./card";
@@ -26,6 +26,7 @@ import {
 } from "./format";
 import { type SetupStep, useSetup, useStepper } from "./setup-context";
 import { StepCard } from "./step-card";
+import { OpenTimesPreview } from "./open-times-preview";
 import { acceptedMode, noteEntries, tripsApply, STEP_CARD_IDS, STEP_FIELDS, STEP_LABELS, type StepId, stepAccepted, stepForField } from "./steps";
 import { cta } from "@/lib/analytics";
 
@@ -41,27 +42,39 @@ export const DISPLAY_NAME_INPUT_ID = "setup-display-name";
 export const HANDLE_INPUT_ID = "setup-handle";
 export const CHANGE_CALENDARS_ID = "setup-change-calendars";
 
+// Accept only the stated answers the host just saw. Every write retains the
+// revision fence and the final confirmation retains the reviewed proposal hash.
+export function reviewConfirmationSteps(state: SetupState): SetupStep[] {
+  const answers: SetupStep[] = state.webReview ? HOST_ANSWER_FIELDS.filter(field => field === "meetingMode" || meetsInPerson(acceptedMode(state))).flatMap((field) => {
+    const proposed = state.fields[field].proposed;
+    return proposed?.source === "stated" && !proposed.accepted ? [{
+      expectedRevision: "previous" as const,
+      input: { action: "use_suggestion", field, shown: proposed.value },
+      operation: "setup.update_draft" as const,
+    }] : [];
+  }) : [];
+  const steps: SetupStep[] = [...answers, {
+    expectedRevision: "previous",
+    input: { proposalHash: state.proposalHash },
+    operation: "setup.confirm_settings",
+  }];
+  return steps.map((step, index) => index === 0 ? { ...step, expectedRevision: state.draft.revision } : step);
+}
+
 export function ReviewCard({ pending = false }: { readonly pending?: boolean }) {
   const { busy, run, setEditingCalendars, state } = useSetup();
   const stepper = useStepper();
   const { fields } = state;
   const mode = acceptedMode(state);
   const inPerson = meetsInPerson(mode);
-  const missing = state.missingFields;
+  const missing = state.webReview?.missingFields ?? state.missingFields;
   const saving = busy === REVIEW_CARD_ID;
   const exclusions = fields.noteExclusions.proposed?.value.length ?? 0;
   const reviewedCount = stepper.steps.filter((step) => stepAccepted(state, step)).length;
   // Missing values, one link per step.
   const missingSteps = [...new Set(missing.map(stepForField))];
 
-  const confirm = () =>
-    run(REVIEW_CARD_ID, [
-      {
-        expectedRevision: state.draft.revision,
-        input: { proposalHash: state.proposalHash },
-        operation: "setup.confirm_settings",
-      },
-    ]);
+  const confirm = () => run(REVIEW_CARD_ID, reviewConfirmationSteps(state));
 
   const duration = fields.durationMinutes.proposed?.value;
   const before = fields.bufferBeforeMinutes.proposed?.value;
@@ -93,10 +106,11 @@ export function ReviewCard({ pending = false }: { readonly pending?: boolean }) 
           </TraceIcon>
           <TraceTitle>Your booking settings</TraceTitle>
           <TraceDescription>
-            {reviewedCount} of {stepper.steps.length} reviewed
+            {state.webReview ? "Review the settings from your conversation before publishing." : `${reviewedCount} of ${stepper.steps.length} reviewed`}
           </TraceDescription>
         </TraceLine>
       </Trace>
+      {state.webReview && missing.length === 0 ? <OpenTimesPreview key={state.proposalHash} proposalHash={state.proposalHash} /> : null}
       <dl className="grid gap-x-6 sm:grid-cols-2">
         <Row label={FIELD_LABELS.timezone} step="timezone">
           {fields.timezone.proposed?.value.replaceAll("_", " ")}
@@ -127,7 +141,7 @@ export function ReviewCard({ pending = false }: { readonly pending?: boolean }) 
           )}
         </Row>
         <Row label={FIELD_LABELS.noteExclusions} step={noteEntries(state).length > 0 ? "notes" : null}>
-          {exclusions === 0 ? "Checked in the note review" : `${exclusions} excluded from busy time`}
+          {exclusions === 0 ? "No entries excluded from busy time" : `${exclusions} excluded from busy time`}
         </Row>
         <Row label={FIELD_LABELS.meetingMode} step="mode">
           {mode ? MEETING_MODE_LABELS[mode] : null}
@@ -135,10 +149,10 @@ export function ReviewCard({ pending = false }: { readonly pending?: boolean }) 
         {inPerson ? (
           <>
             <Row label={FIELD_LABELS.location} step="location">
-              {fields.location.proposed?.accepted ? describeLocation(fields.location.proposed.value) : null}
+              {fields.location.proposed && (fields.location.proposed.accepted || state.webReview) ? describeLocation(fields.location.proposed.value) : null}
             </Row>
             <Row label={FIELD_LABELS.travelMode} step="transport">
-              {fields.travelMode.proposed?.accepted ? describeTravelMode(fields.travelMode.proposed.value) : null}
+              {fields.travelMode.proposed && (fields.travelMode.proposed.accepted || state.webReview) ? describeTravelMode(fields.travelMode.proposed.value) : null}
             </Row>
             <Row label={FIELD_LABELS.travelBufferMinutes} step="travelBuffer">
               {fields.travelBufferMinutes.proposed ? formatMinutes(fields.travelBufferMinutes.proposed.value) : null}
@@ -211,7 +225,7 @@ export function ReviewCard({ pending = false }: { readonly pending?: boolean }) 
             <ItemDescription className="text-xs">Your booking page uses exactly these settings.</ItemDescription>
           </ItemContent>
           <ItemActions className="w-full sm:w-auto">
-            <Button className="w-full sm:w-auto" disabled={missing.length > 0 || busy !== null} onClick={() => void confirm()} type="button" {...cta("host_confirm_settings")}>
+            <Button className="w-full whitespace-normal sm:w-auto" disabled={missing.length > 0 || busy !== null} onClick={() => void confirm()} type="button" {...cta("host_confirm_settings")}>
               {saving ? "Saving..." : "Confirm and save proposed settings"}
             </Button>
           </ItemActions>

@@ -190,6 +190,12 @@ export function LinkStep({
         setShown("chat");
         return;
       }
+      // A returning KakaoTalk host must reach the web review, not the Linked
+      // screen which sends them back to chat. Fresh links still show Linked.
+      if (!calendarConnected && first?.state === "linked" && first.channel === "kakaotalk") {
+        setShown("chat");
+        return;
+      }
       if (first) take(first);
       setShown("step");
       if (first?.state === "none") setAsking(true);

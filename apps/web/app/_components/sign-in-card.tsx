@@ -4,6 +4,7 @@ import { GoogleLogo } from "@/app/_components/ink/icons";
 import { LiveThread } from "@/app/_components/ink/landing-parts";
 import "@/app/_components/ink/landing.css";
 import { cta } from "@/lib/analytics";
+import { SETUP_REVIEW_SIGN_IN } from "@lib/contracts/setup-review";
 
 export type SignInNotice = "failed" | "limited" | "deletion_scheduled" | null;
 
@@ -41,9 +42,11 @@ function SignInShell({ children }: { readonly children: ReactNode }) {
 export function SignInCard({
   heading = "h1",
   notice = null,
+  setupReview = false,
 }: {
   readonly heading?: "h1" | "h2";
   readonly notice?: SignInNotice;
+  readonly setupReview?: boolean;
 }) {
   const Heading = heading;
 
@@ -52,13 +55,13 @@ export function SignInCard({
       <section className="ld-sign">
         <p className="ld-eyebrow">Your workspace</p>
         <Heading className="ld-sign-title">Find Me a Time</Heading>
-        <p className="ld-lede">Sign in to set up how people book time with you.</p>
+        <p className="ld-lede">{setupReview ? "Sign in with the Google account linked to Thyme to review and confirm your booking settings." : "Sign in to set up how people book time with you."}</p>
         {notice ? (
           <p className={`ld-notice ${notice === "failed" ? "error" : "warning"}`} role={notice === "deletion_scheduled" ? "status" : "alert"}>
             {NOTICES[notice]}
           </p>
         ) : null}
-        <a className="gbtn" href="/auth/sign-in" {...cta("host_sign_in")}>
+        <a className="gbtn" href={setupReview ? SETUP_REVIEW_SIGN_IN : "/auth/sign-in"} {...cta("host_sign_in")}>
           <GoogleLogo />
           <span>Continue with Google</span>
         </a>

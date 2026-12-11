@@ -1,3 +1,4 @@
+import { SETUP_REVIEW_PATH } from "../contracts/setup-review";
 import { scheduleReply, setupConfirmationReply } from "./account-replies";
 import { createHash } from "node:crypto";
 import { listSentRequests } from "./host-sent-requests";
@@ -163,7 +164,7 @@ export async function confirmSettingsForTool(deps: SetupDependencies, call: Setu
   // again and retrying (issue #704).
   if (channel === "kakaotalk") {
     return {
-      problem: `On KakaoTalk the host confirms the open times on the web; nothing was saved. Do not call confirm_settings again: tell the host to open ${deps.appOrigin.replace(/\/+$/, "")}/app and press "Confirm and save proposed settings" there.`,
+      problem: `On KakaoTalk the host confirms the open times on the web; nothing was saved. Do not call confirm_settings again: tell the host to open ${deps.appOrigin.replace(/\/+$/, "")}${SETUP_REVIEW_PATH}, sign in with the linked Google account if needed, and press "Confirm and save proposed settings" there.`,
       saved: false as const,
     };
   }
