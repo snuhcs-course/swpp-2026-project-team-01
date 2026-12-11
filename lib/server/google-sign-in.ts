@@ -3,6 +3,7 @@ import { parseCookieHeader } from "@supabase/ssr";
 import type { User } from "@supabase/supabase-js";
 import { GOOGLE_CALENDAR_SCOPES, grantedCalendarScopes } from "../contracts/google-scopes";
 import { cancelScheduledDeletion } from "./account-deletion";
+import { senderHash } from "./agentmail";
 import { isLiveHostTransaction } from "./agent-authorize";
 import { type Database, database } from "./database";
 import { createGrantedScopesFetcher, type FetchGrantedScopes } from "./google-token-info";
@@ -84,7 +85,8 @@ export async function completeGoogleSignIn(
   signIn: GoogleSignInResult,
   source: string,
 ): Promise<HostAccount> {
-  const identity = googleIdentity(signIn.user);
+  const identity = { ...googleIdentity(signIn.user), emailHash: undefined as string | undefined };
+  identity.emailHash = senderHash(deps.tokenKey, identity.email);
   const displayName = profileName(signIn.user);
   const grantedScopes = signIn.accessToken ? await deps.fetchGrantedScopes(signIn.accessToken) : null;
 

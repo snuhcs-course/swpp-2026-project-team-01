@@ -5,6 +5,7 @@ import { CALENDAR_ANALYSIS_JOB, createCalendarAnalysisHandler } from "./analysis
 import { BOOKING_CANCEL_JOB, createBookingCancelHandler } from "./booking-cancellation";
 import { BOOKING_JOB, BOOKING_PENDING_JOB, createBookingHandler, createBookingPendingHandler } from "./bookings";
 import { createEmailDeliveryHandler, EMAIL_DELIVERY_JOB } from "./email-delivery";
+import { createMeetingExpiryHandler, MEETING_EXPIRY_JOB } from "./email-meetings";
 import { createEmailReceiptHandler } from "./email-receipts";
 import { createEmailReplyHandler, EMAIL_REPLY_JOB } from "./email-replies";
 import { createEvaluationHandler, EVALUATION_JOB } from "./evaluation";
@@ -42,6 +43,7 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
   [EMAIL_DELIVERY_JOB]: createEmailDeliveryHandler(),
   [EMAIL_RECEIPT_JOB]: createEmailReceiptHandler(),
   [EMAIL_REPLY_JOB]: createEmailReplyHandler(),
+  [MEETING_EXPIRY_JOB]: createMeetingExpiryHandler(),
   [EVALUATION_JOB]: createEvaluationHandler(),
   [GROUP_CLOSE_JOB]: createGroupCloseHandler(),
   [GROUP_LAPSE_JOB]: createGroupLapseHandler(),

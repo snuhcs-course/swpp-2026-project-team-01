@@ -23,6 +23,7 @@ import { agentUrlFromEnvironment, ConversationClosedError, ConversationInputErro
 import { CommandError } from "./commands";
 import { database, type Database, type Transaction } from "./database";
 import { bindByCode, findLinkCode, voidPendingCode } from "./email-links";
+import { delegationEnabled, findDelegatingHost, meetingMessage, meetingOfThread, startDelegation } from "./email-meetings";
 import { recordReply } from "./email-replies";
 import { acceptGuestMessage, DraftMessageLimitError, type GuestConversationDependencies } from "./guest-conversations";
 import { internalSigningKey } from "./internal-bearer";
@@ -71,6 +72,8 @@ export type EmailReceiptDependencies = {
   readonly creationLimits?: Partial<CreationLimits>;
   readonly env?: Environment;
   readonly transport?: AgentMailTransport;
+  // EMAIL_DELEGATION (host-email-cc), read from env when not given.
+  readonly delegation?: boolean;
 };
 
 function receiptDependenciesFromEnvironment(): EmailReceiptDependencies {
@@ -397,6 +400,21 @@ export async function processReceivedMessage(
 
   const text = `${message.subject ?? ""}\n${newText(message)}`;
   const authenticated = senderAuthenticated(message);
+
+  // Host email delegation (host-email-cc design 1), under EMAIL_DELEGATION=on:
+  // a thread that holds an email meeting is read only by its rules, and never
+  // by the request-binding checks below; a host's own authenticated email in a
+  // thread with none starts one, or gets a fixed reply to the host alone.
+  if (deps.delegation ?? delegationEnabled(deps.env)) {
+    const meetingDeps = { conversation: deps.conversation, db: deps.db, tokenKey: deps.tokenKey, tokenKeys: [deps.tokenKey] };
+    const meeting = await meetingOfThread(deps.db, receipt.inbox_id, receipt.thread_id);
+    if (meeting) return meetingMessage(meetingDeps, receipt, message, meeting, address, authenticated);
+    if (authenticated && !(await activeBinding(deps.db, receipt.inbox_id, receipt.thread_id))) {
+      const host = await findDelegatingHost(deps.db, deps.tokenKey, address);
+      if (host) return startDelegation(meetingDeps, receipt, message, host, address);
+    }
+  }
+
   const binding = await activeBinding(deps.db, receipt.inbox_id, receipt.thread_id);
   const code = findLinkCode(text);
 

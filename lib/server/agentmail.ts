@@ -59,7 +59,8 @@ export type ReceivedMessage = {
   readonly message_id: string;
   readonly from: string;
   // The To and Cc recipients as AgentMail reports them, each an address or
-  // `Display Name <address>` (host-email-cc design 2). Bcc is never reported.
+  // `Display Name <address>` (host-email-cc design 2). Bcc, which AgentMail
+  // also reports, is not read: an inbox only in Bcc starts nothing.
   readonly to?: readonly string[] | null;
   readonly cc?: readonly string[] | null;
   readonly labels: readonly string[];
