@@ -554,10 +554,15 @@ describe("message route and session index", () => {
     expect(manifest.config).toMatchObject({ defaultTools: false, tool: false });
     // tools/group-chat.ts resolves only for a KakaoTalk group's conversation
     // (group-chat-scheduling design 7), as the last case below shows.
+    // tools/email-meeting.ts resolves only for an email meeting's session, and
+    // tools/host-email.ts only for a host's own conversation while
+    // EMAIL_DELEGATION is on (host-email-cc design 5).
     expect((manifest.dynamicTools as { sourceId: string }[]).map((tool) => tool.sourceId).sort()).toEqual([
       "eve:memory-wrapper:tools/account.ts:from:memory/account.ts",
+      "tools/email-meeting.ts",
       "tools/group-chat.ts",
       "tools/group.ts",
+      "tools/host-email.ts",
       "tools/intake.ts",
       "tools/request.ts",
       "tools/setup.ts",
