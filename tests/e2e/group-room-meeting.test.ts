@@ -764,10 +764,10 @@ test("a painted answer cannot be changed from another device", async ({ browser,
   await other.close();
 });
 
-test("painted answers reaching the number leave the meeting open", async ({ browser, db, page }) => {
+test("painted answers reaching the number close the meeting, and the last sender has nothing left to change (design 28)", async ({ browser, db, page }) => {
   test.setTimeout(150_000);
   const { groupId, token } = await roomMeeting(db, 2);
-  for (const name of ["박서연", "최우진"]) {
+  for (const [index, name] of ["박서연", "최우진"].entries()) {
     const context = await newPhone(browser);
     const phone = await context.newPage();
     await phone.goto(`/g/${token}`);
@@ -777,15 +777,20 @@ test("painted answers reaching the number leave the meeting open", async ({ brow
     await slot(phone, 4, "18:00").tap();
     await phone.getByRole("button", { name: "보내기", exact: true }).tap();
     await expect(phone.getByRole("heading", { name: "잘 보냈어요" })).toBeVisible();
+    if (index === 0) await expect(phone.getByRole("button", { name: "답 바꾸기" })).toBeVisible();
+    else {
+      // The answer that brought the count to the number closed the meeting.
+      await expect(phone.getByText("모두 답해서 답이 마감됐어요.")).toBeVisible();
+      await expect(phone.getByRole("button", { name: "답 바꾸기" })).toHaveCount(0);
+    }
     await context.close();
   }
   const [group] = await db<{ state: string }[]>`select state from app.group_meetings where id = ${groupId}`;
-  expect(group!.state).toBe("collecting");
-  // The next person still finds the link open, with the count.
+  expect(group!.state).toBe("closed");
+  // The next person finds the link closed.
   await page.goto(`/g/${token}`);
-  await expect(page.getByText("2명 중 2명 완료")).toBeVisible();
-  await expect(page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" })).toBeEnabled();
-  await expect(page.getByRole("heading", { name: "마감된 모임이에요" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "마감된 모임이에요" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "구글 없이 직접 칠하기" })).toHaveCount(0);
 });
 
 test("no page shows who is done, only how many", async ({ browser, db, page }) => {

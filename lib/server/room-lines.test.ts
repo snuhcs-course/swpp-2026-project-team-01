@@ -73,7 +73,6 @@ function everyLine(done: number) {
     confirmationOnline: ROOM_LINES.confirmation({ calendarUrl: `${LINK}/calendar`, joinUrl: "https://meet.google.com/abc-defg-hij", online: true, place: null, purpose: FIXTURE.purpose, when: "12월 9일(수) 19:00–20:00" }),
     detachedMeeting: ROOM_LINES.detachedMeeting(FIXTURE.purpose, FIXTURE.caller),
     doneCount: ROOM_LINES.doneCount(done, 6, LINK),
-    everyoneAnswered: ROOM_LINES.everyoneAnswered(FIXTURE.caller),
     goodbye: ROOM_LINES.goodbye(),
     greeting: ROOM_LINES.greeting(),
     help: ROOM_LINES.help(),
@@ -244,18 +243,16 @@ describe("the room's fixed lines", () => {
     expect(ROOM_LINES.options(FIXTURE.purpose, [], 4, false, "김민수")).toBe(
       "'스터디 모임' 모임은 범위 안에서 가능한 시간을 찾지 못했어요. 모임을 부른 김민수님이 'Thyme 취소'를 보내고 다시 잡을 수 있어요.",
     );
-    expect(ROOM_LINES.everyoneAnswered("김민수")).toBe("모두 답했어요. 모임을 부른 김민수님이 'Thyme 마감'을 보내면 후보를 올릴게요.");
     expect(ROOM_LINES.detachedMeeting(FIXTURE.purpose, "김민수")).toBe("이 방에는 이미 열린 '스터디 모임' 모임이 있어요. 모임을 부른 김민수님만 다시 이어 가거나 취소할 수 있어요.");
     // A binding from before the name was kept, and a name that cleans to nothing, keep the earlier wording.
     for (const unknown of [null, "", "www.evil.com"]) {
       expect(ROOM_LINES.options(FIXTURE.purpose, options, 4, false, unknown).split("\n").at(-1)).toBe("모임을 부른 분이 '1번으로 확정'처럼 보내면 정해져요.");
       expect(ROOM_LINES.options(FIXTURE.purpose, [], 4, false, unknown)).toContain("모임을 부른 분이 'Thyme 취소'를 보내고");
-      expect(ROOM_LINES.everyoneAnswered(unknown)).toBe("모두 답했어요. 모임을 부른 분이 'Thyme 마감'을 보내면 후보를 올릴게요.");
       expect(ROOM_LINES.detachedMeeting(FIXTURE.purpose, unknown)).toContain("모임을 부른 분만 다시 이어 가거나");
     }
     // The name is cleaned as any name in a room line: no quotes, cut to 30 characters.
-    expect(ROOM_LINES.everyoneAnswered("'공지' \"김민수\"")).toBe("모두 답했어요. 모임을 부른 공지 김민수님이 'Thyme 마감'을 보내면 후보를 올릴게요.");
-    expect(ROOM_LINES.everyoneAnswered("가".repeat(40))).toContain(`모임을 부른 ${"가".repeat(29)}…님이`);
+    expect(ROOM_LINES.detachedMeeting(FIXTURE.purpose, "'공지' \"김민수\"")).toContain("모임을 부른 공지 김민수님만");
+    expect(ROOM_LINES.detachedMeeting(FIXTURE.purpose, "가".repeat(40))).toContain(`모임을 부른 ${"가".repeat(29)}…님만`);
   });
 
   it("cleans every name and purpose people chose, and drops a link-like place", () => {

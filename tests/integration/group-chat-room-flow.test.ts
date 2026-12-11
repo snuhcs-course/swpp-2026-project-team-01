@@ -45,7 +45,8 @@ import { bindRoom } from "./support/room-meetings";
 // painted until the close, and their calendar is not read again; another
 // member paints the times they can make with no sign-in, as a participant
 // request with no grant and no email that only the device holding its edit
-// token can change; painted answers never close the meeting; and the booked
+// token can change; painted answers take no seat but close the meeting once
+// the done count reaches the number (design 28); and the booked
 // event invites only the members who signed in. Before their first send a
 // Google member can choose which calendars are read and mark single events as
 // free, and a browser that already continued with Google is led to its own
@@ -815,24 +816,26 @@ describe("painting without Google", () => {
     expect(row!.requester_name).toBe("박서연");
   });
 
-  it("never closes the meeting on painted answers: the link still admits, and signed-in members fill it", async () => {
-    const { groupId, token } = await roomGroup(2);
-    for (const name of ["박서연", "최우진"]) {
-      expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name })).status).toBe(200);
-    }
-    // Painted answers reach the number: still collecting, still admitting.
-    expect((await readGroup(db, groupId))!.state).toBe("collecting");
-    expect((await startGroup(token, randomUUID())).status).toBe(201);
-
+  it("closes the meeting once painted answers bring the done count to the number, and the link then admits nobody (design 28)", async () => {
+    const { groupId, token } = await roomGroup(3);
     const first = await googleMember(token, PEOPLE[3]!);
-    expect((await roomView(first.bookingId)).body.progress).toEqual({ done: 3, open: true, participants: 2 });
+    expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" })).status).toBe(200);
+    // Two of three done, one painted: still collecting, still admitting.
     expect((await readGroup(db, groupId))!.state).toBe("collecting");
-    // The second signed-in member takes the last place and closes it.
-    await googleMember(token, PEOPLE[1]!);
+    expect((await roomView(first.bookingId)).body.progress).toEqual({ done: 2, open: true, participants: 3 });
+    const last = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "최우진" });
+    expect(last.status).toBe(200);
+    // The answer that reached the number closed it, and says so to its sender.
+    expect(((await last.json()) as { progress: unknown }).progress).toEqual({ done: 3, open: false, participants: 3 });
     expect((await readGroup(db, groupId))!.state).toBe("closed");
+    expect(await jobFor(db, GROUP_CLOSE_JOB, `group:${groupId}`)).not.toBeNull();
+    expect((await startGroup(token, randomUUID())).status).not.toBe(201);
+    const late = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "늦은사람" });
+    expect(late.status).toBe(409);
+    expect(((await late.json()) as { code: string }).code).toBe("group_closed");
   });
 
-  it("refuses painted times off the grid, and painted answers past the meeting's own number of people", async () => {
+  it("refuses painted times off the grid, and closes at the painted answer that reaches the meeting's own number of people", async () => {
     const { token } = await roomGroup(3);
     const slots = (offset: number) => Array.from({ length: 16 }, (_, index) => ({ end: at(offset, `${String(8 + index).padStart(2, "0")}:30`), start: at(offset, `${String(8 + index).padStart(2, "0")}:00`) }));
     for (const available of [
@@ -857,8 +860,20 @@ describe("painting without Google", () => {
     for (let index = 1; index < 3; index += 1) {
       expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: `칠한 사람 ${index}` })).status).toBe(200);
     }
-    // A meeting for three takes three painted answers.
+    // A meeting for three takes three painted answers, and the third closes it (design 28).
     const past = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "한 명 더" });
+    expect(past.status).toBe(409);
+    expect(((await past.json()) as { code: string }).code).toBe("group_closed");
+  });
+});
+
+describe("the painted-answer cap", () => {
+  it("still refuses a painted answer past the meeting's number in a meeting left collecting from before design 28", async () => {
+    const { groupId, token } = await hostlessGroup(3);
+    for (const name of ["하나", "둘"]) expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name })).status).toBe(200);
+    // Seeded: two painted answers in a meeting for two that still collects.
+    await db`update app.group_meetings set participant_limit = 2 where id = ${groupId}`;
+    const past = await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "셋" });
     expect(past.status).toBe(409);
     expect(((await past.json()) as { code: string }).code).toBe("painted_full");
   });
@@ -929,7 +944,7 @@ describe("an email on a painted answer (design 20)", () => {
   });
 
   it("keeps a typed address another answer holds and answers exactly as for any other, never telling the typist", async () => {
-    const { groupId, token } = await hostlessGroup(3);
+    const { groupId, token } = await hostlessGroup(5);
     const joined = await googleMember(token, PEOPLE[3]!);
     const fresh = await paint(token, { available: friday, email: "nobody-else@example.test", name: "처음" });
     const taken = await paint(token, { available: friday, email: joined.email.toUpperCase(), name: "같은 주소" });
@@ -987,7 +1002,8 @@ describe("an email on a painted answer (design 20)", () => {
   });
 
   it("keeps a typed address off the host's event and emails it the service's own invitation with the event's UID and place", async () => {
-    const { groupId, host, token } = await roomGroup(4);
+    // Six places, so the five answers leave it to the host to close.
+    const { groupId, host, token } = await roomGroup(6);
     const signedIn = await googleMember(token, PEOPLE[3]!);
     const evenings = [0, 1, 2, 3, 4].map((offset) => ({ end: new Date(`${day(offset + 1)}T00:00:00+09:00`).toISOString(), start: at(offset, "18:00") }));
     expect((await paint(token, { available: evenings, email: typedGuest, name: "메일 남김" })).status).toBe(200);
@@ -1110,9 +1126,10 @@ describe("an email on a painted answer (design 20)", () => {
     for (const [index, email] of [one, two, one].entries()) {
       expect((await paint(token, { available: friday, email, name: `칠함${index}` })).status).toBe(200);
     }
+    // The third reached the number and closed the meeting (design 28).
     const over = await paint(token, { available: friday, email: "three@example.test", name: "넘침" });
     expect(over.status).toBe(409);
-    expect(await over.json()).toMatchObject({ code: "painted_full" });
+    expect(await over.json()).toMatchObject({ code: "group_closed" });
     // At confirmation each address is invited once.
     await db`update app.group_meetings set state = 'closed', closed_at = now() where id = ${groupId}`;
     await db`
@@ -1162,9 +1179,9 @@ describe("booking a room meeting with a painted participant", () => {
     // The painted member can make any weekday from 18:00.
     const evenings = [0, 1, 2, 3, 4].map((offset) => ({ end: new Date(`${day(offset + 1)}T00:00:00+09:00`).toISOString(), start: at(offset, "18:00") }));
     expect((await paint(token, { available: evenings, name: "직접 칠한 사람" })).status).toBe(200);
-    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    // The painted answer brought the done count to the number and closed the meeting (design 28).
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
 
-    expect(await closeGroupForTool(toolDeps(), await hostSays(host, "지금 있는 사람들로 정하자"), {})).toMatchObject({ closed: true });
     const job = (await jobFor(db, GROUP_CLOSE_JOB, `group:${groupId}`))!;
     expect(await runJob(db, job.id, createGroupCloseHandler(() => closeDeps()))).toBe("completed");
     const options = await readOptions(db, groupId);
@@ -1352,7 +1369,8 @@ describe("what the host reads of painted answers", () => {
   });
 
   it("marks painted names in the host's progress, options and close notice, and says those with no email get no invitation", async () => {
-    const { groupId, host, token } = await roomGroup(3);
+    // Four places, so the three answers leave it to the host to close.
+    const { groupId, host, token } = await roomGroup(4);
     await googleMember(token, PEOPLE[3]!);
     await googleMember(token, PEOPLE[1]!);
     // Late at night only, when the host never meets: in no option for everyone.
@@ -1379,7 +1397,8 @@ describe("what the host reads of painted answers", () => {
     const { groupId, host, token } = await roomGroup(2);
     const daytime = [0, 1, 2, 3, 4].map((offset) => ({ end: at(offset, "21:00"), start: at(offset, "10:00") }));
     for (const name of ["박서연", "최우진"]) expect((await paint(token, { available: daytime, name })).status).toBe(200);
-    expect(await closeGroupForTool(toolDeps(), await hostSays(host, "지금 있는 사람들로 정하자"), {})).toMatchObject({ closed: true });
+    // The second painted answer reached the number and closed it (design 28).
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
     const job = (await jobFor(db, GROUP_CLOSE_JOB, `group:${groupId}`))!;
     expect(await runJob(db, job.id, createGroupCloseHandler(() => closeDeps()))).toBe("completed");
     const choice = await chooseGroupOptionForTool(toolDeps(), await hostSays(host, "1번으로 해줘"), { position: 1 });
@@ -1488,8 +1507,8 @@ describe("a room meeting with no host (design 12)", () => {
     expect((await send(joined.bookingId, after.body.fingerprint)).status).toBe(200);
   });
 
-  it("lets members answer in two taps or by painting with no host to check, sends no creation email, and closes when the places are taken", async () => {
-    const { groupId, token } = await hostlessGroup(2);
+  it("lets members answer in two taps or by painting with no host to check, sends no creation email, and closes when the number is done", async () => {
+    const { groupId, token } = await hostlessGroup(3);
     const joined = await googleMember(token, PEOPLE[3]!);
     const [request] = await db<{ host_account_id: string | null; state: string }[]>`select host_account_id, state from app.requests where id = ${joined.requestId}`;
     expect(request).toEqual({ host_account_id: null, state: "gathering" });
@@ -1529,6 +1548,7 @@ describe("a room meeting with no host (design 12)", () => {
 
     expect((await paint(token, { available: [{ end: at(4, "21:00"), start: at(4, "18:00") }], name: "박서연" })).status).toBe(200);
     expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    // The third done answer closes it, the painted one counted (design 28).
     const second = await googleMember(token, PEOPLE[4]!);
     expect((await readGroup(db, groupId))!.state).toBe("closed");
     expect(await doneCount(db, groupId)).toBe(3);

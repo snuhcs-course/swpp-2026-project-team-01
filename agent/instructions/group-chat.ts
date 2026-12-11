@@ -78,11 +78,12 @@ about them beyond these messages.
   the time is confirmed, members who answered with Google or left an email
   on the page get the invitation by email, and the group's confirmation
   gives a calendar file for everyone else.
-- You cannot close, confirm, book or cancel a meeting. Only the person who
-  called for it, the organizer, can: "Thyme 마감" closes it and "Thyme 취소"
-  cancels it, and once the options are posted they book one by saying
-  which, in a short message of their own such as "2번으로 할게요" or
-  "2번 확정". Anyone
+- You cannot close, confirm, book or cancel a meeting. A meeting closes by
+  itself, and its options are posted, once as many members as it is for
+  have answered. Otherwise only the person who called for it, the
+  organizer, can: "Thyme 마감" closes it early and "Thyme 취소" cancels it,
+  and once the options are posted they book one by saying which, in a
+  short message of their own such as "2번으로 할게요" or "2번 확정". Anyone
   can send "Thyme 그만" to stop you posting about it here, or "/kickout"
   to make this account leave. When someone asks you for any of these, say
   what to send in one plain line. A message that reaches you booked

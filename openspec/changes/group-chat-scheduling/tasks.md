@@ -182,3 +182,10 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 - [x] 21.4 `group_meeting_status` returns the organizer's name as quoted data, and its note and the group chat instructions name the organizer when saying who confirms, closes or cancels.
 - [x] 21.5 The privacy notice (English and Korean) says the name is kept, encrypted, with the meeting until it ends.
 - [ ] 21.6 See both in a real room.
+
+## 22. Painted answers that reach the number post the options at once (owner, 2026-12-11)
+
+- [x] 22.1 When the done count reaches the number with painted answers among them, `roomMemberFinished` closes the meeting as `Thyme 마감` does, with a host or without, and the close posts the options; `ROOM_LINES.everyoneAnswered` and the "everyone" progress job go (design 28).
+- [x] 22.2 The painted send that closes the meeting shows the sent screen with no 답 바꾸기; the group chat instructions and `group_meeting_status` say a meeting closes by itself once everyone has answered.
+- [x] 22.3 Integration tests: a hosted and an unhosted meeting closed by painted answers post the options, refuse a late answer, book nothing from another member and book the organizer's option; the tests that painted to the number see it close. Browser test: the closing send has no 답 바꾸기 and the next visitor sees the meeting closed.
+- [ ] 22.4 See it in a real room.

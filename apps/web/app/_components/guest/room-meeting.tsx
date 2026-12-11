@@ -350,6 +350,8 @@ export function PaintAnswer({
   const [savedEmail, setSavedEmail] = useState(mine?.email ?? "");
   const [answerId, setAnswerId] = useState(mine?.answerId ?? null);
   const [sent, setSent] = useState(Boolean(mine));
+  // This send closed the meeting.
+  const [filled, setFilled] = useState(false);
   // After a send the sent screen stands in for the grid, until the member asks to change the answer.
   const [editing, setEditing] = useState(startEditing);
   const [reopened, setReopened] = useState(false);
@@ -391,6 +393,7 @@ export function PaintAnswer({
         setReopened(false);
         setJustSent(true);
         setDirty(false);
+        setFilled(!body.progress.open);
         onProgress(body.progress);
         setStatus({ error: false, text: words.sent });
       } else if (body.code === "group_closed") {
@@ -425,6 +428,8 @@ export function PaintAnswer({
       setEditing(true);
       setReopened(true);
     };
+    // The answer that brought the done count to the number closed the meeting (design 28): nothing is left to change.
+    if (filled) return <SentScreen copy={copy} focus={justSent} invited={Boolean(savedEmail)} note={copy.sentScreen.full} onEdit={null} terms={terms} />;
     return <SentScreen copy={copy} focus={justSent} invited={Boolean(savedEmail)} onEdit={edit} terms={terms} />;
   }
 
