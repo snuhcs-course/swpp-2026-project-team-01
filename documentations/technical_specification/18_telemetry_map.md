@@ -48,7 +48,7 @@ A browser call to action (`cta_clicked`) records intent only; the matching compl
 |---|---|---|
 | `room_claim_confirmed` (`claimed`, `mine`, `closed`, `refused`) | [`kakaotalk-room-meetings.ts`](../../lib/server/kakaotalk-room-meetings.ts) | PostHog |
 | The group chat's tools as `agent_tool_called` | `agent/hooks/analytics.ts` | PostHog |
-| `job_processed` kinds `kakaotalk_room_call`, `kakaotalk_room_ready`, `kakaotalk_room_progress`, `kakaotalk_room_choice`, `kakaotalk_room_lapse`, `kakaotalk_room_hostless_end` | `job-worker.ts` | PostHog |
+| `job_processed` kinds `kakaotalk_room_call`, `kakaotalk_room_ready`, `kakaotalk_room_progress`, `kakaotalk_room_choice`, `kakaotalk_room_lapse`, `kakaotalk_room_hostless_end`, `kakaotalk_room_options_repost` | `job-worker.ts` | PostHog |
 | `message_send` `channel: kakaotalk` (see Outbound) | [`kakaotalk-outbox.ts`](../../lib/server/kakaotalk-outbox.ts) | PostHog |
 | Relay health: `kakaotalk_relay_heartbeats` (`down_since`, `down_cause`, `down_alerts`); diagnostics `kakaotalk_relay_down`, `kakaotalk_wrong_room` | database (`app-kakaotalk-relay` cron) | `diagnostics snapshot` |
 

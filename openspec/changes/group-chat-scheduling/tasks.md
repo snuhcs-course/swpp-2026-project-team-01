@@ -189,3 +189,9 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 - [x] 22.2 The painted send that closes the meeting shows the sent screen with no 답 바꾸기; the group chat instructions and `group_meeting_status` say a meeting closes by itself once everyone has answered.
 - [x] 22.3 Integration tests: a hosted and an unhosted meeting closed by painted answers post the options, refuse a late answer, book nothing from another member and book the organizer's option; the tests that painted to the number see it close. Browser test: the closing send has no 답 바꾸기 and the next visitor sees the meeting closed.
 - [ ] 22.4 See it in a real room.
+
+## 23. The operator reposts a room's options (2026-12-11)
+
+- [x] 23.1 A `kakaotalk_room_options_repost` job posts a closed room meeting's options again to its live room, under a key of its own, from live data, and nothing for a meeting that is not closed with options, a binding that ended or was detached, a confirmation or cancel in flight, or a room whose options line did not fail or was delivered since (design 29).
+- [x] 23.2 `npm run admin -- kakaotalk repost-options --binding <id>` checks the binding, prints states and counts only, asks for confirmation, queues one job per failed line and prints how to confirm its outcome; the operations runbook names it.
+- [x] 23.3 Unit tests for the command and integration tests for the job and the command against the local stack.

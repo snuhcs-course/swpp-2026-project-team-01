@@ -18,6 +18,7 @@ import type { JobHandler } from "./jobs";
 import { createRoomCallHandler, ROOM_CALL_JOB } from "./kakaotalk-room-call";
 import { createRoomChoiceHandler, ROOM_CHOICE_JOB } from "./kakaotalk-room-commands";
 import { createRoomHostlessEndHandler, createRoomLapseHandler, createRoomReadyHandler, ROOM_HOSTLESS_END_JOB, ROOM_LAPSE_JOB } from "./kakaotalk-room-meetings";
+import { createRoomOptionsRepostHandler, ROOM_OPTIONS_REPOST_JOB } from "./kakaotalk-room-options-repost";
 import { createRoomProgressHandler, ROOM_PROGRESS_JOB } from "./kakaotalk-room-progress";
 import { ROOM_READY_JOB } from "./kakaotalk-room-ready";
 import { createLinkResendHandler, LINK_RESEND_JOB } from "./link-resend";
@@ -56,6 +57,7 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
   [ROOM_READY_JOB]: createRoomReadyHandler(),
   [ROOM_CALL_JOB]: createRoomCallHandler(),
   [ROOM_CHOICE_JOB]: createRoomChoiceHandler(),
+  [ROOM_OPTIONS_REPOST_JOB]: createRoomOptionsRepostHandler(),
   [ROOM_PROGRESS_JOB]: createRoomProgressHandler(),
   [WEEKLY_NOTE_CHECK_JOB]: createWeeklyNoteCheckHandler(),
   [WEEKLY_NOTE_LIST_JOB]: createWeeklyNoteListHandler(),
