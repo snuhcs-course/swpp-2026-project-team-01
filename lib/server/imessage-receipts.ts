@@ -554,7 +554,6 @@ async function guestReply(
 }
 
 async function stopGuestMessages(tx: Transaction, deps: ImessageReceiptDependencies, receipt: OpenedReceipt): Promise<ReceiptOutcome> {
-  if (receipt.channel === "kakaotalk") return "ignored";
   const ended = await stopRequesterChannelBindings(tx, receipt.senderHash, receipt.channel);
   if (ended === 0) return "ignored";
   await recordOutbound(tx, {

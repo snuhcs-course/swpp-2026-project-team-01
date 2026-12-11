@@ -3,6 +3,7 @@ import { database } from "@lib/server/database";
 import { bookingLinkVisitor } from "@lib/server/guest-account-session";
 import { findReadyHostByHandle } from "@lib/server/readiness";
 import { offeredSmsNumber } from "@lib/server/sms";
+import { kakaotalkAccountIdIfConfigured } from "@lib/server/kakaotalk";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
@@ -55,5 +56,8 @@ async function HostProfile({ params }: { readonly params: Params }) {
   // (guest-imessage-first design 5, sms-channel D16).
   const sms = Boolean(await offeredSmsNumber(database()));
 
-  return <GuestStart host={{ displayName: host.displayName, handle: host.handle }} sms={sms} visitor={visitor} />;
+  // Start in KakaoTalk shows wherever KakaoTalk is configured (guest-kakaotalk-start).
+  const kakaotalk = Boolean(kakaotalkAccountIdIfConfigured());
+
+  return <GuestStart host={{ displayName: host.displayName, handle: host.handle }} kakaotalk={kakaotalk} sms={sms} visitor={visitor} />;
 }

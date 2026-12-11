@@ -18,7 +18,7 @@ KakaoTalk offers no such API for a personal account. This design puts an Android
 **Non-Goals**
 
 - Group chats, open chats (오픈채팅) and KakaoTalk Channels (Q3).
-- Requester messaging over KakaoTalk.
+- Requester messaging over KakaoTalk. (2026-12-11: [`guest-kakaotalk-start`](../guest-kakaotalk-start/proposal.md) adds a guest start from the host's shared page.)
 - Sending photos or files. Incoming ones get a text reply saying only text is read.
 - Running the relay on more than one phone at once.
 

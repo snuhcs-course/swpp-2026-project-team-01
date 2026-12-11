@@ -448,7 +448,7 @@ export const CHANNEL_REPLIES = {
     } satisfies Record<StoredChannel, string>,
     guestStop: {
       imessage: "Stopped. You won't get request updates from Find Me a Time on this channel. To start again, open the booking link from your request email and connect this messenger again.",
-      kakaotalk: "Stopped. You won't get request updates from Find Me a Time on this channel. To start again, open the booking link from your request email and connect this messenger again.",
+      kakaotalk: "Stopped. You won't get request updates from Find Me a Time in KakaoTalk. Updates keep coming by email, and the booking link in it still works.",
       sms: "Find Me a Time: Stopped. You won't get request updates by text. To start again, open the booking link from your request email.",
       whatsapp: "Stopped. You won't get request updates from Find Me a Time on this channel. To start again, open the booking link from your request email and connect this messenger again.",
     } satisfies Record<StoredChannel, string>,
@@ -593,7 +593,7 @@ export const CHANNEL_REPLIES = {
     requestGone: "That request isn't available any more, so this went to your setup conversation. Tell me which request you'd like to talk about.",
     unlinked: {
       imessage: "This number isn't linked to a Find Me a Time host. Sign in at findmeatime.com/app and choose Connect iMessage.",
-      kakaotalk: "This KakaoTalk chat isn't linked to a Find Me a Time host. Sign in at findmeatime.com/app and choose Use KakaoTalk instead.",
+      kakaotalk: "This KakaoTalk chat isn't linked to Find Me a Time. To book with someone, open their link and choose Start in KakaoTalk. Hosts sign in at findmeatime.com/app and choose Use KakaoTalk instead.",
       sms: "Find Me a Time: This number isn't linked to a host. Sign in at findmeatime.com/app and choose Connect SMS. Reply STOP to opt out.",
       whatsapp: "This number isn't linked to a Find Me a Time host. Sign in at findmeatime.com/app and choose Connect WhatsApp.",
     } satisfies Record<StoredChannel, string>,
@@ -653,7 +653,7 @@ export const CHANNEL_REPLIES = {
     } satisfies Record<StoredChannel, string>,
     guestStop: {
       imessage: "중단했어요. 이 채널로는 Find Me a Time의 요청 업데이트를 더 이상 보내지 않아요. 다시 받으려면 요청 이메일의 예약 링크를 열어 이 메신저를 다시 연결해 주세요.",
-      kakaotalk: "중단했어요. 이 채널로는 Find Me a Time의 요청 업데이트를 더 이상 보내지 않아요. 다시 받으려면 요청 이메일의 예약 링크를 열어 이 메신저를 다시 연결해 주세요.",
+      kakaotalk: "중단했어요. 이제 카카오톡으로는 Find Me a Time의 요청 업데이트를 보내지 않아요. 업데이트는 이메일로 계속 가고, 이메일의 예약 링크도 그대로 쓸 수 있어요.",
       sms: "Find Me a Time: 중단했어요. 이제 요청 업데이트를 문자로 보내지 않아요. 다시 받으려면 요청 이메일의 예약 링크를 열어 주세요.",
       whatsapp: "중단했어요. 이 채널로는 Find Me a Time의 요청 업데이트를 더 이상 보내지 않아요. 다시 받으려면 요청 이메일의 예약 링크를 열어 이 메신저를 다시 연결해 주세요.",
     } satisfies Record<StoredChannel, string>,
@@ -786,7 +786,7 @@ export const CHANNEL_REPLIES = {
     requestGone: "그 요청은 더 이상 볼 수 없어서 이 메시지는 설정 대화로 보냈어요. 어떤 요청에 대해 이야기할지 말씀해 주세요.",
     unlinked: {
       imessage: "이 번호는 Find Me a Time 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect iMessage를 선택해 주세요.",
-      kakaotalk: "이 KakaoTalk 채팅은 Find Me a Time 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Use KakaoTalk instead를 선택해 주세요.",
+      kakaotalk: "이 카카오톡 채팅은 Find Me a Time과 연결되어 있지 않아요. 미팅을 잡으려면 상대가 보낸 링크를 열고 카카오톡으로 시작하기를 눌러 주세요. 호스트는 findmeatime.com/app 에 로그인한 뒤 Use KakaoTalk instead를 선택해 주세요.",
       sms: "Find Me a Time: 이 번호는 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect SMS를 선택해 주세요. 수신을 원하지 않으면 STOP을 보내 주세요.",
       whatsapp: "이 번호는 Find Me a Time 호스트와 연결되어 있지 않아요. findmeatime.com/app 에 로그인한 뒤 Connect WhatsApp을 선택해 주세요.",
     } satisfies Record<StoredChannel, string>,

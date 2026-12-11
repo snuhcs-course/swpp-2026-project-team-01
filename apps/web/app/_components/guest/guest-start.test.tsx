@@ -25,6 +25,13 @@ describe("GuestStart landing", () => {
     expect(html.indexOf("Start in iMessage")).toBeLessThan(html.indexOf("Start by text"));
   });
 
+  it("offers Start in KakaoTalk only where KakaoTalk is configured (guest-kakaotalk-start)", () => {
+    expect(renderToStaticMarkup(<GuestStart host={host} />)).not.toContain("Start in KakaoTalk");
+    const html = renderToStaticMarkup(<GuestStart host={host} kakaotalk sms />);
+    expect(html).toContain("Start in KakaoTalk");
+    expect(html).toContain("Start in iMessage, KakaoTalk, by text, on the web");
+  });
+
   it("recognizes a signed-in account and offers its open request first", () => {
     const html = renderToStaticMarkup(
       <GuestStart host={host} visitor={{ name: "Ada Lovelace", openRequestPath: "/booking/1234", ownLink: false }} />,

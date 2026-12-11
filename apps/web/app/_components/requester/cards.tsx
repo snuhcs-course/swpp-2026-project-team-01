@@ -14,6 +14,7 @@ import { GuestCard, GuestCardActions, guestCardHeadingId } from "@/app/_componen
 import { browserLanguage } from "@/app/_components/guest/timezone";
 import { ContactCardLine, CopyButton, useMessagesPlatform } from "@/app/_components/imessage/imessage-card";
 import { channelCopy, COPY } from "@/app/_components/ink/copy";
+import { KakaoTalkFriendGuide } from "@/app/_components/ink/kakaotalk-friend-guide";
 import { NumberForm } from "@/app/_components/ink/number-form";
 import { SmsConsent } from "@/app/_components/sms/sms-consent";
 import { Button } from "@/components/ui/button";
@@ -793,7 +794,9 @@ export function EmailOnlyReceipt({ onSwitch }: { readonly onSwitch?: () => void 
 // On the host's shared page (entryMode) the card offers only the channel the
 // guest chose there: iMessage, or SMS starting at its consent
 // (guest-imessage-first design 5).
-export function ImessageUpdates({ context, onlyLinked = false, entryMode = false, entryChannel = "imessage", onLinked }: { readonly context: Pick<RequesterCardContext, "bookingId" | "timezone" | "run">; readonly onlyLinked?: boolean; readonly entryMode?: boolean; readonly entryChannel?: "imessage" | "sms"; readonly onLinked?: (linked: boolean) => void }) {
+// KakaoTalk starts only here (guest-kakaotalk-start): Thyme's ID with Copy, how
+// to add Thyme as a friend, then the bare code to send in that 1:1 chat.
+export function ImessageUpdates({ context, onlyLinked = false, entryMode = false, entryChannel = "imessage", onLinked }: { readonly context: Pick<RequesterCardContext, "bookingId" | "timezone" | "run">; readonly onlyLinked?: boolean; readonly entryMode?: boolean; readonly entryChannel?: "imessage" | "sms" | "kakaotalk"; readonly onLinked?: (linked: boolean) => void }) {
   const [status, setStatus] = useState<RequesterImessageStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -848,7 +851,8 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   }
 
   const phone = platform === "ios" || platform === "android";
-  const pending = status?.state === "pending" ? status : null;
+  const pending = status?.state === "pending" && status.channel !== "kakaotalk" ? status : null;
+  const kakaotalkCode = status?.state === "pending" && status.channel === "kakaotalk" ? status : null;
   const whatsapp = pending?.channel === "whatsapp";
   // wa.me opens WhatsApp on a phone and WhatsApp Web or the app on a computer.
   const appLink = pending && whatsapp ? whatsAppLinkFor(pending.lineNumber, pending.message) : null;
@@ -890,6 +894,53 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   if (status.state === "none" && status.emailOnly && !switching) {
     const messenger = Boolean(status.lineNumber || status.whatsappNumber || status.smsNumber);
     return <EmailOnlyReceipt onSwitch={entryMode || !messenger ? undefined : () => setSwitching(true)} />;
+  }
+
+  if (status.state === "none" && entryMode && entryChannel === "kakaotalk") {
+    if (!status.kakaotalkId) return <p className="text-sm text-muted-foreground" role="status">KakaoTalk is not available right now. Continue on the web instead.</p>;
+    return (
+      <div className="flex flex-col gap-1" data-imessage-link="none">
+        <GuestCardActions>
+          <Button className="min-h-11" disabled={busy} onClick={() => void command(REQUESTER_IMESSAGE_OPERATIONS.create, { channel: "kakaotalk" })} type="button">
+            Get my KakaoTalk code
+          </Button>
+        </GuestCardActions>
+        <ErrorLine message={error} />
+      </div>
+    );
+  }
+
+  if (kakaotalkCode) {
+    const guide = COPY.en.kt.code;
+    return (
+      <InnerStep description="Add Thyme as a KakaoTalk friend by its ID, then send the code below in a 1:1 chat with Thyme." title="Connect KakaoTalk">
+        <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-secondary px-3 py-2">
+          <p className="text-xs font-medium text-muted-foreground">{guide.idLabel}</p>
+          <p className="font-mono text-sm" data-testid="kakaotalk-id">
+            {kakaotalkCode.lineNumber}
+          </p>
+          <CopyButton label={guide.copyId} text={kakaotalkCode.lineNumber} />
+        </div>
+        <KakaoTalkFriendGuide id={kakaotalkCode.lineNumber} t={guide.guide} />
+        <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-secondary px-3 py-2">
+          <p className="text-xs font-medium text-muted-foreground">{guide.codeLabel}</p>
+          <p className="font-mono text-sm break-all select-all" data-imessage-link-message="">
+            {kakaotalkCode.message}
+          </p>
+          <CopyButton label={guide.copyCode} text={kakaotalkCode.message} />
+        </div>
+        <p className="text-sm text-muted-foreground" role="status">
+          Waiting for your message. The code works until {displayTime(new Date(kakaotalkCode.expiresAt), context.timezone)}.
+        </p>
+        <p className="text-xs text-muted-foreground">By sending the code, you agree to get KakaoTalk messages from Thyme about this request. Send stop to stop anytime.</p>
+        <GuestCardActions>
+          <Button disabled={busy} onClick={() => void command(REQUESTER_IMESSAGE_OPERATIONS.unlink, { pendingOnly: true })} type="button" variant="ghost">
+            Cancel
+          </Button>
+        </GuestCardActions>
+        <ErrorLine message={error} />
+      </InnerStep>
+    );
   }
 
   if (status.state === "none" && entryMode && entryChannel === "sms" && !status.smsNumber) {
@@ -963,7 +1014,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
       <div className="flex flex-col gap-1" data-imessage-link="none">
         {status.emailOnly ? <p className="text-muted-foreground text-sm">Emails keep coming until a messenger is linked.</p> : null}
         <GuestCardActions>
-          {status.lineNumber && !(entryMode && entryChannel === "sms") ? (
+          {status.lineNumber && !(entryMode && entryChannel !== "imessage") ? (
             <Button className="min-h-11" disabled={busy} onClick={() => setAskNumber("imessage")} type="button" variant="outline">
               {entryMode ? "Connect iMessage" : "Get updates in iMessage"}
             </Button>
