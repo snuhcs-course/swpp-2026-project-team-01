@@ -165,3 +165,29 @@ export async function runBookings(db: Database, requestId: string, origin: strin
   for (const job of pending) await runJob(db, job.id, handler);
   return pending.length;
 }
+
+// A booked email meeting of the host (host-email-cc task 5.3): seeded as a
+// delegation leaves it, settled by the host on Monday 15:00 in Seoul, and
+// booked by the real job against the fake Google.
+export async function bookedEmailMeeting(db: Database, hostAccountId: string, attendee = { address: "jane@example.test", name: "Jane Kim" }) {
+  const { insertPerson } = await import("../../../lib/server/email-meeting-people");
+  const { recordOffer } = await import("../../../lib/server/email-meeting-offers");
+  const { createEmailMeetingBookingHandler, EMAIL_MEETING_BOOKING_JOB, settleOffer } = await import("../../../lib/server/email-meeting-booking");
+  const meetingId = await db.begin(async (tx) => {
+    const [row] = await tx<{ id: string }[]>`
+      insert into app.email_meetings (host_account_id, inbox_id, thread_id, sealed_key_id, duration_minutes, range_start, range_end, timezone, latest_message_id)
+      values (${hostAccountId}, 'e2e@agentmail.test', ${`thr_${randomUUID()}`}, ${tokenKey.id}, 30, current_date, current_date + 14, 'Asia/Seoul', ${`<${randomUUID()}@e2e>`})
+      returning id
+    `;
+    const taken = new Set<string>();
+    const [identity] = await tx<{ email: string }[]>`select email from app.google_identities where host_account_id = ${hostAccountId}`;
+    await insertPerson(tx, tokenKey, row!.id, "host", { address: identity!.email, name: "Ada Lovelace" }, taken);
+    await insertPerson(tx, tokenKey, row!.id, "attendee", attendee, taken);
+    const offerId = await recordOffer(tx, row!.id, new Date(seoul("15:00")), new Date(seoul("15:30")), "host");
+    await settleOffer(tx, { tokenKeys: [tokenKey] }, row!.id, offerId, true);
+    return row!.id;
+  });
+  const [job] = await db<{ id: string }[]>`select id from app.jobs where kind = ${EMAIL_MEETING_BOOKING_JOB} and payload ->> 'meetingId' = ${meetingId}`;
+  await runJob(db, job!.id, createEmailMeetingBookingHandler(() => ({ calendar: calendarConfig, db, tokenKey, tokenKeys: [tokenKey] })));
+  return meetingId;
+}
