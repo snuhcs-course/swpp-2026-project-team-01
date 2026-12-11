@@ -15,6 +15,7 @@ import { createImessageNoticeHandler } from "./imessage-notice-job";
 import { IMESSAGE_NOTICE_JOB } from "./imessage-notices";
 import { createImessageReceiptHandler } from "./imessage-receipts";
 import type { JobHandler } from "./jobs";
+import { createGroupTurnHandler, GROUP_TURN_JOB } from "./kakaotalk-group-turn";
 import { createRoomCallHandler, ROOM_CALL_JOB } from "./kakaotalk-room-call";
 import { createRoomChoiceHandler, ROOM_CHOICE_JOB } from "./kakaotalk-room-commands";
 import { createRoomHostlessEndHandler, createRoomLapseHandler, createRoomReadyHandler, ROOM_HOSTLESS_END_JOB, ROOM_LAPSE_JOB } from "./kakaotalk-room-meetings";
@@ -56,6 +57,7 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
   [ROOM_HOSTLESS_END_JOB]: createRoomHostlessEndHandler(),
   [ROOM_READY_JOB]: createRoomReadyHandler(),
   [ROOM_CALL_JOB]: createRoomCallHandler(),
+  [GROUP_TURN_JOB]: createGroupTurnHandler(),
   [ROOM_CHOICE_JOB]: createRoomChoiceHandler(),
   [ROOM_OPTIONS_REPOST_JOB]: createRoomOptionsRepostHandler(),
   [ROOM_PROGRESS_JOB]: createRoomProgressHandler(),
@@ -85,12 +87,18 @@ export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
 // with one retry (60 seconds at the very worst, a few seconds as a rule), so
 // three are claimed together; a third that outlives its lease is reclaimed
 // under a new fence and starts nothing twice, since its start commits with
-// the job's completion.
+// the job's completion. A KakaoTalk group's turn job waits out what is left of
+// its batch window (at most KAKAOTALK_GROUP_BATCH_SECONDS) before its
+// transaction, holding no connection, and the worker runs it after the rest
+// of the batch, alongside the others like it, so it delays no other job. Its waits overlap, since each ends
+// at its own input's window, and it then delivers into a conversation (25
+// seconds at most), so four are claimed on their own, as iMessage receipts are.
 export const JOB_BATCH_LIMITS: Readonly<Record<string, number>> = {
   [WEEKLY_NOTE_LIST_JOB]: 2,
   [BOOKING_JOB]: 3,
   [CALENDAR_ANALYSIS_JOB]: 1,
   [ROOM_CALL_JOB]: 3,
+  [GROUP_TURN_JOB]: 4,
   [EMAIL_RECEIPT_JOB]: 4,
   [EVALUATION_JOB]: 4,
   [GROUP_CLOSE_JOB]: 1,

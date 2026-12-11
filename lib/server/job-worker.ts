@@ -59,8 +59,7 @@ export async function runWorkerBatch(deps: JobWorkerDependencies): Promise<Worke
     );
   }
   const results: Partial<Record<JobResult, number>> = {};
-
-  for (const job of jobs) {
+  const run = async (job: ClaimedJob) => {
     let result: JobResult;
 
     try {
@@ -80,7 +79,13 @@ export async function runWorkerBatch(deps: JobWorkerDependencies): Promise<Worke
     results[result] = (results[result] ?? 0) + 1;
     // A job's kind and result, such as a booking written to the calendar.
     captureServerEvent({ event: "job_processed", properties: { attempt: job.attempts, kind: job.kind, result }, subject: { kind: "anonymous", scope: "job" } }, deps.env);
-  }
+  };
+
+  // A job that waits before its transaction (JobHandler.prepare) runs after
+  // the rest of the batch, so its wait delays no other job, and alongside the
+  // others like it, so each waits only for its own.
+  for (const job of jobs.filter((job) => !deps.handlers[job.kind]!.prepare)) await run(job);
+  await Promise.all(jobs.filter((job) => deps.handlers[job.kind]!.prepare).map(run));
 
   return { claimed: jobs.length, results };
 }

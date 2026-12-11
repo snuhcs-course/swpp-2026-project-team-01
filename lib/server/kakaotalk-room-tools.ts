@@ -5,7 +5,7 @@ import type { Queryable } from "./database";
 import { readOptions, roomOptions } from "./group-close";
 import { doneCount, groupUrl, openGroupToken, readGroup } from "./group-meetings";
 import { activeRelayOf, type RelayKind } from "./kakaotalk";
-import { isGroupChatSession, readGroupCall } from "./kakaotalk-groups";
+import { holdsSeveralCalls, isGroupChatSession, readGroupCall } from "./kakaotalk-groups";
 import { type RoomMeetingDependencies, roomMeetingDependenciesFromEnvironment, ROOM_TIMEZONE, startFromCall, type StartOutcome } from "./kakaotalk-room-meetings";
 import { answeredAlready, lockRoom, postRoomLine, roomOrganizerName } from "./kakaotalk-room-posts";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
@@ -73,17 +73,21 @@ export const roomToolInput = z.object({}).strict();
 // The posted line stands in for the reply (kakaotalk-room-posts.ts).
 const POSTED = "A fixed message about this is already posted to the group and replaces your reply. Add nothing about the meeting.";
 const NOTHING = "Nothing was started and nothing was posted. Say in one short sentence that a group meeting cannot be started from this chat now.";
+// Several calls came together, and the first, the only one a start acts for,
+// does not ask for a meeting (kakaotalk-group-conversations design 9).
+const NOT_FIRST =
+  "Nothing was started and nothing was posted: a meeting starts only for the first of the messages that came together, and it does not ask for one. Answer the others in your reply, and say that whoever wants the meeting can call you again for it.";
 
 // The group whose session this is, and the input its turn answers.
 async function groupTurn(q: Queryable, call: RoomToolCall) {
   if (!isGroupChatSession(call.auth)) return null;
   const groupId = call.auth!.principalId.slice("group:".length);
-  const [row] = await q<{ input_id: string; receipt_id: string }[]>`
-    select i.id as input_id, i.client_input_id as receipt_id
+  const [row] = await q<{ input_id: string; receipt_id: string; message: string }[]>`
+    select i.id as input_id, i.client_input_id as receipt_id, i.message
     from app.agent_sessions s join app.conversation_inputs i on i.id = s.current_input_id
     where s.session_id = ${call.sessionId} and s.principal_type = 'kakaotalk_group' and s.principal_id = ${groupId} and s.state = 'active'
   `;
-  return row ? { groupId, inputId: row.input_id, receiptId: row.receipt_id } : null;
+  return row ? { groupId, inputId: row.input_id, receiptId: row.receipt_id, batched: holdsSeveralCalls(row.message) } : null;
 }
 
 // The calling message's own relay event: its text, its sender's KakaoTalk
@@ -118,6 +122,8 @@ export async function startGroupMeetingForTool(deps: RoomToolDependencies, call:
   // call, starts nothing; one that only gives terms goes on, and startFromCall
   // lets it change only its organizer's own open meeting.
   if (!read || (!read.asksToSchedule && !givesTerms(read)) || contradicts(input, read)) {
+    // In a batch the hint would answer the wrong call: nothing is posted.
+    if (turn.batched) return { note: NOT_FIRST, outcome: "not_asked", started: false };
     const text = read ? ROOM_LINES.startHint() : ROOM_LINES.startFailed();
     // Under the room's lock, so two tool calls of one turn post one line.
     const answered = await deps.db.begin(async (tx) => {

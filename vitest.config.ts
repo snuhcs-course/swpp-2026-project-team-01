@@ -38,6 +38,10 @@ export default defineConfig({
             DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
             GOOGLE_CALENDAR_API_URL: "http://127.0.0.1:9/calendar/v3",
             GOOGLE_OAUTH_TOKEN_URL: "http://127.0.0.1:9/token",
+            // A KakaoTalk group's call is delivered as soon as it is recorded, as
+            // the suites that drive turns by hand expect; the batching suite
+            // sets its own window (kakaotalk-group-conversations design 9).
+            KAKAOTALK_GROUP_BATCH_SECONDS: "0",
             TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
           },
         },

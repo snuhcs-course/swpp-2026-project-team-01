@@ -29,6 +29,7 @@ KakaoTalk has three layers. What the account says and does is decided in the age
 | How Thyme talks to a linked host in a 1:1 chat (messages marked `[KakaoTalk]`) | `agent/instructions/host-imessage.ts` |
 | What Thyme can do in a group: its tools | `agent/tools/group-chat.ts` and `lib/server/kakaotalk-room-tools.ts` |
 | When Thyme answers in a group: the names that call it and the daily limits | `callsAssistant` and `groupSettings` in `lib/server/kakaotalk-groups.ts`, and the `KAKAOTALK_GROUP_*` variables in `.env.example` |
+| How calls in a burst share one turn and one reply, and the batch window | `receiveGroupMessage` in `lib/server/kakaotalk-groups.ts`, `lib/server/kakaotalk-group-turn.ts` and `KAKAOTALK_GROUP_BATCH_SECONDS` |
 | A room's fixed commands, which run without the model | `lib/server/kakaotalk-room-commands.ts` |
 | How a room meeting starts, proceeds and ends | `lib/server/kakaotalk-room-call.ts` and `lib/server/kakaotalk-room-meetings.ts` |
 | The fixed lines Thyme posts in a room or sends a host | `ROOM_LINES` and `ROOM_HOST_NOTICES` in `lib/server/channel-texts.ts` |

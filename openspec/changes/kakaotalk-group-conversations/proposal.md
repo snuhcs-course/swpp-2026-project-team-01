@@ -33,6 +33,7 @@ Proposed on 2026-11-26 from the user's answers in the session. None has had a te
 | D4 | Delivery ([design 4](design.md#4-replies)) | The reply is a `turn` row with no binding, for the group's room, claimed only by the Mac relay in reply mode for a room in its `groupRooms` |
 | D5 | Limits ([design 5](design.md#5-limits-and-cost)) | 30 answered calls per group and 300 across groups per 24 hours; groups' own model allowances ($3 a group, $20 in total); a `group` admission scope. Rejected: the anonymous pool, which groups could use up for guests |
 | D6 | Instructions ([design 8](design.md#8-instructions)) | Short plain-text answers in the caller's language, no claims of checking calendars or booking, a pointer to the web or a 1:1 chat for scheduling |
+| D7 | Calls in a burst ([design 9](design.md#9-calls-in-a-burst-2026-12-11)), owner, 2026-12-11 | A call while the group's last input waits for its turn joins it; a new input waits 5 seconds (`KAKAOTALK_GROUP_BATCH_SECONDS`) after its first call; calls while a turn runs join the next input; one reply per input, counted once. Rejected: a sliding debounce, which a busy room could hold off; a reply per call |
 
 ## Unresolved decisions for the team
 

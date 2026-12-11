@@ -31,6 +31,10 @@ export type JobHandler = {
   // Runs in the transaction that marks the job exhausted after a failed last
   // attempt, so a domain record waiting on the job can show the failure.
   onExhausted?: (tx: Transaction, job: ClaimedJob) => Promise<void>;
+  // Runs before the job's transaction, holding no connection, such as to wait
+  // out a short window before the handler runs (kakaotalk_group_turn). The
+  // worker processes jobs with one after the rest of its batch.
+  prepare?: (db: Database, job: ClaimedJob) => Promise<void>;
   // A delivery handler names the endpoint of the transport it sends through; the
   // worker claims its kind only where messaging is admitted toward it.
   messagingEndpoint?: () => string;
@@ -114,6 +118,7 @@ export async function claimJobs(
 // The handler's writes, its follow-up jobs and the completion commit together.
 export async function processJob(db: Database, job: ClaimedJob, handler: JobHandler): Promise<JobResult> {
   try {
+    if (handler.prepare) await handler.prepare(db, job);
     return (await db.begin(async (tx) => {
       const [current] = await tx<{ fence: number; state: string }[]>`
         select state, fence from app.jobs where id = ${job.id} for update

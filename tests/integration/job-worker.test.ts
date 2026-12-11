@@ -149,6 +149,34 @@ describe("per-kind batch limits", () => {
     expect(second).toEqual({ claimed: 1, results: { completed: 1 } });
   });
 
+  // A job that waits before its transaction (kakaotalk_group_turn) runs after
+  // the rest of its batch, holding no connection while it waits.
+  it("runs jobs that prepare after the rest of the batch, side by side, each before its own transaction", async () => {
+    const waiting = kind();
+    const other = kind();
+    await Promise.all([publishProduction(waiting), publishProduction(waiting), publishProduction(other)]);
+    const order: string[] = [];
+    // Each prepare waits for the other's to begin, so the two run side by side.
+    let release!: () => void;
+    const bothPreparing = new Promise<void>((resolve) => (release = resolve));
+    let preparing = 0;
+    const waiter: JobHandler = async () => {
+      order.push("waiting");
+      return {};
+    };
+    waiter.prepare = async () => {
+      order.push("prepare");
+      if (++preparing === 2) release();
+      await bothPreparing;
+    };
+    const handlers = { [other]: async () => (order.push("other"), {}), [waiting]: waiter };
+
+    const batch = await runWorkerBatch({ batchLimits: { [waiting]: 2 }, db, environment: "production", handlers, owner: "worker-a" });
+
+    expect(batch).toEqual({ claimed: 3, results: { completed: 3 } });
+    expect(order).toEqual(["other", "prepare", "prepare", "waiting", "waiting"]);
+  });
+
   // A scan may ask the note classifier twice, each call up to 30 seconds, so
   // one fits within the lease (calendar-note-review).
   it("limits Calendar analysis to one job per batch", async () => {
