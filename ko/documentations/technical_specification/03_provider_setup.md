@@ -197,7 +197,7 @@ Photon의 [전달률 지침](https://photon.codes/docs/best-practices/imessage-d
 - **선택은 아직 저장되지 않습니다.** 폼은 선택을 제출 핸들러에 넘기지만 어느 연결 경로도 이를 기록하지 않습니다. 연결 시도는 입력한 번호를 보관하지 않으므로([공유 회선과 등록 사용자](#shared-lines-and-registered-users) 참고), 동의 행에는 귀속될 번호가 없습니다. SMS 채널의 변경은 첫 문자 전에 번호, 동의, 그 시각, 동의 문구의 버전을 저장하고, `/privacy`가 사람들에게 알리는 대로 그 전에 연결된 번호는 다시 물어야 합니다. 여기에는 기억해 둔 번호를 선택 없이 다시 보내는 랜딩 시작의 재시도(`imessage-start.tsx`의 `postStart`)도 포함됩니다. Photon의 폼 페이지는 폼이 동의를 기록해야 한다고 하므로, SMS가 시작될 때 선택이 번호와 함께 기록된다고 캠페인의 **How people opt in and out**에 명시하십시오.
 - **개인정보 처리방침(805, 852).** `/privacy`(그리고 같은 고지를 제공하는 `/privacy-policy`)에는 번호 입력란의 선택은 보관되지 않는다는 점, SMS 자체는 별도의 동의 상자 뒤에서 연결된다는 점, 4년간의 동의 기록을 말하는 **Text messages (SMS)** 섹션이 있으며, "Mobile information will not be sold or shared with third parties for promotional or marketing purposes."라고 밝히고 문자를 전달하는 공급자 외에는 SMS 옵트인 데이터와 동의를 모든 공유에서 제외합니다. Google Analytics 문구는 Analytics가 전화번호를 보지 않는다고 말합니다. 처리자 목록에는 [SMS Gate](#sms-gate) 게이트웨이 폰, 통신사, 선택적 종단 간 암호화를 갖춘 SMS Gate의 릴레이가 명시되며, 보존 섹션에는 폰 자체의 사본이 명시됩니다.
 - **약관(806).** `/terms-of-service`에는 **Text messages (SMS)** 섹션이 있습니다. 전송되는 내용, 메시지 빈도, 메시지 및 데이터 요금, 수신 거부를 위한 STOP 답장, 도움을 위한 HELP 또는 `support@findmeatime.com`, 통신사의 책임 문구를 담습니다.
-- **브랜드 웹사이트(804, 807).** 랜딩의 푸터는 사업체 이름, 운영 주체(SNU SWPP 2026 Team 01), `support@findmeatime.com`을 보여 줍니다.
+- **브랜드 웹사이트(804, 807).** 랜딩의 푸터는 사업체 이름, 운영 주체(스톡데일랩스), `support@findmeatime.com`을 보여 줍니다.
 - **키워드 응답.** `lib/server/imessage-commands.ts`는 이미 iMessage, WhatsApp에서 `stop`과 `help`에 답합니다. Photon이 캠페인의 키워드 응답으로 SMS의 STOP, HELP, START에 답하는지는 문서화되어 있지 않습니다. 문자 하나에 응답이 두 번이 아니라 한 번만 가도록 SMS 변경에서 확정하십시오.
 
 아직 열려 있는 운영자 단계: 캠페인의 옵트인 항목에 쓸 체크박스가 있는 폼의 공개 스크린샷, 그리고 캠페인 재제출입니다. 사용자의 승인 없이 에이전트 세션에서 Photon 프로젝트, 회선, 캠페인을 절대 변경하지 마십시오.

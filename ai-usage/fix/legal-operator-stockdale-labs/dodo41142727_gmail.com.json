@@ -1,0 +1,40 @@
+{
+  "branch": "fix/legal-operator-stockdale-labs",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:25eb5cfb-020e-408a-9aed-ae2c58ea885f": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 22,
+          "cache_read": 7792899,
+          "cache_write_5m": 0,
+          "cache_write_1h": 872234,
+          "output": 9049,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T08:42:09.677Z",
+      "last": "2026-12-11T08:44:53.762Z"
+    },
+    "claude:635dea5e-8f82-4cf9-894d-c0130a5db662": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 16,
+          "cache_read": 1034803,
+          "cache_write_5m": 0,
+          "cache_write_1h": 5219,
+          "output": 3458,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T08:34:00.512Z",
+      "last": "2026-12-11T08:45:44.421Z"
+    }
+  }
+}

@@ -31,9 +31,9 @@ const EN: LegalDocument = {
     {
       id: "service",
       paragraphs: [
-        "Find Me a Time is run by SNU SWPP 2026 Team 01. Its assistant, Thyme, schedules external one-to-one meetings: it gathers the details of a request, finds times that fit the host's Google Calendar and rules, and proposes them.",
+        "Find Me a Time is run by Stockdale Labs. Its assistant, Thyme, schedules external one-to-one meetings: it gathers the details of a request, finds times that fit the host's Google Calendar and rules, and proposes them.",
         "A meeting is booked only when the host approves the current proposal. Once booked, the event lives in the host's calendar and the service does not reschedule or cancel it: the host changes or cancels it in their calendar, and the person who booked asks the host.",
-        "Find Me a Time is a student project: we may change, limit, pause or end any part of it at any time, and we do not promise that it is always available. To keep it available for everyone, we limit sign-ups, handle changes and use of the assistant.",
+        "We may change, limit, pause or end any part of Find Me a Time at any time, and we do not promise that it is always available. To keep it available for everyone, we limit sign-ups, handle changes and use of the assistant.",
       ],
       title: "The service",
     },
@@ -138,9 +138,9 @@ const KO: LegalDocument = {
     {
       id: "service",
       paragraphs: [
-        "Find Me a Time은 SNU SWPP 2026 Team 01이 운영합니다. 어시스턴트 Thyme이 외부 1:1 미팅 일정을 잡습니다. 요청의 세부 내용을 모으고, 호스트의 Google 캘린더와 규칙에 맞는 시간을 찾아 제안합니다.",
+        "Find Me a Time은 스톡데일랩스가 운영합니다. 어시스턴트 Thyme이 외부 1:1 미팅 일정을 잡습니다. 요청의 세부 내용을 모으고, 호스트의 Google 캘린더와 규칙에 맞는 시간을 찾아 제안합니다.",
         "미팅은 호스트가 현재 제안을 승인할 때만 예약됩니다. 예약된 일정은 호스트의 캘린더에 있으며, 서비스는 그 일정을 바꾸거나 취소하지 않습니다. 호스트는 캘린더에서 바꾸거나 취소하고, 미팅을 잡은 분은 호스트에게 요청해 주세요.",
-        "Find Me a Time은 학생 프로젝트이므로 언제든 일부나 전부를 바꾸거나 제한하거나 멈추거나 끝낼 수 있으며, 항상 이용할 수 있다고 약속하지 않습니다. 모두가 쓸 수 있도록 가입, 핸들 변경, 어시스턴트 사용량을 제한합니다.",
+        "저희는 언제든 Find Me a Time의 일부나 전부를 바꾸거나 제한하거나 멈추거나 끝낼 수 있으며, 항상 이용할 수 있다고 약속하지 않습니다. 모두가 쓸 수 있도록 가입, 핸들 변경, 어시스턴트 사용량을 제한합니다.",
       ],
       title: "서비스",
     },

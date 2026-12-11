@@ -87,7 +87,7 @@ const en = {
     tagline: "Thoughtful scheduling. One meeting at a time.",
     rights: "All rights reserved.",
     // Who runs the service and how to reach them, which Photon's 10DLC brand-website check looks for (#488).
-    operator: "Run by SNU SWPP 2026 Team 01. Contact",
+    operator: "Run by Stockdale Labs. Contact",
     contact: "support@findmeatime.com",
     privacy: "Privacy and your data",
     terms: "Terms of service",

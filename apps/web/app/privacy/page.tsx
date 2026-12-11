@@ -31,7 +31,7 @@ const EN: LegalDocument = {
     {
       id: "who",
       paragraphs: [
-        `Find Me a Time is run by SNU SWPP 2026 Team 01. Write to ${SUPPORT_ADDRESS} with any question or request about your data; we answer within two working days.`,
+        `Find Me a Time is run by Stockdale Labs. Write to ${SUPPORT_ADDRESS} with any question or request about your data; we answer within two working days.`,
       ],
       title: "Who we are",
     },
@@ -171,7 +171,7 @@ const KO: LegalDocument = {
   sections: [
     {
       id: "who",
-      paragraphs: [`Find Me a Time은 SNU SWPP 2026 Team 01이 운영합니다. 데이터에 관한 질문이나 요청은 ${SUPPORT_ADDRESS}로 보내 주세요. 영업일 기준 2일 안에 답합니다.`],
+      paragraphs: [`Find Me a Time은 스톡데일랩스가 운영합니다. 데이터에 관한 질문이나 요청은 ${SUPPORT_ADDRESS}로 보내 주세요. 영업일 기준 2일 안에 답합니다.`],
       title: "운영자",
     },
     {
