@@ -39,8 +39,8 @@ export const MAX_RELAY_BODY_BYTES = 64 * 1024;
 export const KAKAOTALK_TEXT_LIMIT = 10_000;
 
 // The outbox (design 5): a claim holds one message for 120 seconds; a message
-// the relay could not start goes back to the queue at most three times, after
-// 20 s, 60 s and 180 s; a chat
+// the relay could not start goes back to the queue after 20 s, 60 s and 180 s
+// (a nudge at most those three times), then into the long retry below; a chat
 // with no posted notification gets at most one nudge an hour; a claim waits up
 // to 25 seconds for work.
 export const KAKAOTALK_LEASE_SECONDS = 120;
@@ -51,6 +51,28 @@ export const KAKAOTALK_REQUEUES = 3;
 // seconds or minutes, so the retries spread over about four minutes instead of
 // failing within one.
 export const KAKAOTALK_REQUEUE_DELAYS_SECONDS = [20, 60, 180] as const;
+// After those, a message that was never started (only not_started reports, so
+// nothing was typed) keeps retrying instead of being dropped
+// (host-kakaotalk-mac-relay design 10): after 10 minutes, 30 minutes and then
+// every hour, for at most KAKAOTALK_RETRY_HOURS from when it was recorded. A
+// nudge does not: it still fails after its KAKAOTALK_REQUEUES.
+export const KAKAOTALK_RETRY_DELAYS_SECONDS = [600, 1800, 3600] as const;
+export const KAKAOTALK_RETRY_HOURS = 24;
+// A conversational message (a reply, a group line that answers a message)
+// that waited on retries is not sent once it is this old, as a group reply is
+// not (kakaotalk-group-conversations design 4).
+export const KAKAOTALK_STALE_MINUTES = 60;
+// A chat whose last this many sent messages all ended without landing is
+// reported to the operator (design 10).
+export const KAKAOTALK_FAILING_STREAK = 3;
+
+// The wait before a row the relay could not start is handed out again, by the
+// claims it has had: the short requeues, then the long retry, whose last delay
+// repeats.
+export function kakaotalkRetryDelaySeconds(claimAttempts: number) {
+  const delays = [...KAKAOTALK_REQUEUE_DELAYS_SECONDS, ...KAKAOTALK_RETRY_DELAYS_SECONDS];
+  return delays[Math.min(Math.max(claimAttempts, 1), delays.length) - 1]!;
+}
 export const KAKAOTALK_NUDGE_MINUTES = 60;
 export const KAKAOTALK_CLAIM_WAIT_MS = 25_000;
 

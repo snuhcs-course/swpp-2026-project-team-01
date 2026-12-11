@@ -33,3 +33,12 @@ This change lands in pull request #501 together with [`host-kakaotalk-channel`](
 - [x] 5.2 End to end on the mini against a local service: an incoming 1:1 message gets an eve reply in the same room. Done on 2026-11-26: the code linked the chat, the welcome and eve's reply were both `accepted` after the landing check, and a message in the group stored nothing.
 - [ ] 5.3 With the screen unlocked, record `kakao-ax rows` and the chat window's menu as fixtures, and leave one test group.
 - [ ] 5.4 Offer the `kakaocli` fixes upstream (Q3).
+
+## 6. Recovering messages the relay could not start (2026-12-11)
+
+- [x] 6.1 Keep a row reported only `not_started` for the long retry (10 minutes, 30 minutes, then hourly, up to 24 hours), end it as `retry_expired` or `stale` by [design 10](design.md#10-recovering-messages-the-relay-could-not-start-2026-12-11)'s rules, and keep nudges at three requeues.
+- [x] 6.2 Hold a chat behind its retrying row, end a row whose end is due without waiting out its delay, and try the chats' heads least recently served first.
+- [x] 6.3 Add `kakaotalk_retrying` and `kakaotalk_chat_failing` to the operator snapshot and end expired retries in `app.check_kakaotalk_relay` (migration `kakaotalk_outbox_recovery`) and log the long retry and a failing chat once each, by row ID.
+- [x] 6.4 Unit tests for the delays and the retry rule; integration tests for the long retry, its ends, a row that waited behind a retried one, room meeting lines, the chats' turns and the alerts; the diagnostics test's category list.
+- [x] 6.5 Update PROTOCOL.md and the provider setup's operator section.
+- [ ] 6.6 After the deploy, watch `kakaotalk_retrying` and `kakaotalk_chat_failing` in the snapshot for a week and check the delays against what the Mac relay's not_started reports show.

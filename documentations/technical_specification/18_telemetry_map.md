@@ -50,7 +50,7 @@ A browser call to action (`cta_clicked`) records intent only; the matching compl
 | The group chat's tools as `agent_tool_called` | `agent/hooks/analytics.ts` | PostHog |
 | `job_processed` kinds `kakaotalk_room_call`, `kakaotalk_room_ready`, `kakaotalk_room_progress`, `kakaotalk_room_choice`, `kakaotalk_room_lapse`, `kakaotalk_room_hostless_end`, `kakaotalk_room_options_repost` | `job-worker.ts` | PostHog |
 | `message_send` `channel: kakaotalk` (see Outbound) | [`kakaotalk-outbox.ts`](../../lib/server/kakaotalk-outbox.ts) | PostHog |
-| Relay health: `kakaotalk_relay_heartbeats` (`down_since`, `down_cause`, `down_alerts`); diagnostics `kakaotalk_relay_down`, `kakaotalk_wrong_room` | database (`app-kakaotalk-relay` cron) | `diagnostics snapshot` |
+| Relay health: `kakaotalk_relay_heartbeats` (`down_since`, `down_cause`, `down_alerts`); diagnostics `kakaotalk_relay_down`, `kakaotalk_wrong_room`, `kakaotalk_retrying`, `kakaotalk_chat_failing` | database (`app-kakaotalk-relay` cron; outbox rows) | `diagnostics snapshot` |
 
 ## Channels
 

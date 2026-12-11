@@ -23,7 +23,9 @@
 -- with a lease: lease_token_hash is the SHA-256 of the opaque token the relay
 -- reports with, and lease_expires_at ends the lease 120 seconds later. A lease
 -- that ends unreported makes the row uncertain. claim_attempts counts claims,
--- so a not_started report requeues a row at most three times. A nudge row is
+-- which set the wait before a not_started row is handed out again; a nudge is
+-- requeued at most three times, any other row for up to 24 hours while it is
+-- still worth sending (host-kakaotalk-mac-relay design 10). A nudge row is
 -- the fixed text with no private content that asks the host to write back, so
 -- queued content can follow through the reply action; it is KakaoTalk only.
 -- A leave_room row (host-kakaotalk-mac-relay design 7) asks the Mac relay to

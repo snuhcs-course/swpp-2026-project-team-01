@@ -171,6 +171,8 @@ Answer with a message (`200`):
 | `uncertain` | `reply`: firing raised an error other than a cancelled `PendingIntent`. `nudge`: the send was tapped (or the tap threw) and the message was not seen within 6 seconds |
 | `not_started` | `reply`: no posted or cached reply action for the room, or its `PendingIntent` was cancelled (the room then leaves `replyableRooms`). `nudge`: the phone was locked or the screen off, the accessibility service was not connected, or the screen did not respond before the send tap (the typed text is cleared). Nothing was sent |
 
+`accepted`, `failed` and `uncertain` are final: the message is never handed out again. After `not_started` the service hands the same message out again later, and the chat's later messages wait behind it: after 20 seconds, 60 seconds and 3 minutes, then after 10 minutes, 30 minutes and every hour, for up to 24 hours from when it was recorded. A reply, or a group line that answers a message, is dropped instead once it is an hour old, and a room meeting's line once it is no longer true. A nudge is handed out again at most three times. The service decides all of this ([`host-kakaotalk-mac-relay` design 10](../../openspec/changes/host-kakaotalk-mac-relay/design.md#10-recovering-messages-the-relay-could-not-start-2026-12-11)); the relay only reports what happened.
+
 The relay retries the report on a network error, `429` or `5xx`, every 3 seconds, for up to 100 seconds after the claim answer. It stops at the first `2xx` or at any other `4xx` (a stale or wrong lease token, or a report already taken), which it treats as final.
 
 ## Heartbeat
@@ -283,7 +285,7 @@ A message matches by its text and its sender: the account's own show no sender, 
 | Outcome | When |
 |---|---|
 | `failed` | No chat-list label lists the room's members; no window, or more than one, shows the room's messages; a room with no text message whose label another group has, or that more than one row shows; a second window might show them (the same texts, with a sender the window does not give); the answered message is not among the room's 30 newest; a leave without `answersLogId`; an open chat; a helper built before the recording, which cannot read a chat window (`unrecorded`). Nothing was posted or left |
-| `not_started` | The chat list or a window could not be read now, a message arrived in the room during the check, or the window changed between the scan and the post or leave. Nothing was posted or left; the service tries again up to three times |
+| `not_started` | The chat list or a window could not be read now, a message arrived in the room during the check, or the window changed between the scan and the post or leave. Nothing was posted or left; the service tries again later, as for any `not_started` |
 | `uncertain`, `accepted` | As for a post or leave by name |
 
 When a leave ends `failed` or `uncertain`, runs out of retries, or its lease runs out, the service tells the host of the room's meeting that is not over, in their linked conversation, that the account is still in the room; a member's next `/kickout` queues a new leave.

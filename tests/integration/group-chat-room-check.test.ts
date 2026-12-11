@@ -8,6 +8,7 @@ import { createGroupCloseHandler, readOptions } from "../../lib/server/group-clo
 import { GROUP_CLOSE_JOB, openGroupToken, readGroup } from "../../lib/server/group-meetings";
 import { IMESSAGE_SEND_JOB, outboxSealContext } from "../../lib/server/imessage-outbox";
 import { GROUP_NAMES, ROOM_CALL_JOB } from "../../lib/server/kakaotalk-groups";
+import { queueKakaoTalkLeave } from "../../lib/server/kakaotalk-outbox";
 import { createRoomCallHandler } from "../../lib/server/kakaotalk-room-call";
 import { kakaotalkUserHash } from "../../lib/server/kakaotalk-identities";
 import { GREETING_CLOCK_SKEW_MINUTES, GREETING_MAX_AGE_MINUTES, greetingsToday } from "../../lib/server/kakaotalk-receiver";
@@ -485,6 +486,25 @@ describe("the room check (design 10)", () => {
     expect((await say(roomId, member("다시"), "/kickout")).outcome).toBe("command");
     expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted", "accepted"]);
     expect(current.ui.roomLeaves).toEqual([roomId]);
+  });
+
+  it("a leave the relay could not start past its retry window ends, and the host is told the account is still in the room", async () => {
+    const organizer = member("모임장");
+    const roomId = group("재시도방", [organizer]);
+    await known(roomId, organizer);
+    const host = await toldHost();
+    await claimedStart(roomId, organizer, host);
+    await drain();
+    const leave = (await queueKakaoTalkLeave(db, testTokenKey, roomId, `test-leave:${roomId}`))!;
+    // Reported not_started for a day (host-kakaotalk-mac-relay design 10).
+    await db`
+      update app.imessage_outbox set failure_category = 'not_started', claim_attempts = 9, created_at = now() - interval '25 hours', updated_at = now()
+      where id = ${leave}
+    `;
+    expect(await drain()).toEqual([]);
+    expect(stillIn(roomId)).toBe(true);
+    expect((await outboxRows(roomId)).find((row) => row.id === leave)).toMatchObject({ failure_category: "retry_expired", state: "failed" });
+    expect((await hostNotices(host)).at(-1)).toMatch(/나가지 못해서 아직 그 방에 있어요|could not leave the KakaoTalk group/);
   });
 
   it("an introduction posted after a host's setup is confirmed answers no message, and goes where the room's three newest messages show", async () => {

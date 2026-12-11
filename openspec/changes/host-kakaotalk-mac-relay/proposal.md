@@ -39,6 +39,7 @@ Proposed on 2026-11-26 by the session that wrote this change. None has had a tea
 | D6 | No first 1:1 message ([design 6](design.md#6-no-first-11-message)) | The relay lists a 1:1 room as sendable only when the other person has a message in it |
 | D7 | Leaving ([design 7](design.md#7-leaving-a-room)) | Outbox kind `leave_room`, claim mode `leave`, done through the chat window's menu and checked in the database. Suppressed while the Android relay is active |
 | D8 | Process and grants ([design 9](design.md#9-process-and-grants)) | A LaunchAgent starts the Swift helper `kakao-ax`, which holds Accessibility and starts the Node daemon as its child. The grant belongs to the helper, not to `node` |
+| D9 | Messages the relay could not start ([design 10](design.md#10-recovering-messages-the-relay-could-not-start-2026-12-11)), added 2026-12-11 at the owner's request | Kept sealed and retried after 10 minutes, 30 minutes and hourly for up to 24 hours, unless no longer worth sending (`stale`); each chat in order, the chats taking turns, and two snapshot categories with one log line each. Rejected: dropping after four tries, as before, which lost a room's replies for a day |
 
 ## Unresolved decisions for the team
 
