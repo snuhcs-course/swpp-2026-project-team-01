@@ -185,6 +185,14 @@ Photon의 전달률 지침은 수신 우선을 기본으로 합니다. 인증된
 
 2026-11-04부터 모든 WhatsApp 연결 시작(호스트의 연결 단계와 Connect WhatsApp 카드, `/?flow=whatsapp`, 게스트의 **Get updates in WhatsApp**)은 입력한 번호를 같은 방식으로 등록하므로([`guest-whatsapp-link`](../../openspec/changes/archive/2026-11-24-guest-whatsapp-link/proposal.md#decisions) D3), WhatsApp 시작마다 프로젝트 사용자도 하나씩 소모됩니다. 응답의 `assignedPhoneNumber`는 iMessage 풀 번호이며 버려집니다. WhatsApp 시도는 `line_number`를 보관하지 않고(검사로 강제됨), 그 코드는 `PHOTON_WHATSAPP_NUMBER`로 주소가 지정됩니다. Free 요금제에서 WhatsApp Business 발신자에 대해 Photon이 이 등록을 요구하는지, 수락하는지, 무시하는지는 검증되지 않았습니다.
 
+### 그룹 대화
+
+제안된 [`imessage-group-chats` 변경](../../openspec/changes/imessage-group-chats/proposal.md#decisions)은 Photon 회선이 들어 있는 iMessage 그룹에 KakaoTalk 그룹이 받는 것과 같은 기능을 하나의 스위치 뒤에서 제공합니다.
+
+- `IMESSAGE_GROUPS`: `off`(기본값이며, 그 밖의 모든 값도 `off`로 취급), `chat`, `meetings`([설계 7](../../openspec/changes/imessage-group-chats/design.md#7-the-switch)). `off`이면 iMessage 그룹은 아무것도 받지 못합니다. 그룹에서 보낸 연결 코드는 답장 없이 그 시도를 무효로 하고, 그 밖의 모든 그룹 메시지는 수신 기록으로 저장된 뒤 무시됩니다. `chat`은 그룹에 그룹 대화를 제공하고 `meetings`는 방 미팅까지 제공하지만 둘 다 아직 구현되지 않았으므로, 변경의 작업 2~5가 들어오기 전에는 아무것도 설정하지 마십시오. 이 스위치는 `KAKAOTALK_ROOM_MEETINGS`와 독립적입니다. 아래의 기기 확인과 변경의 Q1~Q3에 대한 팀의 답이 나오기 전에는 모든 공유 환경에서 꺼 두십시오.
+- **수신기가 그룹에서 보관하는 것.** 그룹(`space.type = "group"`)에서 회선 자신의 번호는 `PHOTON_LINE_NUMBER`가 아니라 그 스페이스의 `phone`, 곧 회선을 추가한 사람에게 배정된 풀 번호입니다. 그 번호에 대한 멘션은 위치로만 줄이고 그 구간은 텍스트에서 뺍니다. 그 밖의 모든 멘션 구간은 보낸 사람의 폰이 그 멤버를 어떻게 표시하든 그대로 드러나므로, 텍스트를 봉인하기 전에 `@멤버`로 바꿉니다([설계 4](../../openspec/changes/imessage-group-chats/design.md#4-calls)). 멘션 주소는 Spectrum SDK가 두는 `message.mentions`에서, 또는 `message.content.mentions`에서 읽으며 저장하지 않습니다. 멤버십 메시지(`addMember`, `removeMember`, `leaveSpace`)는 종류, 지명한 멤버 수, 회선이 그중 하나인지 여부로만 줄입니다.
+- **기기 확인(작업 1.2).** 아직 실행하지 않았습니다. 공유 회선에서는 등록된 사용자의 메시지만 프로젝트에 도달한다고 문서에 나와 있으므로, 등록하지 않은 멤버의 메시지가 `/photon/webhook`에 도달하는지, 회선이 누군가 추가한 그룹(SMS 멤버 포함)에 글을 올리고 나갈 수 있는지, 멤버십 메시지가 웹훅에 도달하는지는 알려져 있지 않습니다. 소유자가 실제 iPhone에서 `scripts/photon-group-probe.ts`(`watch`, `members`, `send --yes`, `leave --yes`)로 확인을 실행하고, 그 결과는 여기에 기록합니다.
+
 ### 표시 이름, 연락처 카드, 프로필 동기화
 
 Photon의 [전달률 지침](https://photon.codes/docs/best-practices/imessage-deliverability.md)이 권하듯 연결 후 환영 메시지 뒤에 보류해 두었다가 연락처 카드를 한 번 공유하고, 다른 공유를 위한 호스트 동작으로 선택 사항인 **Add to contacts**를 제공합니다. 각각 Spectrum SDK를 통해 네이티브 연락처 카드 공유를 하나씩 큐에 넣습니다([`host-imessage-channel` 설계 11과 18](../../openspec/changes/archive/2026-11-24-host-imessage-channel/design.md#18-read-marks-typing-tapbacks-and-the-contact-card-after-linking-d20d22)). 읽음 표시, 입력 중 말풍선, 감사 탭백은 같은 SDK를 통해 최선 노력(best-effort) 아웃박스 신호(`space.read`, `space.startTyping`, `message.react`)로 전달됩니다. 실제로 선택한 경로를 고정하고 공급자의 수락/불확실성을 사실대로 보고하십시오. 수신자가 저장 여부를 선택하며, 제품은 표시되는 이름을 약속하거나 연락처 카드로부터 신원/동의를 추론할 수 없습니다. 지원한다고 주장하기 전에 실제 계정 프로필과 실제 기기에서의 표시를 독립적으로 검증하십시오.

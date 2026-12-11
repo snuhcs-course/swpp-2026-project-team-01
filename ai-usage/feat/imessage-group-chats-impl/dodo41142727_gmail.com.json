@@ -1,0 +1,57 @@
+{
+  "branch": "feat/imessage-group-chats-impl",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:53df11c4-4d18-4f0d-adf5-be2958d5d26e": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 16,
+          "cache_read": 1766881,
+          "cache_write_5m": 0,
+          "cache_write_1h": 8370,
+          "output": 3223,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T13:03:26.835Z",
+      "last": "2026-12-11T13:04:10.143Z"
+    },
+    "claude:53df11c4-4d18-4f0d-adf5-be2958d5d26e/agent-a11fc7e6f4f0f2d2b": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 10,
+          "cache_read": 504301,
+          "cache_write_5m": 146012,
+          "cache_write_1h": 0,
+          "output": 2646,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T13:03:59.160Z",
+      "last": "2026-12-11T13:04:32.165Z"
+    },
+    "claude:53df11c4-4d18-4f0d-adf5-be2958d5d26e/agent-a3075fd87189c7ab0": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 8,
+          "cache_read": 326404,
+          "cache_write_5m": 119316,
+          "cache_write_1h": 0,
+          "output": 2786,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T13:03:38.814Z",
+      "last": "2026-12-11T13:04:00.380Z"
+    }
+  }
+}
