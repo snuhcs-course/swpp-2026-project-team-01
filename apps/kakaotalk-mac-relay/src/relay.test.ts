@@ -143,6 +143,45 @@ function checkRooms() {
 }
 
 describe("the room check", () => {
+  it("opens a 1:1 room with the helper when kakaocli opened no window, and only then", async () => {
+    const { deps, kakao, messenger, ui } = checkRooms();
+    kakao.users_.set("9001", ["이서연"]);
+    kakao.addRoom({ chatId: "705", directMemberUserId: "9001", memberNames: ["이서연"], memberUserIds: ["9001"], memberWrote: true });
+    kakao.add("705", "9001", "안녕하세요");
+    messenger.attempt = { detail: "no window or input field", status: "not_started" };
+    expect(await sendToRoom({ ...deps, roomCheck: true }, "705", "연결 안내예요")).toMatchObject({ detail: "landed", outcome: "accepted" });
+    expect(ui.scanned).toEqual(["이서연"]);
+    expect(ui.roomPosts).toEqual([{ chatId: "705", text: "연결 안내예요" }]);
+    // Without the room check, or when kakaocli got as far as typing, the helper is not used.
+    expect((await sendToRoom(deps, "705", "다시요")).outcome).toBe("not_started");
+    messenger.attempt = { status: "sent" };
+    expect(await sendToRoom({ ...deps, roomCheck: true }, "705", "네")).toMatchObject({ outcome: "accepted" });
+    expect(ui.scanned).toEqual(["이서연"]);
+    // KakaoTalk not ready, a kakaocli error, or an open chat: no fallback.
+    messenger.attempt = { detail: "KakaoTalk not ready", status: "not_started" };
+    expect((await sendToRoom({ ...deps, roomCheck: true }, "705", "a")).detail).toBe("KakaoTalk not ready");
+    messenger.attempt = { detail: "chat not found", status: "chat_not_found" };
+    expect((await sendToRoom({ ...deps, roomCheck: true }, "705", "b")).outcome).toBe("failed");
+    expect(ui.scanned).toEqual(["이서연"]);
+  });
+
+  it("types nothing when the 1:1 fallback finds no row or runs out of time", async () => {
+    const { deps, kakao, messenger, ui } = checkRooms();
+    kakao.users_.set("9001", ["이서연"]);
+    kakao.addRoom({ chatId: "705", directMemberUserId: "9001", memberNames: ["이서연"], memberUserIds: ["9001"], memberWrote: true });
+    kakao.addRoom({ chatId: "706", directMemberUserId: "9002", memberNames: ["오픈방"], memberUserIds: ["9002"], memberWrote: true, openChat: true });
+    kakao.add("705", "9001", "안녕하세요");
+    kakao.add("706", "9002", "안녕하세요");
+    messenger.attempt = { detail: "no window or input field", status: "not_started" };
+    expect(await sendToRoom({ ...deps, directFallbackBudgetMs: -1, roomCheck: true }, "705", "늦어요")).toMatchObject({
+      detail: "no window or input field; helper: out of time before posting",
+      outcome: "not_started",
+    });
+    expect(ui.roomPosts).toEqual([]);
+    expect((await sendToRoom({ ...deps, roomCheck: true }, "706", "오픈")).detail).toBe("no window or input field");
+    expect(ui.scanned).toEqual(["이서연"]);
+  });
+
   it("posts an answer only in the window that shows the message, of two rooms with the same title", async () => {
     const { deps, kakao, messenger, ui } = checkRooms();
     const call = kakao.add("700", KIM, "타임래빗, 스터디 잡아줘");

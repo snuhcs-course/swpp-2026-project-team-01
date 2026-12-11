@@ -23,7 +23,8 @@ import { chatListName, chatListPicks, memberRooms, nameIsUnique, sameLabelRooms,
 //
 // While the helper can do the room check, a titled group the name rule
 // addresses is opened by the helper instead of kakaocli, and kakaocli sends
-// to 1:1 rooms (and open chats) only: kakaocli opens a chat by double-clicking
+// to 1:1 rooms (and open chats) only, with the helper opening a 1:1 room's row
+// when kakaocli opened no window (see sendToRoom): kakaocli opens a chat by double-clicking
 // its row, which KakaoTalk 26 did not always take (from 2026-12-10, every send
 // to two titled groups ended "no window or input field" while their members'
 // messages kept arriving), and the helper opens the row through its own menu
@@ -113,6 +114,8 @@ export type DeliveryDeps = {
   // Whether the helper can do the room check now (Probe.roomCheck): then the
   // helper opens a titled group instead of kakaocli.
   readonly roomCheck?: boolean;
+  // Tests only: the 1:1 fallback's time budget (DIRECT_FALLBACK_BUDGET_MS).
+  readonly directFallbackBudgetMs?: number;
 };
 
 const same = (a: string, b: string) => a === b || a.trim() === b.trim();
@@ -200,12 +203,18 @@ async function namedWindow(deps: DeliveryDeps, name: string): Promise<{ label: s
   const labels = await deps.ui.chatListNames();
   if (labels === null) return { detail: "chat list unavailable", outcome: "not_started" };
   const label = labels.find((shown) => shown.trim() === name);
-  if (label === undefined) return { detail: "chat list does not show the name exactly once", outcome: "not_started" };
+  if (label === undefined) return { detail: "no chat-list label is the name", outcome: "not_started" };
   const scan = await deps.ui.scanRooms(label);
   if (scan.status !== "scanned") return { detail: scan.detail, outcome: scan.status === "unavailable" ? "not_started" : "failed" };
   if (scan.windows.length !== 1) return { detail: `${scan.windows.length} rows show the name`, outcome: "not_started" };
   return { digest: scan.windows[0]!.digest, label };
 }
+
+// kakaocli's detail when it typed nothing because no window or input field opened.
+const NO_WINDOW = "no window or input field";
+// How long a 1:1 send may have run before the helper's fallback posts: well
+// inside the service's 120-second lease, leaving room for the post itself.
+const DIRECT_FALLBACK_BUDGET_MS = 60_000;
 
 export async function sendToRoom(deps: DeliveryDeps, roomId: string, text: string, answersLogId: string | null = null): Promise<Outcome> {
   const rooms = await deps.db.rooms();
@@ -218,6 +227,30 @@ export async function sendToRoom(deps: DeliveryDeps, roomId: string, text: strin
       const opened = await namedWindow(deps, checked.name);
       if ("outcome" in opened) return opened;
       send = () => deps.ui.postInRoom(opened.label, 0, opened.digest, text);
+    } else if (deps.roomCheck && named.kind === "direct" && !named.openChat) {
+      // kakaocli opens a 1:1 room by double-clicking its row, which now and
+      // then opens no window (a new sender's room on 2026-12-11). Nothing was
+      // typed then, so the helper opens the same row through its menu and
+      // posts once its one window is found.
+      // Only kakaocli's "no window or input field" falls back: "KakaoTalk not
+      // ready" (login, update, 2FA) would fail the helper too. The fallback
+      // gives up, typing nothing, once the attempt has run past
+      // DIRECT_FALLBACK_BUDGET_MS, so a post never comes after the service's
+      // 120-second lease has ended the attempt as uncertain.
+      send = async () => {
+        const started = Date.now();
+        const first = await deps.messenger.send(checked.name, text);
+        if (first.status !== "not_started" || first.detail !== NO_WINDOW) return first;
+        const opened = await namedWindow(deps, checked.name);
+        if ("outcome" in opened) {
+          const detail = `${first.detail}; helper: ${opened.detail}`;
+          return opened.outcome === "not_started" ? { detail, status: "not_started" } : { detail, status: "refused" };
+        }
+        if (Date.now() - started > (deps.directFallbackBudgetMs ?? DIRECT_FALLBACK_BUDGET_MS)) {
+          return { detail: `${first.detail}; helper: out of time before posting`, status: "not_started" };
+        }
+        return deps.ui.postInRoom(opened.label, 0, opened.digest, text);
+      };
     } else {
       send = () => deps.messenger.send(checked.name, text);
     }
