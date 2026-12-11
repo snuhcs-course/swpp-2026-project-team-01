@@ -6,7 +6,7 @@
 .cloudflare/
 
 # Dependencies, deployment and verification outputs
-node_modules/
+node_modules
 dist/
 .vercel/
 .local/
