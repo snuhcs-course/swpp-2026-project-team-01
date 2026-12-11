@@ -14,6 +14,7 @@ import {
   type HostCalendar,
   openHostCalendar,
 } from "./google-calendar";
+import { emailMeetingHolds } from "./email-meeting-holds";
 import { enqueueGroupInvitations, type GroupInvitee, groupMeetingUid } from "./group-invitations";
 import { ACTIVE_PARTICIPANT, doneCount, type GroupRow, groupUrl, openGroupToken, readGroup, roomBound } from "./group-meetings";
 import { findGroupOptions, type GroupOption, type GroupSearch, hostlessRules, mealHours, OPTIONS_SHOWN, type PlaceRef, withinMeal } from "./group-options";
@@ -130,13 +131,19 @@ async function hostSearch(
     bookedStarts: bookings.map((row) => row.start_at.getTime()),
     durationMinutes: group.duration_minutes,
     host: hostRulesOf(host.settings, hash),
-    hostBusy: normalizeBusy(events, {
-      bookedEventIds: new Set(bookings.map((row) => row.event_id)),
-      endpointKey: hash,
-      noteExclusions: host.settings.noteExclusions,
-      selfEmail: host.hostEmail,
-      timezone: host.settings.timezone,
-    }),
+    hostBusy: [
+      ...normalizeBusy(events, {
+        bookedEventIds: new Set(bookings.map((row) => row.event_id)),
+        endpointKey: hash,
+        noteExclusions: host.settings.noteExclusions,
+        selfEmail: host.hostEmail,
+        timezone: host.settings.timezone,
+      }),
+      // An email meeting being booked holds its time before its event exists (host-email-cc design 5).
+      ...(await emailMeetingHolds(tx, group.host_account_id, range))
+        .filter((entry) => !entry.eventId || !events.some((event) => event.id === entry.eventId))
+        .map((entry) => entry.busy),
+    ].sort((a, b) => a.start - b.start),
     hostPlaces: hostPlaces(host.settings).map((text): PlaceRef => ({ key: hash(text), text })),
     meetAvailable,
     now,

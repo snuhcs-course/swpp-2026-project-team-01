@@ -45,7 +45,7 @@ function unavailable() {
 }
 
 // The eligible host behind the request's Supabase session, or a refusal.
-async function hostOf(deps: ChatRouteDependencies, request: Request) {
+export async function authenticatedHost(deps: ChatRouteDependencies, request: Request) {
   const userId = await verifiedUserId(request, deps.auth);
   if (!userId) return { refusal: json({ code: "authentication_required", error: "Sign in to continue." }, 401) };
 
@@ -62,7 +62,7 @@ const requestIdSchema = z.uuid();
 export function createHostRequestListHandler(load: () => ChatRouteDependencies = chatDependenciesFromEnvironment) {
   return async (request: Request) => {
     const deps = load();
-    const host = await hostOf(deps, request);
+    const host = await authenticatedHost(deps, request);
     if (!host.hostAccountId) return host.refusal!;
 
     return json({ requests: await listHostRequests(deps.db, host.hostAccountId) });
@@ -75,7 +75,7 @@ export function createWorkspaceRequestListHandler(
 ) {
   return async (request: Request) => {
     const deps = load();
-    const host = await hostOf(deps, request);
+    const host = await authenticatedHost(deps, request);
     if (!host.hostAccountId) return host.refusal!;
 
     return json({ requests: await listWorkspaceRequests(deps.db, host.hostAccountId, tokenKeys()) });
@@ -85,7 +85,7 @@ export function createWorkspaceRequestListHandler(
 export function createHostRequestHandler(load: () => ChatRouteDependencies = chatDependenciesFromEnvironment) {
   return async (request: Request, context: Context) => {
     const deps = load();
-    const host = await hostOf(deps, request);
+    const host = await authenticatedHost(deps, request);
     if (!host.hostAccountId) return host.refusal!;
 
     const id = requestIdSchema.safeParse((await context.params).requestId);
@@ -107,7 +107,7 @@ export function createHostRequestCommandHandler(load: () => ChatRouteDependencie
     const refused = crossSiteRefusal(request, deps, { json: true });
     if (refused) return refused;
 
-    const host = await hostOf(deps, request);
+    const host = await authenticatedHost(deps, request);
     if (!host.hostAccountId) return host.refusal!;
 
     const id = requestIdSchema.safeParse((await context.params).requestId);
@@ -140,7 +140,7 @@ export function createHostRequestCommandHandler(load: () => ChatRouteDependencie
 export function createSentRequestConversationHandler(load: () => ChatRouteDependencies = chatDependenciesFromEnvironment) {
   return async (request: Request, context: Context) => {
     const deps = load();
-    const host = await hostOf(deps, request);
+    const host = await authenticatedHost(deps, request);
     if (!host.hostAccountId) return host.refusal!;
 
     const id = requestIdSchema.safeParse((await context.params).requestId);

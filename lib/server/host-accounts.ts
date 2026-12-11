@@ -12,6 +12,9 @@ export type GoogleIdentity = {
   readonly authUserId: string;
   readonly email: string;
   readonly googleSubject: string;
+  // The keyed hash of the lowercased address (host-email-cc design 2), by which
+  // the product inbox recognizes the host's own email. Written at every sign-in.
+  readonly emailHash?: string;
 };
 
 // Returns the one host account of a Google identity, creating it on first sign-in.
@@ -34,6 +37,13 @@ export async function ensureHostAccount(
   `;
 
   if (existing) {
+    if (identity.emailHash) {
+      await tx`
+        update app.google_identities set email = ${identity.email}, email_hash = ${identity.emailHash}, updated_at = now()
+        where google_subject = ${identity.googleSubject}
+          and (email is distinct from ${identity.email} or email_hash is distinct from ${identity.emailHash})
+      `;
+    }
     return { created: false, id: existing.id, status: existing.status };
   }
 
@@ -44,8 +54,8 @@ export async function ensureHostAccount(
   `;
 
   await tx`
-    insert into app.google_identities (google_subject, host_account_id, auth_user_id, email)
-    values (${identity.googleSubject}, ${account!.id}, ${identity.authUserId}, ${identity.email})
+    insert into app.google_identities (google_subject, host_account_id, auth_user_id, email, email_hash)
+    values (${identity.googleSubject}, ${account!.id}, ${identity.authUserId}, ${identity.email}, ${identity.emailHash ?? null})
   `;
 
   return { created: true, id: account!.id, status: account!.status };

@@ -163,9 +163,32 @@ Cloudflare가 전송을 거부하거나 서버 오류로 응답하면, `app.emai
 
 요청자 대화 받은편지함, 스레드, 답장에는 AgentMail을 사용합니다. 받은편지함 할당/소유권, 웹훅 인증, 정확한 수신자 생성, 인증된 발신자 증거, 요청/스레드 등록, 중복 제거된 수신, 내구성 있는 디스패치, 발신 부모 이어가기, 철회/종료 동작을 검증합니다. 브라우저에서 만든 요청 등록과 함께 초기 이메일 접수도 필요하며, 후자만 구축해서는 채널을 완성할 수 없습니다.
 
-선택된 주소는 표시 이름이 **Find Me a Time**인 **`findmeatime@agentmail.to`**입니다. 이는 모든 호스트와 요청을 위한 하나의 제품 받은편지함이며, 새 스레드는 제목의 `@handle`로 호스트를 지정하고 답장은 스레드 바인딩을 따릅니다([`requester-email-channel`](../../openspec/changes/archive/2026-11-24-requester-email-channel/proposal.md#decisions), D2). 프로비저닝은 현재 계정의 받은편지함 3개 제한에 막혀 있습니다. 선택한 받은편지함이 만들어지고 애플리케이션 키 접근이 검증될 때까지 기존의 동작하는 구성을 유지하십시오. 의도한 애플리케이션 리소스에 `AGENTMAIL_API_KEY`, `AGENTMAIL_POD_ID`, `AGENTMAIL_INBOX_ID`를 구성합니다. 범위를 좁힌 `inbox_read`, `message_read`, `message_send` 권한을 사용하고, 프로비저닝과 웹훅 관리는 운영자 자격 증명에 맡기십시오. 받은편지함이 생기면 운영자가 `{origin}/agentmail/webhooks/{receiverId}`(에이전트 서비스로 라우팅)에 대한 `message.received` 웹훅을 만들고, 웹훅의 서명 시크릿을 에이전트 서비스의 `AGENTMAIL_WEBHOOK_SECRET`으로 저장하며, `npm run admin -- email-receiver register --inbox <inbox> --webhook <webhook ID> --operator <name> --project <ref>`로 수신자를 기록합니다. 이 명령은 시크릿의 지문만 저장하고 그 받은편지함의 이전 수신자를 비활성화합니다. 테스트와 로컬 실행은 `AGENTMAIL_API_URL`로 API를 대역으로 향하게 하며, 운영에서는 무시되고 로컬 실행은 루프백 대역으로만 전송합니다.
+선택된 주소는 표시 이름이 **Find Me a Time**인 **`findmeatime@agentmail.to`**입니다. 이는 모든 호스트와 요청을 위한 하나의 제품 받은편지함이며, 새 스레드는 제목의 `@handle`로 호스트를 지정하고 답장은 스레드 바인딩을 따릅니다([`requester-email-channel`](../../openspec/changes/archive/2026-11-24-requester-email-channel/proposal.md#decisions), D2). 받은편지함은 존재합니다. AgentMail은 2026-10-22에 만들어진 것으로 기록하고 있으며, 소유자가 2026-12-11에 이를 확인했습니다. 의도한 애플리케이션 리소스에 `AGENTMAIL_API_KEY`, `AGENTMAIL_POD_ID`, `AGENTMAIL_INBOX_ID`를 구성합니다. 범위를 좁힌 `inbox_read`, `message_read`, `message_send` 권한을 사용하고, 프로비저닝과 웹훅 관리는 운영자 자격 증명에 맡기십시오. 받은편지함이 생기면 운영자가 `{origin}/agentmail/webhooks/{receiverId}`(에이전트 서비스로 라우팅)에 대한 `message.received` 웹훅을 만들고, 웹훅의 서명 시크릿을 에이전트 서비스의 `AGENTMAIL_WEBHOOK_SECRET`으로 저장하며, `npm run admin -- email-receiver register --inbox <inbox> --webhook <webhook ID> --operator <name> --project <ref>`로 수신자를 기록합니다. 이 명령은 시크릿의 지문만 저장하고 그 받은편지함의 이전 수신자를 비활성화합니다. 테스트와 로컬 실행은 `AGENTMAIL_API_URL`로 API를 대역으로 향하게 하며, 운영에서는 무시되고 로컬 실행은 루프백 대역으로만 전송합니다.
 
 사용자 지정 도메인은 유료 요금제에서 지원됩니다. `agents.findmeatime.com` 같이 별도로 등록한 서브도메인은 루트 도메인의 메일 라우팅을 분리한 채로 `hello@agents.findmeatime.com` 같은 주소를 호스팅할 수 있습니다. 이는 선택된 받은편지함이 아니라 선택적인 미래의 주소입니다. 전환하기 전에 AgentMail이 제공하는 정확한 DNS 레코드를 Cloudflare에 추가하고 도메인을 검증하며, Cloudflare 트랜잭션 전송과 기존 메일 레코드를 보존하십시오. [사용자 지정 도메인](https://docs.agentmail.to/custom-domains), [MX 공존](https://docs.agentmail.to/knowledge-base/mx-record-conflicts), [요금제 제공 여부](https://www.agentmail.to/pricing)를 참고하십시오.
+
+### 2026-12-11 기준 상태
+
+2026-12-11에 애플리케이션 키로 읽은 내용이며, [`host-email-cc`](../../openspec/changes/host-email-cc/tasks.md) 작업 1.2와 1.3을 위한 것입니다.
+
+- **받은편지함:** 표시 이름이 **Find Me a Time**인 `findmeatime@agentmail.to`가 애플리케이션 키로 조회되는 유일한 받은편지함입니다.
+- **웹훅:** 키로 조회되는 웹훅은 그 받은편지함의 `message.received`용 하나, `ep_3L4EdfyBC9kHEoyTTZsgCNWA0f6`(클라이언트 ID `fmat-production-receiver`)이며, URL은 `/agentmail/webhooks/pending`으로 끝나고 비활성으로 보고됩니다. 그래도 Production은 아래 테스트 메일을 처리하고 답장했으므로, 이 키로는 조회되지 않는 실제 전달 경로가 있습니다. 공유 프로젝트가 어느 수신기 ID를 갖고 있는지는 운영자 권한으로 읽어야 합니다.
+- **요금제(Q3):** Production이 보낸 답장의 텍스트 부분에는 "Sent via AgentMail" 푸터가 없었습니다. 요금제 이름과 일일 전송 한도는 애플리케이션 키로 볼 수 없으며 AgentMail 콘솔에서 읽어야 합니다.
+
+### 위임 점검(host-email-cc 작업 1.3)
+
+소유자의 승인을 받아 2026-12-11에 실행했으며, 테스트 발신자 둘이 테스트용 Gmail 수신자 한 명에게 보냈습니다. 발신자는 Gmail 주소와, Google Workspace의 대학 주소(수신 MX는 다른 공급자이지만 발신은 Google을 거칩니다)입니다. Outlook은 소유자의 결정("Outlook은 확인하지 않는다")에 따라 점검하지 않았습니다.
+
+| 점검 | 결과 |
+|---|---|
+| 받은편지함이 Cc에만 있음 | 두 발신자 모두에서 전달되었습니다. 수신된 메시지는 `to`를 수신자로, `cc`를 받은편지함으로 보고합니다. 둘 다 정렬된 DKIM으로 DMARC를 통과했습니다 |
+| 받은편지함이 Bcc에만 있음 | 두 발신자 모두에서 전달되었습니다. AgentMail은 `bcc`에 받은편지함을 담고 `to`에는 담지 않으며 `cc`는 null입니다. 설계 2는 Bcc가 보고되지 않는다고 가정했습니다. 받은편지함이 `to`와 `cc` 어디에도 없는 메시지는 여전히 Bcc 경우입니다 |
+| 명시적 `to`와 `cc`가 있는 `reply` | 수락되었습니다(200). 보낸 메시지의 `to`와 `cc`는 지정한 그대로이고, `In-Reply-To`와 `References`는 원본 메시지의 ID로, 제목은 `Re: <subject>`로 설정되며 원래의 AgentMail 스레드에 속합니다. 두 발신자의 메일함과 수신자의 Gmail 모두에서 원래 대화에 들어 있고 참조로 넣은 주소는 Cc에 있습니다. Workspace 발신자의 필터는 AgentMail의 답장 둘을 모두 스레드째 스팸으로 분류했습니다 |
+| 같은 본문으로 `Idempotency-Key` 반복 | 같은 `message_id`로 200; 다시 보내지 않습니다 |
+| 같은 키에 다른 본문 | 409 `IdempotencyKeyConflictError` |
+| Production의 자체 처리(스위치 꺼짐) | 각 테스트 스레드는 발신자에게만 고정 답장 한 통("could not tell which host you want to meet")을 받았고 Cc는 없었습니다 |
+
+Q1은 Gmail과 Google Workspace에 대해 답이 나왔습니다. Cc에만 있는 메일도 받은편지함에 전달되고, 명시적 수신자가 있는 답장은 발신자와 참조된 수신자 모두에게 스레드로 묶입니다. Outlook의 스레딩은 확인하지 않았습니다. Workspace 도메인은 답장을 스팸으로 분류할 수 있고, 호스트에게는 Thyme가 조용해진 것으로 보일 것입니다. 스위치를 켜기 전에 사용자 지정 발신 도메인이 필요한지는 소유자가 결정합니다.
 
 재시도하기 전에 실제 멱등성/조정(reconciliation) 한도를 기록하십시오. 공급자 수락, 서명된 수신 픽스처, 실제 다중 턴 받은편지함 전달은 서로 별개의 인수 증거입니다. 호스트 비공개 이메일은 초기 릴리스 밖의 제안된 확장으로 유지합니다.
 

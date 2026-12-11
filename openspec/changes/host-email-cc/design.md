@@ -47,7 +47,7 @@ Rejected: a separate inbox for delegation. A second inbox would make hosts remem
 
 The host is found by the keyed hash of the lowercased From address against a keyed hash of `google_identities.email`, which this change adds and keeps up to date at sign-in. The hash avoids scanning addresses in plain text. The host must be active with setup finished (the same guard as a public host page). A host found but not set up gets the fixed reply, to the host only.
 
-The adapter gains `to` and `cc` on `ReceivedMessage`. Recipients are the union of `to` and `cc`, less the host's address and the inbox. The inbox is in neither when it was in Bcc, or when the mail came through a list or alias. Both cases get the same fixed reply: "Put Thyme in To or Cc so it can reply to everyone." No recipients, more than 10 To recipients, or the daily limit each get their own fixed reply. These refusals go with `reply` and an explicit `to` of the sender alone.
+The adapter gains `to` and `cc` on `ReceivedMessage`. Recipients are the union of `to` and `cc`, less the host's address and the inbox. The inbox is in neither when it was in Bcc, or when the mail came through a list or alias. (Task 1.3 found that AgentMail also reports `bcc` when the inbox was a Bcc recipient; the rule stays "in neither `to` nor `cc`", so a list or alias delivery is refused the same way.) Both cases get the same fixed reply: "Put Thyme in To or Cc so it can reply to everyone." No recipients, more than 10 To recipients, or the daily limit each get their own fixed reply. These refusals go with `reply` and an explicit `to` of the sender alone.
 
 A delegation that starts writes, in one transaction:
 - the `email_meetings` row with the inbox and thread;
@@ -142,9 +142,32 @@ The daily limit of 20 is counted per host from `email_meetings.created_at`. The 
 - **After either:** later messages in the thread are stored as receipts and ignored.
 - **Cancel:** only the host cancels a booked event. Cancelling deletes it through Google, sets `cancelled` and queues one fixed reply. An attendee's request to cancel is answered with a fixed line and becomes a host notice.
 
+### 9. As implemented
+
+Recorded on 2026-12-11 with the implementation (#697). Where these differ from the sections above, these hold.
+
+- **Address hash.** People's keyed address hashes reuse `senderHash` from the guest email channel, so one rule hashes every sender.
+- **Inbox alone in To.** When the inbox is the only To address besides the host's, the Cc people are the attendees: a host who writes "To: Thyme, Cc: Jane" means Jane must agree.
+- **Stop without the model.** A message whose text is only `stop`, `unsubscribe`, `중지` or `그만` stops the meeting as a fixed command (`asksToStop` in `lib/server/email-meetings.ts`); no model turn runs. The `email_meeting.stop` tool covers other wordings.
+- **No travel estimate.** Offers use the host's settings and calendars, but an email meeting runs no route estimate: attendees' places are unknown.
+- **Expiry job at start.** The 14-day expiry job is published in the same transaction that starts the meeting, so a meeting never lacks one.
+- **A fifth table.** `email_meeting_inputs` links each conversation input to the meeting, the author's person row, the receipt and the provider message ID, so a tool finds its input's author from `agent_sessions.current_input_id` without trusting the model.
+- **Reply kinds.** `email_replies` also gains `offers` for the reply with new times after a failed recheck, beside the kinds of section 6.
+- **Which meetings hold time.** A meeting counts as busy for the host's other bookings, group meetings and email meetings only when it is `booked`, or `booking` with its `event_id` fixed (`emailMeetingHolds`). Two meetings racing for one time therefore cannot both release it; the one whose recheck runs second fails. Email meeting offers also count the host's `reserved`, `dispatching` and `confirmed` request bookings as busy while their events are not yet listed.
+- **Agreement race.** `recordAgreement` locks the meeting row before it inserts, so of two last agreements arriving together exactly one moves the meeting on.
+- **Tool names.** The tools are named with underscores; the meeting session has only these: `email_meeting_status`, `offer_times`, `check_time`, `agree`, `withdraw`, `settle`, `set_terms` (whose `checkFirst` replaces a separate `check_first` tool), `set_role`, `set_timezone`, `stop` and `request_cancel`. The host's conversation gets `email_meetings_list`, `email_meetings_settle`, `email_meetings_stop` and `email_meetings_cancel`.
+- **Naming a meeting to the host.** A host tool names a meeting by its attendees, subject and a short reference, the first 8 hex digits of its ID. With several open and none named, it returns the choices and changes nothing.
+- **A booking that runs out of attempts (review).** The booking job's `onExhausted` releases the time with a new event ID, offers other times in the thread and tells the host, so a meeting never stays `booking`. Every release re-arms the expiry check, which skipped the meeting while it was booking.
+- **Stop while booking (review).** A stop that arrives while the meeting is `booking` sends its reply and notice at once. The booking job then sees the stop: a created event is kept and the meeting ends `stopped` with no booked reply, or nothing was booked and the meeting ends `stopped`. A stopped meeting with a booked event still holds its time, and the host can still cancel the event; that cancel sends nothing to the thread.
+- **Display names (review).** A display name that contains `@` is not stored, so an address never reaches the model or `/app` as a name.
+- **Offer positions (review).** Recording an offer locks the meeting row, so the meeting's turn and the host's messenger cannot take the same position.
+- **Notices.** The host's fixed messenger lines are `EMAIL_MEETING_NOTICES` in `lib/server/channel-texts.ts`, in English and Korean.
+- **`/app`.** `GET /api/host/email-meetings` and `POST /api/host/email-meetings/{id}` (`settle` or `cancel`) serve the cards; they authenticate the host as the request routes do. Email cards count under **All** and **Received**.
+
 ## Risks / Trade-offs
 
-- [AgentMail may not deliver mail that names the inbox only in Cc] → Task 1.3 checks it before any code. If it does not, the change asks hosts to put Thyme in To, and the specs change before implementation.
+- [AgentMail may not deliver mail that names the inbox only in Cc] → Task 1.3 found on 2026-12-11 that it does, from Gmail and Google Workspace senders, and that an explicit-recipient reply threads in Gmail. Outlook was not checked, on the owner's decision.
+- [A Workspace domain filed AgentMail's replies as spam in task 1.3] → The host would see Thyme going quiet. The owner decides whether a custom sending domain is needed before the switch goes on in Production.
 - [A reply with explicit `to` and `cc` may not thread in Gmail or Outlook] → Task 1.3 records the `In-Reply-To` and `References` that AgentMail sends, and how both clients show them.
 - [AgentMail does not document `Idempotency-Key` for messages] → The guest channel already depends on it. Task 1.3 checks it once with a repeated key. Without it, an uncertain send is never repeated at all, so a missed reply is possible and a duplicate is not.
 - [Participants never asked to talk to an AI, and their addresses are processed] → The first reply says what Thyme is, "stop" works for anyone, and Thyme writes only to people an accepted message named. Addresses are sealed, and the privacy policy is updated. AgentMail forbids cold outreach, and Thyme never starts a thread.

@@ -11,6 +11,8 @@ import type { TokenKey } from "./token-encryption";
 // real provider is refused before any network access. A reply carries the
 // caller's Idempotency-Key: AgentMail returns the original message for a
 // repeated key for 24 hours and refuses the key with other content (409).
+// An email meeting's reply (host-email-cc design 7) names its recipients
+// explicitly, never reply-all: the caller freezes them with the text.
 
 export const AGENTMAIL_API_URL = "https://api.agentmail.to";
 export const AGENTMAIL_TIMEOUT_MS = 10_000;
@@ -56,6 +58,11 @@ export type ReceivedMessage = {
   readonly thread_id: string;
   readonly message_id: string;
   readonly from: string;
+  // The To and Cc recipients as AgentMail reports them, each an address or
+  // `Display Name <address>` (host-email-cc design 2). Bcc, which AgentMail
+  // also reports, is not read: an inbox only in Bcc starts nothing.
+  readonly to?: readonly string[] | null;
+  readonly cc?: readonly string[] | null;
   readonly labels: readonly string[];
   readonly subject?: string | null;
   readonly text?: string | null;
@@ -80,11 +87,19 @@ export type ReplyOutcome =
       readonly httpStatus: number | null;
     };
 
+// A reply's explicit recipients: bare addresses, at least one in to.
+export type ReplyRecipients = {
+  readonly to: readonly string[];
+  readonly cc: readonly string[];
+};
+
 export type AgentMailTransport = {
   readonly endpoint: string;
   readonly inboxId: string;
   getMessage(inboxId: string, messageId: string): Promise<ReadOutcome>;
-  reply(inboxId: string, messageId: string, text: string, idempotencyKey: string): Promise<ReplyOutcome>;
+  // With recipients, the reply goes to exactly those addresses (host-email-cc
+  // design 7); without, AgentMail answers the message's sender.
+  reply(inboxId: string, messageId: string, text: string, idempotencyKey: string, recipients?: ReplyRecipients): Promise<ReplyOutcome>;
   // A new message, which starts a thread (guest-flow-completion U15).
   send(inboxId: string, message: { readonly to: string; readonly subject: string; readonly text: string }, idempotencyKey: string): Promise<ReplyOutcome>;
 };
@@ -105,8 +120,20 @@ function asMessage(body: unknown): ReceivedMessage | null {
     typeof message.thread_id === "string" &&
     typeof message.message_id === "string" &&
     typeof message.from === "string"
-    ? { ...message, labels: Array.isArray(message.labels) ? message.labels : [] } as ReceivedMessage
+    ? ({
+        ...message,
+        cc: stringList(message.cc),
+        labels: Array.isArray(message.labels) ? message.labels : [],
+        to: stringList(message.to),
+      } as ReceivedMessage)
     : null;
+}
+
+// AgentMail reports a recipient list as an array of strings; a single string is
+// read as a list of one, anything else as none.
+function stringList(value: unknown): readonly string[] {
+  if (typeof value === "string") return [value];
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 }
 
 // Classifies an HTTP answer from the reply endpoint. A refusal (bad request,
@@ -161,8 +188,9 @@ export function agentMailTransport(
       const message = asMessage(await response.json().catch(() => null));
       return message ? { message, status: "found" } : { httpStatus: response.status, status: "unavailable" };
     },
-    reply(inboxId, messageId, text, idempotencyKey) {
-      return post(`${messagePath(config, inboxId, messageId)}/reply`, { text }, idempotencyKey);
+    reply(inboxId, messageId, text, idempotencyKey, recipients) {
+      const payload = recipients ? { cc: [...recipients.cc], text, to: [...recipients.to] } : { text };
+      return post(`${messagePath(config, inboxId, messageId)}/reply`, payload, idempotencyKey);
     },
     send(inboxId, message, idempotencyKey) {
       return post(`${config.baseUrl}/v0/inboxes/${encodeURIComponent(inboxId)}/messages/send`, message, idempotencyKey);
@@ -208,6 +236,44 @@ export function senderAddress(from: string) {
   const bracketed = /<([^<>\s]+@[^<>\s]+)>\s*$/.exec(from.trim());
   const address = (bracketed?.[1] ?? from.trim()).toLowerCase();
   return /^[^\s@<>,"]+@[a-z0-9.-]+\.[a-z0-9-]+$/.test(address) ? address : null;
+}
+
+// The addresses of a recipient list, each with its display name, lower-cased,
+// once each, in order; entries that are not one address are left out. An entry
+// may hold several comma-separated addresses.
+export function recipientEntries(list: readonly string[] | null | undefined) {
+  const seen = new Set<string>();
+  const entries: { readonly address: string; readonly name: string | null }[] = [];
+  for (const raw of list ?? []) {
+    for (const part of splitRecipients(raw)) {
+      const address = senderAddress(part);
+      if (!address || seen.has(address)) continue;
+      seen.add(address);
+      entries.push({ address, name: senderName(part) });
+    }
+  }
+  return entries;
+}
+
+// Splits `A <a@x>, "B, Jr." <b@x>` at the commas outside quotes and brackets.
+function splitRecipients(value: string) {
+  const parts: string[] = [];
+  let current = "";
+  let quoted = false;
+  let bracketed = false;
+  for (const character of value) {
+    if (character === '"') quoted = !quoted;
+    else if (character === "<" && !quoted) bracketed = true;
+    else if (character === ">" && !quoted) bracketed = false;
+    if (character === "," && !quoted && !bracketed) {
+      parts.push(current);
+      current = "";
+    } else {
+      current += character;
+    }
+  }
+  parts.push(current);
+  return parts.map((part) => part.trim()).filter(Boolean);
 }
 
 // The display name of a From value, without quotes, or null.

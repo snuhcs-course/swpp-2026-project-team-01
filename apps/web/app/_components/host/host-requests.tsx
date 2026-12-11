@@ -10,6 +10,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { GuestCard, GuestCardActions } from "@/app/_components/guest/guest-card";
 import { WorkspaceMenu } from "@/app/_components/workspace-menu";
 import { SentRequestConversation } from "./sent-request-conversation";
+import { EmailMeetingCard } from "./email-meeting-card";
+import type { EmailMeetingItem } from "@lib/contracts/email-meeting";
+import { postEmailMeetingAction, readEmailMeetings } from "@/lib/chat/email-meetings";
 import { Button } from "@/components/ui/button";
 import { postHostCommand, readHostRequest, readWorkspaceRequests } from "@/lib/chat/host-requests";
 import { announceRequestsChanged } from "@/lib/chat/pending-decisions";
@@ -101,6 +104,22 @@ function Inbox({ initialRequest, onNotice }: { readonly initialRequest: string |
   const [openId, setOpenId] = useState<string | null>(initialRequest);
 
   const [tutorialCompletion, setTutorialCompletion] = useState<{ requestId: string; action: TutorialCompletion } | null>(null);
+  // The host's email meetings (host-email-cc task 5.3), listed with the requests
+  // they received; a failed read leaves them out rather than blocking the list.
+  const [meetings, setMeetings] = useState<EmailMeetingItem[]>([]);
+  const refreshMeetings = useCallback((signal?: AbortSignal) => readEmailMeetings(signal).then(setMeetings).catch(() => undefined), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshMeetings(controller.signal);
+    return () => controller.abort();
+  }, [refreshMeetings]);
+  // A meeting being booked settles on its own: look again until it has.
+  const bookingMeeting = meetings.some((meeting) => meeting.state === "booking");
+  useEffect(() => {
+    if (!bookingMeeting) return;
+    const timer = window.setInterval(() => void refreshMeetings(), SETTLING_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [bookingMeeting, refreshMeetings]);
 
   const refresh = useCallback(() => {
     // A decision here changes the menu's pending count too.
@@ -125,9 +144,11 @@ function Inbox({ initialRequest, onNotice }: { readonly initialRequest: string |
     }
   }, [initialRequest, items, onNotice, tutorialCompletion]);
 
-  const received = items?.filter((item) => item.direction === "received").length ?? 0;
+  const received = (items?.filter((item) => item.direction === "received").length ?? 0) + meetings.length;
   const sent = items?.filter((item) => item.direction === "sent").length ?? 0;
   const shown = items?.filter((item) => filter === "all" || item.direction === filter) ?? [];
+  const shownMeetings = filter === "sent" ? [] : meetings;
+  const total = shown.length + shownMeetings.length;
 
   return (
     <main aria-labelledby="inbox-heading" className="min-h-0 flex-1 overflow-y-auto">
@@ -138,7 +159,7 @@ function Inbox({ initialRequest, onNotice }: { readonly initialRequest: string |
         <p className="mt-3 mb-7 text-[15px] text-muted-foreground">Every meeting request you sent or received, in one place. Open, booked and closed requests stay here while your account exists.</p>
         <div aria-label="Filter requests" className="mb-5 flex w-fit max-w-full gap-1 rounded-full bg-secondary p-1" role="group">
           {([[
-            "all", "All", items?.length ?? 0,
+            "all", "All", (items?.length ?? 0) + meetings.length,
           ], ["received", "Received", received], ["sent", "Sent", sent]] as const).map(([value, label, count]) => (
             <button
               aria-pressed={filter === value}
@@ -160,12 +181,29 @@ function Inbox({ initialRequest, onNotice }: { readonly initialRequest: string |
             Loading requests...
           </p>
         ) : null}
-        {items?.length === 0 ? (
+        {items?.length === 0 && meetings.length === 0 ? (
           <p className="text-muted-foreground">No requests yet. Requests you receive or send with your Google account will appear here.</p>
         ) : null}
-        {items && items.length > 0 ? <p aria-live="polite" className="mb-2 text-xs font-semibold text-muted-foreground">{shown.length} {shown.length === 1 ? "request" : "requests"}</p> : null}
-        {items && items.length > 0 && shown.length === 0 ? <p className="rounded-2xl bg-card p-5 text-sm text-muted-foreground">No requests in this view yet.</p> : null}
+        {items && items.length + meetings.length > 0 ? <p aria-live="polite" className="mb-2 text-xs font-semibold text-muted-foreground">{total} {total === 1 ? "request" : "requests"}</p> : null}
+        {items && items.length + meetings.length > 0 && total === 0 ? <p className="rounded-2xl bg-card p-5 text-sm text-muted-foreground">No requests in this view yet.</p> : null}
         <ul className="flex flex-col gap-2">
+          {shownMeetings.map((meeting) => (
+            <li key={`email-${meeting.id}`}>
+              <EmailMeetingCard
+                item={meeting}
+                onAction={async (action) => {
+                  try {
+                    await postEmailMeetingAction(meeting.id, action);
+                    await refreshMeetings();
+                    return null;
+                  } catch (cause) {
+                    return errorMessage(cause);
+                  }
+                }}
+                timezone={Intl.DateTimeFormat().resolvedOptions().timeZone}
+              />
+            </li>
+          ))}
           {shown.map((item) => (
             <li key={item.requestId}>
               <RequestListCard

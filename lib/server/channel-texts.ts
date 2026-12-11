@@ -1291,3 +1291,45 @@ export const SMS_TEXTS = {
     ko: (text: string) => `문자로 하려면 정확히 이렇게 보내 주세요: ${text}`,
   },
 } as const;
+
+// What the host is told in their linked conversation about an email meeting
+// (host-email-cc design 5 and 8), in the language of the host's first email.
+// The names are the attendees' display names, quoted data.
+export const EMAIL_MEETING_NOTICES: Texts<{
+  readonly awaitingHost: (names: string, time: string) => string;
+  readonly booked: (names: string, time: string) => string;
+  readonly rejected: (names: string) => string;
+  readonly bookingFailed: (names: string) => string;
+  readonly peopleLimit: (names: string, limit: number) => string;
+  readonly stopped: (names: string, byHost: boolean) => string;
+  readonly expired: (names: string, days: number) => string;
+  readonly cancelRequested: (names: string) => string;
+}> = {
+  en: {
+    awaitingHost: (names, time) =>
+      `Email meeting with ${names}: everyone agreed to ${time}. You asked to check first, so nothing is booked until you name that time, here or in the thread.`,
+    booked: (names, time) => `Email meeting with ${names}: booked for ${time}. Google sent the invitations.`,
+    cancelRequested: (names) => `Email meeting with ${names}: an attendee asked to cancel. Reply "cancel the email meeting with ${names}" to cancel it.`,
+    expired: (names, days) => `Email meeting with ${names}: no time was settled in ${days} days, so Thyme stepped away from the thread.`,
+    peopleLimit: (names, limit) =>
+      `Email meeting with ${names}: more people were added to the thread than Thyme keeps (${limit}), so the later ones will not get its replies.`,
+    bookingFailed: (names) =>
+      `Email meeting with ${names}: Thyme could not reach your calendar to book the agreed time, so it offered other times in the thread. Check your calendar and that Find Me a Time is still connected.`,
+    rejected: (names) => `Email meeting with ${names}: Google refused to add the event to your booking calendar. Check that Find Me a Time can still write to it.`,
+    stopped: (names, byHost) =>
+      byHost
+        ? `Email meeting with ${names}: stopped. Thyme sends nothing more in that thread.`
+        : `Email meeting with ${names}: someone on the thread asked Thyme to stop, so it sends nothing more there. Anything booked stays booked.`,
+  },
+  ko: {
+    awaitingHost: (names, time) => `${names}님과의 이메일 일정: 모두 ${time}에 동의했어요. 먼저 확인하겠다고 하셔서, 여기나 메일 스레드에서 그 시간을 말씀하시기 전까지는 예약하지 않아요.`,
+    booked: (names, time) => `${names}님과의 이메일 일정: ${time}로 예약했어요. 구글이 초대장을 보냈어요.`,
+    cancelRequested: (names) => `${names}님과의 이메일 일정: 참석자가 취소를 요청했어요. 취소하려면 "${names}님과의 이메일 일정 취소"라고 답해 주세요.`,
+    expired: (names, days) => `${names}님과의 이메일 일정: ${days}일 동안 시간이 정해지지 않아 Thyme이 스레드에서 빠졌어요.`,
+    peopleLimit: (names, limit) => `${names}님과의 이메일 일정: 스레드에 Thyme이 챙기는 인원(${limit}명)보다 많은 사람이 추가되어, 나중에 추가된 분들은 답장을 받지 않아요.`,
+    bookingFailed: (names) => `${names}님과의 이메일 일정: 캘린더에 연결하지 못해 동의한 시간을 예약하지 못했고, 스레드에 다른 시간을 제안했어요. 캘린더와 Find Me a Time 연결을 확인해 주세요.`,
+    rejected: (names) => `${names}님과의 이메일 일정: 구글이 예약 캘린더에 일정 추가를 거절했어요. Find Me a Time이 그 캘린더에 쓸 수 있는지 확인해 주세요.`,
+    stopped: (names, byHost) =>
+      byHost ? `${names}님과의 이메일 일정: 중단했어요. Thyme은 그 스레드에 더 보내지 않아요.` : `${names}님과의 이메일 일정: 스레드의 누군가가 중단을 요청해서 더 보내지 않아요. 예약된 일정은 그대로예요.`,
+  },
+};

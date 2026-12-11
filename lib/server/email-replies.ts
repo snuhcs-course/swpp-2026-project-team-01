@@ -8,15 +8,18 @@ import {
   agentMailTransport,
   type AgentMailTransport,
   type ReplyOutcome,
+  type ReplyRecipients,
   senderHash,
 } from "./agentmail";
 import { agentUrlFromEnvironment, type ConversationRuntime, eveRuntime } from "./conversations";
 import { database, type Database, type Transaction } from "./database";
 import { type EmailKind, noticeStillCurrent } from "./email-delivery";
+import { meetingRecipients } from "./email-meeting-people";
 import { type EmailParameters, type EmailSecrets, isEmailTemplate, renderEmail } from "./email-templates";
 import { signInternalBearer, internalSigningKey } from "./internal-bearer";
 import { JobDeferredError, type JobHandler, publishJob } from "./jobs";
 import { assertMessagingAdmitted } from "./messaging";
+import type { Principal } from "./model-limits";
 import { redactCredentials } from "./redaction";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 import { reportOutboxStages } from "./outbox-analytics";
@@ -55,7 +58,22 @@ export const REPLY_ATTEMPTS = 12;
 export const TURN_REPLY_DELAY_SECONDS = 30;
 export const MAX_REPLY_CHARS = 20_000;
 
-export type ReplyKind = "turn" | "link_confirmation" | "start_refusal" | "closed" | "too_long" | "unprocessed" | "notice";
+export type ReplyKind =
+  | "turn"
+  | "link_confirmation"
+  | "start_refusal"
+  | "closed"
+  | "too_long"
+  | "unprocessed"
+  | "notice"
+  // host-email-cc: a host's email that could not start a meeting, and an email
+  // meeting's fixed replies.
+  | "delegation_refusal"
+  | "booked"
+  | "offers"
+  | "stopped"
+  | "expired"
+  | "cancelled";
 export type ReplyState = "waiting" | "queued" | "dispatching" | "accepted" | "rejected" | "uncertain" | "suppressed";
 
 export type RecordReply = {
@@ -77,7 +95,16 @@ export type RecordReply = {
   readonly parameters?: EmailParameters;
   readonly secrets?: EmailSecrets;
   readonly tokenKey?: TokenKey;
+  // An email meeting's reply (host-email-cc design 7) names its meeting, and a
+  // fixed one freezes its explicit recipients, sealed with tokenKey. A turn
+  // reply's recipients are frozen with its text when it is sent.
+  readonly emailMeetingId?: string;
+  readonly recipients?: ReplyRecipients;
 };
+
+export function replyRecipientsContext(replyId: string) {
+  return `email_reply_recipients:${replyId}`;
+}
 
 export function replySecretContext(replyId: string) {
   return `email_reply:${replyId}`;
@@ -92,15 +119,18 @@ export async function recordReply(tx: Transaction, reply: RecordReply): Promise<
   const [row] = await tx<{ id: string }[]>`select gen_random_uuid() as id`;
   const id = row!.id;
   const sealed = reply.secrets && reply.tokenKey ? sealToken(reply.tokenKey, JSON.stringify(reply.secrets), replySecretContext(id)) : null;
+  const recipients =
+    reply.recipients && reply.tokenKey ? sealToken(reply.tokenKey, JSON.stringify(reply.recipients), replyRecipientsContext(id)) : null;
   const [created] = await tx<{ id: string }[]>`
     insert into app.email_replies
-      (id, kind, dedupe_key, request_id, binding_id, inbox_id, reply_to_message_id, input_id, template, language,
-       parameters, text, secret_ciphertext, secret_key_id, state)
+      (id, kind, dedupe_key, request_id, binding_id, email_meeting_id, inbox_id, reply_to_message_id, input_id, template, language,
+       parameters, text, secret_ciphertext, secret_key_id, recipients_ciphertext, recipients_key_id, state)
     values
-      (${id}, ${reply.kind}, ${reply.dedupeKey}, ${reply.requestId}, ${reply.bindingId}, ${reply.inboxId},
+      (${id}, ${reply.kind}, ${reply.dedupeKey}, ${reply.requestId}, ${reply.bindingId}, ${reply.emailMeetingId ?? null}, ${reply.inboxId},
        ${reply.replyToMessageId}, ${reply.inputId ?? null}, ${reply.template ?? null}, ${reply.language},
        ${tx.json((reply.parameters ?? {}) as Parameters<typeof tx.json>[0])}, ${reply.text ?? null},
-       ${sealed?.ciphertext ?? null}, ${sealed?.keyId ?? null}, ${reply.kind === "turn" ? "waiting" : "queued"})
+       ${sealed?.ciphertext ?? null}, ${sealed?.keyId ?? null}, ${recipients?.ciphertext ?? null}, ${recipients?.keyId ?? null},
+       ${reply.kind === "turn" ? "waiting" : "queued"})
     on conflict (kind, dedupe_key) do nothing
     returning id
   `;
@@ -148,6 +178,23 @@ const FOOTER: Readonly<Record<RequestLanguage, string>> = {
 const FALLBACK: Readonly<Record<RequestLanguage, string>> = {
   en: "I could not finish a reply. Please write again, or continue at your booking link.",
   ko: "답변을 마치지 못했습니다. 다시 보내 주시거나 예약 링크에서 이어 가 주세요.",
+};
+
+// An email meeting's turn reply says what Thyme is and how to remove it
+// (host-email-cc, first reply discloses), and carries no booking link.
+const MEETING_FOOTER: Readonly<Record<RequestLanguage, (host: string) => string>> = {
+  en: (host) => `Thyme is an AI scheduling assistant acting for ${host}. Reply "stop" to remove it from this thread.`,
+  ko: (host) => `Thyme은 ${host}님을 대신해 일정을 잡는 AI 어시스턴트입니다. 이 스레드에서 빼려면 "stop"이라고 답해 주세요.`,
+};
+
+export function withMeetingFooter(text: string, language: RequestLanguage, host: string) {
+  const body = text.trim().slice(0, MAX_REPLY_CHARS);
+  return `${body}\n\n--\n${MEETING_FOOTER[language](host)}`;
+}
+
+const MEETING_FALLBACK: Readonly<Record<RequestLanguage, string>> = {
+  en: "I could not finish a reply. Please write again.",
+  ko: "답변을 마치지 못했습니다. 다시 보내 주세요.",
 };
 
 export function withFooter(text: string, language: RequestLanguage) {
@@ -213,6 +260,9 @@ type ReplyRow = {
   readonly kind: ReplyKind;
   readonly request_id: string | null;
   readonly binding_id: string | null;
+  readonly email_meeting_id: string | null;
+  readonly recipients_ciphertext: string | null;
+  readonly recipients_key_id: string | null;
   readonly inbox_id: string;
   readonly reply_to_message_id: string | null;
   readonly input_id: string | null;
@@ -238,7 +288,8 @@ async function finish(
   const rows = await tx<{ kind: string }[]>`
     update app.email_replies
     set state = ${to}, evidence = ${tx.json(evidence as Parameters<typeof tx.json>[0])}, provider_message_id = ${providerMessageId},
-        text = null, secret_ciphertext = null, secret_key_id = null, completed_at = now(), updated_at = now()
+        text = null, secret_ciphertext = null, secret_key_id = null, recipients_ciphertext = null, recipients_key_id = null,
+        completed_at = now(), updated_at = now()
     where id = ${replyId} and state = ${from}
     returning kind
   `;
@@ -295,6 +346,25 @@ async function bindNotifiedThread(
   if (bound) await tx`update app.email_replies set binding_id = ${bound.id} where id = ${reply.id}`;
 }
 
+// A meeting reply's frozen recipients, or null when none are sealed yet.
+function openRecipients(deps: EmailReplyDependencies, reply: Pick<ReplyRow, "id" | "recipients_ciphertext" | "recipients_key_id">) {
+  if (!reply.recipients_ciphertext || !reply.recipients_key_id) return null;
+  return JSON.parse(
+    openToken(deps.tokenKeys, { ciphertext: reply.recipients_ciphertext, keyId: reply.recipients_key_id }, replyRecipientsContext(reply.id)),
+  ) as ReplyRecipients;
+}
+
+async function meetingOf(q: Transaction, meetingId: string) {
+  const [row] = await q<{ ended: boolean; latest_message_id: string; host_name: string | null }[]>`
+    select m.state in ('stopped', 'expired', 'cancelled') as ended, m.latest_message_id,
+           coalesce(s.settings ->> 'displayName', a.display_name) as host_name
+    from app.email_meetings m join app.host_accounts a on a.id = m.host_account_id
+    left join app.host_settings s on s.host_account_id = m.host_account_id
+    where m.id = ${meetingId}
+  `;
+  return row ? { ended: row.ended, hostName: row.host_name?.trim() || "the host", latestMessageId: row.latest_message_id } : null;
+}
+
 // The turn is not over yet: the job tries again later, and the attempt is
 // reported as deferred rather than failed (#583).
 export class TurnNotEndedError extends JobDeferredError {
@@ -335,7 +405,7 @@ async function turnText(deps: EmailReplyDependencies, reply: ReplyRow) {
       discussionId: input.discussion_id,
       generation: input.generation!,
       kind: "read",
-      principal: { id: input.principal_id!, type: input.principal_type as "requester_request" },
+      principal: { id: input.principal_id!, type: input.principal_type as Principal["type"] },
       sessionId: input.session_id,
     },
     deps.signingKey,
@@ -361,7 +431,8 @@ export function createEmailReplyHandler(load: () => EmailReplyDependencies = rep
     // A denied environment touches no reply state.
     assertMessagingAdmitted(transport.endpoint, deps.env);
     const select = (q: Transaction | Database) => q<ReplyRow[]>`
-      select id, kind, request_id, binding_id, inbox_id, reply_to_message_id, input_id, template, language, parameters,
+      select id, kind, request_id, binding_id, email_meeting_id, recipients_ciphertext, recipients_key_id, inbox_id,
+             reply_to_message_id, input_id, template, language, parameters,
              text, secret_ciphertext, secret_key_id, state,
              coalesce(first_dispatched_at < now() - make_interval(hours => ${REPLY_RETRY_HOURS}), false) as expired
       from app.email_replies where id = ${replyId}
@@ -400,10 +471,25 @@ export function createEmailReplyHandler(load: () => EmailReplyDependencies = rep
           await finish(claimTx, reply.id, "dispatching", "uncertain", { reason: "unrenderable" });
           return { state: "uncertain" as const };
         }
-        return { reply, state: "dispatching" as const, subject: again.subject, text: again.text, to: await newThreadRecipient(claimTx, reply) };
+        return {
+          recipients: openRecipients(deps, reply),
+          reply,
+          state: "dispatching" as const,
+          subject: again.subject,
+          text: again.text,
+          to: await newThreadRecipient(claimTx, reply),
+        };
       }
 
       if (reply.state !== "waiting" && reply.state !== "queued") return { state: reply.state };
+
+      // An email meeting that stopped, expired or was cancelled gets no
+      // further turn replies (host-email-cc design 8).
+      const meeting = reply.email_meeting_id ? await meetingOf(claimTx, reply.email_meeting_id) : null;
+      if (meeting && reply.kind === "turn" && meeting.ended) {
+        await finish(claimTx, reply.id, reply.state, "suppressed", { reason: "meeting_ended" });
+        return { state: "suppressed" as const };
+      }
 
       if (reply.binding_id) {
         const [binding] = await claimTx<{ state: string }[]>`select state from app.email_threads where id = ${reply.binding_id}`;
@@ -427,7 +513,10 @@ export function createEmailReplyHandler(load: () => EmailReplyDependencies = rep
       let text: string;
       let subject = "";
 
-      if (reply.kind === "turn") {
+      if (reply.kind === "turn" && meeting) {
+        if (readText === undefined) throw new TurnNotEndedError();
+        text = withMeetingFooter(redactCredentials(readText ?? MEETING_FALLBACK[reply.language], { bareUuids: true }), reply.language, meeting.hostName);
+      } else if (reply.kind === "turn") {
         if (readText === undefined) throw new TurnNotEndedError();
         // The model's text is redacted like any input, so no link or code leaves.
         text = withFooter(redactCredentials(readText ?? FALLBACK[reply.language], { bareUuids: true }), reply.language);
@@ -453,7 +542,23 @@ export function createEmailReplyHandler(load: () => EmailReplyDependencies = rep
           where id = ${reply.id}
         `;
       }
-      const fixed = target ? { ...reply, binding_id: target.id, reply_to_message_id: target.last_message_id } : reply;
+      let fixed = target ? { ...reply, binding_id: target.id, reply_to_message_id: target.last_message_id } : reply;
+
+      // A meeting's turn reply answers the meeting's latest accepted message and
+      // goes to the people that message left on the thread (design 7): both are
+      // fixed here, the recipients sealed with the text, so a retry sends the same.
+      let recipients: ReplyRecipients | null = openRecipients(deps, reply);
+      if (meeting && recipients === null) {
+        recipients = await meetingRecipients(claimTx, deps.tokenKeys, reply.email_meeting_id!);
+        const sealedRecipients = sealToken(deps.tokenKeys[0]!, JSON.stringify(recipients), replyRecipientsContext(reply.id));
+        fixed = { ...fixed, reply_to_message_id: meeting.latestMessageId };
+        await claimTx`
+          update app.email_replies
+          set recipients_ciphertext = ${sealedRecipients.ciphertext}, recipients_key_id = ${sealedRecipients.keyId},
+              reply_to_message_id = ${meeting.latestMessageId}
+          where id = ${reply.id}
+        `;
+      }
 
       await claimTx`
         update app.email_replies
@@ -461,7 +566,7 @@ export function createEmailReplyHandler(load: () => EmailReplyDependencies = rep
             first_dispatched_at = coalesce(first_dispatched_at, now()), updated_at = now()
         where id = ${reply.id}
       `;
-      return { reply: fixed, state: "dispatching" as const, subject, text, to: await newThreadRecipient(claimTx, fixed) };
+      return { recipients, reply: fixed, state: "dispatching" as const, subject, text, to: await newThreadRecipient(claimTx, fixed) };
     });
 
     if (claim.state !== "dispatching") return { replyId, state: claim.state };
@@ -475,7 +580,7 @@ export function createEmailReplyHandler(load: () => EmailReplyDependencies = rep
             ? await transport.send(claim.reply.inbox_id, { subject: claim.subject, text: claim.text, to: claim.to }, claim.reply.id)
             : // No contact address left to write to: nothing can be sent.
               ({ httpStatus: 0, status: "rejected" } as const)
-          : await transport.reply(claim.reply.inbox_id, claim.reply.reply_to_message_id, claim.text, claim.reply.id);
+          : await transport.reply(claim.reply.inbox_id, claim.reply.reply_to_message_id, claim.text, claim.reply.id, claim.recipients ?? undefined);
     } catch {
       outcome = { httpStatus: null, reason: "lost_response", status: "uncertain" };
     }

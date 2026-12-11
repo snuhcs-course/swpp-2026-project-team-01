@@ -14,6 +14,8 @@ import { type LegalDocument, LegalPage, type LegalSearchParams } from "../_compo
 // carrier, gateway phone and consent record (sms-channel D11, D15); keep it
 // consistent with the SMS consent (lib/contracts/sms-consent.ts), the consent
 // beside the number field and the terms' SMS section.
+// The email-meetings section (host-email-cc task 6.1) follows the retention
+// of email meetings in supabase/schemas/app/functions/cleanup_email_records.sql.
 export const metadata: Metadata = {
   description: "How Find Me a Time uses, keeps and deletes the data of hosts and the people who book with them.",
   title: "Privacy and your data",
@@ -61,6 +63,19 @@ const EN: LegalDocument = {
       title: "People who book with a host",
     },
     {
+      id: "email-meetings",
+      items: [
+        "The email address and the name in the email header of the host and of each person on the thread, encrypted, with a keyed hash of each address so we can match later replies. We send to these addresses only replies in that thread.",
+        "The thread's subject, encrypted, and the text of each authenticated message from the host or a person of the meeting, which the assistant reads to find a time. Messages from anyone else on the thread are not read.",
+        "The times offered, who agreed to which time and the email message each agreement came from, and the booked event's time and calendar ID. The event is created in the host's calendar with the attendees as guests, so Google sends them its invitation.",
+        "An email meeting and everything above are deleted 30 days after it stopped, expired or was cancelled, or 30 days after its booked event ended. Its email records follow the 30-day rule below.",
+      ],
+      paragraphs: [
+        "A host can copy our assistant's email address on their own email to someone, and the assistant then finds a time with the people on that thread and books it in the host's calendar. For such an email meeting we keep:",
+      ],
+      title: "Email meetings a host starts",
+    },
+    {
       id: "group-rooms",
       items: [
         "The group is told only what our account's fixed messages say: the KakaoTalk name of the member who asked; the host's display name, when the meeting has a host (and, for a link to claim a meeting posted before 30 November 2026, the name Google gives for the account that claimed it); the meeting's purpose, length, dates and link, and, for a meeting with no host, the place to meet when the member who asked named one; how many of the expected people have answered; the numbered options, each with a short reason: how many can make it once at least three have answered, whether it falls in the hours of the meal the purpose names, on a weekend or on a weekday evening, and, for a meeting with a place once at least three have answered with Google, whether none of their trips to it is too long or could not be estimated, never who has an event or where; and the booked time, its place or Google Meet link, and a calendar file. It is never told who has answered, who cannot make an option, anyone's events, places or email address, or anything else about the host.",
@@ -94,7 +109,7 @@ const EN: LegalDocument = {
         "OpenAI, which runs the assistant and reads optional calendar screenshots. We call it with storage turned off; under OpenAI's API terms the data is not used to train models, and OpenAI may keep it for up to 30 days to monitor abuse. We have no zero-retention agreement with OpenAI.",
         "Google, for sign-in and Calendar.",
         "Cloudflare, which sends our transactional email from no-reply@findmeatime.com and runs our domain.",
-        "AgentMail, which holds the email threads of requests made by email, and Photon, which carries iMessage and WhatsApp conversations.",
+        "AgentMail, which holds the email threads of requests made by email and of email meetings a host starts, and Photon, which carries iMessage and WhatsApp conversations.",
         "For anyone who links SMS: our gateway phone, an Android phone we run with its own Korean SIM, which sends and receives our text messages; the phone carriers, which carry them and can read them, since SMS is not end-to-end encrypted; and SMS Gate, whose cloud service hands the texts we send to the gateway phone. When SMS Gate's end-to-end encryption is turned on, the texts and numbers we send reach its cloud encrypted. Texts you send go from the gateway phone straight to our service and never pass through SMS Gate's cloud. The gateway phone's message app and the SMS Gate app keep their own copies of the texts.",
         "PostHog, which measures how the web app and the assistant are used. In your browser it receives the pages you open with any booking link, code or query removed, your clicks and scrolls (which element, not its text), page load times, errors in the page, the referring site, your browser and device type and an approximate location derived from your IP address, and a recording of the page's layout and your clicks in which all text, typed values and images are hidden. It sets first-party cookies and local storage (ph_*) to tell repeat visits apart. When you sign in as a host, it links these to your host account ID, handle, sign-up date, linked messaging channel and whether a calendar is connected. From our servers it receives which actions happened, such as a request started, a booking confirmed or cancelled, a message received on a channel or a tool the assistant used, without their content. It does not receive conversations, messages, calendars, names, email addresses or phone numbers. PostHog stores this data in the United States and keeps events for up to 1 year and recordings for 30 days.",
         "Kakao and our relay phone, for a host who links KakaoTalk. Kakao carries the chat between the host and our KakaoTalk account, and our relay phone, an Android phone we run that is signed in to that account, reads the host's messages and sends our replies. The relay phone's KakaoTalk app keeps the chat history of every linked host for as long as our KakaoTalk account exists. The relay app itself keeps no message text once our service has received it. Unlinking or sending stop ends every later message.",
@@ -200,6 +215,19 @@ const KO: LegalDocument = {
       title: "호스트와 미팅을 잡는 분",
     },
     {
+      id: "email-meetings",
+      items: [
+        "호스트와 스레드에 있는 각 사람의 이메일 주소와 이메일 헤더의 이름(암호화)과, 이후 답장을 맞춰 보기 위한 각 주소의 키 해시. 이 주소로는 그 스레드 안의 답장만 보냅니다.",
+        "스레드 제목(암호화)과, 어시스턴트가 시간을 찾으려고 읽는 호스트 또는 미팅 참여자의 인증된 메시지 본문. 스레드의 다른 사람이 보낸 메시지는 읽지 않습니다.",
+        "제안한 시간, 누가 어떤 시간에 동의했는지와 그 동의가 담긴 이메일 메시지, 예약된 일정의 시간과 캘린더 ID. 일정은 참석자를 게스트로 넣어 호스트의 캘린더에 만들며, Google이 참석자에게 초대장을 보냅니다.",
+        "이메일 미팅과 위의 모든 기록은 미팅이 중단·만료·취소된 지 30일 뒤, 또는 예약된 일정이 끝난 지 30일 뒤 삭제합니다. 이메일 기록은 아래의 30일 규칙을 따릅니다.",
+      ],
+      paragraphs: [
+        "호스트는 자신이 보내는 이메일에 어시스턴트의 이메일 주소를 참조로 넣을 수 있고, 그러면 어시스턴트가 그 스레드의 사람들과 시간을 찾아 호스트의 캘린더에 예약합니다. 이런 이메일 미팅에 대해 다음을 보관합니다.",
+      ],
+      title: "호스트가 시작한 이메일 미팅",
+    },
+    {
       id: "group-rooms",
       items: [
         "단체방에는 저희 계정이 보내는 정해진 메시지에 담긴 것만 알립니다. 모임을 요청한 멤버의 KakaoTalk 이름, 주최자가 있는 모임이면 주최자의 표시 이름(2026년 11월 30일 전에 올린 모임을 맡는 링크라면 그 링크로 모임을 맡은 계정에 대해 Google이 알려 주는 이름), 모임의 목적·길이·날짜와 링크, 주최자가 없는 모임에서 모임을 요청한 멤버가 만날 장소를 말했다면 그 장소, 답할 인원 중 몇 명이 답했는지, 번호를 붙인 후보와 각 후보의 짧은 근거(세 명 이상 답한 뒤로는 몇 명이 가능한지, 목적에 적힌 식사 시간 안인지, 주말인지 평일 저녁인지, 장소가 있는 모임에서 Google로 답한 사람이 세 명 이상이면 그들의 이동 중 너무 오래 걸리거나 추정할 수 없는 것이 없는지. 누가 일정이 있는지나 어디에 있는지는 알리지 않습니다), 그리고 확정된 시간과 장소 또는 Google Meet 링크, 캘린더 파일입니다. 누가 답했는지, 누가 어느 후보에 안 되는지, 누구의 일정·장소·이메일 주소도, 주최자에 관한 그 밖의 어떤 것도 단체방에 알리지 않습니다.",
@@ -233,7 +261,7 @@ const KO: LegalDocument = {
         "어시스턴트를 실행하고 선택적으로 올린 캘린더 스크린샷을 읽는 OpenAI. 저장을 끈 상태로 호출하며, OpenAI API 약관에 따라 모델 학습에 쓰이지 않습니다. OpenAI는 남용 감시를 위해 최대 30일 보관할 수 있습니다. OpenAI와 무보관 계약은 맺지 않았습니다.",
         "로그인과 캘린더를 위한 Google.",
         "no-reply@findmeatime.com에서 거래 이메일을 보내고 도메인을 운영하는 Cloudflare.",
-        "이메일로 시작한 요청의 스레드를 보관하는 AgentMail, iMessage와 WhatsApp 대화를 전달하는 Photon.",
+        "이메일로 시작한 요청과 호스트가 시작한 이메일 미팅의 스레드를 보관하는 AgentMail, iMessage와 WhatsApp 대화를 전달하는 Photon.",
         "SMS를 연결한 분의 경우: 저희가 운영하는 한국 SIM이 꽂힌 Android 폰인 게이트웨이 폰이 저희 문자 메시지를 보내고 받습니다. 통신사가 문자를 전달하며, SMS는 종단 간 암호화되지 않으므로 통신사는 내용을 읽을 수 있습니다. SMS Gate의 클라우드 서비스는 저희가 보내는 문자를 게이트웨이 폰에 넘겨 줍니다. SMS Gate의 종단 간 암호화를 켜 두면 저희가 보내는 문자와 번호는 암호화된 채로 클라우드에 도착합니다. 보내신 문자는 게이트웨이 폰에서 저희 서비스로 바로 오며 SMS Gate의 클라우드를 거치지 않습니다. 게이트웨이 폰의 메시지 앱과 SMS Gate 앱은 문자의 사본을 따로 보관합니다.",
         "웹 앱과 어시스턴트가 어떻게 쓰이는지 측정하는 PostHog. 브라우저에서는 예약 링크, 코드, 쿼리를 지운 열어 본 페이지, 클릭과 스크롤(어떤 요소인지만, 그 글자는 제외), 페이지 로딩 시간, 페이지 오류, 유입된 사이트, 브라우저와 기기 종류, IP 주소로 추정한 대략적인 위치, 그리고 모든 글자와 입력값, 이미지를 가린 페이지 배치와 클릭의 녹화를 받습니다. 재방문을 구분하려고 자사 쿠키와 로컬 저장소(ph_*)를 설정합니다. 호스트로 로그인하면 이를 호스트 계정 ID, 핸들, 가입일, 연결한 메시징 채널, 캘린더 연결 여부와 연결합니다. 서버에서는 요청 시작, 예약 확정이나 취소, 채널로 받은 메시지, 어시스턴트가 쓴 도구처럼 어떤 동작이 있었는지만 내용 없이 받습니다. 대화, 메시지, 캘린더, 이름, 이메일 주소, 전화번호는 받지 않습니다. PostHog는 이 데이터를 미국에 저장하고, 이벤트는 최대 1년, 녹화는 30일 동안 보관합니다.",
         "KakaoTalk을 연결한 호스트의 경우 Kakao와 저희 중계폰. Kakao는 호스트와 저희 KakaoTalk 계정 사이의 대화를 전달하고, 저희 중계폰(그 계정에 로그인된, 저희가 운영하는 Android 휴대폰)은 호스트의 메시지를 읽고 답장을 보냅니다. 중계폰의 KakaoTalk 앱은 저희 KakaoTalk 계정이 있는 동안 연결한 모든 호스트의 대화 기록을 보관합니다. 중계 앱 자체는 저희 서비스가 메시지를 받은 뒤 메시지 내용을 남기지 않습니다. 연결을 해제하거나 stop을 보내면 이후 메시지는 모두 멈춥니다.",

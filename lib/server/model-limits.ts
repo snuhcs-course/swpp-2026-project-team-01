@@ -124,7 +124,9 @@ export class ModelLimitError extends Error {
 
 export type Principal = {
   // kakaotalk_group: one KakaoTalk group chat (kakaotalk-group-conversations design 2).
-  readonly type: "host_account" | "requester_request" | "public_intake" | "kakaotalk_group";
+  // email_meeting: one email meeting a host delegated (host-email-cc design 5),
+  // whose model use counts against its host's allowance.
+  readonly type: "host_account" | "requester_request" | "public_intake" | "kakaotalk_group" | "email_meeting";
   readonly id: string;
 };
 
@@ -231,9 +233,21 @@ async function attribute(db: Database, params: CallOptions, ranking: RankingWork
   };
 }
 
+async function emailMeetingHost(db: Database, meetingId: string): Promise<Principal> {
+  const [row] = await db<{ host_account_id: string }[]>`
+    select host_account_id from app.email_meetings
+    where id = ${meetingId} and state in ('offering', 'awaiting_host', 'booking', 'booked')
+  `;
+  if (!row) throw new ModelLimitError("authority_expired");
+  return { id: row.host_account_id, type: "host_account" };
+}
+
 // Returns the new reservation's ID, for settling it.
 async function reserve(db: Database, attribution: Attribution, limits: ModelLimits) {
-  const { principal, sessionId, work } = attribution;
+  const { sessionId, work } = attribution;
+  // An email meeting's turns count against its host's allowance (host-email-cc
+  // design 8), and run only while the meeting is open.
+  const principal = attribution.principal.type === "email_meeting" ? await emailMeetingHost(db, attribution.principal.id) : attribution.principal;
 
   return db.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtextextended(${`app.model_allowance:work:${work.kind}:${work.id}`}, 0))`;

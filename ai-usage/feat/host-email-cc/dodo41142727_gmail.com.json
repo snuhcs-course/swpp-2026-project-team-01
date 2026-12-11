@@ -1,0 +1,74 @@
+{
+  "branch": "feat/host-email-cc",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 648,
+          "cache_read": 85433004,
+          "cache_write_5m": 0,
+          "cache_write_1h": 985216,
+          "output": 250225,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T13:00:13.319Z",
+      "last": "2026-12-11T14:56:11.097Z"
+    },
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5/agent-a31db6e4683bc6d23": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 16,
+          "cache_read": 811041,
+          "cache_write_5m": 124146,
+          "cache_write_1h": 0,
+          "output": 4256,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T14:40:35.638Z",
+      "last": "2026-12-11T14:41:20.970Z"
+    },
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5/agent-a6a1820dc827c50a3": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 64,
+          "cache_read": 5972077,
+          "cache_write_5m": 242507,
+          "cache_write_1h": 0,
+          "output": 26917,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T14:40:45.321Z",
+      "last": "2026-12-11T14:47:14.405Z"
+    },
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5/agent-abfc8362f0c68ff15": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 12,
+          "cache_read": 583036,
+          "cache_write_5m": 128607,
+          "cache_write_1h": 0,
+          "output": 7153,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T14:40:35.060Z",
+      "last": "2026-12-11T14:41:27.451Z"
+    }
+  }
+}

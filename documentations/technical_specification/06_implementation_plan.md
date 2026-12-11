@@ -319,7 +319,7 @@ Scope. Prerequisite: Phase 3 for request binding and Phase 4 for notifications. 
 
 **Lane A — ingress**
 
-- [ ] AgentMail inbox `findmeatime@agentmail.to` with narrowly scoped runtime permissions; operator-owned receiver registration. Open: the inbox is blocked by the three-inbox limit; receiver registration is built as the `email-receiver` operator commands.
+- [ ] AgentMail inbox `findmeatime@agentmail.to` with narrowly scoped runtime permissions; operator-owned receiver registration. Open: the inbox was blocked by the three-inbox limit (it exists since 2026-10-22, confirmed 2026-12-11; [provider setup](03_provider_setup.md#state-on-2026-12-11)); receiver registration is built as the `email-receiver` operator commands.
 - [x] Signed webhook receiver that stores a deduplicated receipt and one job before acknowledgment; conflicting reuse rejected.
 
 **Lane B — channel and linking**
