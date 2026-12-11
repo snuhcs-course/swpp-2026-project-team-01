@@ -221,6 +221,34 @@ describe("the two-tap Google path of a room meeting", () => {
   });
 });
 
+describe("a Google member who left Calendar off (2026-12-11)", () => {
+  it("paints by hand on an empty grid and sends, with no calendar read", async () => {
+    const { groupId, token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[1]!, undefined, ["openid", "email", "profile"]);
+    const reads = eventReads();
+
+    const shown = await roomView(joined.bookingId);
+    expect(shown.status).toBe(200);
+    expect(shown.body).toMatchObject({ busy: [], calendar: "missing", calendars: null, done: false, events: [], unavailable: [] });
+    expect(shown.body.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+
+    const sent = await send(joined.bookingId, shown.body.fingerprint, [{ end: at(1, "21:00"), start: at(1, "18:00") }]);
+    expect(sent.status).toBe(200);
+    expect(await times(joined.requestId)).toEqual([{ end: at(1, "21:00"), place: null, source: "stated", start: at(1, "18:00") }]);
+    expect(eventReads()).toBe(reads);
+    expect(await doneCount(db, groupId)).toBe(1);
+  });
+
+  it("still refuses an event marked free, since none was shown", async () => {
+    const { token } = await roomGroup(3);
+    const joined = await joinWithGoogle(token, PEOPLE[2]!, undefined, ["openid", "email", "profile"]);
+    const shown = await roomView(joined.bookingId);
+    const sent = await send(joined.bookingId, shown.body.fingerprint, [], [{ end: at(1, "21:00"), start: at(1, "18:00") }]);
+    expect(sent.status).toBe(400);
+    expect(await times(joined.requestId)).toEqual([]);
+  });
+});
+
 describe("a Google member's calendars and events before the first send (#552)", () => {
   it("shows each calendar event on its own, with its title, and leaves the ones marked free out of what is stored", async () => {
     const { token } = await roomGroup(3);

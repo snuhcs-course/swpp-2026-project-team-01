@@ -79,6 +79,31 @@ async function newPhone(browser: Browser) {
   return browser.newContext({ hasTouch: true, isMobile: true, locale: "ko-KR", timezoneId: "Asia/Seoul", viewport: { height: 844, width: 390 } });
 }
 
+test("a member who left Calendar off paints by hand and sends (2026-12-11)", async ({ db, page }) => {
+  test.setTimeout(120_000);
+  const { groupId, token } = await roomMeeting(db, 3);
+  const member = await googleAccount("이서준", [{ end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" }]);
+  await consentAs(member, ["openid", "email", "profile"]);
+
+  await page.goto(`/g/${token}`);
+  await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
+  await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
+  await expect(page.getByText("캘린더 권한이 없어서 바쁜 시간을 채우지 못했어요.", { exact: false })).toBeVisible();
+  // Connecting the calendar stays on offer, beside the send.
+  await expect(page.getByRole("button", { name: "캘린더 연결하기" })).toBeVisible();
+  // Nothing comes from the calendar, and a click paints a slot.
+  await expect(slot(page, 0, "19:00")).not.toHaveClass(/rg-locked/);
+  await slot(page, 1, "18:00").click();
+  await expect(slot(page, 1, "18:00")).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "이대로 보내기" }).click();
+  await expect(page.getByRole("heading", { name: "잘 보냈어요" })).toBeVisible();
+
+  const [answer] = await participants(db, groupId);
+  expect(answer!.done).toBe(true);
+  expect(await stated(db, answer!.id)).toEqual([[seoulAt(1, "18:00"), seoulAt(1, "18:30")]]);
+  expect(await stated(db, answer!.id, "calendar")).toEqual([]);
+});
+
 test("a member is done in two taps with Google, their busy times already on the grid", async ({ db, page }) => {
   test.setTimeout(120_000);
   const { groupId, token } = await roomMeeting(db, 3);
@@ -89,7 +114,7 @@ test("a member is done in two taps with Google, their busy times already on the 
   await expect(page.getByText("3명 중 0명 완료")).toBeVisible();
   await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
   await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
-  await expect(page.getByText("캘린더의 바쁜 시간을 채웠어요.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "캘린더의 바쁜 시간을 채웠어요." })).toBeVisible();
   // The busy time is filled in, never painted over, and named by its event's
   // title on the block's first slot and in each slot's name.
   await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-label", /19:00–19:30, 카페 알바, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요$/);

@@ -514,8 +514,28 @@ export async function readRoomAnswerView(
       unavailable: [],
     };
   } catch (error) {
-    const missing = error instanceof CommandError && error.reason === "calendar_required";
-    return { busy: [], calendar: missing ? "missing" : "unavailable", calendars: null, done: false, events: [], fingerprint: null, named: false, progress, unavailable: [] };
+    // A member who signed in with Google but left Calendar off paints their
+    // times by hand, as a member without Google does: the grid opens with no
+    // calendar times, and its fingerprint is that of none (2026-12-11).
+    if (calendarRequired(error)) {
+      return { busy: [], calendar: "missing", calendars: null, done: false, events: [], fingerprint: fingerprintOf([]), named: false, progress, unavailable: [] };
+    }
+    return { busy: [], calendar: "unavailable", calendars: null, done: false, events: [], fingerprint: null, named: false, progress, unavailable: [] };
+  }
+}
+
+function calendarRequired(error: unknown) {
+  return error instanceof CommandError && error.reason === "calendar_required";
+}
+
+// The times a first send stores before the painted ones: the calendar's, or
+// none for a member without a Calendar grant (they painted every time by hand).
+async function sendTimes(tx: Queryable, deps: GroupReviewDependencies, group: GroupRow, participant: Parameters<typeof listTimes>[3]): Promise<ListedTime[]> {
+  try {
+    return await listTimes(tx, deps, group, participant);
+  } catch (error) {
+    if (calendarRequired(error)) return [];
+    throw error;
   }
 }
 
@@ -536,7 +556,8 @@ export const roomAnswerInput = z
 
 // request.group.room_answer: **이대로 보내기** on the grid, and every later
 // change until the close. The first send reads the calendar again, before any
-// row is locked, and must find the busy times shown (their fingerprint); it
+// row is locked (a member without a Calendar grant has none), and must find
+// the busy times shown (their fingerprint); it
 // stores them less the events the member marked as free, each of which must
 // be one of the events shown. A later one changes only the painted times, at
 // most once every EDIT_INTERVAL_SECONDS, and frees nothing: the calendar is
@@ -560,7 +581,7 @@ export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinit
       let times: ListedTime[] | null = null;
       if (!answering.done_at) {
         if (!context.input.fingerprint) throw new CommandError("stale_revision", { reason: "group_review_changed" });
-        const listed = await listTimes(tx, deps, seen, answering);
+        const listed = await sendTimes(tx, deps, seen, answering);
         if (fingerprintOf(listed) !== context.input.fingerprint) throw new CommandError("stale_revision", { reason: "group_review_changed" });
         // Every freed event is one of the calendar events shown.
         const shown = new Set(listed.filter((time) => time.source === "calendar").map((time) => spanKey(time.startAt, time.endAt)));

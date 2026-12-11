@@ -162,7 +162,7 @@ const ko = {
       limit: (most: number) => `캘린더는 ${most}개까지 고를 수 있어요.`,
     },
     calendarConnect: "캘린더 연결하기",
-    calendarMissing: "캘린더를 읽을 권한이 없어요. 바쁜 시간을 채우려면 구글에서 캘린더 권한을 켜 주세요.",
+    calendarMissing: "캘린더 권한이 없어서 바쁜 시간을 채우지 못했어요. 안 되는 시간을 직접 칠해서 보내거나, 캘린더를 연결해 주세요.",
     busy: "지금 답이 몰려 있어요. 잠시 뒤에 다시 보내 주세요.",
     calendarUnavailable: "캘린더를 지금 읽을 수 없어요. 잠시 뒤에 다시 해 주세요.",
     closed: (host: Host, room: boolean) =>
@@ -273,7 +273,7 @@ const en: RoomCopy = {
       limit: (most) => `You can choose up to ${most} calendars.`,
     },
     calendarConnect: "Connect Calendar",
-    calendarMissing: "Calendar access is off. Turn it on with Google to fill in your busy times.",
+    calendarMissing: "Calendar access is off, so your busy times are not filled in. Paint the times you cannot make yourself, or connect your calendar.",
     busy: "Many answers are arriving at once. Send again in a moment.",
     calendarUnavailable: "Your calendar can't be read right now. Try again in a moment.",
     closed: (host, room) =>

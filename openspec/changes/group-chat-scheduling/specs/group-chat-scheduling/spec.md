@@ -296,6 +296,10 @@ For a meeting bound to a room, the shared link SHALL let a member be done in two
 - **WHEN** a member opens the link from the room, taps **구글 캘린더에서 일정 불러오기**, approves the consent screen and taps **이대로 보내기**
 - **THEN** they are done, with their calendar's busy times as their unavailable times, and nothing else was asked
 
+#### Scenario: Member signed in with Google but left Calendar off
+- **WHEN** a member approves Google sign-in without Calendar access
+- **THEN** the grid opens with no calendar times, the member paints the times they cannot make and sends, the send stores only the painted times and reads no calendar, and connecting Calendar stays on offer
+
 #### Scenario: Member opens the link in KakaoTalk's browser
 - **WHEN** a member opens the link in a phone's KakaoTalk browser and taps **구글 캘린더에서 일정 불러오기**
 - **THEN** the link opens in the phone's own browser through KakaoTalk's `openExternal` scheme, before any draft is made or Google is asked, and the member taps it again there
