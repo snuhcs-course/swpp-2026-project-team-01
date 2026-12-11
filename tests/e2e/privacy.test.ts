@@ -11,7 +11,7 @@ for (const width of [390, 1280]) {
     await page.goto("/privacy");
 
     await expect(page.getByRole("heading", { level: 1, name: "Privacy and your data" })).toBeVisible();
-    for (const name of ["Who we are", "Hosts", "How we use your calendar", "Google user data", "Who processes your data", "How we protect your data", "How long we keep it", "Deleting your data", "Text messages (SMS)"]) {
+    for (const name of ["Who we are", "Hosts", "How we use your calendar", "Google user data", "Who processes your data", "How we protect your data", "How long we keep it", "Deleting your data", "Text messages (SMS)", "Email meetings a host starts"]) {
       await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
     }
     await expect(page.getByText(/storage turned off/)).toBeVisible();

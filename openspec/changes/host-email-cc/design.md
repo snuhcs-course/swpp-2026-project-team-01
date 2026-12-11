@@ -142,6 +142,24 @@ The daily limit of 20 is counted per host from `email_meetings.created_at`. The 
 - **After either:** later messages in the thread are stored as receipts and ignored.
 - **Cancel:** only the host cancels a booked event. Cancelling deletes it through Google, sets `cancelled` and queues one fixed reply. An attendee's request to cancel is answered with a fixed line and becomes a host notice.
 
+### 9. As implemented
+
+Recorded on 2026-12-11 with the implementation (#697). Where these differ from the sections above, these hold.
+
+- **Address hash.** People's keyed address hashes reuse `senderHash` from the guest email channel, so one rule hashes every sender.
+- **Inbox alone in To.** When the inbox is the only To address besides the host's, the Cc people are the attendees: a host who writes "To: Thyme, Cc: Jane" means Jane must agree.
+- **Stop without the model.** A message whose text is only `stop`, `unsubscribe`, `중지` or `그만` stops the meeting as a fixed command (`asksToStop` in `lib/server/email-meetings.ts`); no model turn runs. The `email_meeting.stop` tool covers other wordings.
+- **No travel estimate.** Offers use the host's settings and calendars, but an email meeting runs no route estimate: attendees' places are unknown.
+- **Expiry job at start.** The 14-day expiry job is published in the same transaction that starts the meeting, so a meeting never lacks one.
+- **A fifth table.** `email_meeting_inputs` links each conversation input to the meeting, the author's person row, the receipt and the provider message ID, so a tool finds its input's author from `agent_sessions.current_input_id` without trusting the model.
+- **Reply kinds.** `email_replies` also gains `offers` for the reply with new times after a failed recheck, beside the kinds of section 6.
+- **Which meetings hold time.** A meeting counts as busy for the host's other bookings, group meetings and email meetings only when it is `booked`, or `booking` with its `event_id` fixed (`emailMeetingHolds`). Two meetings racing for one time therefore cannot both release it; the one whose recheck runs second fails. Email meeting offers also count the host's `reserved`, `dispatching` and `confirmed` request bookings as busy while their events are not yet listed.
+- **Agreement race.** `recordAgreement` locks the meeting row before it inserts, so of two last agreements arriving together exactly one moves the meeting on.
+- **Tool names.** The tools are named with underscores; the meeting session has only these: `email_meeting_status`, `offer_times`, `check_time`, `agree`, `withdraw`, `settle`, `set_terms` (whose `checkFirst` replaces a separate `check_first` tool), `set_role`, `set_timezone`, `stop` and `request_cancel`. The host's conversation gets `email_meetings_list`, `email_meetings_settle`, `email_meetings_stop` and `email_meetings_cancel`.
+- **Naming a meeting to the host.** A host tool names a meeting by its attendees, subject and a short reference, the first 8 hex digits of its ID. With several open and none named, it returns the choices and changes nothing.
+- **Notices.** The host's fixed messenger lines are `EMAIL_MEETING_NOTICES` in `lib/server/channel-texts.ts`, in English and Korean.
+- **`/app`.** `GET /api/host/email-meetings` and `POST /api/host/email-meetings/{id}` (`settle` or `cancel`) serve the cards; they authenticate the host as the request routes do. Email cards count under **All** and **Received**.
+
 ## Risks / Trade-offs
 
 - [AgentMail may not deliver mail that names the inbox only in Cc] → Task 1.3 found on 2026-12-11 that it does, from Gmail and Google Workspace senders, and that an explicit-recipient reply threads in Gmail. Outlook was not checked, on the owner's decision.

@@ -33,11 +33,15 @@ Instead of starting an email meeting, Thyme SHALL send one fixed reply to the se
 - **THEN** only the host receives a fixed reply saying to finish setup first
 
 ### Requirement: Attendees and copied people
-At the start, every To address other than the host's and the inbox's SHALL be an attendee, and every Cc address other than those SHALL be copied. An address that first appears in a later accepted message (one that passed sender authentication and came from the host or a person of the meeting) SHALL be copied; other messages SHALL add no one. Only the host's own words SHALL make a copied person an attendee or remove an attendee. An email meeting SHALL have at most 10 attendees and 20 people.
+At the start, every To address other than the host's and the inbox's SHALL be an attendee, and every Cc address other than those SHALL be copied. When the inbox is the only To address besides the host's, every Cc address other than the host's SHALL be an attendee instead. An address that first appears in a later accepted message (one that passed sender authentication and came from the host or a person of the meeting) SHALL be copied; other messages SHALL add no one. Only the host's own words SHALL make a copied person an attendee or remove an attendee. An email meeting SHALL have at most 10 attendees and 20 people.
 
 #### Scenario: Assistant copied for information
 - **WHEN** the host writes to Jane with Jane's assistant and the inbox in Cc
 - **THEN** Jane is an attendee and her assistant is copied
+
+#### Scenario: Inbox alone in To
+- **WHEN** the host writes to the inbox with Jane and Min in Cc
+- **THEN** Jane and Min are attendees
 
 #### Scenario: Attendee adds someone
 - **WHEN** an attendee replies to everyone and adds a new address
@@ -111,7 +115,7 @@ A booking from an email meeting SHALL fix its provider event identity before dis
 - **THEN** no event is created and Thyme replies to everyone with new times
 
 ### Requirement: Stopping and cancelling
-The host SHALL be able to stop an email meeting in its thread, in their linked messenger or in `/app`, and to cancel its booked event in those same places. In the messenger, an email meeting SHALL be named by its attendees and subject; with more than one open, Thyme SHALL ask which, as one question. A participant who writes "stop" SHALL end Thyme's part in the thread, and the host's messenger SHALL be told. After stopping, Thyme SHALL send nothing more in that thread. An attendee asking to cancel a booked meeting SHALL be told that the host has been asked, and the host SHALL be told. Stopping SHALL NOT cancel a booked event.
+The host SHALL be able to stop an email meeting in its thread, in their linked messenger or in `/app`, and to cancel its booked event in those same places. In the messenger, an email meeting SHALL be named by its attendees and subject; with more than one open, Thyme SHALL ask which, as one question. A participant whose message is only "stop" (or "unsubscribe", "중지" or "그만") SHALL end Thyme's part in the thread without a model turn, and the host's messenger SHALL be told. After stopping, Thyme SHALL send nothing more in that thread. An attendee asking to cancel a booked meeting SHALL be told that the host has been asked, and the host SHALL be told. Stopping SHALL NOT cancel a booked event.
 
 #### Scenario: Attendee stops Thyme
 - **WHEN** an attendee replies "stop"
@@ -144,7 +148,7 @@ A host SHALL start at most 20 email meetings in a rolling day. Further delegatio
 - **THEN** Thyme replies once that it is stepping away, and the host is told
 
 ### Requirement: Host sees email meetings
-`/app` SHALL list the host's email meetings in Requests with the tag **Email**, the attendees' display names, the state (offering, waiting for the host, booked, stopped, expired, cancelled) and the booked time when there is one, with **Name this time** for a meeting waiting for the host and **Cancel** for a meeting that is not stopped, expired or cancelled. The list SHALL show no participant address.
+`/app` SHALL list the host's email meetings in Requests with the tag **Email**, the attendees' display names, the state (offering, waiting for the host, booked, stopped, expired, cancelled) and the booked time when there is one, with **Name this time** for a meeting waiting for the host and **Cancel** for a meeting that is not stopped, expired or cancelled. Email meetings SHALL count under **All** and **Received**, and the list SHALL read them again while one is booking. The list SHALL show no participant address.
 
 #### Scenario: Booked email meeting in /app
 - **WHEN** the host opens Requests after an email meeting booked

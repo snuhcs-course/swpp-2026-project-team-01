@@ -386,8 +386,8 @@ The [proposal](../../openspec/changes/archive/2026-11-24-requester-email-channel
 
 These steps were not taken because they cannot be undone by a revert, need a provider console, or send to people outside the team:
 
-- **AgentMail inbox:** `findmeatime@agentmail.to` is not created; the account is at its three-inbox limit, and freeing or creating an inbox is irreversible.
-- **AgentMail webhook:** no webhook is registered at AgentMail, and no receiver is registered in the shared project.
+- **AgentMail inbox:** `findmeatime@agentmail.to` is not created; the account is at its three-inbox limit, and freeing or creating an inbox is irreversible. *Update 2026-12-11 ([`host-email-cc`](../../openspec/changes/host-email-cc/tasks.md) task 1.2): the inbox exists (created 2026-10-22, confirmed by the owner on 2026-12-11); see [provider setup](03_provider_setup.md#state-on-2026-12-11).*
+- **AgentMail webhook:** no webhook is registered at AgentMail, and no receiver is registered in the shared project. *Update 2026-12-11: a `message.received` webhook is registered and Production receives and replies; the receiver ID the shared project holds is still to be read with operator access ([provider setup](03_provider_setup.md#state-on-2026-12-11)).*
 - **Shared-project migration and production deploy** of this branch.
 - **Real multi-turn inbox delivery** with a team-controlled address (the Phase 7 evidence), which needs the inbox, the webhook and the deploy.
 - **Teammate review** of D1–D11, then `openspec archive` of the change.
@@ -472,7 +472,7 @@ These steps were not taken because they cannot be undone by a revert, need a pro
 11. **Switch production to the release project**: point `findmeatime-release` Production's `DATABASE_URL`, `SUPABASE_URL` and keys at it with new `TOKEN_ENCRYPTION_KEY`, `EVE_INTERNAL_SIGNING_KEY` and `AGENT_TOKEN_SIGNING_KEY`, redeploy, and once real data exists, restore a hosted backup into a new project as [provider setup](03_provider_setup.md#backup-restoration) describes. Data in the shared project does not move.
 12. **Staging**: give `findmeatime-dev` the shared project's values with `APP_ORIGIN=https://dev.findmeatime.com` and its own keys, deploy it, and move the shared workflow's `WORKER_URL` and Auth site URL to `dev.findmeatime.com`.
 13. **Photon**: provision the line, register the webhook at `https://findmeatime.com/photon/webhook`, and set the `PHOTON_*` variables on production (Phase 6).
-14. **AgentMail**: create `findmeatime@agentmail.to` (blocked by the three-inbox limit), its webhook, the `AGENTMAIL_*` variables, and `npm run admin -- email-receiver register … --project <release ref>` (Phase 7).
+14. **AgentMail**: create `findmeatime@agentmail.to` (exists since 2026-10-22, confirmed 2026-12-11; see [provider setup](03_provider_setup.md#state-on-2026-12-11)), its webhook, the `AGENTMAIL_*` variables, and `npm run admin -- email-receiver register … --project <release ref>` (Phase 7).
 15. **Remove the stale prototype variables** on `findmeatime-release`.
 16. **Production acceptance**: the named-client checks in [personal-agent clients](09_agent_clients.md), the controlled iPhone run, real inbox delivery, the guest's inbox check and a signed-in setup, recorded against the [release summary](07_acceptance_record.md#release-summary); then `openspec archive operations-and-release`.
 ## Phase 9 — `host-whatsapp-channel`

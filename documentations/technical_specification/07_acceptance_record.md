@@ -16,7 +16,7 @@ Compiled on 2026-10-23 by the [`operations-and-release`](../../openspec/changes/
 | AC-02 | `tests/integration/evaluation.test.ts` "checks the host's inbound trip through Routes and reuses the estimate within 24 hours" and "leaves a leg with no route unresolved and out of the requester's list"; `host-requests.test.ts` manual allowance; `bookings.test.ts` "stops at revalidation when a busy event appeared" | — | The live Routes check (Phase 3 task 5.2) and a production run |
 | AC-03 | `tests/integration/host-requests.test.ts` ([Phase 4](#phase-4--host-review-and-booking)) | The weekly-limit hold and **Allow this request beyond my weekly limit** in the Phase 4 production check | — for the web path; other channels as AC-14 and AC-16 |
 | AC-04 | `host-requests.test.ts` "shares a feasible later time as a checked new version" | — | A production run |
-| AC-05 | `tests/integration/email-journey.test.ts` ([Phase 7](#phase-7--requester-email-channel)) | — | Real inbox delivery: the AgentMail inbox is blocked |
+| AC-05 | `tests/integration/email-journey.test.ts` ([Phase 7](#phase-7--requester-email-channel)) | — | Real inbox delivery: the inbox exists and Production replied to a test mail on 2026-12-11 ([provider setup](03_provider_setup.md#state-on-2026-12-11)); the recorded multi-turn run is still to do |
 | AC-06 | `bookings.test.ts` (web), `imessage-commands.test.ts` (iMessage and web), `agent-join.test.ts` (agent) | — | A production run; named clients |
 | AC-07 | `bookings.test.ts` "stops at revalidation when a busy event appeared" and "dispatches only one of two competing bookings for the same host" | — | A production run |
 | AC-08 | `bookings.test.ts` lost-response reconciliation; `tests/integration/recovery-operations.test.ts` reconciles an uncertain booking an operator finds | — | None that can be induced safely against Google; fixture evidence stands |
@@ -415,7 +415,7 @@ Fixture and local-stack evidence only; each names the test that shows it.
 
 ### Known gaps
 
-- **Real multi-turn inbox delivery** with an authorized recipient is pending: `findmeatime@agentmail.to` is blocked by the three-inbox limit, no webhook is registered, and the migrations are not on the shared project (decision log, "Blocked on the user").
+- **Real multi-turn inbox delivery** with an authorized recipient is pending: when this was recorded, `findmeatime@agentmail.to` was blocked by the three-inbox limit, no webhook was registered, and the migrations were not on the shared project (decision log, "Blocked on the user"). *Update 2026-12-11: the inbox exists, and Production received a test mail and replied in its thread ([provider setup](03_provider_setup.md#state-on-2026-12-11)); a recorded multi-turn run is still to do.*
 - **AgentMail behavior assumed from its documentation:** `authentication_results`, `extracted_text`, the reply endpoint's `Idempotency-Key` semantics and Svix signing are exercised only against the stand-in.
 - **Real model replies by email** were not graded; the journey used the OpenAI stand-in.
 
