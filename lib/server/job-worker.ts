@@ -6,6 +6,7 @@ import { type DeploymentEnvironment, deploymentEnvironment } from "./deployment"
 import { JOB_BATCH_LIMITS, JOB_HANDLERS } from "./job-handlers";
 import { type ClaimedJob, claimJobs, type JobHandler, type JobResult, processJob } from "./jobs";
 import { messagingAdmitted } from "./messaging";
+import { errorSummary, reportFailure } from "./ops-alerts";
 import { captureServerEvent } from "./product-analytics";
 
 // The one job worker. The internal route (POST /api/internal/jobs) and
@@ -74,6 +75,12 @@ export async function runWorkerBatch(deps: JobWorkerDependencies): Promise<Worke
         kind: job.kind,
       });
       result = "failed";
+      void reportFailure({ details: [`\`${job.kind}\``, errorSummary(error)], key: `job-record:${job.kind}`, title: "작업 결과를 기록하지 못했어요" }, { env: deps.env });
+    }
+
+    // A job that spent every attempt is left for an operator (#702).
+    if (result === "exhausted") {
+      void reportFailure({ details: [`\`${job.kind}\``, `${job.attempts}회 시도`, `job \`${job.id.slice(0, 8)}\``], key: `job-exhausted:${job.kind}`, title: "작업이 재시도를 모두 소진했어요" }, { env: deps.env });
     }
 
     results[result] = (results[result] ?? 0) + 1;
