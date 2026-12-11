@@ -1,6 +1,6 @@
 "use client";
 
-import { gridClocks, rangeDays, slotStart } from "@lib/contracts/room-grid";
+import { gridClocks, rangeDays, ROOM_GRID_HOURS, slotStart } from "@lib/contracts/room-grid";
 import { type CSSProperties, Fragment, type KeyboardEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { CellState, RoomCopy } from "./room-copy";
 import "./room-grid.css";
@@ -89,6 +89,7 @@ export function gridSlots(rangeStartDay: string, rangeEndDay: string, timeZone: 
 
 export function RoomGrid({
   describedBy,
+  fromHour = ROOM_GRID_HOURS[0],
   disabled = false,
   events,
   freed,
@@ -121,9 +122,11 @@ export function RoomGrid({
   readonly events?: ReadonlyMap<string, SlotEvent>;
   readonly disabled?: boolean;
   readonly describedBy?: string;
+  // The first hour drawn (design 26): later than the grid's own for a meal, until the member asks for the rest.
+  readonly fromHour?: number;
 }) {
   const days = useMemo(() => rangeDays(rangeStart, rangeEnd), [rangeStart, rangeEnd]);
-  const clocks = useMemo(() => gridClocks(), []);
+  const clocks = useMemo(() => gridClocks([fromHour, ROOM_GRID_HOURS[1]]), [fromHour]);
   const dayLabels = useMemo(() => days.map((day) => labels.day(day)), [days, labels]);
   // slots[row][column], null where a clock change skips the time.
   const slots = useMemo(() => clocks.map((clock) => days.map((day) => slotStart(day, clock, timeZone))), [clocks, days, timeZone]);

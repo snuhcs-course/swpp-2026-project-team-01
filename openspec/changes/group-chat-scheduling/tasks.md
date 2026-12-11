@@ -168,3 +168,8 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 
 - [x] 19.1 Both readings write a short calendar-style name; `wholePurpose` is removed (design 25).
 - [ ] 19.2 See names in a real room.
+
+## 20. The grid on a phone (owner, 2026-12-11)
+
+- [x] 20.1 One scroll on a phone, a meal's hours first, shorter help (design 26).
+- [ ] 20.2 Try it on a real phone.

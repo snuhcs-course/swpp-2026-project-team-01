@@ -3,6 +3,8 @@
 import { mergeCalendarEvents, ROOM_CALENDAR_LIMIT, type RoomAnswerView, type RoomCalendar, type RoomCalendarEvent, type RoomMeetingTerms, type RoomPaintedAnswer, type RoomProgress } from "@lib/contracts/group-meeting";
 import { type MsSpan, msSpans, type RoomSpan, slotOverlaps, spansOfSlots } from "@lib/contracts/room-grid";
 import { zoneLabel } from "@lib/contracts/timezone";
+import { mealHours } from "@lib/contracts/meal-hours";
+import { ROOM_GRID_HOURS } from "@lib/contracts/room-grid";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Brand, InkStage } from "@/app/_components/ink/chrome";
 import { GoogleLogo } from "@/app/_components/ink/icons";
@@ -178,6 +180,24 @@ function useFocusWhen(on: boolean) {
   return ref;
 }
 
+// The grid of a meeting named for a meal opens an hour before the meal, so a
+// phone shows the hours that matter without scrolling past the morning
+// (design 26); one tap shows the whole day again.
+function useMealHours(purpose: string) {
+  const meal = mealHours(purpose);
+  const start = meal ? Math.max(ROOM_GRID_HOURS[0], Number(meal.start.slice(0, 2)) - 1) : ROOM_GRID_HOURS[0];
+  const [whole, setWhole] = useState(false);
+  return { fromHour: whole ? ROOM_GRID_HOURS[0] : start, trimmed: !whole && start > ROOM_GRID_HOURS[0], showWhole: () => setWhole(true) };
+}
+
+function EarlierTimes({ copy, hours }: { readonly copy: RoomCopy; readonly hours: ReturnType<typeof useMealHours> }) {
+  return hours.trimmed ? (
+    <button className="link-btn faint rg-earlier" onClick={hours.showWhole} type="button">
+      {copy.earlier(hours.fromHour)}
+    </button>
+  ) : null;
+}
+
 function Closed({ copy, terms, text }: { readonly copy: RoomCopy; readonly terms: RoomMeetingTerms; readonly text?: string }) {
   return (
     <section aria-labelledby="room-closed" className="room-card">
@@ -323,6 +343,7 @@ export function PaintAnswer({
   const words = copy.painted;
   const slots = useMemo(() => gridSlots(terms.rangeStart, terms.rangeEnd, terms.timezone), [terms]);
   const { dirty, paint, painted, setDirty } = usePaint(() => covered(slots, mine?.available ?? []));
+  const hours = useMealHours(terms.purpose);
   const [name, setName] = useState(mine?.name ?? "");
   // The address typed for the invitation, and the one the answer holds as sent.
   const [email, setEmail] = useState(mine?.email ?? "");
@@ -455,10 +476,12 @@ export function PaintAnswer({
       </div>
       <Legend copy={copy} mode="free" />
       <p className="fine" id={`${id}-hint`}>
-        {copy.gridHint} {copy.zone(zoneLabel(terms.timezone))}
+        {copy.gridHint} {copy.zone(zoneLabel(terms.timezone))} <span className="sr-only">{copy.gridKeys}</span>
       </p>
+      <EarlierTimes copy={copy} hours={hours} />
       <div className="rg-board ph-no-capture">
         <RoomGrid
+          fromHour={hours.fromHour}
           describedBy={`${id}-hint`}
           disabled={busy}
           labels={copy}
@@ -660,6 +683,7 @@ export function RoomAnswer({
   const gridHeading = useFocusWhen(reopened);
   const [justSent, setJustSent] = useState(false);
   const { dirty, paint, painted, setDirty, setPainted } = usePaint(() => new Set<string>());
+  const hours = useMealHours(terms.purpose);
   // The calendar events marked as times the member can make, each by its key.
   const [freed, setFreed] = useState<ReadonlySet<string>>(() => new Set());
   // The calendars ticked on the page; the last non-empty choice, which the
@@ -1077,7 +1101,7 @@ export function RoomAnswer({
             </div>
           ) : null}
           <p className="fine" id={`${id}-hint`}>
-            {copy.gridHint} {copy.zone(zoneLabel(terms.timezone))}
+            {copy.gridHint} {copy.zone(zoneLabel(terms.timezone))} <span className="sr-only">{copy.gridKeys}</span>
           </p>
           <Legend copy={copy} freed={toggles} mode="busy" />
           {toggles ? (
@@ -1087,8 +1111,10 @@ export function RoomAnswer({
               {words.eventHint}
             </p>
           ) : null}
+          <EarlierTimes copy={copy} hours={hours} />
           <div className="rg-board ph-no-capture">
             <RoomGrid
+              fromHour={hours.fromHour}
               describedBy={toggles ? `${id}-events ${id}-hint` : `${id}-hint`}
               disabled={!ready || busy || loading}
               events={named}

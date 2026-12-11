@@ -117,19 +117,8 @@ export type GroupSearch = {
 // dinner was offered at 10:00 and 13:00). A purpose that names a meal or a
 // drink keeps the options in its hours; any other purpose leaves them as they are.
 // The label is the word an option's reason names the meal by (design 24).
-const MEALS: readonly { readonly words: RegExp; readonly start: string; readonly end: string; readonly label: string }[] = [
-  { end: "11:00", label: "아침", start: "08:00", words: /아침|조식|breakfast/iu },
-  { end: "15:00", label: "브런치", start: "10:00", words: /브런치|brunch/iu },
-  { end: "14:00", label: "점심", start: "11:00", words: /점심|중식|런치|lunch/iu },
-  { end: "22:00", label: "저녁", start: "17:00", words: /저녁|석식|디너|dinner|회식|술|맥주|한잔|저녁식사/iu },
-];
-
-export function mealHours(purpose: string | null | undefined) {
-  if (!purpose) return null;
-  const meal = MEALS.filter((entry) => entry.words.test(purpose));
-  // Two meals named ("점심이나 저녁") say nothing about the hour.
-  return meal.length === 1 ? { end: meal[0]!.end, label: meal[0]!.label, start: meal[0]!.start } : null;
-}
+export { mealHours } from "../contracts/meal-hours";
+import { mealHours } from "../contracts/meal-hours";
 
 // The weekly windows narrowed to a meal's hours; the windows as they were when
 // no window meets those hours, so a host whose hours miss them still gets options.

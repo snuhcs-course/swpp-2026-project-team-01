@@ -116,7 +116,11 @@ const ko = {
       ? `일정 내용은 본인에게만 보이고, 답은 ${host}님에게만 가요. 계정 만들기도, 다른 질문도 없어요.`
       : "일정 내용은 본인에게만 보이고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요. 시간이 정해지면 초대장이 메일로 와요. 계정 만들기도, 다른 질문도 없어요.",
   grid: "시간표",
-  gridHint: "칸을 누르면 칠해지고, 다시 누르면 지워져요. 길게 누른 채로(마우스는 누른 채로) 끌면 여러 칸을 한 번에 칠해요. 키보드는 화살표로 옮기고 스페이스로 칠해요.",
+  gridHint: "누르면 칠하고 다시 누르면 지워요. 길게 누른 채 끌면 여러 칸을 한 번에 칠해요.",
+  // For a screen reader and a keyboard only.
+  gridKeys: "키보드는 화살표로 옮기고 스페이스로 칠해요.",
+  // A meal's grid opens at its hours (design 26); this shows the rest of the day.
+  earlier: (hour: number) => `${hour}시 이전 시간도 보기`,
   kicker: "모임 시간 정하기",
   notice: {
     cancelled: "구글 로그인을 취소했어요. 바뀐 건 없어요.",
@@ -354,7 +358,9 @@ const en: RoomCopy = {
       ? `Your events are shown to you alone, and your answer goes to ${host} alone. No account and no questions.`
       : "Your events are shown to you alone; only the times that work for everyone (or for the most people, when none does) are posted in the group chat. Once the time is set, the invitation comes to your email. No account and no questions.",
   grid: "Times",
-  gridHint: "Tap a slot to paint it and tap again to clear it. Press and hold (or hold the mouse button), then drag to paint several. With a keyboard, move with the arrow keys and paint with Space.",
+  gridHint: "Tap to paint, tap again to clear. Press and hold, then drag to paint several.",
+  gridKeys: "With a keyboard, move with the arrow keys and paint with Space.",
+  earlier: (hour) => `Show times before ${hour}:00`,
   kicker: "Finding a time",
   notice: {
     cancelled: "Google sign-in was cancelled. Nothing changed.",
