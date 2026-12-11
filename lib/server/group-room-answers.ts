@@ -93,8 +93,9 @@ export { roomBound };
 // once.
 //
 // Painted answers are done and in the options, but take no place
-// (seatedCount): they never close the meeting, which the organizer or the host
-// closes. The page shows only the done count against the set number, never
+// (seatedCount): a Google answer is never refused for them. Once the done
+// count reaches the number, painted answers among them, the meeting closes
+// and its options are posted (design 28). The page shows only the done count against the set number, never
 // who is done or what anyone answered. A group meeting with no room binding
 // keeps group-scheduling's flow: nothing here admits it.
 //
@@ -632,9 +633,10 @@ export function roomAnswerCommand(deps: GroupReviewDependencies): CommandDefinit
         }
         await replaceStated(tx, participant.request_id, painted);
 
-        const closed = first && (await seatedCount(tx, group.id)) >= group.participant_limit ? await closeGroup(tx, group.id) : false;
-        // The room hears how many are done, or that everyone answered (D16).
-        if (first && !closed) await roomMemberFinished(tx, group.id);
+        const seated = first && (await seatedCount(tx, group.id)) >= group.participant_limit ? await closeGroup(tx, group.id) : false;
+        // The room hears how many are done; once everyone answered, painted
+        // answers among them, the meeting closes (D16, design 28).
+        const closed = seated || (first && (await roomMemberFinished(tx, group.id)) === "closed");
         const now = closed ? await readGroup(tx, group.id) : group;
         return { closed, done: true as const, progress: await roomProgress(tx, now ?? group) };
       });
@@ -874,7 +876,9 @@ export async function savePaintedAnswer(
       return { answerId: mine.id, created: false, progress: await roomProgress(tx, group), token: null };
     }
 
-    // A meeting takes as many painted answers as it has people.
+    // A meeting takes as many painted answers as it has people. Since design 28
+    // the close comes first (painted answers count as done), so this guards a
+    // meeting left collecting with done at the number from before that change.
     const [painted] = await tx<{ count: number }[]>`
       select count(*)::int as count from app.requests where group_meeting_id = ${group.id} and edit_token_hash is not null and closed_at is null
     `;
@@ -924,8 +928,9 @@ export async function savePaintedAnswer(
       update app.group_participants set answered_at = now(), done_at = now(), updated_at = now() where request_id = ${requestId}
     `;
     await replaceStated(tx, requestId, unavailable);
-    await roomMemberFinished(tx, group.id);
-    return { answerId: requestId, created: true, progress: await roomProgress(tx, group), token };
+    // The answer that brings the done count to the number closes the meeting (design 28).
+    const closed = (await roomMemberFinished(tx, group.id)) === "closed";
+    return { answerId: requestId, created: true, progress: await roomProgress(tx, closed ? ((await readGroup(tx, group.id)) ?? group) : group), token };
   });
 }
 

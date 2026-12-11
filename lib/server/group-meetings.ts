@@ -302,8 +302,9 @@ export async function roomBound(q: Queryable, groupId: string) {
 // The done participants who take one of the set number of places, which
 // closes the group when they are all taken. A painted answer of a room
 // meeting (requests.edit_token_hash, group-chat-scheduling D15) is done and in
-// the options, but takes no place: answers with no sign-in never close a
-// meeting on their own. Outside room meetings this equals doneCount.
+// the options, but takes no place, so it never refuses a Google answer; a room
+// meeting still closes once doneCount reaches the number (group-chat-scheduling
+// design 28, roomMemberFinished). Outside room meetings this equals doneCount.
 export async function seatedCount(q: Queryable, groupId: string) {
   const [row] = await q<{ count: number }[]>`
     select count(*)::int as count from app.group_participants p

@@ -1131,8 +1131,6 @@ export const ROOM_LINES = {
   startHint: () => "모임을 잡으려면 Thyme을 부르는 메시지 하나에 무엇을, 언제, 얼마나 할지 적어 주세요. 예: Thyme, 다음 주 금요일 저녁 2시간 잡아줘",
   // When members finish, at most once every 30 minutes, with no names (D16).
   doneCount: (done: number, participants: number, link: string) => `${done}/${participants}명 완료했어요. 아직이면 링크에서 해 주세요: ${link}`,
-  // The done count reached the number with painted answers among them (design 4).
-  everyoneAnswered: (organizer: string | null) => `모두 답했어요. ${organizerWho(organizer)}이 'Thyme 마감'을 보내면 후보를 올릴게요.`,
   // The organizer's 마감 (design 6), before the options arrive.
   closing: () => "마감했어요. 후보를 찾는 대로 이 방에 올릴게요.",
   // 마감 with nobody done (group-scheduling: Host closes the group early).

@@ -7,6 +7,7 @@ import { createEmailDeliveryHandler, EMAIL_DELIVERY_JOB } from "../../lib/server
 import { chooseGroupOption, createGroupCloseHandler, createGroupLapseHandler, groupEventId, readOptions } from "../../lib/server/group-close";
 import { enqueueGroupInvitations } from "../../lib/server/group-invitations";
 import { joinGroupForTool } from "../../lib/server/group-account-join";
+import { publishJob } from "../../lib/server/jobs";
 import { leaseTokenHash } from "../../lib/server/kakaotalk";
 import { reportKakaoTalkResult } from "../../lib/server/kakaotalk-outbox";
 import { chooseGroupOptionForTool, moreGroupOptionsForTool } from "../../lib/server/group-host-tools";
@@ -1032,16 +1033,97 @@ describe("posts to the room (task 4.1)", () => {
     expect((await texts(room)).at(-1)).toMatch(/^4\/6명 완료했어요\./);
   });
 
-  it("tells the room once that everyone answered when painted answers reach the number, and the meeting stays open", async () => {
+  it("closes at once and posts the options when painted answers bring the done count to the number, and only the organizer books (design 28)", async () => {
     const organizer = member("모두");
+    const host = await linkedHost();
+    await claimFor(organizer, host.hostAccountId);
+    const { groupId, room, token } = await roomMeeting(host.hostAccountId, organizer, newRoom({ members: 4 }));
+    expect((await readGroup(db, groupId))!.participant_limit).toBe(2);
+    await googleMember(token, PEOPLE[3]!);
+    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    await paintMember(token, "칠함하나");
+    // The painted answer that reaches the number closes the meeting as 'Thyme 마감' would, with no line asking for it.
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+    expect((await texts(room)).join("\n")).not.toMatch(/모두 답했어요|'Thyme 마감'을 보내면/);
+    expect(await jobFor(db, ROOM_PROGRESS_JOB, `everyone:${(await roomRow(room))!.id}`)).toBeNull();
+    const options = await runClose(groupId);
+    expect(options.length).toBeGreaterThan(0);
+    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 후보예요\.\n1\) /);
+    // A member who answers late is refused: the link stopped taking answers at the close.
+    const late = await call(paintRoute, { token }, `/g/${token}/answer`, { body: { available: EVENINGS, name: "늦은사람" } });
+    expect(late.status).not.toBe(200);
+    expect(await db`select 1 from app.requests where group_meeting_id = ${groupId} and requester_name = '늦은사람'`).toHaveLength(0);
+    // Anyone else's confirmation books nothing; the organizer's books the option.
+    expect((await say(room, member("남"), "1번으로 확정")).outcome).not.toBe("command");
+    expect(await choiceJobs(groupId)).toEqual([]);
+    const confirmed = await say(room, organizer, "1번으로 확정");
+    expect(confirmed.outcome).toBe("command");
+    expect(await runChoice(confirmed.receiptId)).toBe("completed");
+    expect((await readGroup(db, groupId))!).toMatchObject({ chosen_position: 1, state: "booked" });
+    expect(harness.google.createdEvents(host.email)).toHaveLength(1);
+  });
+
+  it("closes at a host's join from their own chat when painted answers bring the done count to the number (design 28)", async () => {
+    const organizer = member("합류마감");
+    const host = await linkedHost();
+    await claimFor(organizer, host.hostAccountId);
+    const { groupId, room, token } = await roomMeeting(host.hostAccountId, organizer, newRoom({ members: 4 }));
+    await paintMember(token, "칠함");
+    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    const joiner = await linkedHost(HOST_EVENTS, { displayName: "합류마감호스트" });
+    const link = `${ORIGIN}/g/${token}`;
+    const first = await joinGroupForTool(harness.toolDeps(), await harness.hostSays(joiner, link), { commitments: [], link, usualPlace: "잠실 롯데월드타워" });
+    if (!("queued" in first)) throw new Error(JSON.stringify(first));
+    expect(await joinGroupForTool(harness.toolDeps(), await harness.hostSays(joiner, "응"), { commitments: [], confirm: first.fingerprint, link, usualPlace: "잠실 롯데월드타워" })).toMatchObject({ joined: true });
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+    expect((await runClose(groupId)).length).toBeGreaterThan(0);
+    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 후보예요\./);
+  });
+
+  it("closes, and posts nothing, at an \"everyone\" job queued before design 28", async () => {
+    const organizer = member("옛작업");
     const hostAccountId = await claimedReadyHost(organizer);
     const { groupId, room, token } = await roomMeeting(hostAccountId, organizer, newRoom({ members: 4 }));
-    await paintMember(token, "칠함하나");
-    await paintMember(token, "칠함둘");
-    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    await paintMember(token, "칠함");
     const binding = (await roomRow(room))!.id;
+    // As a meeting was left before the deploy: done at the number, still collecting, the old job queued.
+    await db`update app.group_meetings set participant_limit = 1 where id = ${groupId}`;
+    await db.begin((tx) => publishJob(tx, { dedupeKey: `everyone:${binding}`, kind: ROOM_PROGRESS_JOB, payload: { bindingId: binding, groupMeetingId: groupId, line: "everyone" } }));
+    const before = (await texts(room)).length;
     expect(await runOne(ROOM_PROGRESS_JOB, `everyone:${binding}`, progressHandler())).toBe("completed");
-    expect((await texts(room)).at(-1)).toBe("모두 답했어요. 모임을 부른 모두님이 'Thyme 마감'을 보내면 후보를 올릴게요.");
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+    expect(await jobFor(db, GROUP_CLOSE_JOB, `group:${groupId}`)).not.toBeNull();
+    expect(await texts(room)).toHaveLength(before);
+  });
+
+  it("closes a meeting with no host at its last painted answer, posts the options and books at its organizer's confirmation (design 28)", async () => {
+    const organizer = member("칠함주최");
+    const room = newRoom({ members: 4 });
+    expect((await callAccount(room, organizer, `Thyme, ${WEEK} 1시간 스터디 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
+    const group = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
+    expect(group).toMatchObject({ host_account_id: null, participant_limit: 3 });
+    const token = openGroupToken([testTokenKey], group);
+    await paintMember(token, "하나");
+    await paintMember(token, "둘");
+    expect((await readGroup(db, group.id))!.state).toBe("collecting");
+    await paintMember(token, "셋");
+    expect((await readGroup(db, group.id))!.state).toBe("closed");
+    const options = await runClose(group.id);
+    expect(options.length).toBeGreaterThan(0);
+    const posted = (await texts(room)).at(-1)!;
+    expect(posted).toMatch(/^'스터디' 후보예요\.\n1\) /);
+    expect(posted.split("\n").at(-1)).toMatch(/^모임을 부른 칠함주최님이 '1번으로 확정'처럼 보내면 정해져요\./);
+    for (const name of ["하나", "둘", "셋"]) expect(posted).not.toContain(`${name}님`);
+    // 'Thyme 마감' after the close closes nothing again.
+    await say(room, organizer, "Thyme 마감");
+    expect((await texts(room)).join("\n")).not.toContain("마감했어요");
+    expect((await readGroup(db, group.id))!.state).toBe("closed");
+    expect((await say(room, member("다른"), "1번으로 확정")).outcome).not.toBe("command");
+    expect(await choiceJobs(group.id)).toEqual([]);
+    const confirmed = await say(room, organizer, "1번으로 확정");
+    expect(confirmed.outcome).toBe("command");
+    expect(await runChoice(confirmed.receiptId)).toBe("completed");
+    expect((await readGroup(db, group.id))!).toMatchObject({ chosen_position: 1, event_id: null, state: "booked" });
   });
 
   it("posts the options with group-scheduling's numbers at the close and when the host or the organizer asks for more, with no names", async () => {
@@ -1090,7 +1172,8 @@ describe("posts to the room (task 4.1)", () => {
     const joined = [await googleMember(token, PEOPLE[3]!), await googleMember(token, PEOPLE[1]!)];
     // A member who can make only half an hour before the host's day: every option leaves them out.
     await paintMember(token, "칠한이름", [{ end: at(0, "08:30"), start: at(0, "08:00") }]);
-    expect((await say(room, organizer, "Thyme 마감")).outcome).toBe("command");
+    // The painted answer brings the done count to the number: the meeting closes (design 28).
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
     const options = await runClose(groupId);
     expect(options.slice(0, 3).every((option) => option.missing.includes("칠한이름"))).toBe(true);
     const all = (await texts(room)).join("\n");
@@ -1747,11 +1830,11 @@ describe("the review's low findings", () => {
 describe("a meeting with no host (design 12)", () => {
   it("opens for a caller with no account, closes on the answers alone and books no event at the organizer's confirmation", async () => {
     const organizer = member("주최없음");
-    const room = newRoom({ members: 4 });
+    const room = newRoom({ members: 5 });
     expect((await callAccount(room, organizer, `Thyme, ${WEEK} 1시간 스터디 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
     const row = (await roomRow(room))!;
     const group = (await readGroup(db, row.group_meeting_id!))!;
-    expect(group).toMatchObject({ host_account_id: null, organizer_hash: organizer.hash, participant_limit: 3 });
+    expect(group).toMatchObject({ host_account_id: null, organizer_hash: organizer.hash, participant_limit: 4 });
     const token = openGroupToken([testTokenKey], group);
     const joined = await googleMember(token, PEOPLE[3]!);
     await paintMember(token, "칠한사람");
@@ -1764,7 +1847,8 @@ describe("a meeting with no host (design 12)", () => {
     expect(request!.host_account_id).toBeNull();
     expect(await db`select 1 from app.email_deliveries where request_id = ${joined.requestId}`).toHaveLength(0);
 
-    expect((await say(room, organizer, "Thyme 마감")).outcome).toBe("command");
+    // The fourth answer closed it (design 28).
+    expect((await readGroup(db, group.id))!.state).toBe("closed");
     const options = await runClose(group.id);
     expect(options.length).toBeGreaterThan(0);
     for (const option of options) {
