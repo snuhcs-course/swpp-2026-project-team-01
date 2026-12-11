@@ -6,7 +6,7 @@ import { EMAIL_MEETING_NOTICES } from "./channel-texts";
 import { database, type Queryable, type Transaction } from "./database";
 import { readPeople } from "./email-meeting-people";
 import { type Offer, type OfferDependencies, offerText, offerTimes, readOffers, readTerms, timeFits } from "./email-meeting-offers";
-import { attendeeNames, MEETING_REPLIES, recordMeetingReply, sendMeetingNotice } from "./email-meetings";
+import { attendeeNames, MEETING_REPLIES, rearmExpiry, recordMeetingReply, sendMeetingNotice, stopRequested } from "./email-meetings";
 import { type CreatedEvent, googleCalendarConfigFromEnvironment, type HostCalendar, openHostCalendar } from "./google-calendar";
 import { type JobHandler, publishJob } from "./jobs";
 import { openToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -175,6 +175,16 @@ export function meetingSubject(keys: readonly TokenKey[], meeting: Pick<Locked, 
 // again, and one reply gives new times.
 async function release(tx: Transaction, deps: BookingDependencies, meeting: Locked, offer: Offer, removed: boolean) {
   await tx`update app.email_meeting_offers set state = 'gone', updated_at = now() where id = ${offer.id}`;
+  // Stopped while it was booking: the stop reply was the last word.
+  if (await stopRequested(tx, meeting.id)) {
+    await tx`
+      update app.email_meetings
+      set state = 'stopped', ended_at = now(), settled_offer_id = null, booking_attempt = null, booking_started_at = null,
+          calendar_id = null, event_id = null, updated_at = now()
+      where id = ${meeting.id}
+    `;
+    return;
+  }
   await tx`
     update app.email_meetings
     set state = 'offering', settled_offer_id = null, booking_attempt = null, booking_started_at = null, calendar_id = null,
@@ -196,12 +206,13 @@ async function release(tx: Transaction, deps: BookingDependencies, meeting: Lock
       ? `${was}은(는) 이제 비어 있지 않습니다.${lines.length ? ` 대신 가능한 시간입니다:\n${lines.join("\n")}\n어느 시간이 좋은지 답해 주세요.` : " 다른 날짜를 알려 주세요."}`
       : `${was} is no longer free.${lines.length ? ` These times are:\n${lines.join("\n")}\nReply with the one that works.` : " Please suggest other days."}`;
   await recordMeetingReply(tx, deps, meeting.id, "offers", text, `offers:${offer.id}`);
+  await rearmExpiry(tx, meeting.id, `release:${offer.id}`);
 }
 
 export type BookingOutcome = "booked" | "released" | "skipped";
 
 export function createEmailMeetingBookingHandler(load: () => BookingDependencies = bookingDependenciesFromEnvironment): JobHandler {
-  return async (_tx, job): Promise<{ outcome: BookingOutcome }> => {
+  const handler: JobHandler = async (_tx, job): Promise<{ outcome: BookingOutcome }> => {
     const meetingId = typeof job.payload.meetingId === "string" ? job.payload.meetingId : null;
     const attempt = typeof job.payload.attempt === "string" ? job.payload.attempt : null;
     if (!meetingId || !attempt) return { outcome: "skipped" };
@@ -276,9 +287,13 @@ export function createEmailMeetingBookingHandler(load: () => BookingDependencies
         }
         return { outcome: "released" as const };
       }
+      // Stopped while booking: the event stays and the host is told, but the
+      // thread gets nothing more.
+      const stopped = await stopRequested(tx, meetingId);
       await tx`
         update app.email_meetings
-        set state = 'booked', booked_start = ${offer.start}, booked_end = ${offer.end}, booked_at = now(),
+        set state = ${stopped ? "stopped" : "booked"}, ended_at = ${stopped ? new Date() : null},
+            booked_start = ${offer.start}, booked_end = ${offer.end}, booked_at = now(),
             event_evidence = ${tx.json({ eventId: current.event_id, iCalUID: written.event.iCalUID } as Parameters<typeof tx.json>[0])},
             updated_at = now()
         where id = ${meetingId}
@@ -287,18 +302,43 @@ export function createEmailMeetingBookingHandler(load: () => BookingDependencies
       const zones = await meetingZones(tx, meetingId);
       const time = offerText(offer.start, offer.end, zones).join(" / ");
       const names = (await attendeeNames(tx, deps.tokenKeys, meetingId)).join(", ");
-      await recordMeetingReply(
-        tx,
-        deps,
-        meetingId,
-        "booked",
-        current.language === "ko" ? `${time}로 예약했습니다. Google 캘린더 초대가 곧 도착합니다.` : `Booked for ${time}. The Google Calendar invitation is on its way.`,
-        `booked:${meetingId}`,
-      );
+      if (!stopped) {
+        await recordMeetingReply(
+          tx,
+          deps,
+          meetingId,
+          "booked",
+          current.language === "ko" ? `${time}로 예약했습니다. Google 캘린더 초대가 곧 도착합니다.` : `Booked for ${time}. The Google Calendar invitation is on its way.`,
+          `booked:${meetingId}`,
+        );
+      }
       await sendMeetingNotice(tx, deps, current.host_account_id, EMAIL_MEETING_NOTICES[current.language].booked(names, offerText(offer.start, offer.end, [current.timezone])[0]!), `email_meeting_booked:${meetingId}`);
       return { outcome: "booked" as const };
     });
   };
+  // Attempts spent (Google unreachable, a grant revoked, a write left
+  // uncertain): the meeting must not stay booking, holding the time and
+  // escaping stop, cancel, expiry and cleanup. The time is released with a new
+  // event ID, the thread gets other times and the host is told.
+  handler.onExhausted = async (tx, job) => {
+    const meetingId = typeof job.payload.meetingId === "string" ? job.payload.meetingId : null;
+    const attempt = typeof job.payload.attempt === "string" ? job.payload.attempt : null;
+    if (!meetingId || !attempt) return;
+    const meeting = await lockMeeting(tx, meetingId);
+    if (!meeting || meeting.state !== "booking" || meeting.booking_attempt !== attempt) return;
+    const offer = (await readOffers(tx, meetingId, ["open", "booked"])).find((entry) => entry.id === meeting.settled_offer_id);
+    const deps = load();
+    if (offer) await release(tx, deps, meeting, offer, true);
+    else
+      await tx`
+        update app.email_meetings set state = 'offering', settled_offer_id = null, booking_attempt = null, booking_started_at = null,
+          calendar_id = null, event_id = null, event_attempt = least(event_attempt + 1, 31), updated_at = now()
+        where id = ${meetingId}
+      `;
+    const names = (await attendeeNames(tx, deps.tokenKeys, meetingId)).join(", ");
+    await sendMeetingNotice(tx, deps, meeting.host_account_id, EMAIL_MEETING_NOTICES[meeting.language].bookingFailed(names), `email_meeting_failed:${meetingId}:${attempt}`);
+  };
+  return handler;
 }
 
 // Cancels a meeting for the host (design 8): a booked event is deleted
@@ -306,11 +346,13 @@ export function createEmailMeetingBookingHandler(load: () => BookingDependencies
 // cancelled with one reply in the thread. An open meeting ends the same way
 // with nothing to delete. Returns false for one already ended.
 export async function cancelMeeting(deps: BookingDependencies, meetingId: string) {
-  const [meeting] = await deps.db<{ state: string; host_account_id: string; calendar_id: string | null; event_id: string | null }[]>`
-    select state, host_account_id, calendar_id, event_id from app.email_meetings where id = ${meetingId}
+  const [meeting] = await deps.db<{ state: string; host_account_id: string; calendar_id: string | null; event_id: string | null; booked_at: Date | null }[]>`
+    select state, host_account_id, calendar_id, event_id, booked_at from app.email_meetings where id = ${meetingId}
   `;
-  if (!meeting || !["offering", "awaiting_host", "booked"].includes(meeting.state)) return false;
-  if (meeting.state === "booked" && meeting.calendar_id && meeting.event_id) {
+  // A stopped meeting whose event was booked can still be cancelled by the host.
+  const stoppedBooked = meeting?.state === "stopped" && meeting.booked_at !== null;
+  if (!meeting || (!["offering", "awaiting_host", "booked"].includes(meeting.state) && !stoppedBooked)) return false;
+  if ((meeting.state === "booked" || stoppedBooked) && meeting.calendar_id && meeting.event_id) {
     const calendar = await openHostCalendar({ config: deps.calendar, db: deps.db, tokenKeys: deps.tokenKeys }, meeting.host_account_id);
     const deleted = await calendar.deleteEvent(meeting.calendar_id, meeting.event_id);
     if (deleted.outcome === "uncertain") throw new Error("The email meeting's event deletion is uncertain.");
@@ -319,10 +361,12 @@ export async function cancelMeeting(deps: BookingDependencies, meetingId: string
   return deps.db.begin(async (tx) => {
     const [ended] = await tx<{ language: RequestLanguage; host_account_id: string }[]>`
       update app.email_meetings set state = 'cancelled', ended_at = now(), updated_at = now()
-      where id = ${meetingId} and state in ('offering', 'awaiting_host', 'booked')
+      where id = ${meetingId} and (state in ('offering', 'awaiting_host', 'booked') or (state = 'stopped' and booked_at is not null))
       returning language, host_account_id
     `;
     if (!ended) return false;
+    // The thread was told Thyme stepped away; Google's cancellation is enough there.
+    if (stoppedBooked) return true;
     const [host] = await tx<{ name: string | null }[]>`
       select coalesce(s.settings ->> 'displayName', a.display_name) as name
       from app.host_accounts a left join app.host_settings s on s.host_account_id = a.id where a.id = ${ended.host_account_id}

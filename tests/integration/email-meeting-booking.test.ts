@@ -8,7 +8,8 @@ import { assignHandle } from "../../lib/server/handles";
 import { type BookingDependencies, cancelMeeting, recordAgreement, createEmailMeetingBookingHandler, EMAIL_MEETING_BOOKING_JOB } from "../../lib/server/email-meeting-booking";
 import { recordGoogleGrant } from "../../lib/server/provider-grants";
 import { cancelEmailMeetingForTool, settleEmailMeetingForTool, stopEmailMeetingForTool } from "../../lib/server/host-email-meeting-tools";
-import { createMeetingExpiryHandler, MEETING_EXPIRY_JOB } from "../../lib/server/email-meetings";
+import { createMeetingExpiryHandler, MEETING_EXPIRY_JOB, stopMeeting } from "../../lib/server/email-meetings";
+import { insertPerson, readPeople } from "../../lib/server/email-meeting-people";
 import { bindingContext } from "../../lib/server/imessage-links";
 import { sessionIdHash } from "../../lib/server/model-limits";
 import { imessageHash } from "../../lib/server/photon-receiver";
@@ -345,6 +346,64 @@ describe("booking", () => {
     expect(await meetingReplies(meeting.meetingId)).toContainEqual({ kind: "cancelled" });
     // A second cancel finds nothing to do.
     expect(await cancelMeeting(deps(), meeting.meetingId)).toBe(false);
+  });
+});
+
+// Review fixes: a booking whose attempts run out, a stop that arrives while
+// booking, a stopped meeting's event cancelled by the host, and a display
+// name that is an address.
+describe("booking edges", () => {
+  it("releases the time and tells the host when the booking job's attempts run out", async () => {
+    const host = await calendarHost();
+    await bindMessenger(host.hostAccountId);
+    const meeting = await startMeeting(host);
+    await offerTimesForTool(deps(), meeting.hostCall, {});
+    await agreeForTool(deps(), await meeting.from(meeting.people[0]!, "1."), { offer: 1 });
+    const [row] = await db<{ booking_attempt: string; event_attempt: number }[]>`select booking_attempt, event_attempt from app.email_meetings where id = ${meeting.meetingId}`;
+    const handler = createEmailMeetingBookingHandler(deps);
+    await db.begin((tx) =>
+      handler.onExhausted!(tx, { attempts: 8, fence: 1, id: randomUUID(), kind: EMAIL_MEETING_BOOKING_JOB, maxAttempts: 8, payload: { attempt: row!.booking_attempt, meetingId: meeting.meetingId } }),
+    );
+    const after = await meetingRow(meeting.meetingId);
+    expect(after.state).toBe("offering");
+    expect(after.event_attempt).toBe(row!.event_attempt + 1);
+    expect(await meetingReplies(meeting.meetingId)).toContainEqual({ kind: "offers" });
+    expect(await noticesOf(`email_meeting_failed:${meeting.meetingId}:${row!.booking_attempt}`)).toHaveLength(1);
+    // The expiry is checked again, since the first check may have skipped the booking meeting.
+    expect(await db`select id from app.jobs where kind = ${MEETING_EXPIRY_JOB} and dedupe_key like ${`${meeting.meetingId}:release:%`}`).toHaveLength(1);
+  });
+
+  it("keeps the event of a meeting stopped while booking without a booked reply, and lets the host cancel it", async () => {
+    const host = await calendarHost();
+    const meeting = await startMeeting(host);
+    await offerTimesForTool(deps(), meeting.hostCall, {});
+    await agreeForTool(deps(), await meeting.from(meeting.people[0]!, "1."), { offer: 1 });
+    expect((await meetingRow(meeting.meetingId)).state).toBe("booking");
+    expect(await stopMeeting(deps(), meeting.meetingId, { by: "participant" })).toBe(true);
+
+    await runBooking(meeting.meetingId);
+    const row = await meetingRow(meeting.meetingId);
+    expect(row.state).toBe("stopped");
+    expect(row.booked_start).not.toBeNull();
+    expect(google.createdEvents(host.calendarId)).toHaveLength(1);
+    const kinds = (await meetingReplies(meeting.meetingId)).map((reply) => reply.kind);
+    expect(kinds.filter((kind) => kind === "stopped")).toHaveLength(1);
+    expect(kinds).not.toContain("booked");
+
+    expect(await cancelMeeting(deps(), meeting.meetingId)).toBe(true);
+    expect((await meetingRow(meeting.meetingId)).state).toBe("cancelled");
+    expect(google.createdEvents(host.calendarId)).toEqual([]);
+    expect((await meetingReplies(meeting.meetingId)).map((reply) => reply.kind)).not.toContain("cancelled");
+  });
+
+  it("keeps no display name that is an address", async () => {
+    const host = await calendarHost();
+    const meeting = await startMeeting(host);
+    const address = uniqueEmail("plain");
+    const taken = new Set((await readPeople(db, [testTokenKey], meeting.meetingId)).map((person) => person.label));
+    await db.begin((tx) => insertPerson(tx, testTokenKey, meeting.meetingId, "copied", { address, name: address }, taken));
+    const person = (await readPeople(db, [testTokenKey], meeting.meetingId)).find((entry) => entry.address === address);
+    expect(person?.name).toBeNull();
   });
 });
 

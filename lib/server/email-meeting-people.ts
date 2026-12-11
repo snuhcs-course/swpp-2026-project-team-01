@@ -78,7 +78,8 @@ export async function insertPerson(
   const label = nextLabel(taken, role);
   taken.add(label);
   const address = sealToken(key, person.address, personAddressContext(meetingId));
-  const name = person.name ? sealToken(key, person.name, personNameContext(meetingId)) : null;
+  // Many clients repeat the address as the display name; it must not reach the model or /app.
+  const name = person.name && !person.name.includes("@") ? sealToken(key, person.name, personNameContext(meetingId)) : null;
   const [row] = await tx<{ id: string }[]>`
     insert into app.email_meeting_people
       (meeting_id, role, address_hash, address_ciphertext, name_ciphertext, sealed_key_id, label)

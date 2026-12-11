@@ -563,14 +563,24 @@ export async function stopMeeting(
       where id = ${meetingId} and state in ('offering', 'awaiting_host', 'booked')
       returning id, host_account_id, state, language, latest_message_id
     `;
-    if (!meeting) return false;
+    // Mid-booking the job decides: it sees this stop, keeps a created event
+    // without a booked reply, or ends the meeting if nothing was booked.
+    const settling =
+      meeting ??
+      (
+        await tx<MeetingRow[]>`
+          select id, host_account_id, state, language, latest_message_id from app.email_meetings
+          where id = ${meetingId} and state = 'booking' for update
+        `
+      )[0];
+    if (!settling) return false;
     if (options.receipt) {
       await tx`update app.email_meetings set latest_message_id = ${options.receipt.message_id} where id = ${meetingId}`;
     }
-    const name = await hostName(tx, meeting.host_account_id);
-    await recordMeetingReply(tx, deps, meetingId, "stopped", MEETING_REPLIES.stopped[meeting.language](name), `stopped:${meetingId}`);
+    const name = await hostName(tx, settling.host_account_id);
+    await recordMeetingReply(tx, deps, meetingId, "stopped", MEETING_REPLIES.stopped[settling.language](name), `stopped:${meetingId}`);
     const names = (await attendeeNames(tx, deps.tokenKeys, meetingId)).join(", ");
-    await sendMeetingNotice(tx, deps, meeting.host_account_id, EMAIL_MEETING_NOTICES[meeting.language].stopped(names, options.by === "host"), `email_meeting_stopped:${meetingId}`);
+    await sendMeetingNotice(tx, deps, settling.host_account_id, EMAIL_MEETING_NOTICES[settling.language].stopped(names, options.by === "host"), `email_meeting_stopped:${meetingId}`);
     return true;
   });
 }
@@ -585,6 +595,26 @@ async function publishExpiry(tx: Transaction, meetingId: string) {
     payload: { meetingId },
     runAfter: new Date(Date.now() + MEETING_DAYS * 24 * 60 * 60 * 1000),
   });
+}
+
+// A meeting that offers again after a released booking may have outlived its
+// first expiry check, which skipped it while it was booking: check again at
+// its expiry, or at once when that has passed.
+export async function rearmExpiry(tx: Transaction, meetingId: string, key: string) {
+  const [row] = await tx<{ expires_at: Date }[]>`select expires_at from app.email_meetings where id = ${meetingId}`;
+  await publishJob(tx, {
+    dedupeKey: `${meetingId}:${key}`,
+    kind: MEETING_EXPIRY_JOB,
+    maxAttempts: 5,
+    payload: { meetingId },
+    runAfter: new Date(Math.max(row!.expires_at.getTime(), Date.now())),
+  });
+}
+
+// Whether someone stopped the meeting while it was booking.
+export async function stopRequested(q: Transaction, meetingId: string) {
+  const [row] = await q<{ id: string }[]>`select id from app.email_replies where email_meeting_id = ${meetingId} and kind = 'stopped' limit 1`;
+  return row !== undefined;
 }
 
 // The expiry job (design 8): a meeting with no booking 14 days after it

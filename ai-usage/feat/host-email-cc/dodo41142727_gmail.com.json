@@ -8,16 +8,16 @@
       "agent_ms": 0,
       "models": {
         "claude-opus-5-5": {
-          "input": 588,
-          "cache_read": 77524739,
+          "input": 628,
+          "cache_read": 82724540,
           "cache_write_5m": 0,
-          "cache_write_1h": 931784,
-          "output": 230478,
+          "cache_write_1h": 976855,
+          "output": 246753,
           "reasoning": 0
         }
       },
       "first": "2026-12-11T13:00:13.319Z",
-      "last": "2026-12-11T14:41:42.801Z"
+      "last": "2026-12-11T14:50:43.790Z"
     },
     "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5/agent-a31db6e4683bc6d23": {
       "agent": "claude-code",
@@ -42,16 +42,16 @@
       "agent_ms": 0,
       "models": {
         "claude-opus-5-5": {
-          "input": 32,
-          "cache_read": 2526152,
-          "cache_write_5m": 208323,
+          "input": 64,
+          "cache_read": 5972077,
+          "cache_write_5m": 242507,
           "cache_write_1h": 0,
-          "output": 9536,
+          "output": 26917,
           "reasoning": 0
         }
       },
       "first": "2026-12-11T14:40:45.321Z",
-      "last": "2026-12-11T14:42:28.077Z"
+      "last": "2026-12-11T14:47:14.405Z"
     },
     "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5/agent-abfc8362f0c68ff15": {
       "agent": "claude-code",

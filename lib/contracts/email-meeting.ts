@@ -33,4 +33,5 @@ export const EMAIL_MEETING_STATE_LABELS: Readonly<Record<EmailMeetingState, stri
 // Name this time: a meeting whose attendees all agreed and that waits for the host.
 export const canNameTime = (item: Pick<EmailMeetingItem, "state" | "settled">) => item.state === "awaiting_host" && item.settled !== null;
 // Cancel: any meeting not already ended or mid-booking.
-export const canCancel = (item: Pick<EmailMeetingItem, "state">) => item.state === "offering" || item.state === "awaiting_host" || item.state === "booked";
+export const canCancel = (item: Pick<EmailMeetingItem, "state" | "booked">) =>
+  item.state === "offering" || item.state === "awaiting_host" || item.state === "booked" || (item.state === "stopped" && item.booked !== null);

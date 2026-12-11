@@ -185,6 +185,8 @@ export async function recordOffer(tx: Transaction, meetingId: string, start: Dat
     select id from app.email_meeting_offers where meeting_id = ${meetingId} and starts_at = ${start} and ends_at = ${end} and state <> 'gone'
   `;
   if (existing) return existing.id;
+  // Two writers (the meeting's turn and the host's messenger) take positions one at a time.
+  await tx`select id from app.email_meetings where id = ${meetingId} for update`;
   const [row] = await tx<{ id: string }[]>`
     insert into app.email_meeting_offers (meeting_id, starts_at, ends_at, source, position, offered_at)
     values (${meetingId}, ${start}, ${end}, ${source}, ${await nextPosition(tx, meetingId)}, now())
