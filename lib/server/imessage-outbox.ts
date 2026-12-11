@@ -417,13 +417,18 @@ async function releaseGroupCall(db: Database, inputId: string) {
 // Whether a fixed room line was posted for a group call's input: it replaces
 // the model's reply (kakaotalk-room-posts.ts). The prefixes are
 // kakaotalk-groups.ts's, spelled out here as the group reply's own is, since
-// that module records through this one.
+// that module records through this one. An input that holds several calls
+// (kakaotalk-group-conversations design 9) keeps its reply, which answers the
+// other calls: the line answers only the first, the one the tools act for.
+// Such an input has its heading on a line of its own, which no member's line
+// can be (holdsSeveralCalls and contextLine there).
 async function fixedRoomLine(db: Database, outboxId: string, inputId: string) {
   // The line is the reply's room's: its recipient hash narrows the lookup.
   const [row] = await db`
     select 1 from app.imessage_outbox l
     where l.recipient_hash = (select recipient_hash from app.imessage_outbox where id = ${outboxId})
       and l.input_id = ${inputId} and l.kind = 'notice' and l.dedupe_key like 'group-room:%'
+      and not exists (select 1 from app.conversation_inputs i where i.id = ${inputId} and i.message ~ ${"(^|\n)Messages to you \\(\\d+\\), in order:(\n|$)"})
     limit 1
   `;
   return row !== undefined;
