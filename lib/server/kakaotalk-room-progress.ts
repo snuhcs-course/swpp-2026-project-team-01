@@ -2,7 +2,7 @@ import { ROOM_LINES } from "./channel-texts";
 import type { Queryable, Transaction } from "./database";
 import { doneCount, groupUrl, openGroupToken, readGroup, seatedCount } from "./group-meetings";
 import { type JobHandler, publishJob } from "./jobs";
-import { postRoomLine, ROOM_LINE_KEY, type RoomPostKeys, roomBindingOf } from "./kakaotalk-room-posts";
+import { postRoomLine, ROOM_LINE_KEY, type RoomPostKeys, roomBindingOf, roomOrganizerName } from "./kakaotalk-room-posts";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { appOriginsFromEnvironment } from "./same-origin";
 import { tokenKeyFromEnvironment } from "./token-encryption";
@@ -78,7 +78,7 @@ export function createRoomProgressHandler(load: () => RoomProgressDependencies =
     const group = await readGroup(tx, groupMeetingId);
     const live = binding?.id === bindingId && !binding.detached && group?.state === "collecting";
     if (line === "everyone") {
-      return { posted: live && group ? await postRoomLine(tx, deps, binding!.group_id, `${bindingId}:everyone`, ROOM_LINES.everyoneAnswered()) : false };
+      return { posted: live && group ? await postRoomLine(tx, deps, binding!.group_id, `${bindingId}:everyone`, ROOM_LINES.everyoneAnswered(await roomOrganizerName(tx, deps, bindingId))) : false };
     }
     if (typeof sequence !== "number" || !group) return { posted: false };
     const [room] = await tx<{ group_id: string }[]>`select group_id from app.kakaotalk_room_meetings where id = ${bindingId}`;

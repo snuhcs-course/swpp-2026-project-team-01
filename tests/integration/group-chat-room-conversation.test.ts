@@ -36,7 +36,7 @@ import {
 import { addDays, localDate } from "../../lib/contracts/timezone";
 import { createRequestExpiryHandler } from "../../lib/server/request-lifecycle";
 import { testNotices } from "./support/requests";
-import { postRoomLine, ROOM_LIMITED_LINES, ROOM_LIMITED_MINUTES } from "../../lib/server/kakaotalk-room-posts";
+import { postRoomLine, ROOM_LIMITED_LINES, ROOM_LIMITED_MINUTES, roomOrganizerName } from "../../lib/server/kakaotalk-room-posts";
 import { createRoomProgressHandler, PROGRESS_INTERVAL_MINUTES, ROOM_PROGRESS_JOB } from "../../lib/server/kakaotalk-room-progress";
 import type { CallTerms, ExtractedCall } from "../../lib/server/kakaotalk-room-terms";
 import { groupMeetingLinkForTool, groupMeetingStatusForTool, type RoomToolCall, type RoomToolDependencies, startGroupMeetingForTool } from "../../lib/server/kakaotalk-room-tools";
@@ -441,7 +441,8 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect(lines).toHaveLength(3);
     expect(lines[0]).toMatch(/^안녕하세요, Thyme이에요\. 이호스트님이 /);
     expect(lines[1]!.split("\n").at(-1)).toBe(`${ORIGIN}/g/${openGroupToken([testTokenKey], group)}`);
-    expect(lines[1]).toContain("답은 이호스트님에게만 가요.");
+    expect(lines[1]).toContain("일정 내용은 본인에게만 보여요.");
+    expect(lines[1]).not.toContain("님에게만 가요");
     expect(lines.join("\n")).not.toMatch(/개인정보|privacy/);
     const [notice] = await hostNotices(hostAccountId);
     expect(notice).toMatch(/^A group meeting "회식" \([A-Z0-9]+\) was started for you from a KakaoTalk group\. /);
@@ -780,7 +781,8 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect((await say(room, member("누군가"), "Thyme 그만")).outcome).toBe("command");
     const detached = await callAccount(room, member("또다른이"), `Thyme, ${WEEK} 2시간 잡아줘`, start());
     expect(detached.tool).toMatchObject({ outcome: "detached" });
-    expect((await texts(room)).at(-1)).toBe("이 방에는 이미 열린 '스터디' 모임이 있어요. 모임을 부른 분만 다시 이어 가거나 취소할 수 있어요.");
+    // The organizer is named by their KakaoTalk name (design 27).
+    expect((await texts(room)).at(-1)).toBe("이 방에는 이미 열린 '스터디' 모임이 있어요. 모임을 부른 주최자님만 다시 이어 가거나 취소할 수 있어요.");
     expect(await db`select 1 from app.group_meetings where host_account_id = ${hostAccountId}`).toHaveLength(1);
   });
 
@@ -808,9 +810,11 @@ describe("starting a meeting from a call (task 3.2)", () => {
     await paintMember(token, "직접칠한사람");
     let status: unknown;
     await callAccount(room, member("궁금"), "Thyme, 몇 명 했어?", async (turn) => {
-      status = await groupMeetingStatusForTool({ db, enabled: true }, turn.call);
+      status = await groupMeetingStatusForTool({ db, enabled: true, tokenKeys: [testTokenKey] }, turn.call);
     });
-    expect(status).toMatchObject({ attached: true, meeting: { done: 1, host: "박주최", participants: 5, purpose: "스터디", state: "collecting answers" } });
+    expect(status).toMatchObject({ attached: true, meeting: { done: 1, host: "박주최", organizer: "상태", participants: 5, purpose: "스터디", state: "collecting answers" } });
+    // The note says to name the organizer when saying who confirms (design 27).
+    expect((status as { note: string }).note).toContain("'모임을 부른 <organizer>님'");
     expect(JSON.stringify(status)).not.toContain("직접칠한사람");
     expect(JSON.stringify(status)).not.toContain(token);
 
@@ -870,6 +874,9 @@ describe("the room's fixed commands (task 3.1)", () => {
     expect(harness.google.createdEvents(host.email)).toHaveLength(0);
     expect((await texts(room)).at(-1)).toBe("'스터디' 모임을 취소했어요. 링크는 닫혔고 아무것도 예약하지 않았어요.");
     expect((await hostNotices(host.hostAccountId)).at(-1)).toMatch(/^The organizer cancelled "스터디" \([A-Z0-9]+\) in its KakaoTalk group\. Its link is closed and nothing was booked\.$/);
+    // The organizer's name goes with the ended binding (design 27), and the host's notice never had it.
+    expect(await db`select 1 from app.kakaotalk_room_meetings where id = ${(await roomRow(room))!.id} and organizer_name_ciphertext is not null`).toHaveLength(0);
+    expect((await hostNotices(host.hostAccountId)).join("\n")).not.toContain(organizer.name);
     expect(await identityOf(organizer)).toBeNull();
     // The organizer's next call opens a meeting with no host.
     expect((await callAccount(room, organizer, `Thyme, ${WEEK} 1시간 잡아줘`, start())).tool).toMatchObject({ outcome: "created" });
@@ -1034,7 +1041,7 @@ describe("posts to the room (task 4.1)", () => {
     expect((await readGroup(db, groupId))!.state).toBe("collecting");
     const binding = (await roomRow(room))!.id;
     expect(await runOne(ROOM_PROGRESS_JOB, `everyone:${binding}`, progressHandler())).toBe("completed");
-    expect((await texts(room)).at(-1)).toBe("모두 답했어요. 모임을 부른 분이 'Thyme 마감'을 보내면 후보를 올릴게요.");
+    expect((await texts(room)).at(-1)).toBe("모두 답했어요. 모임을 부른 모두님이 'Thyme 마감'을 보내면 후보를 올릴게요.");
   });
 
   it("posts the options with group-scheduling's numbers at the close and when the host or the organizer asks for more, with no names", async () => {
@@ -1055,11 +1062,16 @@ describe("posts to the room (task 4.1)", () => {
     }
     // The host's own notice names who cannot make each, the room's never does.
     expect(posted).not.toMatch(/불가|can't/);
+    // Who confirms is named by the organizer's KakaoTalk name (design 27).
+    expect(posted.split("\n").at(-1)).toMatch(/^모임을 부른 옵션님이 '1번으로 확정'처럼 보내면 정해져요\./);
 
+    // A binding from before the name was kept: the next options keep the earlier wording.
+    await db`update app.kakaotalk_room_meetings set organizer_name_ciphertext = null where id = ${(await roomRow(room))!.id}`;
     // The host asks in their chat: the room gets the same new options, numbered on.
     const more = await moreGroupOptionsForTool(harness.toolDeps(), await harness.hostSays(host, "다른 시간 더 보여줘"), {});
     expect(more.options[0]).toMatch(/^4\. /);
     expect((await texts(room)).at(-1)).toMatch(/^'스터디' 후보예요\.\n4\) /);
+    expect((await texts(room)).at(-1)!.split("\n").at(-1)).toMatch(/^모임을 부른 분이 '4번으로 확정'처럼 보내면 정해져요\./);
     // The organizer asks in the room: the next ones go to the room and to the host.
     expect((await say(room, organizer, "Thyme 더")).outcome).toBe("command");
     if (options.length > 6) {
@@ -1649,7 +1661,7 @@ describe("the review's low findings", () => {
     await db`update app.group_meeting_options set place = ${"'정문' 010-1234-5678"} where group_meeting_id = ${groupId} and position = 1`;
     let status: { meeting?: { options: { number: number; place: string }[] } } = {};
     await callAccount(room, organizer, "Thyme, 후보 뭐였지?", async (turn) => {
-      status = (await groupMeetingStatusForTool({ db, enabled: true }, turn.call)) as typeof status;
+      status = (await groupMeetingStatusForTool({ db, enabled: true, tokenKeys: [testTokenKey] }, turn.call)) as typeof status;
     });
     expect(status.meeting!.options.find((option) => option.number === 1)!.place).toBe("장소 미정");
   });
@@ -1943,7 +1955,7 @@ describe("a meeting with no host (design 12)", () => {
     await callAccount(room, organizer, `Thyme, ${WEEK} 1시간 잡아줘`, start());
     let status: unknown;
     await callAccount(room, member("궁금"), "Thyme, 누가 주최해?", async (turn) => {
-      status = await groupMeetingStatusForTool({ db, enabled: true }, turn.call);
+      status = await groupMeetingStatusForTool({ db, enabled: true, tokenKeys: [testTokenKey] }, turn.call);
     });
     expect(status).toMatchObject({ attached: true, meeting: { host: null, participants: 6, purpose: "모임", state: "collecting answers" } });
     const binding = (await roomRow(room))!;
@@ -2280,6 +2292,8 @@ describe("starting with no host, after review (design 12)", () => {
     const room = newRoom();
     await callAccount(room, organizer, `Thyme, ${WEEK} 1시간 스터디 잡아줘`, start());
     const stale = (await roomRow(room))!.group_meeting_id!;
+    const staleBinding = (await roomRow(room))!.id;
+    expect(await roomOrganizerName(db, keys, staleBinding)).toBe("잠수");
     const newcomer = member("새주최");
     expect((await callAccount(room, newcomer, `Thyme, ${WEEK} 2시간 회식 잡아줘`, start())).tool).toMatchObject({ outcome: "bound" });
     await db`update app.group_meetings set created_at = now() - interval '25 hours' where id = ${stale}`;
@@ -2288,6 +2302,9 @@ describe("starting with no host, after review (design 12)", () => {
     expect((await readGroup(db, stale))!.state).toBe("cancelled");
     const next = (await readGroup(db, (await roomRow(room))!.group_meeting_id!))!;
     expect(next).toMatchObject({ duration_minutes: 120, host_account_id: null, organizer_hash: newcomer.hash, purpose: "회식" });
+    // The takeover's binding names its own caller, and the ended one holds no name (design 27).
+    expect(await roomOrganizerName(db, keys, (await roomRow(room))!.id)).toBe("새주최");
+    expect(await db`select 1 from app.kakaotalk_room_meetings where id = ${staleBinding} and organizer_name_ciphertext is not null`).toHaveLength(0);
     // A takeover with no dates is asked for them, and takes nothing over (design 15).
     await db`update app.group_meetings set created_at = now() - interval '25 hours' where id = ${next.id}`;
     const dateless = await callAccount(room, member("날짜없이"), "Thyme, 3시간 잡아줘", start());

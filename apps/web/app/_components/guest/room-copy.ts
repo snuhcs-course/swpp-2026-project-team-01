@@ -111,9 +111,9 @@ const ko = {
   weekBefore: "이전 주",
   weekOf: (week: number, weeks: number) => `${weeks}주 중 ${week}번째 주`,
   google: "구글 캘린더에서 일정 불러오기",
-  googleNote: (host: Host) =>
+  googleNote: (host: Host): string =>
     host
-      ? `일정 내용은 본인에게만 보이고, 답은 ${host}님에게만 가요. 계정 만들기도, 다른 질문도 없어요.`
+      ? "일정 내용은 본인에게만 보여요. 계정 만들기도, 다른 질문도 없어요."
       : "일정 내용은 본인에게만 보이고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요. 시간이 정해지면 초대장이 메일로 와요. 계정 만들기도, 다른 질문도 없어요.",
   grid: "시간표",
   gridHint: "누르면 칠하고 다시 누르면 지워요. 길게 누른 채 끌면 여러 칸을 한 번에 칠해요.",
@@ -355,7 +355,7 @@ const en: RoomCopy = {
   google: "Import from Google Calendar",
   googleNote: (host) =>
     host
-      ? `Your events are shown to you alone, and your answer goes to ${host} alone. No account and no questions.`
+      ? "Your events are shown to you alone. No account and no questions."
       : "Your events are shown to you alone; only the times that work for everyone (or for the most people, when none does) are posted in the group chat. Once the time is set, the invitation comes to your email. No account and no questions.",
   grid: "Times",
   gridHint: "Tap to paint, tap again to clear. Press and hold, then drag to paint several.",

@@ -22,6 +22,7 @@ import {
   type ClaimRouteDependencies,
   type RoomMeetingDependencies,
 } from "../../lib/server/kakaotalk-room-meetings";
+import { roomOrganizerName } from "../../lib/server/kakaotalk-room-posts";
 import { ROOM_READY_JOB } from "../../lib/server/kakaotalk-room-ready";
 import { ROOM_MEETINGS_FLAG } from "../../lib/server/kakaotalk-room-switch";
 import { recordGoogleGrant } from "../../lib/server/provider-grants";
@@ -289,6 +290,8 @@ describe("claiming a room start (task 2.4)", () => {
     const [meeting] = await meetingsOf(hostAccountId!);
     expect(meeting).toMatchObject({ organizer_hash: caller.hash, state: "collecting" });
     expect(await startRow(start.startId)).toMatchObject({ expires_at: null, group_meeting_id: meeting!.id, host_account_id: hostAccountId });
+    // The binding the ready job made keeps the caller's KakaoTalk name for the room's lines (design 27).
+    expect(await roomOrganizerName(db, roomDeps, start.startId)).toBe("김민수");
     // The claimed line, then the introduction in its three messages (design 13).
     const lines = await roomLines(room);
     expect(lines).toHaveLength(4);
@@ -322,6 +325,7 @@ describe("claiming a room start (task 2.4)", () => {
     expect(response.headers.get("location")).toBe(`${origin}/g/claim/${start.token}`);
     const [meeting] = await meetingsOf(host.hostAccountId);
     expect(meeting).toMatchObject({ organizer_hash: caller.hash, state: "collecting" });
+    expect(await roomOrganizerName(db, roomDeps, start.startId)).toBe("김민수");
     // The claimed line, then the introduction's three messages, recorded in one go.
     const lines = await roomLines(room);
     expect(lines).toHaveLength(4);

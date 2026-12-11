@@ -173,3 +173,12 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 
 - [x] 20.1 One scroll on a phone, a meal's hours first, shorter help (design 26).
 - [ ] 20.2 Try it on a real phone.
+
+## 21. The organizer is named, and the answers' destination goes (owner, 2026-12-11)
+
+- [x] 21.1 A hosted meeting's page note and introduction say "일정 내용은 본인에게만 보여요." without "답은 {host}님에게만 가요" (en: "Your events are shown to you alone. No account and no questions.") (design 27).
+- [x] 21.2 A room binding keeps its organizer's sealed KakaoTalk name on every path that makes one (a fresh call, a replacement, a takeover, a claim, the ready job) while it is live or detached, and drops it when it ends; the CHECK `kakaotalk_room_meetings_binding` is relaxed to match (migration `room_binding_organizer_name`), with pgTAP for it.
+- [x] 21.3 The options line, its empty variant, the "everyone has answered" line and the detached-meeting line say "모임을 부른 {name}님", cleaned, and "모임을 부른 분" with no name.
+- [x] 21.4 `group_meeting_status` returns the organizer's name as quoted data, and its note and the group chat instructions name the organizer when saying who confirms, closes or cancels.
+- [x] 21.5 The privacy notice (English and Korean) says the name is kept, encrypted, with the meeting until it ends.
+- [ ] 21.6 See both in a real room.

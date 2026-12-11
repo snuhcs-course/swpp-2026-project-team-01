@@ -18,10 +18,14 @@
 -- names the group_meetings row (whose organizer_hash takes the caller's hash),
 -- bound_at is set, and the start's values are cleared, except the claim hash
 -- and the claiming account, so the account that claimed the link can still
--- open it. detached_at is set while the room is detached (stop, /kickout) and
--- cleared when the organizer re-attaches it. ended_at is set when the meeting
--- is booked or cancelled; app.cleanup_retained_records deletes the row 30 days
--- later.
+-- open it, and the organizer's KakaoTalk name, sealed as before, which the
+-- room's lines name the organizer by (design 27). A binding a call opens at
+-- once holds the same name; a takeover's new binding holds its own caller's.
+-- detached_at is set while the room is detached (stop, /kickout) and cleared
+-- when the organizer re-attaches it; the name stays while detached. ended_at
+-- is set when the meeting is booked, cancelled or lapses, and the name is
+-- cleared with it (kakaotalk_room_meetings_binding);
+-- app.cleanup_retained_records deletes the row 30 days later.
 CREATE TABLE "app"."kakaotalk_room_meetings" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "group_id" uuid NOT NULL REFERENCES "app"."kakaotalk_groups" ("id") ON DELETE CASCADE,
@@ -50,7 +54,8 @@ CREATE TABLE "app"."kakaotalk_room_meetings" (
   ),
   CONSTRAINT "kakaotalk_room_meetings_binding" CHECK (
     "group_meeting_id" IS NULL
-    OR ("bound_at" IS NOT NULL AND "expires_at" IS NULL AND "organizer_hash" IS NULL AND "organizer_name_ciphertext" IS NULL
+    OR ("bound_at" IS NOT NULL AND "expires_at" IS NULL AND "organizer_hash" IS NULL
+        AND ("ended_at" IS NULL OR "organizer_name_ciphertext" IS NULL)
         AND "claim_ciphertext" IS NULL AND "purpose" IS NULL AND "duration_minutes" IS NULL AND "range_start" IS NULL
         AND "range_end" IS NULL AND "participant_limit" IS NULL)
   ),

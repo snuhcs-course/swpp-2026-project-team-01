@@ -36,6 +36,10 @@ describe("the group chat fragment", () => {
     // Since meetings start with no host (design 12): no question back, and no claim.
     expect(content).toContain("never ask for a term it leaves out");
     expect(content).not.toContain("맞아");
+    // Who confirms is named by the organizer's name from group_meeting_status, with the fallback (design 27).
+    expect(content).toContain('name the organizer as "모임을 부른 <name>님"');
+    expect(content).toContain('"모임을 부른 분" when it gives\n  none');
+    expect(content).toContain("only\n  the organizer's own messages act");
     expect(content).not.toContain("You have no tools here.");
   });
 

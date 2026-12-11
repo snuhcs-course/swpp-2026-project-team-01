@@ -22,7 +22,7 @@ import { hostPlaces, hostRulesOf } from "./evaluation";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
 import { recordOutbound } from "./imessage-outbox";
 import { type JobHandler, publishJob } from "./jobs";
-import { endRoomBinding, lockRoomOf, postRoomLine, type RoomPostKeys, roomBindingOf } from "./kakaotalk-room-posts";
+import { endRoomBinding, lockRoomOf, postRoomLine, type RoomPostKeys, roomBindingOf, roomOrganizerName } from "./kakaotalk-room-posts";
 import { placeBetween, type PlaceLookupConfig, placeLookupConfigFromEnvironment } from "./place-lookup";
 import { closeRequest, GROUP_LAPSE_JOB } from "./request-lifecycle";
 import { requestRef } from "./request-ref";
@@ -438,7 +438,7 @@ export async function postRoomOptions(
   const stored = await readOptions(tx, group.id);
   const shown = stored.filter((option) => option.position >= from && option.position <= to);
   const done = await doneCount(tx, group.id);
-  const text = ROOM_LINES.options(group.purpose, roomOptions(group, shown, done), done, stored.length > to);
+  const text = ROOM_LINES.options(group.purpose, roomOptions(group, shown, done), done, stored.length > to, await roomOrganizerName(tx, keys, binding.id));
   return postRoomLine(tx, keys, binding.group_id, options.key ?? `${binding.id}:options:${from}-${to}`, text, {
     answers: options.answers ?? null,
     inputId: options.inputId ?? null,
