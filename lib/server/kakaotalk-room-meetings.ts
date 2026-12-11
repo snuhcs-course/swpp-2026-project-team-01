@@ -701,13 +701,12 @@ async function postMeetingState(tx: Transaction, deps: RoomMeetingDependencies, 
 // The organizer re-attaches a detached meeting: the room is bound again and
 // gets its link, or the options that came in meanwhile (design 8). answers is
 // the receipt of the organizer's message, when no call's input names it.
-// Nothing re-attaches in a room the account is leaving or has left (design 13):
-// the binding would outlive the room (issue #706). Whether it re-attached.
+// Nothing re-attaches in a room the account is leaving (design 13): the binding
+// would outlive the room (issue #706). A room already left takes no call at all,
+// and its leave detached the binding. Whether it re-attached.
 export async function reattachRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string, inputId: string | null, answers: string | null = null) {
-  const [room] = await tx<{ room_hash: string; left: boolean }[]>`
-    select room_hash, left_at is not null as left from app.kakaotalk_groups where id = ${row.group_id}
-  `;
-  if (!room || room.left || (await leavingRoom(tx, room.room_hash))) return false;
+  const [room] = await tx<{ room_hash: string }[]>`select room_hash from app.kakaotalk_groups where id = ${row.group_id}`;
+  if (!room || (await leavingRoom(tx, room.room_hash))) return false;
   await tx`update app.kakaotalk_room_meetings set detached_at = null, updated_at = now() where id = ${row.id}`;
   await postMeetingState(tx, deps, row, `${row.id}:reattached:${key}`, inputId, answers);
   return true;

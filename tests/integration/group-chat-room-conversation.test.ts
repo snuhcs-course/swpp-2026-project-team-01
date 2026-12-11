@@ -1544,6 +1544,13 @@ describe("repeated /kickout and an invitation back (review M1)", () => {
     `;
     expect(await reportKakaoTalkResult(db, leave!.id, token, "accepted")).toMatchObject({ accepted: true });
     expect((await roomRow(room))!).toMatchObject({ detached: true, ended: false });
+
+    // Invited back: the organizer's call re-attaches the meeting the leave detached.
+    await db`update app.kakaotalk_groups set left_at = now() - interval '2 minutes' where room_hash = ${channelSpace(room.roomId)}`;
+    const quiet = (await texts(room)).length;
+    expect((await say(room, organizer, "Thyme 어떻게 됐어?")).outcome).toBe("command");
+    expect((await roomRow(room))!).toMatchObject({ detached: false, ended: false });
+    expect(await texts(room)).toHaveLength(quiet + 1);
   });
 
   it("queues one goodbye and one leave for two quick /kickouts", async () => {

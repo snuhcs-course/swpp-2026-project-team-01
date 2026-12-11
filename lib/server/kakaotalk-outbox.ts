@@ -975,7 +975,7 @@ async function leftRoom(tx: Transaction, roomHash: string) {
   // /kickout leaves it (group-chat-scheduling design 9): no later call or line
   // treats it as bound to a room the account is no longer in (issue #706).
   await tx`
-    update app.kakaotalk_room_meetings set detached_at = coalesce(detached_at, now()), updated_at = now()
+    update app.kakaotalk_room_meetings set detached_at = now(), updated_at = now()
     where group_id = ${group.id} and ended_at is null and group_meeting_id is not null and detached_at is null
   `;
 }
