@@ -1,7 +1,7 @@
 import type { RoomMeetingTerms, RoomProgress } from "@lib/contracts/group-meeting";
 
 // The words of a room meeting's link (group-chat-scheduling design 4), in the
-// meeting's language. The button names are the design's: 구글로 계속하기,
+// meeting's language. The button names are the design's: 구글 캘린더에서 일정 불러오기,
 // 이대로 보내기 and 구글 없이 직접 칠하기. Nothing here names another member.
 // The Google way says that a member's events are shown to them alone: their
 // own grid names each block by its title (2026-12-02), and nobody else sees
@@ -110,7 +110,7 @@ const ko = {
   weekAfter: "다음 주",
   weekBefore: "이전 주",
   weekOf: (week: number, weeks: number) => `${weeks}주 중 ${week}번째 주`,
-  google: "구글로 계속하기",
+  google: "구글 캘린더에서 일정 불러오기",
   googleNote: (host: Host) =>
     host
       ? `일정 내용은 본인에게만 보이고, 답은 ${host}님에게만 가요. 계정 만들기도, 다른 질문도 없어요.`
@@ -348,7 +348,7 @@ const en: RoomCopy = {
   weekAfter: "Next week",
   weekBefore: "Previous week",
   weekOf: (week, weeks) => `week ${week} of ${weeks}`,
-  google: "Continue with Google",
+  google: "Import from Google Calendar",
   googleNote: (host) =>
     host
       ? `Your events are shown to you alone, and your answer goes to ${host} alone. No account and no questions.`
@@ -366,7 +366,7 @@ const en: RoomCopy = {
   paint: "Paint without Google",
   paintNote: "No sign-in: type your name and paint the times you can make. Leave an email to get the invitation too.",
   painted: {
-    answeredWithGoogle: "This device answered with Google. Continue with Google to change that answer.",
+    answeredWithGoogle: "This device answered with Google. Import from Google Calendar with the same account to change that answer.",
     busy: "Many answers are arriving at once. Send again in a moment.",
     doneLede: (host, invited, room) =>
       `Until answers close, open this link again on this device to change it. ${

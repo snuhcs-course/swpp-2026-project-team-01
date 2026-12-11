@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { googleStartTarget, isKakaoTalkBrowser, kakaoTalkEscapeUrl } from "./in-app-browser";
+
+const PAGE = new URL("https://findmeatime.com/g/abc?x=1");
+const IPHONE_KAKAOTALK =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KAKAOTALK 10.9.0";
+const ANDROID_KAKAOTALK =
+  "Mozilla/5.0 (Linux; Android 14; SM-S918N Build/UP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0 Mobile Safari/537.36 KAKAOTALK/10.9.0 (INAPP)";
+const IPHONE_SAFARI =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+const MAC_KAKAOTALK = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) KAKAOTALK";
+
+describe("isKakaoTalkBrowser", () => {
+  it("knows KakaoTalk's browser on a phone and nothing else", () => {
+    expect(isKakaoTalkBrowser(IPHONE_KAKAOTALK)).toBe(true);
+    expect(isKakaoTalkBrowser(ANDROID_KAKAOTALK)).toBe(true);
+    expect(isKakaoTalkBrowser(IPHONE_SAFARI)).toBe(false);
+    expect(isKakaoTalkBrowser(MAC_KAKAOTALK)).toBe(false);
+  });
+});
+
+describe("kakaoTalkEscapeUrl", () => {
+  it("hands the whole address to KakaoTalk's openExternal", () => {
+    expect(kakaoTalkEscapeUrl(PAGE.toString())).toBe("kakaotalk://web/openExternal?url=https%3A%2F%2Ffindmeatime.com%2Fg%2Fabc%3Fx%3D1");
+  });
+});
+
+describe("googleStartTarget", () => {
+  it("opens a sign-in link itself", () => {
+    expect(googleStartTarget({ link: "/auth/sign-in?return=claim&token=t" }, PAGE)).toBe("https://findmeatime.com/auth/sign-in?return=claim&token=t");
+  });
+
+  it("opens the page for a Google form or a marked button", () => {
+    expect(googleStartTarget({ form: "/connections/google/start" }, PAGE)).toBe(PAGE.toString());
+    expect(googleStartTarget({ marked: true }, PAGE)).toBe(PAGE.toString());
+  });
+
+  it("leaves every other tap alone", () => {
+    expect(googleStartTarget({ link: "/privacy" }, PAGE)).toBeNull();
+    expect(googleStartTarget({ link: "https://example.com/auth/sign-in" }, PAGE)).toBeNull();
+    expect(googleStartTarget({ form: "/api/other" }, PAGE)).toBeNull();
+  });
+});

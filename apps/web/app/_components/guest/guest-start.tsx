@@ -513,6 +513,7 @@ function IdentityCard({
         <Button
           className="min-h-11"
           disabled={busy}
+          data-google-start
           onClick={() => void continueWithGoogle()}
           type="button"
           {...cta("guest_identify")}

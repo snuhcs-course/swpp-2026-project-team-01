@@ -134,9 +134,9 @@ sequenceDiagram
     participant M as Member (web)
     participant T as Thyme
     M->>T: Opens /g/{token} from the room
-    T->>M: The terms, "6명 중 4명 완료", 구글로 계속하기 or 구글 없이 직접 칠하기
+    T->>M: The terms, "6명 중 4명 완료", 구글 캘린더에서 일정 불러오기 or 구글 없이 직접 칠하기
     alt With Google
-        M->>T: 구글로 계속하기 (identity and Calendar on one consent screen)
+        M->>T: 구글 캘린더에서 일정 불러오기 (identity and Calendar on one consent screen)
         T->>M: Their own link: the range as a grid, their calendar's busy times filled in
         M->>T: 이대로 보내기 (after choosing calendars, freeing events or painting other times, if they want)
     else Without Google

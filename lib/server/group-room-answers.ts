@@ -59,7 +59,7 @@ export { roomBound };
 // kakaotalk_room_meetings row that names it. Its shared link offers two ways
 // in, and the meeting is otherwise group-scheduling's.
 //
-// **구글로 계속하기** is group-scheduling's start and Google consent, after
+// **구글 캘린더에서 일정 불러오기** is group-scheduling's start and Google consent, after
 // which the member's own link shows the range as a grid with their calendar's
 // busy times filled in. One send (request.group.room_answer) stores those
 // times, read again and matched by fingerprint as the review's confirmation

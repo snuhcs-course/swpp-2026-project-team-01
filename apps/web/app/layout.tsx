@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { analyticsConfig } from "@/lib/analytics";
 import { Analytics } from "./_components/analytics";
+import { KakaoTalkEscape } from "./_components/kakaotalk-escape";
 import "./globals.css";
 
 const title = "Find Me a Time";
@@ -64,6 +65,7 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
     <html className={`${geistSans.variable} ${geistMono.variable} ${plusJakartaSans.variable}`} lang="en" suppressHydrationWarning>
       <body className="antialiased">
         <TooltipProvider>{children}</TooltipProvider>
+        <KakaoTalkEscape />
         {analytics ? <Analytics config={analytics} /> : null}
       </body>
     </html>

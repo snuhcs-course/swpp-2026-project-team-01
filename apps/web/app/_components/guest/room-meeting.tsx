@@ -15,7 +15,7 @@ import { cta } from "@/lib/analytics";
 
 // A room meeting's link (group-chat-scheduling design 4, D4, D15): a group
 // meeting started from a KakaoTalk group. One thing at a time: the shared
-// link first asks only how to answer, **구글로 계속하기** or **구글 없이 직접
+// link first asks only how to answer, **구글 캘린더에서 일정 불러오기** or **구글 없이 직접
 // 칠하기**; then one grid with one send. The Google way continues on the
 // member's own link (RoomAnswer) after group-scheduling's consent; the
 // painted way stays on the shared link (RoomMeeting), where the device's own
@@ -275,7 +275,7 @@ function Landing({
         <input name="timezone" type="hidden" value={timezone.zone} />
         <input name="language" type="hidden" value={browserLanguage()} />
       </form>
-      <button className="gbtn" disabled={busy} onClick={() => void continueWithGoogle()} type="button">
+      <button className="gbtn" data-google-start disabled={busy} onClick={() => void continueWithGoogle()} type="button">
         <GoogleLogo />
         {copy.google}
       </button>
@@ -1069,7 +1069,7 @@ export function RoomAnswer({
                 <input name="timezone" type="hidden" value={timezone.zone} />
                 <input name="language" type="hidden" value={browserLanguage()} />
               </form>
-              <button className="link-btn faint" disabled={busy} onClick={() => void continueAgain()} type="button">
+              <button className="link-btn faint" data-google-start disabled={busy} onClick={() => void continueAgain()} type="button">
                 {words.titlesAgain}
               </button>
             </div>
