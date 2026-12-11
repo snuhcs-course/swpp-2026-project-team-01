@@ -3,6 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { senderHash } from "../../lib/server/agentmail";
 import { DELEGATION_REPLIES, MEETING_DAILY_LIMIT } from "../../lib/server/email-meetings";
 import { FIXED_REPLIES } from "../../lib/server/email-receipts";
+import { bindingContext } from "../../lib/server/imessage-links";
+import { imessageHash } from "../../lib/server/photon-receiver";
+import { sealToken } from "../../lib/server/token-encryption";
 import { testDatabase } from "./support/database";
 import { emailHarness } from "./support/email";
 import { type FakeAgentMail, startFakeAgentMail } from "./support/fake-agentmail";
@@ -258,5 +261,90 @@ describe("messages in a delegated thread", () => {
     expect(await peopleOf(meeting.id)).toHaveLength(2);
     expect(await repliesOf(stranger.message.message_id)).toEqual([]);
     expect(await repliesOf(spoofed.message.message_id)).toEqual([]);
+  });
+});
+
+// Who each reply in a delegated thread reaches (host-email-cc task 4.3,
+// design 3 and 7): the people of the latest accepted message, frozen with the
+// text, never an address from a message that was not accepted.
+describe("who each reply reaches", () => {
+  async function started(extraCc: string[] = []) {
+    const host = await delegatingHost();
+    const jane = uniqueEmail("jane");
+    const first = await deliver({ cc: [inbox, ...extraCc], from: host.from, subject: "Sync", text: "Find us 30 minutes.", to: [`Jane Kim <${jane}>`] }, on());
+    const meeting = (await meetingOf(first.message.thread_id))!;
+    const [input] = await meetingInputs(meeting.id);
+    await endTurn(input!.id, "Three times.");
+    const fromJane = async (cc: string[], authenticated = true) =>
+      deliver({ authenticated, cc, from: `Jane Kim <${jane}>`, inReplyTo: first.message.message_id, text: "Tuesday works.", threadId: first.message.thread_id, to: [host.address] }, on());
+    // Ends the turn the latest input started and sends its reply.
+    const nextReply = async (received: Awaited<ReturnType<typeof fromJane>>) => {
+      const inputs = await meetingInputs(meeting.id);
+      await endTurn(inputs.at(-1)!.id, "Noted.");
+      const [reply] = await repliesOf(received.message.message_id);
+      return sentRecipients(reply!.id);
+    };
+    return { fromJane, host, jane, meeting, nextReply };
+  }
+
+  it("sends the next reply to a person an attendee added", async () => {
+    const { fromJane, host, jane, nextReply } = await started();
+    const newcomer = uniqueEmail("newcomer");
+    const received = await fromJane([inbox, newcomer]);
+    expect(received.outcome).toBe("forwarded");
+    expect(await nextReply(received)).toEqual({ cc: [newcomer], to: [host.address, jane] });
+  });
+
+  it("leaves out a copied person the latest authenticated message left off", async () => {
+    const assistant = uniqueEmail("assistant");
+    const { fromJane, host, jane, nextReply } = await started([assistant]);
+    const received = await fromJane([inbox]);
+    expect(await nextReply(received)).toEqual({ cc: [], to: [host.address, jane] });
+  });
+
+  it("never sends to an address from a spoofed message", async () => {
+    const { fromJane, host, jane, meeting, nextReply } = await started();
+    const planted = uniqueEmail("planted");
+    expect((await fromJane([inbox, planted], false)).outcome).toBe("ignored");
+    const received = await fromJane([inbox]);
+    const recipients = await nextReply(received);
+    expect(recipients).toEqual({ cc: [], to: [host.address, jane] });
+    expect((await peopleOf(meeting.id)).map((person) => person.address_hash)).not.toContain(senderHash(testTokenKey, planted));
+  });
+
+  it("adds no 21st person and tells the host once", async () => {
+    const { fromJane, host, meeting } = await started();
+    // The host's messenger, where the notice goes.
+    const bindingId = randomUUID();
+    const phone = `+1555${Math.floor(1_000_000 + Math.random() * 8_999_999)}`;
+    const sealed = sealToken(testTokenKey, phone, bindingContext(bindingId));
+    await db`
+      insert into app.imessage_bindings (id, host_account_id, sender_hash, sender_ciphertext, sealed_key_id)
+      values (${bindingId}, ${host.hostAccountId}, ${imessageHash(testTokenKey, "sender", phone)}, ${sealed.ciphertext}, ${sealed.keyId})
+    `;
+    // Host and Jane are two; nineteen more fill the meeting and the twentieth is one too many.
+    const crowd = Array.from({ length: 19 }, () => uniqueEmail("crowd"));
+    expect((await fromJane([inbox, ...crowd, uniqueEmail("late")])).outcome).toBe("forwarded");
+    expect(await peopleOf(meeting.id)).toHaveLength(20);
+    const inputs = await meetingInputs(meeting.id);
+    await endTurn(inputs.at(-1)!.id, "Noted.");
+    await fromJane([inbox, ...crowd, uniqueEmail("later")]);
+    expect(await peopleOf(meeting.id)).toHaveLength(20);
+    const notices = await db`select id from app.imessage_outbox where dedupe_key = ${`email_meeting_people:${meeting.id}`}`;
+    expect(notices).toHaveLength(1);
+  });
+
+  it("does not send an uncertain reply again after 23 hours", async () => {
+    const { fromJane, nextReply } = await started();
+    const received = await fromJane([inbox]);
+    agentmail.nextReply("drop");
+    await nextReply(received).catch(() => null);
+    const [reply] = await repliesOf(received.message.message_id);
+    await db`update app.email_replies set first_dispatched_at = now() - interval '24 hours' where id = ${reply!.id}`;
+    const before = agentmail.attempts.length;
+    expect(await runReply(reply!.id)).toBe("completed");
+    expect(agentmail.attempts.length).toBe(before);
+    const [after] = await db<{ state: string; recipients_ciphertext: string | null }[]>`select state, recipients_ciphertext from app.email_replies where id = ${reply!.id}`;
+    expect(after).toEqual({ recipients_ciphertext: null, state: "uncertain" });
   });
 });
