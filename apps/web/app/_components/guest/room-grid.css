@@ -108,6 +108,13 @@
 /* the board and its scroller */
 .ink .rg-board { width: 100%; box-sizing: border-box; background: var(--surface); border-radius: 16px; padding: 6px; }
 .ink .rg-scroll { overflow: auto; max-height: min(62dvh, 720px); overscroll-behavior: contain; border-radius: 12px; }
+/* On a phone the grid is no box of its own to scroll (design 26): the page scrolls it, so a swipe never stops at the
+   box's edge, and the day row sticks under the site header instead. The meal's hours make it short. */
+@media (max-width: 639px) {
+  .ink .rg-scroll { max-height: none; overflow: visible; }
+  .ink .rg-table thead th { top: var(--site-header-height); background: var(--surface); }
+}
+.ink .rg-earlier { align-self: flex-start; }
 .ink .rg-table {
   --rg-axis: 40px; --rg-col: 36px; --rg-row: 28px;
   width: 100%; min-width: calc(var(--rg-axis) + var(--rg-days) * var(--rg-col)); table-layout: fixed;

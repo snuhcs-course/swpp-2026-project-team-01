@@ -623,9 +623,28 @@ test.describe("on a phone", () => {
     ]);
   });
 
+  test("a dinner's grid opens at its evening hours, scrolls with the page with the day row in view, and shows the morning on a tap (design 26)", async ({ db, page }) => {
+    test.setTimeout(120_000);
+    const { token } = await roomMeeting(db, 3, "동아리 회식");
+    await page.goto(`/g/${token}`);
+    await page.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
+    await expect(slot(page, 0, "16:00")).toBeVisible();
+    await expect(slot(page, 0, "15:30")).toHaveCount(0);
+    // No box of its own to scroll: the page scrolls the grid, and the day row sticks under the site header.
+    const box = await page.locator(".rg-scroll").evaluate((node) => ({ overflow: getComputedStyle(node).overflowY, inner: node.scrollHeight - node.clientHeight }));
+    expect(box).toEqual({ inner: 0, overflow: "visible" });
+    await slot(page, 0, "23:30").scrollIntoViewIfNeeded();
+    const header = await page.locator(".rg-table thead th").nth(1).boundingBox();
+    expect(header!.y).toBeGreaterThanOrEqual(60);
+    expect(header!.y).toBeLessThan(90);
+    await page.getByRole("button", { name: "16시 이전 시간도 보기" }).tap();
+    await expect(slot(page, 0, "08:00")).toBeVisible();
+    await expect(page.getByRole("button", { name: "16시 이전 시간도 보기" })).toHaveCount(0);
+  });
+
   test("a range longer than a week shows one week at a time and never scrolls sideways", async ({ db, page }) => {
     test.setTimeout(120_000);
-    const { token } = await roomMeeting(db, 3, "동아리 회식", 9);
+    const { token } = await roomMeeting(db, 3, "동아리 모임", 9);
     await page.goto(`/g/${token}`);
     await page.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
     await expect(slot(page, 0, "18:00")).toBeVisible();

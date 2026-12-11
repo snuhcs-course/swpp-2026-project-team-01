@@ -694,6 +694,16 @@ Not verified with the real extraction model (paid), against the production Route
 
 §21 kept the purpose's phrase whole ("저녁먹을 일정" stayed "저녁먹을 일정"). In a real room "@티메 Thyme 하경이랑 저녁이나 점심먹을 일정 잡는거 도와줘" then named the meeting '저녁이나 점심먹을 일정', and the owner asked for a name with some sense to it ("일정 이름을 너무 정직하게 붙이는 것 같은데, 센스있게"). Both readings (`kakaotalk-room-terms.ts`) now write the purpose as a short calendar-style name of 2 to 15 characters: who the meeting is with when the message names them, and what it is, with no request words or filler and nothing the message does not say ('하경이랑 저녁이나 점심먹을 일정 잡는거 도와줘' is '하경이랑 식사'; '저녁먹을 일정 잡아줘' is '저녁 식사'). A meal word stays when the message names one meal, so §21's meal hours still apply. `wholePurpose`, which put back a word the model dropped, is removed: it would turn a written name back into the request's words. The name is still cleaned as a purpose (`cleanPurpose`), and one read from earlier messages is still limited to letters and spaces. Not verified with the real extraction model (paid).
 
+### 26. The grid on a phone (2026-12-11)
+
+The owner found the grid hard to use on a phone, above all how it scrolled. Seen at 390px: the grid was a box of its own (`.rg-scroll`, at most 62% of the screen) inside the scrolling page, so a swipe on it scrolled the box until its edge and then stopped (`overscroll-behavior: contain`), the evening hours sat below the box's fold under the morning, and the help above it ran to four lines.
+
+- **One scroll.** Below 640px the grid is no box of its own: the page scrolls it, and its day row sticks under the site header. A computer keeps the box.
+- **A meal's hours first.** A meeting whose purpose names one meal (`mealHours`, now in `lib/contracts/meal-hours.ts` and shared with the option search of §21) opens its grid an hour before the meal (16:00 for a dinner), with one button above it, "N시 이전 시간도 보기", that draws the whole day. The slots are instants, so what was painted is kept either way; the options of such a meeting are in the meal's hours anyway.
+- **Shorter help.** "누르면 칠하고 다시 누르면 지워요. 길게 누른 채 끌면 여러 칸을 한 번에 칠해요." The keyboard sentence is for screen readers only.
+
+Seen in the browser tests at 390px; not on a real phone.
+
 ## Risks / Trade-offs
 
 - **Anyone can open a meeting with no host (§12).** Any member's call opens one, and nobody vets its terms or its answers. Mitigation: only the organizer's user ID closes, changes, cancels or confirms it, a caller starts at most five in 24 hours (§13; the limit of three live ones is gone, §16), a room holds one, it books no one's calendar and sends no invitation (changed by §20: it sends one invitation email per address at its confirmation, which only the organizer makes), and its answers are shown to nobody but as counts. The organizer can still be absent when the time is to be confirmed; then the meeting lapses with its range and is deleted 30 days later.

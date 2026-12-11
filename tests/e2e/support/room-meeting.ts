@@ -25,7 +25,7 @@ export function day(offset: number) {
 /** A slot of the grid: a weekday of the test week and a Seoul clock, as an ISO instant. */
 export const seoulAt = (offset: number, clock: string) => new Date(`${day(offset)}T${clock}:00+09:00`).toISOString();
 
-export async function roomMeeting(db: Database, participants: number, purpose = "동아리 회식", lastDay = 4) {
+export async function roomMeeting(db: Database, participants: number, purpose = "동아리 모임", lastDay = 4) {
   const host = await readyRequestHost(db, "김주최");
   const { id: groupId, token } = await db.begin((tx) =>
     insertGroupMeeting(tx, {
