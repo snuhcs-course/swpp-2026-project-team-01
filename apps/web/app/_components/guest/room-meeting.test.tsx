@@ -24,7 +24,7 @@ describe("the room meeting's link", () => {
   it("asks only how to answer, with the done count and nobody's name", () => {
     const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 4, open: true, participants: 6 }} terms={terms} token={TOKEN} />);
     expect(html).toContain("6명 중 4명 완료");
-    expect(html).toContain("구글로 계속하기");
+    expect(html).toContain("구글 캘린더에서 일정 불러오기");
     expect(html).toContain("구글 없이 직접 칠하기");
     expect(html).toContain("김주최님이 12월 7일(월)–12월 11일(금) 중 2시간 모일 시간을 정하려고 해요.");
     // One thing at a time: no grid before the member chooses how to answer.
@@ -54,7 +54,7 @@ describe("the room meeting's link", () => {
   it("says a closed meeting takes no answers", () => {
     const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 6, open: false, participants: 6 }} terms={terms} token={TOKEN} />);
     expect(html).toContain("마감된 모임이에요");
-    expect(html).not.toContain("구글로 계속하기");
+    expect(html).not.toContain("구글 캘린더에서 일정 불러오기");
   });
 
   it("shows a sent answer's device the sent screen: that it went, to wait for the room, and the way to change it", () => {
@@ -383,7 +383,7 @@ describe("the room meeting's link", () => {
 
   it("offers no painting to a browser that answered with Google", () => {
     const html = renderToStaticMarkup(<RoomMeeting answeredWithGoogle mine={null} progress={{ done: 1, open: true, participants: 6 }} terms={terms} token={TOKEN} />);
-    expect(html).toContain("구글로 계속하기");
+    expect(html).toContain("구글 캘린더에서 일정 불러오기");
     expect(html).not.toContain("구글 없이 직접 칠하기");
     expect(html).toContain("이 기기에서는 구글로 답했어요.");
   });

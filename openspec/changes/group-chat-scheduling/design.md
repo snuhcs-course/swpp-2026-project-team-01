@@ -189,8 +189,10 @@ The design does not say whether removing the identity also ends the account's wa
 
 The link has to be as easy as when2meet (user, 2026-11-26): open it from the room and be done in one or two taps, with no account, profile, handle or onboarding, and no question before availability is in. For meetings started from a room, the participant flow on `group-scheduling`'s link is therefore shortened:
 
-1. **Google.** One tap on **구글로 계속하기**. One consent screen gives identity and read-only Calendar access. Name and email come from the Google account.
+1. **Google.** One tap on **구글 캘린더에서 일정 불러오기** (named **구글로 계속하기** until 2026-12-11, when the owner asked for a name that says what the tap does). One consent screen gives identity and read-only Calendar access. Name and email come from the Google account. In KakaoTalk's own browser, which Google refuses to sign in from, the tap first opens the link in the phone's own browser (2026-12-11), where the member taps it again; see "Leaving KakaoTalk's browser" below.
 2. **Check and send.** The page shows the date range as a grid, with the member's busy times already filled in, and the meeting's done count ("6명 중 4명 완료"). It showed no titles until 2026-12-02; since then each event's block carries its title, for that member alone ("As built (2026-12-02)" below). One tap on **이대로 보내기** makes them done. Before that tap they may paint extra times they cannot make, such as a class missing from the calendar. The grid is `group-scheduling`'s review, and the sent grid is what it stores as their confirmed unavailable times.
+
+**Leaving KakaoTalk's browser (2026-12-11).** KakaoTalk opens a shared link in its own browser, and Google refuses sign-in there ("disallowed_useragent"). So on a phone's KakaoTalk browser, any tap that would start Google (a link to `/auth/sign-in`, a form posting to `/connections/google/start`, or a button marked `data-google-start` that prepares a draft first) opens a page in the phone's own browser instead, through KakaoTalk's `kakaotalk://web/openExternal` scheme. A sign-in link opens itself there; any other tap opens the page it was on, because the draft and the form belong to the page in KakaoTalk's browser. The person then taps again. The scheme is the one the unlicensed [eiab](https://github.com/anaclumos/eiab) library uses; it is reimplemented in `apps/web/lib/in-app-browser.ts` rather than added as a dependency. Other apps' browsers are left as they are.
 
 `group-scheduling`'s one question (fixed commitments, usual place, travel mode) and messenger step are left out of this flow. The grid covers commitments, and place comes from the places of a member's events, where there are any. A member with no known place is checked for travel only between their known events.
 
@@ -339,7 +341,7 @@ As built (tasks 3.1 and 3.2, `lib/server/kakaotalk-room-commands.ts`, `agent/lib
 
 The introduction is fixed text, with the host's display name, the terms and the link filled in:
 
-> 안녕하세요, 타임래빗(Find Me a Time)이에요. {host}님이 {range}에 {length} '{purpose}' 시간을 정하려고 해요. 아래 링크를 열고 구글로 계속하기만 누르면 끝이에요. 캘린더에서 바쁜 시간만 읽고, 답은 {host}님에게만 가요. 구글이 없으면 같은 링크에서 직접 칠해도 돼요: {link} 모두 되는 시간을 찾아 이 방에 올릴게요. 일정 내용은 방에 공유하지 않아요. 누구든 '타임래빗 그만'을 보내면 이 방에서는 더 말하지 않아요. 개인정보 안내: findmeatime.com/privacy
+> 안녕하세요, 타임래빗(Find Me a Time)이에요. {host}님이 {range}에 {length} '{purpose}' 시간을 정하려고 해요. 아래 링크를 열고 구글 캘린더에서 일정 불러오기만 누르면 끝이에요. 캘린더에서 바쁜 시간만 읽고, 답은 {host}님에게만 가요. 구글이 없으면 같은 링크에서 직접 칠해도 돼요: {link} 모두 되는 시간을 찾아 이 방에 올릴게요. 일정 내용은 방에 공유하지 않아요. 누구든 '타임래빗 그만'을 보내면 이 방에서는 더 말하지 않아요. 개인정보 안내: findmeatime.com/privacy
 
 It says nothing about what the account reads in a group in general. `kakaotalk-group-conversations` states that, and this introduction must not contradict it.
 

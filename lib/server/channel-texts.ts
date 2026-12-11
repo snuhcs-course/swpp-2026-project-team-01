@@ -1062,8 +1062,8 @@ function introductionParts(meeting: RoomIntroduction, opening: string): readonly
   return [
     `${opening} ${termsSentence(meeting, host)}`,
     host === null
-      ? `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${meeting.link}`
-      : `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보이고, 답은 ${host}님에게만 가요.\n${meeting.link}`,
+      ? `아래 링크를 열고 구글 캘린더에서 일정 불러오기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${meeting.link}`
+      : `아래 링크를 열고 구글 캘린더에서 일정 불러오기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보이고, 답은 ${host}님에게만 가요.\n${meeting.link}`,
     // Short since 2026-12-10 (the owner: "말이 너무 길어"); the rest is in /help (design 22).
     `일정 내용은 방에 공유하지 않고, 모두 되는 시간을 찾아 여기 올릴게요. 사용법은 /help를 보내 주세요.`,
   ];

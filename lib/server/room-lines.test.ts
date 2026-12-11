@@ -157,7 +157,7 @@ describe("the room's fixed lines", () => {
     // Three short messages (design 13): the terms, what to do with the link alone on its last line, then what happens and the controls.
     expect(introductionNoHost).toEqual([
       "안녕하세요, Thyme이에요. 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 '스터디 모임' 시간을 정할게요.",
-      `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${LINK}`,
+      `아래 링크를 열고 구글 캘린더에서 일정 불러오기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${LINK}`,
       "일정 내용은 방에 공유하지 않고, 모두 되는 시간을 찾아 여기 올릴게요. 사용법은 /help를 보내 주세요.",
     ]);
     // The replacement opens with the change instead of the greeting.
@@ -178,7 +178,7 @@ describe("the room's fixed lines", () => {
   it("tells a hosted meeting's room that the answers go to its host alone, in the same three messages", () => {
     expect(everyLine(3).introduction).toEqual([
       "안녕하세요, Thyme이에요. 박주최님이 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 '스터디 모임' 시간을 정하려고 해요.",
-      `아래 링크를 열고 구글로 계속하기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보이고, 답은 박주최님에게만 가요.\n${LINK}`,
+      `아래 링크를 열고 구글 캘린더에서 일정 불러오기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보이고, 답은 박주최님에게만 가요.\n${LINK}`,
       "일정 내용은 방에 공유하지 않고, 모두 되는 시간을 찾아 여기 올릴게요. 사용법은 /help를 보내 주세요.",
     ]);
     expect(ROOM_LINES.replaced(HOSTED)[0]).toBe("조건을 바꿔 새 링크를 만들었고, 이전 링크는 닫혔어요. 박주최님이 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 '스터디 모임' 시간을 정하려고 해요.");

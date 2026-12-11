@@ -47,7 +47,7 @@ async function stated(db: Database, requestId: string, source = "stated") {
 // Tap one and tap two: Google, then 이대로 보내기 on the filled-in grid.
 async function twoTaps(page: Page, token: string) {
   await page.goto(`/g/${token}`);
-  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
   await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
   // The send waits until the calendar has been read.
   await expect(page.getByRole("button", { name: "이대로 보내기" })).toBeEnabled();
@@ -87,7 +87,7 @@ test("a member is done in two taps with Google, their busy times already on the 
 
   await page.goto(`/g/${token}`);
   await expect(page.getByText("3명 중 0명 완료")).toBeVisible();
-  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
   await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
   await expect(page.getByText("캘린더의 바쁜 시간을 채웠어요.")).toBeVisible();
   // The busy time is filled in, never painted over, and named by its event's
@@ -154,12 +154,12 @@ test("a member who comes back skips Google, sees their own answer and the count,
   await page.goto(`/g/${token}`);
   await expect(page).toHaveURL(ownLink);
   await expect(page.getByText("이미 구글로 답하셨어요. 연동 단계는 건너뛰었어요.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "구글로 계속하기" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "잘 보냈어요" })).toBeVisible();
   // Someone else at this browser has a way back to the link's own choices.
   await expect(page.getByRole("link", { name: "내 답이 아니라면 다른 구글 계정으로 답하기" })).toHaveAttribute("href", `/g/${token}?other=1`);
   await page.goto(`/g/${token}?other=1`);
-  await expect(page.getByRole("button", { name: "구글로 계속하기" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" })).toBeVisible();
   await page.goto(ownLink);
   await expect(page.getByRole("heading", { name: "잘 보냈어요" })).toBeVisible();
   // Another browser has no marker: it gets the shared link's two ways in, and
@@ -169,7 +169,7 @@ test("a member who comes back skips Google, sees their own answer and the count,
   await consentAs(member);
   await other.goto(`/g/${token}`);
   await expect(other.getByRole("button", { name: "구글 없이 직접 칠하기" })).toBeVisible();
-  await other.getByRole("button", { name: "구글로 계속하기" }).click();
+  await other.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
   await expect(other).toHaveURL(ownLink);
   await expect(other.getByRole("heading", { name: "잘 보냈어요" })).toBeVisible();
   await elsewhere.close();
@@ -213,7 +213,7 @@ test("before sending, a member chooses which calendars are checked and marks one
   await consentAs(member);
 
   await page.goto(`/g/${token}`);
-  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
   await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
   // Only the primary calendar is read until the member chooses.
   await expect(slot(page, 0, "19:00")).toHaveClass(/rg-locked/);
@@ -338,7 +338,7 @@ test("a tick redraws the grid before its save returns, the list stays in view be
   });
 
   await page.goto(`/g/${token}`);
-  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
   await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
   // The list comes with the grid, in the same read.
   await expect(page.getByRole("checkbox", { name: "개인 기본" })).toBeChecked();
@@ -407,7 +407,7 @@ test("a send held behind a save that fails sends nothing, and a second press sen
     await route.fulfill({ body: JSON.stringify({ error: { category: "unavailable" }, ok: false }), contentType: "application/json", status: 503 });
   });
   await page.goto(`/g/${token}`);
-  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
   await expect(page.getByRole("checkbox", { name: "개인 기본" })).toBeChecked();
   await page.getByRole("checkbox", { name: "수업 시간표" }).check();
   await expect(slot(page, 1, "10:00")).toHaveClass(/rg-locked/);
@@ -437,7 +437,7 @@ test("signing out of a browser forgets the member there: the shared link offers 
   const member = await googleAccount("김민지", [{ end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" }]);
   await consentAs(member);
   await page.goto(`/g/${token}`);
-  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
   await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
   const ownLink = page.url();
   await expect(slot(page, 0, "19:00").locator(".rg-title")).toHaveText("카페 알바");
@@ -446,7 +446,7 @@ test("signing out of a browser forgets the member there: the shared link offers 
   // Signing out lands on the shared link with its two choices.
   await page.getByRole("button", { name: "이 브라우저에서 로그아웃" }).click();
   await expect(page).toHaveURL(new RegExp(`/g/${token}$`));
-  await expect(page.getByRole("button", { name: "구글로 계속하기" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" })).toBeVisible();
   await expect(page.getByRole("button", { name: "구글 없이 직접 칠하기" })).toBeVisible();
   // Opened again, the shared link no longer sends this browser to the answer.
   await page.goto(`/g/${token}`);
@@ -479,7 +479,7 @@ test("a calendar choice that cannot be saved ticks its box back and says so", as
     await route.fulfill({ body: JSON.stringify({ error: { category: "unavailable" }, ok: false }), contentType: "application/json", status: 503 });
   });
   await page.goto(`/g/${token}`);
-  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
   await expect(page.getByRole("checkbox", { name: "개인 기본" })).toBeChecked();
   // A click, not check(): the refused save may tick the box back before check() looks.
   await page.getByRole("checkbox", { name: "수업 시간표" }).click();
@@ -495,7 +495,7 @@ test("without the titles cookie the grid names nothing, and one line brings the 
   const member = await googleAccount("김민지", [{ end: seoulAt(0, "20:00"), start: seoulAt(0, "19:00"), title: "카페 알바" }]);
   await consentAs(member);
   await page.goto(`/g/${token}`);
-  await page.getByRole("button", { name: "구글로 계속하기" }).click();
+  await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
   await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
   const ownLink = page.url();
   await expect(slot(page, 0, "19:00").locator(".rg-title")).toHaveText("카페 알바");
@@ -536,7 +536,7 @@ test.describe("on a phone", () => {
     ]);
     await consentAs(member);
     await page.goto(`/g/${token}`);
-    await page.getByRole("button", { name: "구글로 계속하기" }).tap();
+    await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).tap();
     await expect(page.getByRole("button", { name: "이대로 보내기" })).toBeEnabled();
     // On a phone the calendar list is open above the grid, and 확인 folds it to one line that opens it again.
     await expect(page.getByRole("checkbox").first()).toBeVisible();
@@ -696,7 +696,7 @@ test("a painted answer cannot be changed from another device", async ({ browser,
   const other = await newPhone(browser);
   const phone = await other.newPage();
   await phone.goto(`/g/${token}`);
-  await expect(phone.getByRole("button", { name: "구글로 계속하기" })).toBeVisible();
+  await expect(phone.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" })).toBeVisible();
   await expect(phone.getByText("박서연")).toHaveCount(0);
   // The other device sends a change naming that answer, as a stale or copied page would.
   const refused = await phone.evaluate(
@@ -736,7 +736,7 @@ test("painted answers reaching the number leave the meeting open", async ({ brow
   // The next person still finds the link open, with the count.
   await page.goto(`/g/${token}`);
   await expect(page.getByText("2명 중 2명 완료")).toBeVisible();
-  await expect(page.getByRole("button", { name: "구글로 계속하기" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" })).toBeEnabled();
   await expect(page.getByRole("heading", { name: "마감된 모임이에요" })).toHaveCount(0);
 });
 

@@ -156,3 +156,9 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 - [x] 17.3 Each option line in the room ends with a short reason built from the count, the meal's hours, the weekend or a weekday evening, and the travel check (`group_meeting_options.travel_checked`).
 - [x] 17.4 After review: the travel fact only from three done and three Google members, meaning no trip too long or unestimated; an off-topic call's place is no term; a hosted meeting keeps no call place; a context place bounded as a context purpose; after the second review, the calendar grant still revoked at the send, a place alone with no ask is no term, and a joining host keeps no usual place or travel mode.
 - [ ] 17.5 See it in a real room, with the real extraction model and production's Routes setup.
+
+## 18. The link from KakaoTalk (2026-12-11)
+
+- [x] 18.1 The member link's Google button, and the room's introduction that names it, read **구글 캘린더에서 일정 불러오기** (en "Import from Google Calendar"); the claim page's **구글로 계속하기**, which signs in an organizer, is unchanged.
+- [x] 18.2 In a phone's KakaoTalk browser, a tap that would start Google opens the page in the phone's own browser through `kakaotalk://web/openExternal` (`apps/web/lib/in-app-browser.ts`, `KakaoTalkEscape` in the root layout).
+- [ ] 18.3 See both in KakaoTalk on an iPhone and an Android phone.
