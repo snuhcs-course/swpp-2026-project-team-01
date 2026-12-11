@@ -2,7 +2,7 @@
 
 > 한국어 번역본 (검토용). 원본: documentations/technical_specification/07_acceptance_record.md
 
-상태: 1단계(`application-foundation`)와 2단계(`host-onboarding`) 증거 기록됨; 3단계(`requester-intake-and-feasibility`) 릴리스 기록됨, 인수 증거는 보류 중; 4단계(`host-review-and-booking`) 릴리스되고 프로덕션에서 확인됨; 게스트 받은편지함 확인은 보류 중; 5단계(`agent-access`) 로컬 증거 기록됨, 명명된 클라이언트와 프로덕션 증거 보류 중; 6단계(`host-imessage-channel`) 로컬 증거 기록됨, 회선, 기기, 프로덕션 증거 보류 중; 7단계(`requester-email-channel`) 로컬 증거 기록됨, 받은편지함과 프로덕션 증거 보류 중; 8단계(`operations-and-release`) 로컬 증거 기록됨; `host-email-cc` 로컬 증거와 첫 프로덕션 실행 기록됨, 예약 실행은 보류 중; [릴리스 요약](#release-summary)이 모든 시나리오의 상태를 나열; 열린 공백은 아래에 나열
+상태: 1단계(`application-foundation`)와 2단계(`host-onboarding`) 증거 기록됨; 3단계(`requester-intake-and-feasibility`) 릴리스 기록됨, 인수 증거는 보류 중; 4단계(`host-review-and-booking`) 릴리스되고 프로덕션에서 확인됨; 게스트 받은편지함 확인은 보류 중; 5단계(`agent-access`) 로컬 증거 기록됨, 명명된 클라이언트와 프로덕션 증거 보류 중; 6단계(`host-imessage-channel`) 로컬 증거 기록됨, 회선, 기기, 프로덕션 증거 보류 중; 7단계(`requester-email-channel`) 로컬 증거 기록됨, 받은편지함과 프로덕션 증거 보류 중; 8단계(`operations-and-release`) 로컬 증거 기록됨; `host-email-cc` 로컬 증거와 예약까지의 프로덕션 실행 기록됨; [릴리스 요약](#release-summary)이 모든 시나리오의 상태를 나열; 열린 공백은 아래에 나열
 
 날짜: 2026-10-23
 
@@ -551,7 +551,7 @@
 
 ## `host-email-cc` — host email delegation
 
-변경: [`host-email-cc`](../../openspec/changes/host-email-cc/tasks.md)(#697), #705에서 구현되었습니다. 작업 7.1은 테스트 호스트가 테스트 주소 두 개에 보내는 실제 위임 한 건을 예약까지 확인하도록 요구합니다. 받은편지함의 웹훅은 Production(`findmeatime.com`)으로만 전달되고 AgentMail 변수도 Production에만 있으므로([공급자 설정](03_provider_setup.md#state-on-2026-12-11)), 2026-12-11에 소유자가 다른 환경 대신 Production에서 `EMAIL_DELEGATION`을 잠시 켜는 것을 승인했습니다.
+변경: [`host-email-cc`](../../openspec/changes/host-email-cc/tasks.md)(#697), #705에서 구현되었습니다. 작업 7.1은 테스트 호스트가 테스트 주소 두 개에 보내는 실제 위임 한 건을 예약까지 확인하도록 요구하며, 아래 두 번째 실행이 이를 마쳤습니다. 받은편지함의 웹훅은 Production(`findmeatime.com`)으로만 전달되고 AgentMail 변수도 Production에만 있으므로([공급자 설정](03_provider_setup.md#state-on-2026-12-11)), 2026-12-11에 소유자가 다른 환경 대신 Production에서 `EMAIL_DELEGATION`을 잠시 켜는 것을 승인했습니다.
 
 ### 테스트 묶음 실행
 
@@ -577,8 +577,27 @@
 
 테스트 회의는 위임이 꺼진 채 `offering`에 남아 있으며 저절로 만료됩니다. 스위치가 꺼져 있으면 그 스레드의 답장은 게스트 규칙을 따릅니다.
 
+### 두 번째 프로덕션 실행, 2026-12-11
+
+#711이 병합되고 그 `Deploy production` 실행이 `244fd45d`를 배포한 뒤, 소유자가 위임을 다시 켜도록 승인했습니다. 같은 테스트 호스트와 참석자, 새 스레드입니다.
+
+| 단계 | 시각(UTC) | 결과 |
+|---|---|---|
+| Production에 `EMAIL_DELEGATION=on`을 추가하고 `244fd45d`를 다시 배포 | 19:05–19:07 | `findmeatime.com`에서 라이브 |
+| 호스트가 받은편지함을 참조(Cc)에 넣어 두 참석자에게 이메일을 보냄 | 19:07:23 | 같은 호스트의 두 번째 이메일 회의, 상태 `offering` |
+| Thyme의 첫 답장 | 19:08 | 스레드 안에서 세 사람 모두에게: 30분짜리 번호 붙은 시간 세 가지, 각각 Asia/Seoul로 시간대를 밝혔고, AI임을 밝히는 안내와 중단하는 방법이 있습니다. 제안 세 건이 기록되었습니다 |
+| Workspace 참석자가 모두에게 답장: 2번 옵션이 좋습니다 | 19:08:34 | 그 참석자와 제안 2에 대한 합의 한 건이 기록되었습니다. Thyme가 스레드에서 이를 확인해 주었습니다 |
+| 호스트가 답장: 2번 옵션으로 예약해 주세요 | 19:09:21 | 회의가 19:09:30에 이벤트 ID와 함께 `booked`가 되었습니다. 스레드에는 답장이 한 번 달렸습니다: "Booked for Mon, Dec 14, 10:00–10:30 (Asia/Seoul). The Google Calendar invitation is on its way." |
+| 확인 | 19:12 | 호스트의 기본 캘린더에 이벤트가 있습니다: 12월 14일 월요일 10:00–10:30 +09:00, 주최자는 호스트, 두 참석자가 초대됨. Workspace 참석자는 Google의 초대장을 받았습니다 |
+| Production에서 `EMAIL_DELEGATION`을 제거하고 `244fd45d`를 다시 배포 | 19:09–19:11 | 19:11:30부터 `findmeatime.com`에서 라이브; `vercel env ls production`에 `EMAIL_DELEGATION`이 나오지 않습니다 |
+
+스위치가 켜져 있는 동안 Production에는 테스트 호스트의 회의 두 건만 있었습니다. 테스트 이벤트는 호스트의 캘린더에 남아 있습니다.
+
+**첫 실행 중의 배포.** #710(`02113f47`)의 `Deploy production`은 스위치가 켜져 있던 18:22에 실행되었으므로 그 배포에도 위임이 켜져 있었습니다. 스위치를 끈 18:26의 재배포는 그 이전 배포(`76b1cdfa`)를 다시 빌드했으므로, Production에는 18:28부터 #711 배포가 이루어진 19:04경까지 #710이 없었습니다. 두 번째 실행은 매번 현재 `main`의 배포를 다시 배포했습니다.
+
 ### 알려진 공백
 
-- **작업 7.1은 끝나지 않았습니다.** 이 수정을 배포하고 소유자가 위임을 다시 켜도록 승인한 상태에서, 예약에 이르는 두 번째 실행이 아직 필요합니다.
-- 첫 답장은 세 가지 시간을 제안하는 대신 가능한 시간을 물었고, 모델은 "Tuesday, December 15"가 어느 해인지 물었습니다. 둘 다 도구가 없는 상태에서 일어난 일이므로 두 번째 실행에서 다시 확인해야 합니다.
+- Thyme의 첫 제안은 호스트가 다음 주를 요청했는데도 12월 12일 토요일이었습니다: 제안이 호스트의 메시지에 담긴 날짜 범위를 지키지 않았습니다.
+- Thyme의 확인 메시지는 참석자를 이름이 아니라 라벨로 불렀습니다("Thanks, Attendee 2").
+- 두 번째 Gmail 참석자는 답장하지 않았으므로, 예약은 모든 참석자의 합의가 아니라 호스트의 말로 이루어졌습니다. 통합 테스트는 전원 합의에 따른 예약을 다룹니다.
 - **D1–D8에 대한 팀원 검토**(작업 1.1)가 남아 있습니다.

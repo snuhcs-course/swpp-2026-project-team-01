@@ -1,6 +1,6 @@
 # Acceptance Record
 
-Status: Phase 1 (`application-foundation`) and Phase 2 (`host-onboarding`) evidence recorded; Phase 3 (`requester-intake-and-feasibility`) release recorded, its acceptance evidence pending; Phase 4 (`host-review-and-booking`) released and checked on production; the guest's inbox check pending; Phase 5 (`agent-access`) local evidence recorded, named-client and production evidence pending; Phase 6 (`host-imessage-channel`) local evidence recorded, line, device and production evidence pending; Phase 7 (`requester-email-channel`) local evidence recorded, inbox and production evidence pending; Phase 8 (`operations-and-release`) local evidence recorded; `host-email-cc` local evidence and a first Production run recorded, its booking run pending; the [release summary](#release-summary) lists every scenario's state; open gaps listed below
+Status: Phase 1 (`application-foundation`) and Phase 2 (`host-onboarding`) evidence recorded; Phase 3 (`requester-intake-and-feasibility`) release recorded, its acceptance evidence pending; Phase 4 (`host-review-and-booking`) released and checked on production; the guest's inbox check pending; Phase 5 (`agent-access`) local evidence recorded, named-client and production evidence pending; Phase 6 (`host-imessage-channel`) local evidence recorded, line, device and production evidence pending; Phase 7 (`requester-email-channel`) local evidence recorded, inbox and production evidence pending; Phase 8 (`operations-and-release`) local evidence recorded; `host-email-cc` local evidence and a Production run through booking recorded; the [release summary](#release-summary) lists every scenario's state; open gaps listed below
 
 Date: 2026-10-23
 
@@ -550,7 +550,7 @@ Change: [`host-telegram-channel`](../../openspec/changes/archive/2026-11-24-host
 
 ## `host-email-cc` — host email delegation
 
-Change: [`host-email-cc`](../../openspec/changes/host-email-cc/tasks.md) (#697), implemented in #705. Task 7.1 asks for one real delegation, from a test host to two test addresses, through to booking. The inbox's webhook delivers only to Production (`findmeatime.com`), and the AgentMail variables exist only on Production ([provider setup](03_provider_setup.md#state-on-2026-12-11)), so on 2026-12-11 the owner approved switching `EMAIL_DELEGATION` on in Production briefly instead of in another environment.
+Change: [`host-email-cc`](../../openspec/changes/host-email-cc/tasks.md) (#697), implemented in #705. Task 7.1 asks for one real delegation, from a test host to two test addresses, through to booking; the second run below did it. The inbox's webhook delivers only to Production (`findmeatime.com`), and the AgentMail variables exist only on Production ([provider setup](03_provider_setup.md#state-on-2026-12-11)), so on 2026-12-11 the owner approved switching `EMAIL_DELEGATION` on in Production briefly instead of in another environment.
 
 ### Suite runs
 
@@ -576,8 +576,27 @@ The test host is a Gmail host account with Google Calendar connected and setting
 
 The test meeting stays in `offering` with delegation off and expires on its own. With the switch off, replies in its thread follow the guest rules.
 
+### Second Production run, 2026-12-11
+
+After #711 was merged and its `Deploy production` run deployed `244fd45d`, the owner approved switching delegation on again. Same test host and attendees, a new thread.
+
+| Step | Time (UTC) | Result |
+|---|---|---|
+| `EMAIL_DELEGATION=on` added to Production, `244fd45d` redeployed | 19:05–19:07 | Live on `findmeatime.com` |
+| The host emails both attendees with the inbox in Cc | 19:07:23 | A second email meeting for the same host, state `offering` |
+| Thyme's first reply | 19:08 | To all three, in the thread: three numbered 30-minute times, each in Asia/Seoul with the zone named, the AI disclosure and how to stop it. Three offers were recorded |
+| The Workspace attendee replies to everyone: option 2 works | 19:08:34 | One agreement recorded, for that attendee and offer 2. Thyme acknowledged it in the thread |
+| The host replies: book option 2 | 19:09:21 | The meeting is `booked` at 19:09:30 with an event ID. The thread got one reply, "Booked for Mon, Dec 14, 10:00–10:30 (Asia/Seoul). The Google Calendar invitation is on its way." |
+| Check | 19:12 | The host's primary calendar holds the event, Mon Dec 14 10:00–10:30 +09:00, organized by the host, with both attendees invited. The Workspace attendee received Google's invitation |
+| `EMAIL_DELEGATION` removed from Production, `244fd45d` redeployed | 19:09–19:11 | Live on `findmeatime.com` from 19:11:30; `vercel env ls production` lists no `EMAIL_DELEGATION` |
+
+While the switch was on, Production held only the test host's two meetings. The test event stays on the host's calendar.
+
+**Deployments during the first run.** `Deploy production` for #710 (`02113f47`) ran at 18:22, while the switch was on, so its deployment also had delegation on. The 18:26 redeploy that switched it off rebuilt the earlier deployment (`76b1cdfa`), so Production lacked #710 from 18:28 until the #711 deploy at about 19:04. The second run redeployed the current `main` deployment each time.
+
 ### Known gaps
 
-- **Task 7.1 is not done.** A second run, with this fix deployed and the owner's approval to switch delegation on again, still has to reach a booking.
-- The first reply asked for availability instead of offering three times, and the model asked which year "Tuesday, December 15" meant. Both happened with no tools available; check them again on the second run.
+- Thyme's first offer was Saturday, December 12, though the host asked for next week: the offers did not keep to the date range in the host's message.
+- Thyme's acknowledgement named the attendee by their label ("Thanks, Attendee 2") rather than their name.
+- The second Gmail attendee did not reply, so booking came from the host's word, not from every attendee's agreement. The integration tests cover booking on full agreement.
 - **Teammate review of D1–D8** (task 1.1) remains.
