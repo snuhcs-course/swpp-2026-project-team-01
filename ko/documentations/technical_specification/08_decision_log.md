@@ -388,8 +388,8 @@
 
 다음 단계는 되돌려도 취소할 수 없거나, 제공자 콘솔이 필요하거나, 팀 외부 사람에게 발송되므로 진행하지 않았습니다.
 
-- **AgentMail 받은편지함:** `findmeatime@agentmail.to`는 만들어지지 않았습니다. 계정이 받은편지함 세 개 한도에 있으며, 받은편지함을 비우거나 만드는 것은 되돌릴 수 없습니다.
-- **AgentMail 웹훅:** AgentMail에 등록된 웹훅이 없고, 공유 프로젝트에 등록된 수신기도 없습니다.
+- **AgentMail 받은편지함:** `findmeatime@agentmail.to`는 만들어지지 않았습니다. 계정이 받은편지함 세 개 한도에 있으며, 받은편지함을 비우거나 만드는 것은 되돌릴 수 없습니다. *2026-12-11 갱신([`host-email-cc`](../../openspec/changes/host-email-cc/tasks.md) 작업 1.2): 받은편지함이 존재합니다(2026-10-22 생성, 2026-12-11 소유자가 확인). [공급자 설정](03_provider_setup.md#state-on-2026-12-11)을 참고하십시오.*
+- **AgentMail 웹훅:** AgentMail에 등록된 웹훅이 없고, 공유 프로젝트에 등록된 수신기도 없습니다. *2026-12-11 갱신: `message.received` 웹훅이 등록되어 있고 Production이 수신하여 답장합니다. 공유 프로젝트가 가진 수신기 ID는 운영자 권한으로 읽어야 합니다([공급자 설정](03_provider_setup.md#state-on-2026-12-11)).*
 - 이 브랜치의 **공유 프로젝트 마이그레이션과 프로덕션 배포.**
 - 팀이 통제하는 주소로의 **실제 다중 턴 받은편지함 전달**(7단계 증거). 받은편지함, 웹훅, 배포가 필요합니다.
 - D1–D11에 대한 **팀원 검토**, 그다음 변경의 `openspec archive`.
@@ -474,7 +474,7 @@
 11. **프로덕션을 릴리스 프로젝트로 전환**: `findmeatime-release` Production의 `DATABASE_URL`, `SUPABASE_URL`, 키를 그쪽으로 지정하고 새 `TOKEN_ENCRYPTION_KEY`, `EVE_INTERNAL_SIGNING_KEY`, `AGENT_TOKEN_SIGNING_KEY`를 설정해 다시 배포하며, 실제 데이터가 생기면 [제공자 설정](03_provider_setup.md#backup-restoration)이 설명하는 대로 호스팅된 백업을 새 프로젝트에 복원합니다. 공유 프로젝트의 데이터는 옮겨지지 않습니다.
 12. **스테이징**: `findmeatime-dev`에 공유 프로젝트의 값과 `APP_ORIGIN=https://dev.findmeatime.com`, 자체 키를 주고 배포하며, 공유 워크플로의 `WORKER_URL`과 Auth 사이트 URL을 `dev.findmeatime.com`으로 옮깁니다.
 13. **Photon**: 회선을 프로비저닝하고, `https://findmeatime.com/photon/webhook`에 웹훅을 등록하며, 프로덕션에 `PHOTON_*` 변수를 설정합니다(6단계).
-14. **AgentMail**: `findmeatime@agentmail.to`(받은편지함 세 개 한도로 막혀 있음), 그 웹훅, `AGENTMAIL_*` 변수, `npm run admin -- email-receiver register … --project <release ref>`를 만듭니다(7단계).
+14. **AgentMail**: `findmeatime@agentmail.to`(2026-10-22부터 존재하며 2026-12-11에 확인됨; [공급자 설정](03_provider_setup.md#state-on-2026-12-11) 참고), 그 웹훅, `AGENTMAIL_*` 변수, `npm run admin -- email-receiver register … --project <release ref>`를 만듭니다(7단계).
 15. `findmeatime-release`의 **오래된 프로토타입 변수 제거**.
 16. **프로덕션 인수**: [개인 에이전트 클라이언트](09_agent_clients.md)의 이름이 있는 클라이언트 확인, 통제된 iPhone 실행, 실제 받은편지함 전달, 게스트의 받은편지함 확인, 로그인된 설정을 [릴리스 요약](07_acceptance_record.md#release-summary)에 기록한 뒤 `openspec archive operations-and-release`.
 ## 9단계 — `host-whatsapp-channel`
@@ -1023,3 +1023,27 @@ Dohyeon Park이 2026-11-25에 Photon의 10DLC 캠페인 등록을 시작한 뒤 
 | # | 선택 | 대안 | 기록된 위치 | 바꾸는 방법 |
 |---|---|---|---|---|
 | D1 | Telegram을 완전히 폐기(소유자, 2026-12-04). 제품은 iMessage, SMS, WhatsApp, KakaoTalk만 유지하며, 게이트웨이 전화를 통한 SMS가 이제 앱 없이 비 Apple 기기를 지원합니다 | 호스트에게만 Telegram 유지; WhatsApp처럼 숨기기 | `remove-telegram-channel` 제안서 | 채널을 추가하는 새 변경; 기존 변경은 보관함에 남음 |
+
+## `host-email-cc`
+
+[제안서](../../openspec/changes/host-email-cc/proposal.md#decisions)는 저장소 소유자의 요청("호스트가 CC로 Thyme 넣는 기능 기획해줘")에 따라 2026-12-11에 제안된 이 선택들을 기록합니다. 추적 이슈는 [#697](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/697)입니다. 소유자는 2026-12-11에 D5를 선택했습니다. D1~D4와 D6~D8은 팀원이 변경을 검토할 때까지 **보류**입니다.
+
+| # | 선택 | 대안 | 기록된 위치 | 바꾸는 방법 |
+|---|---|---|---|---|
+| D1 | 호스트는 활성 상태이고 설정을 마친 호스트의 Google 로그인 주소와 같으면서 기존 DMARC 또는 정렬된 DKIM 규칙을 통과하는 From 주소이며, 키 해시(`google_identities.email_hash`)로 찾습니다 | 호스트가 설정에 입력하는 임의의 주소로, 자체 검증이 필요합니다(Q2) | 제안서; 설계 2 | 설계 2, 그다음 `lib/server/email-meetings.ts`의 `findDelegatingHost` |
+| D2 | To 수신자는 참석자이고, Cc 수신자와 나중에 추가된 사람은 참조 대상이며, 호스트가 말로 사람을 승격하거나 뺍니다 | 스레드의 모든 사람이 동의해야 함 | 제안서; 설계 3 | 설계 3 |
+| D3 | 호스트의 캘린더에서 평가의 분산 순서대로 세 시간대를 제시하며, 호스트의 시간대와 각 사람이 언급한 시간대로 표시합니다 | 그룹 링크 `/g/<token>` 보내기 | 제안서; 설계 4 | 설계 4 |
+| D4 | 전용 레코드: `email_meetings`, `email_meeting_people`, `email_meeting_offers`, `email_meeting_agreements`; 미팅은 `group_meetings`처럼 자신의 스레드와 자신의 일정을 가집니다 | 참석자마다 요청 하나; 둘 다 요청이 필요한 `email_threads` 행과 `app.bookings` 행 | 제안서; 설계 6 | 설계 6, 그다음 `supabase/schemas/app/tables/email_meeting*.sql` |
+| D5 | **소유자, 2026-12-11:** 호스트의 위임 이메일이 예약 지시입니다. 모든 참석자가 하나의 제안에 동의하거나 호스트가 시간을 정하면 추가 승인 없이 예약하며, 먼저 확인해 달라는 첫 이메일이면 전원 동의 후에도 호스트를 기다립니다 | 모든 예약마다 메신저에서 두 번째 승인 | 제안서; 설계 5 | 설계 5 |
+| D6 | 모든 답장은 수신자를 명시적으로 지정하며, 수락된 최신 메시지에서 만들어 텍스트와 함께 고정합니다 | `reply-all`, 마지막으로 쓴 사람이 호스트의 빈 시간을 누가 받을지 고르게 됩니다 | 제안서; 설계 7 | 설계 7, 그다음 `lib/server/email-replies.ts` |
+| D7 | 미팅당 참석자 최대 10명과 사람 최대 20명, 호스트당 하루 새 위임 20건, 예약 없이 14일이 지나면 만료 | 한도 없음; 더 짧은 만료 | 제안서; 설계 8 | 설계 8 |
+| D8 | 모델은 각 발신자를 주소가 아닌 역할과 표시 이름으로 보며, 도구는 입력이 속한 미팅에만 작용합니다 | 원본 메시지 전달 | 제안서; 설계 7 | 설계 7 |
+
+### 구현 결정
+
+| 결정 | 선택 | 대안 | 기록된 위치 | 바꾸는 방법 |
+|---|---|---|---|---|
+| 입력을 쓴 사람 | 다섯 번째 테이블 `email_meeting_inputs`가 각 대화 입력의 작성자와 공급자 메시지를 기록하고, 도구는 세션의 현재 입력의 작성자를 여기서 읽습니다 | 공유 `conversation_inputs`의 열; 모델의 주장을 신뢰 | 설계 6(구현 기준); `email_meeting_inputs.sql` | 해당 테이블과 도구 |
+| 답장 주체 점검 | `email_replies`는 `request_id`와 `email_meeting_id` 중 정확히 하나가 아니라 최대 하나만 가지며, 시작 거절과 위임 거절은 둘 중 어느 쪽도 지정하지 않기 때문입니다 | 정확히 하나, 기존 시작 거절이 이를 깨뜨립니다 | `email_replies.sql` | 새 마이그레이션 |
+| 고정된 수신자 | 미팅 답장은 `{to, cc}`를 `recipients_ciphertext`에 봉인하며, 모든 최종 상태에서 텍스트와 함께 지웁니다 | 전송할 때마다 수신자를 다시 만들기, 재시도가 새 사람에게 닿게 됩니다 | `email_replies.sql`; 설계 7 | 해당 테이블과 `lib/server/email-replies.ts` |
+| 로컬 스택 | 변경의 점검은 별도의 로컬 스택(`project_id` `fmat-hecc`, 포트 571xx)에서 실행하여 543xx의 다른 세션 스택이 초기화되지 않았으며, `supabase/config.toml`은 작업 트리에서만 변경했습니다 | 공유 로컬 스택 초기화 | 이 기록 | — |

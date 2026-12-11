@@ -8,16 +8,67 @@
       "agent_ms": 0,
       "models": {
         "claude-opus-5-5": {
-          "input": 558,
-          "cache_read": 74840360,
+          "input": 588,
+          "cache_read": 77524739,
           "cache_write_5m": 0,
-          "cache_write_1h": 916218,
-          "output": 224637,
+          "cache_write_1h": 931784,
+          "output": 230478,
           "reasoning": 0
         }
       },
       "first": "2026-12-11T13:00:13.319Z",
-      "last": "2026-12-11T14:38:30.198Z"
+      "last": "2026-12-11T14:41:42.801Z"
+    },
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5/agent-a31db6e4683bc6d23": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 16,
+          "cache_read": 811041,
+          "cache_write_5m": 124146,
+          "cache_write_1h": 0,
+          "output": 4256,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T14:40:35.638Z",
+      "last": "2026-12-11T14:41:20.970Z"
+    },
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5/agent-a6a1820dc827c50a3": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 32,
+          "cache_read": 2526152,
+          "cache_write_5m": 208323,
+          "cache_write_1h": 0,
+          "output": 9536,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T14:40:45.321Z",
+      "last": "2026-12-11T14:42:28.077Z"
+    },
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5/agent-abfc8362f0c68ff15": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 12,
+          "cache_read": 583036,
+          "cache_write_5m": 128607,
+          "cache_write_1h": 0,
+          "output": 7153,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T14:40:35.060Z",
+      "last": "2026-12-11T14:41:27.451Z"
     }
   }
 }

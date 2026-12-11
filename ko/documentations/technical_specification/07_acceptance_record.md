@@ -18,7 +18,7 @@
 | AC-02 | `tests/integration/evaluation.test.ts` "checks the host's inbound trip through Routes and reuses the estimate within 24 hours"와 "leaves a leg with no route unresolved and out of the requester's list"; `host-requests.test.ts` 수동 허용; `bookings.test.ts` "stops at revalidation when a busy event appeared" | — | 실제 Routes 점검(3단계 작업 5.2)과 프로덕션 실행 |
 | AC-03 | `tests/integration/host-requests.test.ts` ([4단계](#phase-4--host-review-and-booking)) | 4단계 프로덕션 점검의 주간 한도 보류와 **Allow this request beyond my weekly limit** | 웹 경로는 없음; 다른 채널은 AC-14와 AC-16과 같음 |
 | AC-04 | `host-requests.test.ts` "shares a feasible later time as a checked new version" | — | 프로덕션 실행 |
-| AC-05 | `tests/integration/email-journey.test.ts` ([7단계](#phase-7--requester-email-channel)) | — | 실제 받은편지함 전달: AgentMail 받은편지함이 차단됨 |
+| AC-05 | `tests/integration/email-journey.test.ts` ([7단계](#phase-7--requester-email-channel)) | — | 실제 받은편지함 전달: 받은편지함이 존재하고 프로덕션이 2026-12-11에 테스트 메일에 답장함([제공자 설정](03_provider_setup.md#state-on-2026-12-11)); 기록된 다중 턴 실행은 아직 남아 있음 |
 | AC-06 | `bookings.test.ts`(웹), `imessage-commands.test.ts`(iMessage와 웹), `agent-join.test.ts`(에이전트) | — | 프로덕션 실행; 명명된 클라이언트 |
 | AC-07 | `bookings.test.ts` "stops at revalidation when a busy event appeared"와 "dispatches only one of two competing bookings for the same host" | — | 프로덕션 실행 |
 | AC-08 | `bookings.test.ts` 유실된 응답 조정; `tests/integration/recovery-operations.test.ts`는 운영자가 찾은 불확실한 예약을 조정 | — | Google을 상대로 안전하게 유발할 수 있는 것은 없음; 픽스처 증거로 갈음 |
@@ -417,7 +417,7 @@
 
 ### 알려진 공백
 
-- **실제 다중 턴 받은편지함 전달**은 허가된 수신자와 함께하는 것이 보류 중입니다: `findmeatime@agentmail.to`는 받은편지함 세 개 한도에 막혀 있고, 등록된 웹훅이 없으며, 마이그레이션이 공유 프로젝트에 없습니다(결정 기록의 "사용자 대기 항목").
+- **실제 다중 턴 받은편지함 전달**은 허가된 수신자와 함께하는 것이 보류 중입니다: 이것이 기록되던 때 `findmeatime@agentmail.to`는 받은편지함 세 개 한도에 막혀 있었고, 등록된 웹훅이 없었으며, 마이그레이션이 공유 프로젝트에 없었습니다(결정 기록의 "사용자 대기 항목"). *2026-12-11 업데이트: 받은편지함이 존재하며, 프로덕션이 테스트 메일을 받고 그 스레드에 답장했습니다([제공자 설정](03_provider_setup.md#state-on-2026-12-11)); 기록된 다중 턴 실행은 아직 남아 있습니다.*
 - **문서를 근거로 가정한 AgentMail 동작:** `authentication_results`, `extracted_text`, 답장 엔드포인트의 `Idempotency-Key` 의미, Svix 서명은 스탠드인을 상대로만 검증되었습니다.
 - **이메일을 통한 실제 모델 답장**은 평가되지 않았으며, 이 여정은 OpenAI 스탠드인을 사용했습니다.
 

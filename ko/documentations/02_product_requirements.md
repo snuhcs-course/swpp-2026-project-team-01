@@ -415,7 +415,7 @@ FR-44는 2026-11-26에, FR-45는 2026-11-30에 추가되었으며, 각각 다음
 
 연락처 확인, 복구, 예약 메시지 같은 트랜잭션 메시지에는 **Cloudflare Email Service**를 사용하며 `no-reply@findmeatime.com`에서 발송합니다. Supabase는 Google 전용 호스트 인증 시스템으로 남습니다. 기존 Auth SMTP 설정은 이메일 로그인을 활성화하지 않으며, Auth 확인/비밀번호 복구 전달은 초기 릴리스의 로그인 여정이 아닙니다. 다중 턴 일정 협상에 쓰이는 관리형 대화 받은편지함, 스레드, 답장에는 **AgentMail**을 유지합니다. 이들은 서로 다른 공급자 책임입니다. [Cloudflare Email Service](https://developers.cloudflare.com/email-service/), [Cloudflare SMTP](https://developers.cloudflare.com/email-service/api/send-emails/smtp/), [Supabase 커스텀 SMTP](https://supabase.com/docs/guides/auth/auth-smtp), [AgentMail 기능](https://docs.agentmail.to/knowledge-base/inbox-capabilities)을 참조하십시오.
 
-요청 상태, 참여자 권한, 제안 버전, 승인은 Find Me a Time 안에 유지하십시오. 공급자의 받은편지함/스레드 식별자는 우리의 요청과 대화에 매핑되며, 발신자의 일정 조율 권한을 성립시키지 않습니다. 호스트 비공개 대화와 요청자 대면 대화는 분리된 채로 유지됩니다. 공급자 선택이 제안된 호스트 이메일 확장을 초기 릴리스 범위로 승격시키지는 않습니다. [백엔드 아키텍처](technical_specification/01_backend_architecture.md#email-provider-direction)는 어댑터와 검증 세부 사항을 기록하며, 통합을 준비된 것으로 취급하기 전에 종단 간 이메일 테스트가 필요합니다.
+요청 상태, 참여자 권한, 제안 버전, 승인은 Find Me a Time 안에 유지하십시오. 공급자의 받은편지함/스레드 식별자는 우리의 요청과 대화에 매핑되며, 발신자의 일정 조율 권한을 성립시키지 않습니다. 호스트 비공개 대화와 요청자 대면 대화는 분리된 채로 유지됩니다. 호스트가 제품 받은편지함으로 보낸 본인의 이메일은 게스트 요청이 아니라 이메일 미팅을 시작하며([`host-email-cc`](../openspec/changes/host-email-cc/proposal.md)), `EMAIL_DELEGATION` 뒤에 있고 오너가 켜기 전까지 프로덕션에서는 꺼져 있습니다. [백엔드 아키텍처](technical_specification/01_backend_architecture.md#email-provider-direction)는 어댑터와 검증 세부 사항을 기록하며, 통합을 준비된 것으로 취급하기 전에 종단 간 이메일 테스트가 필요합니다.
 
 에이전트 접근 방향은 **공유 일정 API 위의 원격 MCP와 얇은 CLI**이며, 개인 에이전트 연동에는 MCP를 우선합니다. HTTP MCP 인가 설계는 PKCE를 쓰는 인가 코드 흐름, 보호된 리소스 및 인가 서버 탐색, 이 리소스를 위해 발급되는 액세스 토큰을 포함하여 OAuth 기반 MCP 인가 명세를 따라야 합니다. 지원되는 프로토콜 버전과 클라이언트 등록 메커니즘은 기술 설계 중에 선택하고 테스트하십시오. [MCP 인가 명세](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
 
@@ -461,7 +461,7 @@ Android 휴대폰 한 대(한국 SIM)에서 클라우드 모드로 실행되는 
 - [원 페이저](01_one_pager.md): 제품 목적, 대상, 핵심 원칙.
 - [사용자 여정](../../documentations/user_experience/01_user_journeys.md): 이 초안을 바탕으로 한 종단 간 경험, 인터페이스 지도, 결정 흐름.
 - [사용자 스토리](../../documentations/user_experience/02_user_stories.md): [테스트 기준선](technical_specification/12_testing_baseline.md)의 열 개 스토리와 2026-11-23에 결정된 범위.
-- [인터페이스](../../documentations/user_experience/03_interfaces.md): 채널의 책임, 에이전트 접근, 그리고 아직 릴리스 요구사항과 수용 시나리오가 필요한 제안된 호스트 이메일 확장.
+- [인터페이스](../../documentations/user_experience/03_interfaces.md): 채널의 책임, 에이전트 접근, 그리고 [`host-email-cc`](../openspec/changes/host-email-cc/proposal.md) 변경에서 명세한 호스트 이메일 위임.
 - [페이지 목록](../../documentations/user_experience/04_page_list.md): 제안된 웹 경로, 접근 규칙, 맥락 동작, 복구 상태.
 - [기술 명세](04_technical_specification.md): 제안된 아키텍처, 인가 경계, 데이터 모델, 예약 복구. 확정되지 않은 스택 선택은 제안으로 남습니다.
 - [프론트엔드 아키텍처](technical_specification/02_frontend_architecture.md): 제안된 Next.js/eve 프론트엔드와 일정 백엔드와의 경계.
