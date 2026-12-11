@@ -1,0 +1,23 @@
+{
+  "branch": "feat/imessage-group-chats",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:399934d4-68eb-4538-887f-9e2be7f703c8": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 88,
+          "cache_read": 7893205,
+          "cache_write_5m": 0,
+          "cache_write_1h": 224164,
+          "output": 30058,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T12:30:06.562Z",
+      "last": "2026-12-11T12:48:21.324Z"
+    }
+  }
+}
