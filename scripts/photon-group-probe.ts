@@ -38,7 +38,10 @@ export function describeMessage(space: unknown, message: unknown) {
   const type = text(field(content, "type")) ?? "unknown";
   const body = text(field(content, "text"));
   const members = field(content, "members");
-  const mentions = field(content, "mentions");
+  // The SDK puts iMessage mentions in the message's metadata, beside the
+  // content (message.mentions); a webhook payload may nest them in content.
+  const metadataMentions = field(message, "mentions");
+  const mentions = Array.isArray(metadataMentions) && metadataMentions.length > 0 ? metadataMentions : field(content, "mentions");
   const parts = [
     new Date().toISOString(),
     `space=${text(field(space, "id")) ?? "?"}`,

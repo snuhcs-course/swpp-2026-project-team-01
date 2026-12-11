@@ -11,6 +11,14 @@
 -- while no count is known, as from a relay build that sends none. open_chat
 -- says whether the room is an open chat (오픈채팅, linkId not 0), which no
 -- room meeting applies to; null while unknown.
+--
+-- Despite the name, the table also holds iMessage groups the Photon line is in
+-- (imessage-group-chats design 1): channel says which transport a group is on.
+-- For an iMessage group room_hash is the keyed hash of the Photon space ID in
+-- the iMessage space namespace (KakaoTalk values carry a "kakaotalk:" prefix,
+-- so the two never collide), room_ciphertext seals that space ID, and open_chat
+-- stays null. Renaming the kakaotalk_* tables waits until the open KakaoTalk
+-- changes are archived.
 CREATE TABLE "app"."kakaotalk_groups" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "room_hash" text NOT NULL UNIQUE CHECK ("room_hash" ~ '^[0-9a-f]{64}$'),
@@ -21,6 +29,8 @@ CREATE TABLE "app"."kakaotalk_groups" (
   "member_count" integer CHECK ("member_count" BETWEEN 1 AND 10000),
   "member_count_at" timestamptz,
   "open_chat" boolean,
+  "channel" text NOT NULL DEFAULT 'kakaotalk',
+  CONSTRAINT "kakaotalk_groups_channel" CHECK ("channel" IN ('kakaotalk', 'imessage')),
   CONSTRAINT "kakaotalk_groups_member_count" CHECK (("member_count" IS NULL) = ("member_count_at" IS NULL))
 );
 

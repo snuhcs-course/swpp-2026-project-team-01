@@ -105,13 +105,118 @@ export type InboundMessage = {
   readonly spaceId: string;
   readonly spaceType: "dm" | "group";
   readonly contentType: string;
-  // The text of a text message; null for every other content type.
+  // The text of a text message; null for every other content type, and for a
+  // group text whose mentions cannot be placed exactly (imessage-group-chats).
   readonly text: string | null;
   readonly sentAt: Date | null;
   // KakaoTalk only: the sender's profile name, sealed with the text
   // (host-kakaotalk-channel design 3).
   readonly kakaotalk?: KakaoTalkDetails;
+  // iMessage groups only (imessage-group-chats design 4 and 6).
+  readonly imessageGroup?: IMessageGroupDetails;
 };
+
+export type MembershipChange = "addMember" | "removeMember" | "leaveSpace";
+
+// What an iMessage group message adds to the receipt. No mention address and
+// no member address is kept: a mention is reduced to whether it names the
+// line, and a membership change to its kind, how many members it names and
+// whether the line is one of them.
+export type IMessageGroupDetails = {
+  // Where the mention of the line was, as an offset into `text` (where its
+  // span is replaced by one space); null when the message does not mention
+  // the line.
+  readonly lineMention: { readonly start: number } | null;
+  // A membership change (addMember, removeMember or leaveSpace content);
+  // null for every other content type.
+  readonly membership: {
+    readonly change: MembershipChange;
+    readonly memberCount: number;
+    readonly includesLine: boolean;
+  } | null;
+};
+
+// A neutral label for a mention of anyone but the line: the span shows
+// whatever the sender's phone calls that member, which can be a number or an
+// email (imessage-group-chats design 3 and 4).
+export const MEMBER_MENTION_LABEL = "@멤버";
+
+// A mention or member address as Photon gives it: an E.164 number or an Apple
+// ID, possibly with a tel: or mailto: prefix or a formatted number.
+export function normalizeAddress(value: unknown) {
+  if (typeof value !== "string") return null;
+  const bare = value.trim().replace(/^(tel|mailto):/i, "");
+  return normalizeSender(bare) ?? (/^\+[\d\s().-]+$/.test(bare) ? normalizeSender(bare.replace(/[\s().-]/g, "")) : null);
+}
+
+type Mention = { readonly start: number; readonly length: number; readonly isLine: boolean };
+
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
+
+// The mentions of a group text, sorted, or "unreadable" when any listed entry
+// cannot be placed exactly: not an object, no integer offsets, outside the
+// text, splitting a surrogate pair or overlapping another. The offsets are
+// read as UTF-16 code units, as Apple's NSRange gives them; a span that does
+// not fit fails closed (the text is not kept), because a member's span left in
+// place could show their number or email (imessage-group-chats design 4).
+function mentionsOf(message: { mentions?: unknown; content?: { mentions?: unknown } | null }, linePhone: string | null, body: string) {
+  // The SDK puts iMessage mentions in the message's metadata, beside the
+  // content (message.mentions); a webhook payload may nest them in content.
+  const own = message.mentions;
+  const listed = own === undefined || own === null || (Array.isArray(own) && own.length === 0) ? message.content?.mentions : own;
+  if (listed === undefined || listed === null) return [];
+  if (!Array.isArray(listed)) return "unreadable";
+  const mentions: Mention[] = [];
+  for (const entry of listed as unknown[]) {
+    if (!entry || typeof entry !== "object") return "unreadable";
+    const { address, start, length } = entry as { address?: unknown; start?: unknown; length?: unknown };
+    if (!Number.isInteger(start) || !Number.isInteger(length)) return "unreadable";
+    const from = start as number;
+    const to = from + (length as number);
+    if (from < 0 || to <= from || to > body.length) return "unreadable";
+    if (isLowSurrogate(body.charCodeAt(from)) || (to < body.length && isLowSurrogate(body.charCodeAt(to))) || isHighSurrogate(body.charCodeAt(to - 1))) {
+      return "unreadable";
+    }
+    mentions.push({ isLine: linePhone !== null && normalizeAddress(address) === linePhone, length: to - from, start: from });
+  }
+  mentions.sort((a, b) => a.start - b.start);
+  let end = 0;
+  for (const mention of mentions) {
+    if (mention.start < end) return "unreadable";
+    end = mention.start + mention.length;
+  }
+  return mentions;
+}
+
+// The text with the line's mention span replaced by one space (so the words on
+// either side never join into something new, such as a link code) and every
+// other mention span by MEMBER_MENTION_LABEL, and where the line's mention was.
+// The spans must be sorted and must not overlap, as mentionsOf returns them.
+export function groupText(body: string, mentions: readonly Mention[]) {
+  let kept = "";
+  let cursor = 0;
+  let lineMention: { start: number } | null = null;
+  for (const mention of mentions) {
+    kept += body.slice(cursor, mention.start);
+    if (mention.isLine) lineMention ??= { start: kept.length };
+    kept += mention.isLine ? " " : MEMBER_MENTION_LABEL;
+    cursor = mention.start + mention.length;
+  }
+  kept += body.slice(cursor);
+  return { lineMention, text: kept };
+}
+
+function membershipOf(content: { type?: unknown; members?: unknown } | null | undefined, linePhone: string | null) {
+  const change = content?.type;
+  if (change !== "addMember" && change !== "removeMember" && change !== "leaveSpace") return null;
+  const members = Array.isArray(content?.members) ? content.members : [];
+  return {
+    change,
+    includesLine: linePhone !== null && members.some((member) => normalizeAddress(member) === linePhone),
+    memberCount: members.length,
+  } as const;
+}
 
 function text(value: unknown, max: number) {
   return typeof value === "string" && value.length > 0 && value.length <= max ? value : null;
@@ -139,12 +244,13 @@ export function inboundMessage(payload: unknown): InboundMessage | null {
     direction?: unknown;
     platform?: unknown;
     sender?: { id?: unknown; platform?: unknown } | null;
-    space?: { id?: unknown; type?: unknown; platform?: unknown } | null;
-    content?: { type?: unknown; text?: unknown } | null;
+    space?: { id?: unknown; type?: unknown; platform?: unknown; phone?: unknown } | null;
+    content?: { type?: unknown; text?: unknown; members?: unknown; mentions?: unknown } | null;
+    mentions?: unknown;
     timestamp?: unknown;
   };
   const space = (event.space && typeof event.space === "object" ? event.space : message.space) as
-    | { id?: unknown; type?: unknown; platform?: unknown }
+    | { id?: unknown; type?: unknown; platform?: unknown; phone?: unknown }
     | null
     | undefined;
 
@@ -165,8 +271,20 @@ export function inboundMessage(payload: unknown): InboundMessage | null {
 
   const sentAt = typeof message.timestamp === "string" && !Number.isNaN(Date.parse(message.timestamp)) ? new Date(message.timestamp) : null;
   const body = contentType === "text" && typeof message.content?.text === "string" ? message.content.text : null;
+  const base = { channel: "imessage", contentType, messageId, sender, sentAt, spaceId, spaceType } as const;
+  if (spaceType === "dm") return { ...base, text: body };
 
-  return { channel: "imessage", contentType, messageId, sender, sentAt, spaceId, spaceType, text: body };
+  // A group: the line's own number in it is the space's phone (the pool
+  // number of whoever added the line), never PHOTON_LINE_NUMBER.
+  const linePhone = normalizeAddress(space?.phone ?? message.space?.phone);
+  const mentions = body === null ? [] : mentionsOf(message, linePhone, body);
+  // A text whose mentions cannot be placed exactly is not kept at all.
+  const kept = body === null || mentions === "unreadable" ? { lineMention: null, text: null } : groupText(body, mentions);
+  return {
+    ...base,
+    imessageGroup: { lineMention: kept.lineMention, membership: membershipOf(message.content, linePhone) },
+    text: kept.text,
+  };
 }
 
 export type ReceiverDependencies = {

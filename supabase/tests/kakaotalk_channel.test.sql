@@ -13,7 +13,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(31);
+select plan(34);
 
 select is_empty(
   $$
@@ -175,6 +175,23 @@ select is(
   (select schedule || ' ' || command from cron.job where jobname = 'app-kakaotalk-group-messages'),
   '17 * * * * select app.sweep_kakaotalk_group_messages()',
   'the group sweep runs every hour'
+);
+
+-- imessage-group-chats design 1: the group table holds both transports.
+select is(
+  (select channel from app.kakaotalk_groups where id = '00000000-0000-4000-8000-0000000000f1'),
+  'kakaotalk',
+  'a group row with no channel is a KakaoTalk group, as every existing row is'
+);
+
+select lives_ok(
+  $$ insert into app.kakaotalk_groups (room_hash, room_ciphertext, sealed_key_id, channel) values (repeat('b', 64), 'r', 'k', 'imessage') $$,
+  'a group can be an iMessage group'
+);
+
+select throws_ok(
+  $$ insert into app.kakaotalk_groups (room_hash, room_ciphertext, sealed_key_id, channel) values (repeat('c', 64), 'r', 'k', 'whatsapp') $$,
+  '23514', null, 'a group is on KakaoTalk or iMessage only'
 );
 
 select is((select relay_kind from app.kakaotalk_relay_heartbeats), 'android', 'a heartbeat row names the phone unless the Mac relay sent it');

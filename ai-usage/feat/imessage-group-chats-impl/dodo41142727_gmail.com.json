@@ -1,0 +1,74 @@
+{
+  "branch": "feat/imessage-group-chats-impl",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:53df11c4-4d18-4f0d-adf5-be2958d5d26e": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 40,
+          "cache_read": 4714589,
+          "cache_write_5m": 0,
+          "cache_write_1h": 27558,
+          "output": 13198,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T13:03:26.835Z",
+      "last": "2026-12-11T13:08:41.890Z"
+    },
+    "claude:53df11c4-4d18-4f0d-adf5-be2958d5d26e/agent-a11fc7e6f4f0f2d2b": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 20,
+          "cache_read": 1279520,
+          "cache_write_5m": 162116,
+          "cache_write_1h": 0,
+          "output": 11693,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T13:03:59.160Z",
+      "last": "2026-12-11T13:05:46.830Z"
+    },
+    "claude:53df11c4-4d18-4f0d-adf5-be2958d5d26e/agent-a3075fd87189c7ab0": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 8,
+          "cache_read": 326404,
+          "cache_write_5m": 119316,
+          "cache_write_1h": 0,
+          "output": 2786,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T13:03:38.814Z",
+      "last": "2026-12-11T13:04:00.380Z"
+    },
+    "claude:53df11c4-4d18-4f0d-adf5-be2958d5d26e/agent-a96d1c2556d845ae0": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 6,
+          "cache_read": 238113,
+          "cache_write_5m": 80145,
+          "cache_write_1h": 0,
+          "output": 1189,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T13:07:58.670Z",
+      "last": "2026-12-11T13:08:13.498Z"
+    }
+  }
+}
