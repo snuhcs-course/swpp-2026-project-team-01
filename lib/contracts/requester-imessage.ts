@@ -12,14 +12,17 @@
 // SMS joins as a third guest channel (guest-sms-channel): "none" names the
 // gateway phone's number in smsNumber, and an SMS code is sent from Messages to
 // that number like an iMessage code.
-export type GuestChannel = "imessage" | "whatsapp" | "sms";
+// KakaoTalk joins as a start channel only (guest-kakaotalk-start): the guest
+// adds Thyme's KakaoTalk ID as a friend and sends the bare code in a 1:1 chat.
+export type GuestChannel = "imessage" | "whatsapp" | "sms" | "kakaotalk";
 
-export const GUEST_CHANNELS = ["imessage", "whatsapp", "sms"] as const satisfies readonly GuestChannel[];
+export const GUEST_CHANNELS = ["imessage", "whatsapp", "sms", "kakaotalk"] as const satisfies readonly GuestChannel[];
 
 // The channels a guest can start on from the host's shared page, before any
 // name or email (guest-imessage-first; design 5 adds SMS): Thyme
 // asks for the name, the email and Calendar in that conversation.
-export const GUEST_START_CHANNELS = ["imessage", "sms"] as const satisfies readonly GuestChannel[];
+// guest-kakaotalk-start adds KakaoTalk.
+export const GUEST_START_CHANNELS = ["imessage", "sms", "kakaotalk"] as const satisfies readonly GuestChannel[];
 
 export function isGuestStartChannel(channel: string): channel is (typeof GUEST_START_CHANNELS)[number] {
   return (GUEST_START_CHANNELS as readonly string[]).includes(channel);
@@ -37,7 +40,8 @@ export type RequesterImessageStatus =
   | { readonly state: "unavailable" }
   // lineNumber is the iMessage line ("" without one); whatsappNumber the WhatsApp
   // digits, null without one.
-  | { readonly state: "none"; readonly lineNumber: string; readonly whatsappNumber: string | null; readonly smsNumber?: string | null; readonly emailOnly?: boolean }
+  // kakaotalkId is Thyme's KakaoTalk ID, present only where KakaoTalk is configured.
+  | { readonly state: "none"; readonly lineNumber: string; readonly whatsappNumber: string | null; readonly smsNumber?: string | null; readonly kakaotalkId?: string | null; readonly emailOnly?: boolean }
   // A link code to send from the guest's iMessage, WhatsApp or SMS, as shown, to
   // lineNumber.
   | {

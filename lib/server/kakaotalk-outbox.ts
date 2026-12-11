@@ -153,6 +153,7 @@ type OpenRow = {
   readonly dedupe_key: string;
   readonly recipient_hash: string;
   readonly binding_id: string | null;
+  readonly requester_binding_id: string | null;
   readonly host_account_id: string | null;
   readonly request_id: string | null;
   readonly recipient_ciphertext: string | null;
@@ -278,7 +279,7 @@ async function headRows(q: Transaction | Database, recipientHash: string | null 
   return q<OpenRow[]>`
     select * from (
       select distinct on (o.recipient_hash)
-             o.id, o.kind, o.state, o.dedupe_key, o.recipient_hash, o.binding_id, o.host_account_id, o.request_id,
+             o.id, o.kind, o.state, o.dedupe_key, o.recipient_hash, o.binding_id, o.requester_binding_id, o.host_account_id, o.request_id,
              o.recipient_ciphertext, o.text_ciphertext, o.sealed_key_id, o.created_at,
              o.created_at < now() - interval '1 hour' as stale,
              exists (
@@ -383,6 +384,14 @@ export async function claimKakaoTalkMessage(
           select state, sender_name_ciphertext, sealed_key_id from app.imessage_bindings where id = ${row.binding_id}
         `;
         if (binding?.state !== "active") {
+          await suppress(tx, row.id, "unlinked");
+          return { status: "suppressed" };
+        }
+      }
+      // A guest's chat (guest-kakaotalk-start) gets nothing once its binding ended.
+      if (row.requester_binding_id) {
+        const [guest] = await tx<{ state: string }[]>`select state from app.requester_imessage_bindings where id = ${row.requester_binding_id}`;
+        if (guest?.state !== "active") {
           await suppress(tx, row.id, "unlinked");
           return { status: "suppressed" };
         }

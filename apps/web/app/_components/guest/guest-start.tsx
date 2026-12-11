@@ -105,6 +105,7 @@ export async function startDraft(target: StartTarget, timezone: string, options:
 
 export function GuestStart({
   host,
+  kakaotalk = false,
   sms = false,
   visitor = null,
 }: {
@@ -112,10 +113,13 @@ export function GuestStart({
   // Whether the page offers **Start by text** (guest-imessage-first design 5): SMS is
   // configured and its gateway is healthy.
   readonly sms?: boolean;
+  // Whether the page offers **Start in KakaoTalk** (guest-kakaotalk-start):
+  // KakaoTalk is configured.
+  readonly kakaotalk?: boolean;
   readonly visitor?: GuestVisitor | null;
 }) {
   const [web, setWeb] = useState(false);
-  const [messengerFirst, setMessengerFirst] = useState<"imessage" | "sms" | null>(null);
+  const [messengerFirst, setMessengerFirst] = useState<"imessage" | "sms" | "kakaotalk" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   // A Google return lands on the web start, with its notice.
@@ -131,12 +135,29 @@ export function GuestStart({
   const toWeb = () => { setMessengerFirst(null); setWeb(true); };
   if (messengerFirst) return <ImessageStart channel={messengerFirst} host={host} onWeb={toWeb} />;
   if (web) return <WebStart account={account} host={host} notice={notice} />;
-  return <BookingLanding host={host} onWeb={toWeb} onImessage={() => setMessengerFirst("imessage")} onSms={sms ? () => setMessengerFirst("sms") : undefined} visitor={visitor} />;
+  return <BookingLanding host={host} onWeb={toWeb} onImessage={() => setMessengerFirst("imessage")} onKakaoTalk={kakaotalk ? () => setMessengerFirst("kakaotalk") : undefined} onSms={sms ? () => setMessengerFirst("sms") : undefined} visitor={visitor} />;
+}
+
+// The messenger start's heading and line, before and after the code arrives.
+function startCopy(channel: "imessage" | "sms" | "kakaotalk", linked: boolean, host: string) {
+  if (channel === "kakaotalk") {
+    return linked
+      ? { lede: "Thyme will ask for your name in KakaoTalk. Continue the request there.", title: "Continue in KakaoTalk" }
+      : { lede: "Send the one-time code to Thyme in KakaoTalk. After it arrives, Thyme will ask for your name there.", title: `Connect KakaoTalk to meet ${host}` };
+  }
+  if (channel === "sms") {
+    return linked
+      ? { lede: "Thyme will ask for your name by text. Continue the request there.", title: "Continue in Messages" }
+      : { lede: "Text the one-time code from your phone. After it arrives, Thyme will ask for your name by text.", title: `Connect by text to meet ${host}` };
+  }
+  return linked
+    ? { lede: "Thyme will ask for your name in Messages. Continue the request there.", title: "Continue in Messages" }
+    : { lede: "Send the one-time code from Messages. After it arrives, Thyme will ask for your name there.", title: `Connect iMessage to meet ${host}` };
 }
 
 // The messenger start: iMessage, or SMS (guest-imessage-first design 5), each with a
 // private draft whose code links before Thyme asks for the name there.
-function ImessageStart({ channel, host, onWeb }: { readonly channel: "imessage" | "sms"; readonly host: { readonly displayName: string; readonly handle: string }; readonly onWeb: () => void }) {
+function ImessageStart({ channel, host, onWeb }: { readonly channel: "imessage" | "sms" | "kakaotalk"; readonly host: { readonly displayName: string; readonly handle: string }; readonly onWeb: () => void }) {
   const { zone } = useGuestTimezone();
   const [bookingId, setBookingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -174,16 +195,8 @@ function ImessageStart({ channel, host, onWeb }: { readonly channel: "imessage" 
 
   return <GuestFrame>
     <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-10">
-      <h1 className="font-display text-3xl">{linked ? "Continue in Messages" : channel === "sms" ? `Connect by text to meet ${host.displayName}` : `Connect iMessage to meet ${host.displayName}`}</h1>
-      <p>
-        {linked
-          ? channel === "sms"
-            ? "Thyme will ask for your name by text. Continue the request there."
-            : "Thyme will ask for your name in Messages. Continue the request there."
-          : channel === "sms"
-            ? "Text the one-time code from your phone. After it arrives, Thyme will ask for your name by text."
-            : "Send the one-time code from Messages. After it arrives, Thyme will ask for your name there."}
-      </p>
+      <h1 className="font-display text-3xl">{startCopy(channel, linked, host.displayName).title}</h1>
+      <p>{startCopy(channel, linked, host.displayName).lede}</p>
       {bookingId ? <ImessageUpdates context={{ bookingId, timezone: zone, run }} entryChannel={channel} entryMode onLinked={setLinked} /> : <p role="status">Preparing your private request…</p>}
       {error ? <p role="alert">{error}</p> : null}
       <Button onClick={onWeb} type="button" variant="outline">Continue with web instead</Button>
@@ -194,12 +207,14 @@ function ImessageStart({ channel, host, onWeb }: { readonly channel: "imessage" 
 function BookingLanding({
   host,
   onImessage,
+  onKakaoTalk,
   onSms,
   onWeb,
   visitor,
 }: {
   readonly host: { readonly displayName: string; readonly handle: string };
   readonly onImessage: () => void;
+  readonly onKakaoTalk?: () => void;
   readonly onSms?: () => void;
   readonly onWeb: () => void;
   readonly visitor: GuestVisitor | null;
@@ -228,9 +243,7 @@ function BookingLanding({
               ? "Guests use this page to book a meeting with you."
               : visitor
                 ? `You're signed in as ${visitor.name}. Continue with the same account.`
-                : onSms
-                  ? "No account needed. Start in iMessage, by text, on the web, or with your own AI agent."
-                  : "No account needed. Start in iMessage, on the web, or with your own AI agent."}
+                : `No account needed. Start in ${["iMessage", ...(onKakaoTalk ? ["KakaoTalk"] : []), ...(onSms ? ["by text"] : [])].join(", ")}, on the web, or with your own AI agent.`}
           </p>
           {visitor?.ownLink ? (
             <p className="lede small" role="note">
@@ -248,6 +261,11 @@ function BookingLanding({
             <button className={visitor?.openRequestPath ? "secondary-btn" : "primary-btn"} onClick={onImessage} type="button">
               Start in iMessage
             </button>
+            {onKakaoTalk ? (
+              <button className="secondary-btn" onClick={onKakaoTalk} type="button">
+                Start in KakaoTalk
+              </button>
+            ) : null}
             {onSms ? (
               <button className="secondary-btn" onClick={onSms} type="button">
                 Start by text

@@ -14,7 +14,12 @@ import { testDatabase } from "./support/database";
 import { type FakePhoton, startFakePhoton } from "./support/fake-photon";
 import { hostWithUser, imessageHarness } from "./support/imessage";
 import { kakaotalkRelay, newKakaoTalkRoom, RELAY_INBOUND_SECRET, RELAY_OUTBOX_SECRET, relayRoutes, TEST_KAKAOTALK_ID } from "./support/kakaotalk-relay";
-import { testTokenKey } from "./support/requests";
+import { createTestRequest, testTokenKey } from "./support/requests";
+import { makeHostReady } from "./support/ready-host";
+import { REQUESTER_IMESSAGE_OPERATIONS } from "../../lib/contracts/requester-imessage";
+import { type CommandDefinition } from "../../lib/server/commands";
+import { createRequesterImessageLinkCommand, readRequesterImessageStatus } from "../../lib/server/requester-imessage-links";
+import { REQUESTER_LINK_TEXTS } from "../../lib/server/requester-imessage-bindings";
 
 // The Mac relay (host-kakaotalk-mac-relay task 3.4 and group 2) against the
 // local stack: the daemon's own loop (apps/kakaotalk-mac-relay/src/relay.ts)
@@ -213,6 +218,91 @@ describe("a host on the Mac relay", () => {
     current.ui.probed = { ...current.ui.probed, locked: false };
     await current.relay.beatOnce();
     expect(await current.relay.claimOnce()).toMatchObject({ outcome: { outcome: "accepted" } });
+  });
+});
+
+// A guest who starts in KakaoTalk on a host's page (guest-kakaotalk-start, 2026-12-11):
+// the code goes in a 1:1 chat with Thyme, then the name, email, Calendar and the
+// meeting purpose run in that chat, and STOP ends it.
+describe("a guest starting in KakaoTalk on the Mac relay", () => {
+  const guestCreate = createRequesterImessageLinkCommand({
+    kakaotalkAccountId: TEST_KAKAOTALK_ID,
+    lineNumber: "",
+    tokenKey: testTokenKey,
+    tokenKeys: [testTokenKey],
+  }) as unknown as CommandDefinition<unknown, unknown>;
+
+  function asGuest(requestId: string, input: unknown) {
+    return runCommand({ authenticate: async () => ({ id: requestId, kind: "requester_request" }), db }, guestCreate, { input, resourceId: requestId, retryKey: randomUUID() });
+  }
+
+  function guestStatus(requestId: string) {
+    return readRequesterImessageStatus(db, [testTokenKey], requestId, "", "", "", TEST_KAKAOTALK_ID);
+  }
+
+  async function bindingOf(requestId: string) {
+    const [row] = await db<{ channel: string; state: string }[]>`
+      select channel, state from app.requester_imessage_bindings where request_id = ${requestId} order by created_at desc limit 1
+    `;
+    return row ?? null;
+  }
+
+  it("links a draft by the bare code, runs the intake in the chat, forwards the purpose, and stops on stop", async () => {
+    const request = await createTestRequest(db);
+    await makeHostReady(db, request.hostAccountId, { displayName: "Ada Lovelace" });
+    await db`update app.requests set state = 'draft', requester_name = null, contact_email = null, details = details || '{"language":"ko"}'::jsonb where id = ${request.requestId}`;
+    expect(await guestStatus(request.requestId)).toMatchObject({ kakaotalkId: TEST_KAKAOTALK_ID, state: "none" });
+    expect((await asGuest(request.requestId, { channel: "kakaotalk" })).ok).toBe(true);
+    const pending = await guestStatus(request.requestId);
+    if (pending.state !== "pending") throw new Error(`Expected a pending code, got ${pending.state}.`);
+    expect(pending).toMatchObject({ channel: "kakaotalk", lineNumber: TEST_KAKAOTALK_ID, message: pending.code });
+
+    const roomId = newKakaoTalkRoom();
+    const userId = String(920_000_000 + Math.floor(Math.random() * 1_000_000));
+    const say = async (text: string) => {
+      current.kakao.add(roomId, userId, text);
+      expect(await current.relay.watchOnce()).toBe(1);
+      return receipts(roomId);
+    };
+    current.kakao.addRoom({ chatId: roomId, directMemberUserId: userId, memberNames: ["그레이스"] });
+    expect(await say(pending.code)).toEqual(["link_received"]);
+    expect(await bindingOf(request.requestId)).toEqual({ channel: "kakaotalk", state: "active" });
+    expect(await guestStatus(request.requestId)).toMatchObject({ channel: "kakaotalk", sender: "그레이스", state: "linked" });
+    // A guest is never recorded as a host's KakaoTalk identity.
+    expect(await db`select 1 from app.kakaotalk_identities where host_account_id = ${request.hostAccountId}`).toHaveLength(0);
+
+    // The opening asks for the name, in the guest's own room.
+    await prepare(roomId);
+    expect(await current.relay.claimOnce()).toMatchObject({ outcome: { outcome: "accepted" } });
+    expect(current.messenger.sent.at(-1)).toEqual({ chatId: roomId, name: "그레이스", text: REQUESTER_LINK_TEXTS.askName("Ada Lovelace", "ko") });
+
+    expect(await say("Grace Hopper")).toEqual(["replied"]);
+    expect(await say(request.contactEmail)).toEqual(["replied"]);
+    expect(await say("건너뛰기")).toEqual(["replied"]);
+    const [identity] = await db<{ state: string; requester_name: string; contact_email: string; settled: boolean }[]>`
+      select state, requester_name, contact_email, calendar_settled_at is not null as settled from app.requests where id = ${request.requestId}
+    `;
+    expect(identity).toEqual({ contact_email: request.contactEmail, requester_name: "Grace Hopper", settled: true, state: "gathering" });
+    expect(await say("다음 주에 컴파일러 얘기해요")).toEqual(["forwarded"]);
+    const inputs = await db<{ message: string }[]>`
+      select i.message from app.conversation_inputs i join app.discussions d on d.id = i.discussion_id
+      where d.principal_type = 'requester_request' and d.principal_id = ${request.requestId}
+    `;
+    expect(inputs.map((input) => input.message)).toEqual([`${KAKAOTALK_PREFIX}다음 주에 컴파일러 얘기해요`]);
+
+    // Every fixed reply lands in the same room.
+    await prepare(roomId);
+    for (let i = 0; i < 3; i += 1) expect(await current.relay.claimOnce()).toMatchObject({ outcome: { outcome: "accepted" } });
+    expect(current.messenger.sent.slice(-3).every((sent) => sent.chatId === roomId)).toBe(true);
+
+    expect(await say("stop")).toEqual(["command"]);
+    expect(await bindingOf(request.requestId)).toEqual({ channel: "kakaotalk", state: "unlinked" });
+  });
+
+  it("refuses a KakaoTalk code once the request is past its draft", async () => {
+    const request = await createTestRequest(db);
+    expect(await asGuest(request.requestId, { channel: "kakaotalk" })).toMatchObject({ error: { category: "invalid_input" }, ok: false });
+    expect(REQUESTER_IMESSAGE_OPERATIONS.create).toBe("request.imessage_link.create");
   });
 });
 

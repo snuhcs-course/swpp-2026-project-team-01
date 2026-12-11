@@ -166,7 +166,7 @@ export const LINK_TEXTS = {
     `Got it. To finish linking, sign in with Google and connect your calendar: ${url}\n${PERMISSION_REASONS.en.googleSignIn}`,
   refused: "That link code is not valid any more. Start again from Connect iMessage in Find Me a Time.",
   refusedWhatsApp: "That link code is not valid any more. Start again from Connect WhatsApp in Find Me a Time.",
-  refusedKakaoTalk: "That link code is not valid any more. Start again from Use KakaoTalk instead in Find Me a Time.",
+  refusedKakaoTalk: "That link code is not valid any more. Start again in Find Me a Time: Use KakaoTalk instead in your settings, or Start in KakaoTalk on the link you were sent.",
   refusedSms: "Find Me a Time: That link code is not valid any more. Start again from Connect SMS at findmeatime.com. Reply STOP to opt out.",
   // A ready host gets this, in their language; one still setting up gets a
   // welcome into setup here (D19).
@@ -1073,7 +1073,6 @@ export async function receiveLinkCode(tx: Transaction, options: ArrivalOptions, 
       link?.state === "pending" &&
       link.live &&
       link.channel === arrival.channel &&
-      !(link.request_id && arrival.channel === "kakaotalk") &&
       arrival.spaceType === "dm" &&
       (!owner || owner.host_account_id === link.host_account_id);
 
@@ -1172,8 +1171,6 @@ async function lockArrivalOwner(
 // Binds an arriving sender to the guest's request (guest-flow-completion design
 // 2) and ends the attempt; bindRequester queues the welcome.
 async function bindGuest(tx: Transaction, tokenKey: TokenKey, requestId: string, linkId: string, arrival: LinkArrival) {
-  // receiveLinkCode never completes a guest's attempt from KakaoTalk, which has no guest conversations.
-  if (arrival.channel === "kakaotalk") throw new Error("A guest attempt cannot be completed from KakaoTalk.");
   const [host] = await tx<{ display_name: string | null }[]>`
     select s.settings ->> 'displayName' as display_name
     from app.requests r left join app.host_settings s on s.host_account_id = r.host_account_id

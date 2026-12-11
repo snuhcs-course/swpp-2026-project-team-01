@@ -108,6 +108,7 @@ import { requesterCalendarConfigFromEnvironment } from "./requester-calendar";
 import { googleCalendarConfigFromEnvironment } from "./google-calendar";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 import { smsLinkNumber } from "./sms";
+import { kakaotalkAccountIdIfConfigured } from "./kakaotalk";
 
 // The guest's application routes (design decision 2). POST /api/requests/start
 // takes the first message on a ready host's public page and starts the draft
@@ -142,6 +143,8 @@ export type RequesterRouteDependencies = ConversationDependencies &
     readonly whatsappNumber?: string;
     // The gateway number Get updates by text names (sms-channel); empty when SMS is off.
     readonly smsNumber?: string;
+    // Thyme's KakaoTalk ID the host page's KakaoTalk start names (guest-kakaotalk-start); empty when KakaoTalk is off.
+    readonly kakaotalkAccountId?: string;
   };
 
 export function requesterRouteDependenciesFromEnvironment(): RequesterRouteDependencies {
@@ -153,6 +156,7 @@ export function requesterRouteDependenciesFromEnvironment(): RequesterRouteDepen
     lineNumber: photonConfig().lineNumber,
     whatsappNumber: offeredWhatsappNumber(),
     smsNumber: smsLinkNumber(),
+    kakaotalkAccountId: kakaotalkAccountIdIfConfigured(),
     signingKey: internalSigningKey(),
     tokenKey: tokenKeyFromEnvironment,
     hostAuth: supabaseAuthConfigFromEnvironment(),
@@ -679,10 +683,11 @@ function registered<Input, Result>(command: CommandDefinition<Input, Result>): [
 
 // The requester commands by operation.
 export function requesterCommands(
-  deps: Pick<RequesterRouteDependencies, "appOrigin" | "confirmationLimits" | "lineNumber" | "smsNumber" | "tokenKey" | "whatsappNumber">,
+  deps: Pick<RequesterRouteDependencies, "appOrigin" | "confirmationLimits" | "kakaotalkAccountId" | "lineNumber" | "smsNumber" | "tokenKey" | "whatsappNumber">,
 ): Readonly<Record<string, RequesterCommand>> {
   const contact = { limits: deps.confirmationLimits, origin: deps.appOrigin, tokenKey: deps.tokenKey() };
   const imessage = {
+    kakaotalkAccountId: deps.kakaotalkAccountId ?? "",
     lineNumber: deps.lineNumber ?? "",
     smsNumber: deps.smsNumber ?? "",
     tokenKey: contact.tokenKey,
@@ -860,6 +865,6 @@ export function createRequesterImessageStatusHandler(load: () => RequesterRouteD
     const deps = load();
     const link = await findRequestByBookingId(deps.db, (await context.params).bookingId);
     if (!link || link.expired) return requestUnavailable();
-    return requesterJson(await readRequesterImessageStatus(deps.db, [deps.tokenKey()], link.requestId, deps.lineNumber ?? "", deps.whatsappNumber ?? "", deps.smsNumber ?? ""));
+    return requesterJson(await readRequesterImessageStatus(deps.db, [deps.tokenKey()], link.requestId, deps.lineNumber ?? "", deps.whatsappNumber ?? "", deps.smsNumber ?? "", deps.kakaotalkAccountId ?? ""));
   };
 }

@@ -13,6 +13,7 @@ import { kakaotalkRelay, newKakaoTalkRoom, RELAY_INBOUND_SECRET, TEST_KAKAOTALK_
 import { newSender } from "../integration/support/photon";
 import { runJob } from "../integration/support/requests";
 import { openMessagingCard } from "./support/connected-apps";
+import { readyRequestHost } from "./support/requester";
 import { expect, signedInHost, test } from "./support/session";
 import { E2E_TOKEN_ENCRYPTION_KEY } from "./support/token-key";
 
@@ -285,3 +286,28 @@ for (const [device, userAgent, viewport] of [
     });
   });
 }
+
+// A guest's start in KakaoTalk on a host's page (guest-kakaotalk-start, 2026-12-11): the ID, the friend
+// guide and the bare code, then the code from a 1:1 chat links the draft and the page names the chat.
+test("a guest starts in KakaoTalk from the host's page and links by the code", async ({ db, page }) => {
+  test.setTimeout(120_000);
+  const host = await readyRequestHost(db);
+  await page.goto(`/${host.handle}`);
+  await page.getByRole("button", { name: "Start in KakaoTalk" }).click();
+  await expect(page.getByRole("heading", { name: `Connect KakaoTalk to meet ${host.displayName}` })).toBeVisible();
+  await page.getByRole("button", { name: "Get my KakaoTalk code" }).click();
+  await expect(page.getByTestId("kakaotalk-id")).toHaveText(TEST_KAKAOTALK_ID, { timeout: 45_000 });
+  await expect(page.getByTestId("kakaotalk-friend-guide")).toBeVisible();
+  const shown = page.locator("[data-imessage-link-message]");
+  await expect(shown).toHaveText(CODE);
+  const code = (await shown.textContent())!.trim();
+
+  await hostSendsCode(db, code, "그레이스");
+  await expect(page.getByRole("heading", { name: "Continue in KakaoTalk" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-imessage-link="linked"]')).toContainText("그레이스");
+  const [binding] = await db<{ channel: string; state: string }[]>`
+    select b.channel, b.state from app.requester_imessage_bindings b join app.requests r on r.id = b.request_id
+    where r.host_account_id = ${host.hostAccountId} order by b.created_at desc limit 1
+  `;
+  expect(binding).toEqual({ channel: "kakaotalk", state: "active" });
+});

@@ -578,8 +578,8 @@ export async function executeCommand(tx: Transaction, deps: CommandDependencies,
           returning channel, kind, state, failure_category
         `,
       );
-      // KakaoTalk has no guest conversations (host-kakaotalk-channel non-goals).
-      const stoppedGuests = message.receipt.channel === "kakaotalk" ? 0 : await stopRequesterChannelBindings(tx, message.receipt.senderHash, message.receipt.channel);
+      // A KakaoTalk guest conversation stops too (guest-kakaotalk-start).
+      const stoppedGuests = await stopRequesterChannelBindings(tx, message.receipt.senderHash, message.receipt.channel);
       await recordOutbound(tx, {
         channel: ended[0]?.channel ?? message.receipt.channel,
         dedupeKey: `receipt:${message.receipt.id}`,

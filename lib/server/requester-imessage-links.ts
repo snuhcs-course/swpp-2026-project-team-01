@@ -12,12 +12,13 @@ import {
   linkLockKey,
   NUMBER_INPUT,
   SMS_CONSENT_INPUT,
+  shownSender,
   smsConsentOf,
 } from "./imessage-links";
 import { withSmsHealth } from "./sms";
 import { recordOutbound } from "./imessage-outbox";
 import type { PhotonRegistrar } from "./photon";
-import { activeRequesterBinding, endRequesterBindings, requesterBindingRecipient } from "./requester-imessage-bindings";
+import { activeRequesterBinding, endRequesterBindings, requesterBindingContext, requesterBindingRecipient } from "./requester-imessage-bindings";
 import { assertIdentified, lockOpenRequest } from "./request-guard";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
 
@@ -49,6 +50,8 @@ export type RequesterLinkOptions = {
   readonly whatsappNumber?: string;
   // The SMS gateway's number (smsLinkNumber); SMS linking is unavailable without one.
   readonly smsNumber?: string;
+  // Thyme's KakaoTalk ID; KakaoTalk linking is unavailable without one (guest-kakaotalk-start).
+  readonly kakaotalkAccountId?: string;
   readonly linkLimits?: Partial<typeof IMESSAGE_LINK_LIMITS>;
   // Registers the entered number with Photon; the deployment's by default.
   readonly registrar?: PhotonRegistrar;
@@ -56,9 +59,10 @@ export type RequesterLinkOptions = {
 
 // The address a guest channel's screens name: the iMessage line, the WhatsApp
 // digits or the SMS number, "" where the channel is not configured.
-function channelAddress(options: Pick<RequesterLinkOptions, "lineNumber" | "whatsappNumber" | "smsNumber">, channel: GuestChannel) {
+function channelAddress(options: Pick<RequesterLinkOptions, "lineNumber" | "whatsappNumber" | "smsNumber" | "kakaotalkAccountId">, channel: GuestChannel) {
   if (channel === "whatsapp") return options.whatsappNumber ?? "";
   if (channel === "sms") return options.smsNumber ?? "";
+  if (channel === "kakaotalk") return options.kakaotalkAccountId ?? "";
   return options.lineNumber;
 }
 
@@ -95,6 +99,9 @@ export function createRequesterImessageLinkCommand(
       z.object({ channel: z.enum(["imessage", "whatsapp"]).optional(), number: NUMBER_INPUT }).strict(),
       // SMS takes no number, only the consent the box gave (guest-sms-channel).
       z.object({ channel: z.literal("sms"), consentVersion: SMS_CONSENT_INPUT }).strict(),
+      // KakaoTalk takes nothing: the chat's room ID arrives with the code, and only
+      // from the host's shared page (guest-kakaotalk-start).
+      z.object({ channel: z.literal("kakaotalk") }).strict(),
     ]),
     operation: REQUESTER_IMESSAGE_OPERATIONS.create,
     async run(tx, context) {
@@ -107,6 +114,7 @@ export function createRequesterImessageLinkCommand(
       // asks for their name and email in iMessage or by text (guest-imessage-first,
       // design 5).
       if (request.state === "draft" && !isGuestStartChannel(channel)) throw new CommandError("invalid_input");
+      if (request.state !== "draft" && channel === "kakaotalk") throw new CommandError("invalid_input");
       // An email-only guest may still choose a messenger (#652). The preference
       // stays until the code arrives and bindRequester clears it, so a code left
       // unsent or cancelled leaves the guest where they were: email only.
@@ -117,7 +125,7 @@ export function createRequesterImessageLinkCommand(
       `;
       if (recent!.count >= limits.perHostHour) throw new CommandError("rate_limited");
 
-      const lineNumber = await attemptLineNumber(options.registrar, channel, context.input.number ?? "");
+      const lineNumber = await attemptLineNumber(options.registrar, channel, "number" in context.input ? (context.input.number ?? "") : "");
       await endOpenAttempts(tx, requestId, "voided");
 
       const code = generateLinkCode();
@@ -207,6 +215,7 @@ export async function readRequesterImessageStatus(
   lineNumber: string,
   whatsappNumber = "",
   configuredSmsNumber = "",
+  kakaotalkAccountId = "",
 ): Promise<RequesterImessageStatus> {
   // SMS is offered only while its gateway is healthy (sms-channel D16); an
   // attempt or a binding keeps the number.
@@ -216,9 +225,11 @@ export async function readRequesterImessageStatus(
     select details ->> 'notificationPreference' = 'email_only' as email_only
     from app.requests where id = ${requestId}
   `;
-  const emailOnly = { emailOnly: true, lineNumber, state: "none", whatsappNumber: whatsappNumber || null, ...sms } as const;
-  if (!lineNumber && !whatsappNumber && !smsNumber && !configuredSmsNumber) return preference?.email_only ? emailOnly : { state: "unavailable" };
-  const numberOf = (channel: GuestChannel) => channelAddress({ lineNumber, smsNumber: configuredSmsNumber, whatsappNumber }, channel);
+  // Thyme's KakaoTalk ID where KakaoTalk is configured (guest-kakaotalk-start).
+  const kakaotalk = kakaotalkAccountId ? { kakaotalkId: kakaotalkAccountId } : {};
+  const emailOnly = { emailOnly: true, lineNumber, state: "none", whatsappNumber: whatsappNumber || null, ...sms, ...kakaotalk } as const;
+  if (!lineNumber && !whatsappNumber && !smsNumber && !configuredSmsNumber && !kakaotalkAccountId) return preference?.email_only ? emailOnly : { state: "unavailable" };
+  const numberOf = (channel: GuestChannel) => channelAddress({ kakaotalkAccountId, lineNumber, smsNumber: configuredSmsNumber, whatsappNumber }, channel);
 
   const [link] = await db<
     {
@@ -244,7 +255,8 @@ export async function readRequesterImessageStatus(
         code,
         expiresAt: link.expires_at.toISOString(),
         lineNumber: link.line_number ?? numberOf(link.channel),
-        message: guestLinkMessage(code),
+        // KakaoTalk takes the bare code, pasted into the 1:1 chat (attemptMessage).
+        message: link.channel === "kakaotalk" ? code : guestLinkMessage(code),
         state: "pending",
       };
     }
@@ -258,13 +270,16 @@ export async function readRequesterImessageStatus(
 
   const binding = await activeRequesterBinding(db, requestId);
   if (!binding) {
-    if (!lineNumber && !whatsappNumber && !smsNumber) return { state: "unavailable" };
-    return { lineNumber, state: "none", whatsappNumber: whatsappNumber || null, ...sms };
+    if (!lineNumber && !whatsappNumber && !smsNumber && !kakaotalkAccountId) return { state: "unavailable" };
+    return { lineNumber, state: "none", whatsappNumber: whatsappNumber || null, ...sms, ...kakaotalk };
   }
 
   let sender = "••••";
   try {
-    sender = maskedSender(requesterBindingRecipient(keys, binding).address);
+    // A KakaoTalk chat shows by its sealed profile name, as on the host's screens.
+    sender = binding.channel === "kakaotalk"
+      ? shownSender(keys, { channel: "kakaotalk", sealed_key_id: binding.sealed_key_id, sender_name_ciphertext: binding.sender_name_ciphertext }, requesterBindingContext(binding.id), "")
+      : maskedSender(requesterBindingRecipient(keys, binding).address);
   } catch {
     // Sealed under a key the service no longer holds: still linked.
   }
