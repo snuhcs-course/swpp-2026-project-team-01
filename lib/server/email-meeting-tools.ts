@@ -5,7 +5,8 @@ import type { Queryable, Transaction } from "./database";
 import { type BookingDependencies, bookingDependenciesFromEnvironment, meetingZones, recordAgreement, settleOffer } from "./email-meeting-booking";
 import { MEETING_ATTENDEE_LIMIT, readPeople } from "./email-meeting-people";
 import { type Offer, OFFERS_SHOWN, offerText, offerTimes, readOffers, readTerms, recordOffer, timeFits } from "./email-meeting-offers";
-import { attendeeNames, MEETING_NOTICES, sendMeetingNotice, stopMeeting } from "./email-meetings";
+import { EMAIL_MEETING_NOTICES } from "./channel-texts";
+import { attendeeNames, sendMeetingNotice, stopMeeting } from "./email-meetings";
 import { resolveLocalTime } from "./feasibility";
 
 // The email meeting conversation's tools (host-email-cc design 5). Each acts
@@ -333,12 +334,18 @@ export async function requestCancelForTool(deps: BookingDependencies, call: Meet
   if (!turn || turn.state !== "booked") return { note: "Nothing is booked, so there is nothing to cancel.", ok: false };
   if (turn.author.role === "host") return { note: "The host cancels from their messenger or /app.", ok: false };
   const names = (await attendeeNames(deps.db, deps.tokenKeys, turn.meetingId)).join(", ");
+  const language = await meetingLanguage(deps.db, turn.meetingId);
   await deps.db.begin((tx) =>
-    sendMeetingNotice(tx, deps, turn.hostAccountId, MEETING_NOTICES.cancelRequested(names), `email_meeting_cancel_request:${turn.meetingId}:${turn.providerMessageId}`),
+    sendMeetingNotice(tx, deps, turn.hostAccountId, EMAIL_MEETING_NOTICES[language].cancelRequested(names), `email_meeting_cancel_request:${turn.meetingId}:${turn.providerMessageId}`),
   );
   return { note: "The host has been asked. Say that the host was asked, and that only the host can cancel.", ok: true };
 }
 
 export function meetingToolDependencies(): BookingDependencies {
   return bookingDependenciesFromEnvironment();
+}
+
+async function meetingLanguage(q: Queryable, meetingId: string) {
+  const [row] = await q<{ language: "en" | "ko" }[]>`select language from app.email_meetings where id = ${meetingId}`;
+  return row?.language ?? "en";
 }

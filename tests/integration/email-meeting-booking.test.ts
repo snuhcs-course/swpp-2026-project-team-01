@@ -7,6 +7,12 @@ import { eventIdFor } from "../../lib/server/calendar-events";
 import { assignHandle } from "../../lib/server/handles";
 import { type BookingDependencies, cancelMeeting, recordAgreement, createEmailMeetingBookingHandler, EMAIL_MEETING_BOOKING_JOB } from "../../lib/server/email-meeting-booking";
 import { recordGoogleGrant } from "../../lib/server/provider-grants";
+import { cancelEmailMeetingForTool, settleEmailMeetingForTool, stopEmailMeetingForTool } from "../../lib/server/host-email-meeting-tools";
+import { createMeetingExpiryHandler, MEETING_EXPIRY_JOB } from "../../lib/server/email-meetings";
+import { bindingContext } from "../../lib/server/imessage-links";
+import { sessionIdHash } from "../../lib/server/model-limits";
+import { imessageHash } from "../../lib/server/photon-receiver";
+import { sealToken } from "../../lib/server/token-encryption";
 import { agreeForTool, checkTimeForTool, offerTimesForTool, setTermsForTool, settleForTool, setTimezoneForTool } from "../../lib/server/email-meeting-tools";
 import { createCalendarHost, fakeGoogleConfig, runJob } from "./support/calendar-host";
 import { testDatabase } from "./support/database";
@@ -339,5 +345,116 @@ describe("booking", () => {
     expect(await meetingReplies(meeting.meetingId)).toContainEqual({ kind: "cancelled" });
     // A second cancel finds nothing to do.
     expect(await cancelMeeting(deps(), meeting.meetingId)).toBe(false);
+  });
+});
+
+// The host's own conversation (host-email-cc task 5.2): a setup session of the
+// host, as the runtime starts one for their linked messenger.
+async function hostSession(hostAccountId: string) {
+  const [discussion] = await db<{ id: string }[]>`
+    insert into app.discussions (principal_type, principal_id, audience) values ('host_account', ${hostAccountId}, 'host_setup')
+    on conflict (principal_type, principal_id, audience, request_id) do update set audience = excluded.audience
+    returning id
+  `;
+  const sessionId = `session_${randomUUID()}`;
+  await db`
+    insert into app.agent_sessions (session_id, session_id_hash, discussion_id, principal_type, principal_id, generation, agent_version)
+    values (${sessionId}, ${sessionIdHash(sessionId)}, ${discussion!.id}, 'host_account', ${hostAccountId}, 1, 'test')
+  `;
+  return {
+    auth: { attributes: { audience: "host_setup", discussionId: discussion!.id, generation: "1" }, authenticator: "findmeatime", issuer: "findmeatime", principalId: hostAccountId, principalType: "user" },
+    callId: randomUUID(),
+    sessionId,
+  } as never;
+}
+
+// The host's linked messenger, where notices go.
+async function bindMessenger(hostAccountId: string) {
+  const id = randomUUID();
+  const phone = `+1555${Math.floor(1_000_000 + Math.random() * 8_999_999)}`;
+  const sealed = sealToken(testTokenKey, phone, bindingContext(id));
+  await db`
+    insert into app.imessage_bindings (id, host_account_id, sender_hash, sender_ciphertext, sealed_key_id)
+    values (${id}, ${hostAccountId}, ${imessageHash(testTokenKey, "sender", phone)}, ${sealed.ciphertext}, ${sealed.keyId})
+  `;
+}
+
+const noticesOf = (key: string) => db`select id from app.imessage_outbox where dedupe_key = ${key}`;
+
+describe("the host's email meetings", () => {
+  it("asks which one when two are open, then settles and stops the one named", async () => {
+    const host = await calendarHost();
+    const a = await startMeeting(host);
+    const b = await startMeeting(host);
+    await offerTimesForTool(deps(), a.hostCall, {});
+    await offerTimesForTool(deps(), b.hostCall, {});
+    const session = await hostSession(host.hostAccountId);
+
+    const unnamed = (await settleEmailMeetingForTool(deps(), session, { offer: 1 })) as { ok: boolean; choose?: { ref: string }[] };
+    expect(unnamed.ok).toBe(false);
+    expect(unnamed.choose).toHaveLength(2);
+    expect((await meetingRow(a.meetingId)).state).toBe("offering");
+    expect((await meetingRow(b.meetingId)).state).toBe("offering");
+
+    expect(await settleEmailMeetingForTool(deps(), session, { meeting: b.meetingId.slice(0, 8), offer: 1 })).toMatchObject({ ok: true });
+    expect((await meetingRow(b.meetingId)).state).toBe("booking");
+    expect((await meetingRow(a.meetingId)).state).toBe("offering");
+
+    // Only a is still offering, so stopping needs no name; b is being booked.
+    expect(await stopEmailMeetingForTool(deps(), session, { meeting: a.meetingId.slice(0, 8) })).toMatchObject({ ok: true });
+    expect((await meetingRow(a.meetingId)).state).toBe("stopped");
+    expect((await meetingReplies(a.meetingId)).filter((reply) => reply.kind === "stopped")).toHaveLength(1);
+
+    // No reply follows a stop: a later message in a's thread is not taken in.
+    const before = (await meetingReplies(a.meetingId)).length;
+    const [thread] = await db<{ thread_id: string; latest_message_id: string }[]>`select thread_id, latest_message_id from app.email_meetings where id = ${a.meetingId}`;
+    const late = await deliver(
+      { cc: [inbox], from: `${a.people[0]!.name} <${a.people[0]!.address}>`, inReplyTo: thread!.latest_message_id, text: "Still around?", threadId: thread!.thread_id, to: [host.email] },
+      on(),
+    );
+    expect(late.outcome).not.toBe("forwarded");
+    expect(await meetingReplies(a.meetingId)).toHaveLength(before);
+  });
+
+  it("cancels a booked meeting from the host's conversation and replies once", async () => {
+    const host = await calendarHost();
+    const meeting = await startMeeting(host);
+    await offerTimesForTool(deps(), meeting.hostCall, {});
+    await agreeForTool(deps(), await meeting.from(meeting.people[0]!, "1."), { offer: 1 });
+    await runBooking(meeting.meetingId);
+    const session = await hostSession(host.hostAccountId);
+
+    expect(await cancelEmailMeetingForTool(deps(), session, {})).toMatchObject({ ok: true });
+    expect((await meetingRow(meeting.meetingId)).state).toBe("cancelled");
+    expect(google.createdEvents(host.calendarId)).toEqual([]);
+    expect(await cancelEmailMeetingForTool(deps(), session, {})).toMatchObject({ ok: false });
+    expect((await meetingReplies(meeting.meetingId)).filter((reply) => reply.kind === "cancelled")).toHaveLength(1);
+  });
+
+  it("expires a meeting after 14 days with one reply and one host notice", async () => {
+    const host = await calendarHost();
+    await bindMessenger(host.hostAccountId);
+    const meeting = await startMeeting(host);
+    await db`update app.email_meetings set expires_at = now() - interval '1 minute' where id = ${meeting.meetingId}`;
+    const [job] = await db<{ id: string }[]>`select id from app.jobs where kind = ${MEETING_EXPIRY_JOB} and dedupe_key = ${meeting.meetingId}`;
+    await db`update app.jobs set run_after = now() where id = ${job!.id}`;
+    await runJob(db, job!.id, createMeetingExpiryHandler(() => deps()));
+
+    expect((await meetingRow(meeting.meetingId)).state).toBe("expired");
+    expect((await meetingReplies(meeting.meetingId)).filter((reply) => reply.kind === "expired")).toHaveLength(1);
+    expect(await noticesOf(`email_meeting_expired:${meeting.meetingId}`)).toHaveLength(1);
+  });
+
+  it("does not expire a booked meeting", async () => {
+    const host = await calendarHost();
+    const meeting = await startMeeting(host);
+    await offerTimesForTool(deps(), meeting.hostCall, {});
+    await agreeForTool(deps(), await meeting.from(meeting.people[0]!, "2."), { offer: 2 });
+    await runBooking(meeting.meetingId);
+    await db`update app.email_meetings set expires_at = now() - interval '1 minute' where id = ${meeting.meetingId}`;
+    const [job] = await db<{ id: string }[]>`select id from app.jobs where kind = ${MEETING_EXPIRY_JOB} and dedupe_key = ${meeting.meetingId}`;
+    await db`update app.jobs set run_after = now() where id = ${job!.id}`;
+    await runJob(db, job!.id, createMeetingExpiryHandler(() => deps()));
+    expect((await meetingRow(meeting.meetingId)).state).toBe("booked");
   });
 });

@@ -33,6 +33,7 @@ import { recordOutbound } from "./imessage-outbox";
 import { internalSigningKey, signInternalBearer } from "./internal-bearer";
 import { type JobHandler, publishJob } from "./jobs";
 import { type Principal, sessionIdHash } from "./model-limits";
+import { EMAIL_MEETING_NOTICES } from "./channel-texts";
 import { readReadiness } from "./readiness";
 import { protectInput } from "./redaction";
 import { sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -510,14 +511,6 @@ export async function sendMeetingNotice(tx: Transaction, deps: Pick<EmailMeeting
   return true;
 }
 
-export const MEETING_NOTICES = {
-  peopleLimit: (names: string) =>
-    `Email meeting with ${names}: more people were added to the thread than Thyme keeps (${MEETING_PEOPLE_LIMIT}), so the later ones will not get its replies.`,
-  stopped: (names: string, byHost: boolean) =>
-    byHost ? `Email meeting with ${names}: stopped. Thyme sends nothing more in that thread.` : `Email meeting with ${names}: someone on the thread asked Thyme to stop, so it sends nothing more there. Anything booked stays booked.`,
-  expired: (names: string) => `Email meeting with ${names}: no time was settled in ${MEETING_DAYS} days, so Thyme stepped away from the thread.`,
-  cancelRequested: (names: string) => `Email meeting with ${names}: an attendee asked to cancel. Reply "cancel the email meeting with ${names}" to cancel it.`,
-} as const;
 
 async function noticePeopleLimit(tx: Transaction, deps: EmailMeetingDependencies, meeting: MeetingRow) {
   const [first] = await tx<{ id: string }[]>`
@@ -525,7 +518,7 @@ async function noticePeopleLimit(tx: Transaction, deps: EmailMeetingDependencies
   `;
   if (!first) return;
   const names = (await attendeeNames(tx, deps.tokenKeys, meeting.id)).join(", ");
-  await sendMeetingNotice(tx, deps, meeting.host_account_id, MEETING_NOTICES.peopleLimit(names), `email_meeting_people:${meeting.id}`);
+  await sendMeetingNotice(tx, deps, meeting.host_account_id, EMAIL_MEETING_NOTICES[meeting.language].peopleLimit(names, MEETING_PEOPLE_LIMIT), `email_meeting_people:${meeting.id}`);
 }
 
 // Records one of the meeting's fixed replies, to everyone on it, as its latest
@@ -577,7 +570,7 @@ export async function stopMeeting(
     const name = await hostName(tx, meeting.host_account_id);
     await recordMeetingReply(tx, deps, meetingId, "stopped", MEETING_REPLIES.stopped[meeting.language](name), `stopped:${meetingId}`);
     const names = (await attendeeNames(tx, deps.tokenKeys, meetingId)).join(", ");
-    await sendMeetingNotice(tx, deps, meeting.host_account_id, MEETING_NOTICES.stopped(names, options.by === "host"), `email_meeting_stopped:${meetingId}`);
+    await sendMeetingNotice(tx, deps, meeting.host_account_id, EMAIL_MEETING_NOTICES[meeting.language].stopped(names, options.by === "host"), `email_meeting_stopped:${meetingId}`);
     return true;
   });
 }
@@ -606,7 +599,7 @@ export async function expireMeeting(deps: Pick<EmailMeetingDependencies, "db" | 
   const name = await hostName(tx, meeting.host_account_id);
   await recordMeetingReply(tx, deps, meetingId, "expired", MEETING_REPLIES.expired[meeting.language](name), `expired:${meetingId}`);
   const names = (await attendeeNames(tx, deps.tokenKeys, meetingId)).join(", ");
-  await sendMeetingNotice(tx, deps, meeting.host_account_id, MEETING_NOTICES.expired(names), `email_meeting_expired:${meetingId}`);
+  await sendMeetingNotice(tx, deps, meeting.host_account_id, EMAIL_MEETING_NOTICES[meeting.language].expired(names, MEETING_DAYS), `email_meeting_expired:${meetingId}`);
   return true;
 }
 

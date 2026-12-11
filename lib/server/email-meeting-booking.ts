@@ -2,6 +2,7 @@ import type { ConfirmedSettings } from "../contracts/setup";
 import type { RequestLanguage } from "../contracts/request";
 import { lockHost } from "./bookings";
 import { buildEventPayload, eventIdFor } from "./calendar-events";
+import { EMAIL_MEETING_NOTICES } from "./channel-texts";
 import { database, type Queryable, type Transaction } from "./database";
 import { readPeople } from "./email-meeting-people";
 import { type Offer, type OfferDependencies, offerText, offerTimes, readOffers, readTerms, timeFits } from "./email-meeting-offers";
@@ -102,7 +103,7 @@ export async function settleOffer(tx: Transaction, deps: Pick<BookingDependencie
       tx,
       deps,
       meeting.host_account_id,
-      `Email meeting with ${names}: everyone agreed to ${time}. You asked to check first, so nothing is booked until you name that time, here or in the thread.`,
+      EMAIL_MEETING_NOTICES[meeting.language].awaitingHost(names, time!),
       `email_meeting_awaiting:${meetingId}:${offer.id}`,
     );
     return "awaiting_host";
@@ -271,7 +272,7 @@ export function createEmailMeetingBookingHandler(load: () => BookingDependencies
         await release(tx, deps, current, offer, written.kind === "removed");
         if (written.kind === "rejected") {
           const names = (await attendeeNames(tx, deps.tokenKeys, meetingId)).join(", ");
-          await sendMeetingNotice(tx, deps, current.host_account_id, `Email meeting with ${names}: Google refused to add the event to your booking calendar. Check that Find Me a Time can still write to it.`, `email_meeting_rejected:${meetingId}:${attempt}`);
+          await sendMeetingNotice(tx, deps, current.host_account_id, EMAIL_MEETING_NOTICES[current.language].rejected(names), `email_meeting_rejected:${meetingId}:${attempt}`);
         }
         return { outcome: "released" as const };
       }
@@ -294,7 +295,7 @@ export function createEmailMeetingBookingHandler(load: () => BookingDependencies
         current.language === "ko" ? `${time}로 예약했습니다. Google 캘린더 초대가 곧 도착합니다.` : `Booked for ${time}. The Google Calendar invitation is on its way.`,
         `booked:${meetingId}`,
       );
-      await sendMeetingNotice(tx, deps, current.host_account_id, `Email meeting with ${names}: booked for ${offerText(offer.start, offer.end, [current.timezone])[0]}. Google sent the invitations.`, `email_meeting_booked:${meetingId}`);
+      await sendMeetingNotice(tx, deps, current.host_account_id, EMAIL_MEETING_NOTICES[current.language].booked(names, offerText(offer.start, offer.end, [current.timezone])[0]!), `email_meeting_booked:${meetingId}`);
       return { outcome: "booked" as const };
     });
   };
