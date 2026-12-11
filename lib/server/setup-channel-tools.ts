@@ -157,6 +157,16 @@ export async function confirmSettingsForTool(deps: SetupDependencies, call: Setu
   if (state.readiness.ready && !state.pendingChanges && current === input.reviewRef.toUpperCase()) {
     return { links: state.links, message: "These settings are already saved.", saved: true as const };
   }
+  // KakaoTalk shows no picture, so its review is confirmed on /app
+  // (host-kakaotalk-channel Q5) and the command refuses a KakaoTalk save. Said
+  // here, before any other refusal, so the model stops instead of reading setup
+  // again and retrying (issue #704).
+  if (channel === "kakaotalk") {
+    return {
+      problem: `On KakaoTalk the host confirms the open times on the web; nothing was saved. Do not call confirm_settings again: tell the host to open ${deps.appOrigin.replace(/\/+$/, "")}/app and press "Confirm and save proposed settings" there.`,
+      saved: false as const,
+    };
+  }
   if (current !== input.reviewRef.toUpperCase()) {
     return { problem: `That is not the current settings review; the current one is ${current}. Read setup again and tell the host what changed.`, saved: false as const };
   }

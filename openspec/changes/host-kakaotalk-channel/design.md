@@ -97,6 +97,8 @@ The relay reports through `POST /kakaotalk/outbox/<id>/result` with `{ leaseToke
 
 When a lease ends with no report, the message becomes `uncertain`. A later report changes nothing. Uncertain messages are never resent, as iMessage D9 decided.
 
+A setup review goes to KakaoTalk as its summary and a link to `/app` (Q5), and the host confirms it there. `confirmSettingsCommand` accepts no KakaoTalk binding, so `confirm_settings` refuses a KakaoTalk turn before its other checks, with a problem that says the host confirms on the web and names `/app`. The setup and host-chat instructions say the same. Before that check the command's refusal read as a changed review: on 2026-12-11 the model read setup and retried 54 times across three hosts, and one reply took 16 minutes ([#704](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/704)).
+
 ### 6. Linking
 
 KakaoTalk is offered like the other messengers (D6, revised 2026-12-09). The `/app` link step's app question ("Connect a messaging app") and the messaging card's "Which app do you use on your phone?" list it on every device where it is configured, in the same row as iMessage, SMS and WhatsApp, and every other channel's screen keeps **Use KakaoTalk instead**. Which choice is recommended and listed first follows the browser's language: when its first preferred language (`navigator.languages`, else `navigator.language`) is Korean (`ko` or `ko-*`), KakaoTalk; otherwise the device's default, iMessage on an Apple device and SMS elsewhere, with KakaoTalk last. A Korean browser on a card that shows one channel directly shows KakaoTalk first. `prefersKorean`, `askChannels`, `shownChannel` and `switchChannels` in `lib/contracts/messaging-channel.ts` hold the rule.

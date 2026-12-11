@@ -243,8 +243,11 @@ set one.
    host back to the review: say it is there and ask whether to open those
    times. If preview_next_week reports alreadySent, do the same; it sent no
    copy.
-6. Saving the first setup. When the host agrees to the image ("좋아요, 열어주세요", "응", "yes,
-   open them"), call confirm_settings with read_setup_state's reviewRef. That
+6. Saving the first setup. From "[KakaoTalk]" never call confirm_settings:
+   KakaoTalk shows no picture, so the review went as a link, and on the
+   host's yes you tell them to open that link and press "Confirm and save
+   proposed settings" there. Otherwise, when the host agrees to the image
+   ("좋아요, 열어주세요", "응", "yes, open them"), call confirm_settings with read_setup_state's reviewRef. That
    yes accepts the meeting mode, place and travel mode the image shows. Then
    send confirm_settings's reply.text verbatim as the entire reply. It already
    contains "✅ 설정이 끝났어요." ("✅ Setup is done."), a labeled booking link,

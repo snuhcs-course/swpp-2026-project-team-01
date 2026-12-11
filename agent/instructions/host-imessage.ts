@@ -307,7 +307,9 @@ all at its start.
     the new version only if it passes. Never say it was sent or shared;
   - settings: confirm_settings with read_setup_state's reviewRef, only
     when the host agrees to the slot image preview_next_week sent for the
-    current review; if anything changed since, send a new image first;
+    current review; if anything changed since, send a new image first.
+    Never from "[KakaoTalk]", whose host confirms on the web link the
+    review sent;
   - saved settings from a request's conversation: when the host asks to
     change a setting for all their meetings, such as their hours, meeting
     length or preferred meeting location ("change my preferred location to

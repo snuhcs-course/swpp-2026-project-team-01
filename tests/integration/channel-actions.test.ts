@@ -415,6 +415,26 @@ describe("setup in words", () => {
     expect(again).toMatchObject({ message: "These settings are already saved.", saved: true });
   });
 
+  // KakaoTalk shows no picture, so its host confirms on /app (host-kakaotalk-channel
+  // Q5). The tool says so at once, so the model does not read setup and retry (#704).
+  it("saves nothing for a message from KakaoTalk and points to the web", async () => {
+    const { call, host, inputId, reviewRef } = await setupHostWrote("Show this week");
+    expect(await previewNextWeekForTool(setupDeps, { ...call, callId: randomUUID() }, { week: "this_week" })).toMatchObject({ queued: true });
+    const [image] = await im.outbox({ hostAccountId: host.hostAccountId, kind: "image" });
+    await im.send(image!.id);
+    await db`update app.imessage_bindings set channel = 'kakaotalk' where host_account_id = ${host.hostAccountId} and state = 'active'`;
+    await db`
+      update app.imessage_receipts set channel = 'kakaotalk'
+      where id = (select client_input_id::uuid from app.conversation_inputs where id = ${inputId})
+    `;
+    await db`update app.conversation_inputs set message = '[KakaoTalk] 응' where id = ${inputId}`;
+
+    const refused = await confirmSettingsForTool(setupDeps, { ...call, callId: randomUUID() }, { reviewRef });
+    expect(refused).toMatchObject({ problem: expect.stringContaining("Do not call confirm_settings again"), saved: false });
+    expect(refused.problem).toContain(`${setupDeps.appOrigin.replace(/\/+$/, "")}/app`);
+    expect(await saved(host.hostAccountId)).toBe(0);
+  });
+
   it("saves nothing for a message typed on the web", async () => {
     const { call, host, inputId, reviewRef } = await setupHostWrote("Save it");
     await typedOnTheWeb(inputId, "Save it");
