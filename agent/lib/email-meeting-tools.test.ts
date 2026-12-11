@@ -11,7 +11,7 @@ const session = (current: ReturnType<typeof auth>) => ({ session: { auth: { curr
 
 describe("email meeting tools", () => {
   it("gives an email meeting its tools, none naming an author", () => {
-    const tools = emailMeetingTools(session(auth("email_meeting", "email:00000000-0000-4000-8000-000000000001")), (() => ({})) as never);
+    const tools = emailMeetingTools(session(auth("email_meeting", "email:00000000-0000-4000-8000-000000000001")));
     expect(Object.keys(tools).sort()).toEqual([
       "agree",
       "check_time",

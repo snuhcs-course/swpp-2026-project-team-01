@@ -38,3 +38,4 @@
 ## 7. Integration
 
 - [ ] 7.1 Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:integration` and the new Playwright test. With the owner's approval and the switch on in a non-Production environment, run one real delegation from a test host to two test addresses through booking. Done when the acceptance record holds the outcome and the switch's Production state is left as the owner decides.
+  - 2026-12-11: the first Production run (owner-approved, switch on 18:16–18:28 UTC, off again) started the meeting and sent the first reply, but booked nothing: eve dropped the meeting's tools over a captured function. Fixed with a regression test; a second run reaches booking only with the owner's approval to switch delegation on again ([acceptance record](../../../documentations/technical_specification/07_acceptance_record.md#host-email-cc--host-email-delegation)).

@@ -1,0 +1,74 @@
+{
+  "branch": "fix/email-meeting-tool-closures",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:1e95f2a5-403d-45e5-8d5c-9442fa98e8db": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 10,
+          "cache_read": 690733,
+          "cache_write_5m": 0,
+          "cache_write_1h": 3590,
+          "output": 1315,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T18:36:12.629Z",
+      "last": "2026-12-11T18:36:28.312Z"
+    },
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 174,
+          "cache_read": 17941449,
+          "cache_write_5m": 0,
+          "cache_write_1h": 92727,
+          "output": 34324,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T18:09:04.451Z",
+      "last": "2026-12-11T18:36:41.417Z"
+    },
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5/agent-a2d938c95542819e8": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 20,
+          "cache_read": 1134813,
+          "cache_write_5m": 139904,
+          "cache_write_1h": 0,
+          "output": 4070,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T18:35:43.569Z",
+      "last": "2026-12-11T18:36:35.010Z"
+    },
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5/agent-aa6090809db86fa70": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 8,
+          "cache_read": 328677,
+          "cache_write_5m": 117746,
+          "cache_write_1h": 0,
+          "output": 3326,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T18:35:33.316Z",
+      "last": "2026-12-11T18:35:54.265Z"
+    }
+  }
+}
