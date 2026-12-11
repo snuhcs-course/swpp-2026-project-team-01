@@ -94,3 +94,44 @@ The Mac relay SHALL run as a LaunchAgent in the logged-in user's GUI session, st
 #### Scenario: Daemon crashes
 - **WHEN** the daemon exits unexpectedly
 - **THEN** the helper starts it again, and it resumes from the last acknowledged log ID
+
+### Requirement: Recovering KakaoTalk messages the relay could not start
+The service SHALL keep a KakaoTalk message whose every report was `not_started` with its sealed values and hand it out again after 20 seconds, 60 seconds and 3 minutes, then after 10 minutes, 30 minutes and every hour, for up to 24 hours from when it was recorded, and SHALL then end it as `failed` with `retry_expired`. It SHALL never hand out again a message reported `failed` or `uncertain`, or one whose lease ran out. A nudge SHALL be requeued at most three times. When a message that is retrying, or that waited behind one retried after it was recorded, comes up again, the service SHALL end it as `stale` instead of sending it when it is no longer true: a reply or a line that answers a message once it is an hour old, and a room meeting's line other than how the meeting ended once that meeting is no longer live, or a progress count once a later count was recorded. Every message that ends SHALL lose its sealed values.
+
+#### Scenario: Room the relay cannot open
+- **WHEN** the relay reports a meeting's notice `not_started` four times
+- **THEN** the notice stays queued with its sealed values, is handed out again 10 minutes later, then 30 minutes later and every hour, and the chat's later messages wait behind it
+
+#### Scenario: Retry window passes
+- **WHEN** a message is still not started 24 hours after it was recorded
+- **THEN** it ends as `failed` with `retry_expired`, its sealed values are cleared, and the chat's next message is handed out
+
+#### Scenario: Reply goes stale while retrying
+- **WHEN** a reply that the relay could not start is an hour old
+- **THEN** it ends as `failed` with `stale` without being sent, and the chat's next message that is still fresh is handed out
+
+#### Scenario: Line about a meeting that is over
+- **WHEN** a room meeting's options line is retrying and the meeting is booked, cancelled or lapses
+- **THEN** the line ends as `stale` and is not sent, while a line saying the meeting was confirmed is still sent late
+
+#### Scenario: Something may have been typed
+- **WHEN** the relay reports a message `failed` or `uncertain`
+- **THEN** the message is never handed out again
+
+### Requirement: KakaoTalk chats take turns
+Within one chat the service SHALL hand out messages one at a time in the order they were recorded, and SHALL not hand out a later message while an earlier one is waiting to be retried. Across chats, each claim SHALL try the chat served least recently first, so that a chat with many queued messages, or one waiting out a retry, does not delay the others.
+
+#### Scenario: One chat with a backlog
+- **WHEN** one chat has two queued messages and another chat has one recorded after both
+- **THEN** the claims hand out the first chat's first message, then the other chat's message, then the first chat's second message
+
+#### Scenario: One chat retrying
+- **WHEN** one chat's oldest message waits out a retry and another chat has a message
+- **THEN** the other chat's message is handed out, and the first chat's later messages stay queued
+
+### Requirement: KakaoTalk delivery alerts
+The operator snapshot SHALL list, with no recipient, room or text, the KakaoTalk messages past their short requeues and still retrying (`kakaotalk_retrying`) and the chats whose last three messages handed out all ended without landing, the latest within a day (`kakaotalk_chat_failing`). The service SHALL log an error with only the message's ID once when a message enters the long retry, and once when a chat's streak of messages that did not land reaches three.
+
+#### Scenario: Chat keeps failing
+- **WHEN** three messages in a row to one chat end failed, stale or uncertain
+- **THEN** the snapshot lists the chat by its latest message's ID, one error is logged, and a later message that lands removes it from the list

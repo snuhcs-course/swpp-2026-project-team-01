@@ -5,9 +5,11 @@ import {
   KAKAOTALK_NUDGE_TEXT,
   KAKAOTALK_REQUEUE_DELAYS_SECONDS,
   KAKAOTALK_REQUEUES,
+  KAKAOTALK_RETRY_DELAYS_SECONDS,
   kakaotalkAccountIdIfConfigured,
   kakaotalkCodeHash,
   kakaotalkConfig,
+  kakaotalkRetryDelaySeconds,
   openKakaoTalkText,
   parseKakaoTalkEvent,
   RELAY_NONCE_HEADER,
@@ -350,5 +352,11 @@ describe("requeue delays", () => {
   it("gives every requeue a delay, growing", () => {
     expect(KAKAOTALK_REQUEUE_DELAYS_SECONDS).toHaveLength(KAKAOTALK_REQUEUES);
     expect([...KAKAOTALK_REQUEUE_DELAYS_SECONDS].sort((a, b) => a - b)).toEqual([...KAKAOTALK_REQUEUE_DELAYS_SECONDS]);
+  });
+
+  it("waits the short delays, then 10 minutes, 30 minutes and every hour after", () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 30].map(kakaotalkRetryDelaySeconds)).toEqual([20, 60, 180, 600, 1800, 3600, 3600, 3600]);
+    expect(kakaotalkRetryDelaySeconds(0)).toBe(20);
+    expect(KAKAOTALK_RETRY_DELAYS_SECONDS[0]).toBeGreaterThan(KAKAOTALK_REQUEUE_DELAYS_SECONDS.at(-1)!);
   });
 });

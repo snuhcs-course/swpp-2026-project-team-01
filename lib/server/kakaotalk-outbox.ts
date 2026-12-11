@@ -8,18 +8,22 @@ import { SAMPLE_NOTICE_PREFIX } from "./imessage-notices";
 import { type OutboxKind, openedWithButtons, outboxSealContext } from "./imessage-outbox";
 import {
   KAKAOTALK_CLAIM_WAIT_MS,
+  KAKAOTALK_FAILING_STREAK,
   KAKAOTALK_REQUEUE_DELAYS_SECONDS,
   KAKAOTALK_LEASE_SECONDS,
   KAKAOTALK_NUDGE_MINUTES,
   KAKAOTALK_NUDGE_TEXT,
   KAKAOTALK_REQUEUES,
+  KAKAOTALK_RETRY_DELAYS_SECONDS,
+  KAKAOTALK_RETRY_HOURS,
+  KAKAOTALK_STALE_MINUTES,
   leaseTokenHash,
   type RelayKind,
 } from "./kakaotalk";
 import { authenticateRelay, type RelayDependencies, relayAnswer, relayDependenciesFromEnvironment } from "./kakaotalk-receiver";
 import type { PhotonContent } from "./photon";
 import { GROUP_REPLY_PREFIX, GROUP_ROOM_LINE_PREFIX } from "./kakaotalk-groups";
-import { noticeRoomHost, type RoomPostKeys } from "./kakaotalk-room-posts";
+import { LIMITED_KEY, noticeRoomHost, type RoomPostKeys } from "./kakaotalk-room-posts";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { channelHash } from "./photon-receiver";
 import { requestRef } from "./request-ref";
@@ -50,10 +54,15 @@ import { type OutboxStageRow, reportOutboxStages } from "./outbox-analytics";
 // POST /kakaotalk/outbox/:id/result { leaseToken, outcome } is accepted once,
 // with the current token, while the lease holds: accepted, failed and
 // uncertain are final (and clear the sealed values); not_started puts the row
-// back in the queue, at most three times and each time after a wait
-// (KAKAOTALK_REQUEUE_DELAYS_SECONDS) that holds its chat too, then fails it; a nudge too, and a
+// back in the queue after a wait that holds its chat too: the short requeues
+// (KAKAOTALK_REQUEUE_DELAYS_SECONDS), then the long retry
+// (KAKAOTALK_RETRY_DELAYS_SECONDS) for up to KAKAOTALK_RETRY_HOURS, while it is
+// still worth sending (retryEnd; host-kakaotalk-mac-relay design 10). A nudge
+// is requeued at most three times, then failed, and a
 // requeued nudge is claimed again before any new one (and suppressed once the
-// host writes, since content then follows in reply mode). A report after the lease ended makes
+// host writes, since content then follows in reply mode). The heads of the
+// chats are tried least recently served first, so one chat's backlog or
+// failures never hold the others back. A report after the lease ended makes
 // the row uncertain (if it is not already) and is refused with 409, as is a
 // wrong token; an uncertain row is never sent again.
 //
@@ -162,8 +171,18 @@ type OpenRow = {
   readonly text_ciphertext: string | null;
   readonly sealed_key_id: string | null;
   readonly job_pending: boolean;
-  // Queued more than an hour ago.
+  // Recorded more than KAKAOTALK_STALE_MINUTES ago.
   readonly stale: boolean;
+  // Retrying: the relay reported it not_started (design 10).
+  readonly retrying: boolean;
+  // Waited behind an earlier row of its chat that was retried after it was recorded.
+  readonly held: boolean;
+  // No longer worth sending by its rule (retryOver), read while retrying or held.
+  readonly over: boolean;
+  // A later part of a line whose part 1 ended as stale or retry_expired (firstPartLost).
+  readonly lost: boolean;
+  // Recorded more than KAKAOTALK_RETRY_HOURS ago.
+  readonly expired: boolean;
 };
 
 async function suppress(tx: Transaction, id: string, category: string) {
@@ -191,7 +210,130 @@ export async function expireKakaoTalkLeases(q: Database | Transaction): Promise<
     returning id, kind, recipient_hash, channel, state, failure_category
   `;
   reportOutboxStages(q, ended);
+  await noteFailingChats(q, ended.filter((row) => row.kind !== "nudge").map((row) => row.recipient_hash));
   return ended;
+}
+
+// A chat whose last KAKAOTALK_FAILING_STREAK messages that were handed out
+// (accepted, failed or uncertain after at least one claim; nudges aside) all
+// ended without landing (host-kakaotalk-mac-relay design 10). The operator
+// snapshot lists it as kakaotalk_chat_failing; the error is logged once, when a
+// row ending brings the streak to exactly that length, with the latest row's
+// ID and nothing of the chat or its text.
+async function noteFailingChats(q: Database | Transaction, chats: readonly string[]) {
+  for (const chat of new Set(chats)) {
+    const rows = await q<{ id: string; state: string }[]>`
+      select id, state from app.imessage_outbox
+      where channel = 'kakaotalk' and kind <> 'nudge' and recipient_hash = ${chat} and state in ('accepted', 'failed', 'uncertain')
+        and claim_attempts > 0
+      order by completed_at desc, id desc
+      limit ${KAKAOTALK_FAILING_STREAK + 1}
+    `;
+    const landed = rows.findIndex((row) => row.state === "accepted");
+    if ((landed === -1 ? rows.length : landed) === KAKAOTALK_FAILING_STREAK) {
+      console.error("kakaotalk chat failing", { id: rows[0]!.id, streak: KAKAOTALK_FAILING_STREAK });
+    }
+  }
+}
+
+// The dedupe keys the retry rules read (host-kakaotalk-mac-relay design 10),
+// as POSIX patterns the SQL below applies. A room line is a notice keyed
+// group-room:. One keyed by a room meeting's ID is about that meeting
+// (groups: the meeting, the line). A line sent as several messages
+// (postRoomLine) is one row per part keyed <key>:<n>, recorded together a
+// millisecond apart, and only part 1 carries limited: (groups: limited:, the
+// key, the part).
+const UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+export const MEETING_LINE_PATTERN = `^${GROUP_ROOM_LINE_PREFIX}(${UUID_PATTERN}):([a-z-]+)`;
+export const LINE_PART_PATTERN = `^${GROUP_ROOM_LINE_PREFIX}(${LIMITED_KEY})?(.+):([0-9]{1,3})$`;
+// A room meeting's lines that say how it ended stay true after it ends.
+export const FINAL_MEETING_LINES = ["cancelled", "confirmed", "ended", "lapsed"] as const;
+
+// Part 1 of the line the row over the alias o is a later part of, as a
+// fragment of a where clause over the alias p.
+function firstPart(q: Transaction | Database) {
+  return q`p.channel = 'kakaotalk' and p.recipient_hash = o.recipient_hash and p.id <> o.id
+    and s.part[3]::int >= 2
+    and p.dedupe_key in (${GROUP_ROOM_LINE_PREFIX} || s.part[2] || ':1', ${`${GROUP_ROOM_LINE_PREFIX}${LIMITED_KEY}`} || s.part[2] || ':1')
+    and abs(extract(epoch from o.created_at - p.created_at) - (s.part[3]::int - 1) / 1000.0) < 0.0005`;
+}
+
+// Whether the row over the alias o is no longer worth sending by its rule
+// (design 10), as a fragment:
+// - recorded more than KAKAOTALK_RETRY_HOURS ago;
+// - a reply or a line that answers a message (anything but a notice or a
+//   leave, a limited room line or a later part of one, a room line keyed by
+//   the message it answers), once KAKAOTALK_STALE_MINUTES old;
+// - a room meeting's line other than how it ended, once that meeting is no
+//   longer live, and a progress count once a later count was recorded;
+// - a later part of a line whose part 1 ended as stale or retry_expired.
+// How a meeting ended, a notice the service starts and a leave stay true.
+function retryOver(q: Transaction | Database) {
+  return q`(
+    o.created_at <= now() - make_interval(hours => ${KAKAOTALK_RETRY_HOURS})
+    or (o.created_at <= now() - make_interval(mins => ${KAKAOTALK_STALE_MINUTES}) and (
+      o.kind not in ('notice', 'leave_room')
+      or o.dedupe_key like ${`${GROUP_ROOM_LINE_PREFIX}${LIMITED_KEY}%`}
+      or (o.dedupe_key like ${`${GROUP_ROOM_LINE_PREFIX}%`} and o.dedupe_key !~ ${MEETING_LINE_PATTERN})
+      or exists (
+        select 1 from (select regexp_match(o.dedupe_key, ${LINE_PART_PATTERN}) as part) s, app.imessage_outbox p
+        where s.part is not null and ${firstPart(q)} and p.dedupe_key like ${`${GROUP_ROOM_LINE_PREFIX}${LIMITED_KEY}%`}
+      )
+    ))
+    or exists (
+      select 1 from (select regexp_match(o.dedupe_key, ${MEETING_LINE_PATTERN}) as line) m
+      where m.line is not null and m.line[2] <> all(${[...FINAL_MEETING_LINES]}::text[]) and (
+        not exists (
+          select 1 from app.kakaotalk_room_meetings r where r.id = m.line[1]::uuid and r.ended_at is null and r.detached_at is null
+        )
+        or (m.line[2] = 'done' and exists (
+          select 1 from app.imessage_outbox l
+          where l.channel = 'kakaotalk' and l.recipient_hash = o.recipient_hash and l.kind = 'notice'
+            and l.dedupe_key like (${GROUP_ROOM_LINE_PREFIX} || m.line[1] || ':done:%') and (l.created_at, l.id) > (o.created_at, o.id)
+        ))
+      )
+    )
+    or ${firstPartLost(q)}
+  )`;
+}
+
+// Whether the row over the alias o is a later part of a line whose part 1
+// ended as stale or retry_expired: it goes with it, waiting on retries or not,
+// since part 2 of an introduction means nothing alone.
+function firstPartLost(q: Transaction | Database) {
+  return q`exists (
+    select 1 from (select regexp_match(o.dedupe_key, ${LINE_PART_PATTERN}) as part) s, app.imessage_outbox p
+    where s.part is not null and ${firstPart(q)}
+      and p.state in ('failed', 'suppressed') and p.failure_category in ('stale', 'retry_expired')
+  )`;
+}
+
+// Why a row that is retrying, or that waited behind a retried row, is no
+// longer sent: retry_expired for a retrying row past KAKAOTALK_RETRY_HOURS,
+// stale for one its rule no longer allows (retryOver); null while it is worth
+// sending.
+function retryEnd(row: OpenRow): "stale" | "retry_expired" | null {
+  if (row.lost) return "stale";
+  if (!row.over) return null;
+  return row.retrying && row.expired ? "retry_expired" : "stale";
+}
+
+// Ends a row that is no longer worth sending: failed if the relay was handed
+// it (it counts toward the chat's failing streak), otherwise suppressed. A
+// leave that ends this way tells the room's host, as one reported failed does.
+async function endRetry(tx: Transaction, keys: RoomPostKeys, row: OpenRow, category: "stale" | "retry_expired") {
+  reportOutboxStages(
+    tx,
+    await tx<OutboxStageRow[]>`
+      update app.imessage_outbox
+      set state = ${row.retrying ? "failed" : "suppressed"}, failure_category = ${category}, recipient_ciphertext = null, text_ciphertext = null,
+          completed_at = now(), updated_at = now()
+      where id = ${row.id} and state in ('waiting', 'queued')
+      returning channel, kind, state, failure_category
+    `,
+  );
+  if (row.retrying) await noteFailingChats(tx, [row.recipient_hash]);
+  await tellFailedLeaves(tx, keys, [row]);
 }
 
 // A leave that ended without leaving, reported failed or uncertain, out of
@@ -240,16 +382,31 @@ async function textOf(tx: Transaction, deps: KakaoTalkOutboxDependencies, row: O
   return openedWithButtons(row.kind, sealed).text;
 }
 
-// Leases the rows of one claim under one token.
+// Leases the rows of one claim under one token. A row may have ended since
+// the claim read it: the every-minute app.check_kakaotalk_relay runs outside
+// the claim's lock and ends a retry that just passed 24 hours. When none of
+// the rows can be leased the result is null and the caller skips the chat;
+// when only some can, the claim fails as a whole rather than hand out part
+// of a line.
 async function lease(tx: Transaction, ids: readonly string[]) {
   const token = randomBytes(32).toString("base64url");
-  await tx`
+  const leased = await tx`
     update app.imessage_outbox
     set state = 'dispatching', dispatched_at = now(), lease_token_hash = ${leaseTokenHash(token)},
         lease_expires_at = now() + make_interval(secs => ${KAKAOTALK_LEASE_SECONDS}), claim_attempts = claim_attempts + 1, updated_at = now()
-    where id = any(${ids}::uuid[])
+    where id = any(${ids}::uuid[]) and state in ('waiting', 'queued')
+    returning id
   `;
-  return token;
+  if (leased.length === ids.length) return token;
+  if (leased.length > 0) throw new LeaseRaceError();
+  return null;
+}
+
+// Some rows of one claim ended under it; the relay asks again.
+class LeaseRaceError extends Error {
+  constructor() {
+    super("kakaotalk outbox rows ended during the claim");
+  }
 }
 
 // One claim attempt in one transaction; null when nothing may be handed out now.
@@ -273,28 +430,42 @@ export type ClaimRooms = {
   readonly checked?: ReadonlySet<string>;
 };
 
-// Whether a row the relay could not start still waits out its requeue delay
-// (KAKAOTALK_REQUEUE_DELAYS_SECONDS, by the claim it failed), as a fragment
-// over the alias o. A nudge is claimed again at once (claimKakaoTalkMessage).
+// Whether a row the relay could not start still waits out its delay
+// (kakaotalkRetryDelaySeconds: the short requeues, then the long retry, by the
+// claims it had), as a fragment over the alias o. A row whose rule already
+// ends it (retryOver) waits no longer: the claim ends it, so its chat's later
+// rows are not held for nothing. A nudge is claimed again at once
+// (claimKakaoTalkMessage).
+const RETRY_DELAYS_SECONDS = [...KAKAOTALK_REQUEUE_DELAYS_SECONDS, ...KAKAOTALK_RETRY_DELAYS_SECONDS];
+
 function backingOff(q: Transaction | Database) {
-  return q`(coalesce(o.failure_category, '') = 'not_started' and o.state = 'queued' and o.kind <> 'nudge'
-    and o.updated_at > now() - make_interval(secs => (${[...KAKAOTALK_REQUEUE_DELAYS_SECONDS]}::int[])[least(greatest(o.claim_attempts, 1), ${KAKAOTALK_REQUEUE_DELAYS_SECONDS.length})]))`;
+  return q`(case when coalesce(o.failure_category, '') = 'not_started' and o.state = 'queued' and o.kind <> 'nudge'
+    and o.updated_at > now() - make_interval(secs => (${RETRY_DELAYS_SECONDS}::int[])[least(greatest(o.claim_attempts, 1), ${RETRY_DELAYS_SECONDS.length})])
+    then not ${retryOver(q)} else false end)`;
 }
 
-// The open rows that head their chat, oldest first: one per chat, skipping a
-// chat that holds a lease, so a long quiet queue never hides newer chats.
-// A head the relay could not start waits out its requeue delay, and the chat
-// with it, so the chat's later rows never go before it.
+// The open rows that head their chat: one per chat, skipping a chat that holds
+// a lease. A head the relay could not start waits out its delay, and the chat
+// with it, so the chat's later rows never go before it. The heads come least
+// recently served chat first (by the chat's last hand-out in the past day),
+// then oldest first, so a chat with a long backlog or one that keeps failing
+// takes turns with the others instead of going before them
+// (host-kakaotalk-mac-relay design 10), and a long quiet queue never hides
+// newer chats. Whether a head waited behind a retried row (an earlier row of
+// its chat, recorded at most a retry window before it, with two or more
+// claims and ended after it was recorded) and whether its rule ends it are
+// read for the heads only.
 const HEAD_LIMIT = 200;
 
 async function headRows(q: Transaction | Database, recipientHash: string | null = null) {
   return q<OpenRow[]>`
-    select * from (
+    select heads.*, h.held, r.over, r.lost from (
       select distinct on (o.recipient_hash)
              o.id, o.kind, o.state, o.dedupe_key, o.recipient_hash, o.binding_id, o.requester_binding_id, o.host_account_id, o.request_id,
              o.recipient_ciphertext, o.text_ciphertext, o.sealed_key_id, o.created_at,
-             o.created_at < now() - interval '1 hour' as stale,
-             ${backingOff(q)} as backing_off,
+             o.created_at < now() - make_interval(mins => ${KAKAOTALK_STALE_MINUTES}) as stale,
+             o.created_at < now() - make_interval(hours => ${KAKAOTALK_RETRY_HOURS}) as expired,
+             coalesce(o.failure_category, '') = 'not_started' as retrying,
              exists (
                select 1 from app.jobs j
                where j.kind = 'imessage_send' and j.dedupe_key = 'outbox:' || o.id::text and j.state in ('pending', 'running')
@@ -308,22 +479,59 @@ async function headRows(q: Transaction | Database, recipientHash: string | null 
         )
       order by o.recipient_hash, o.created_at, o.id
     ) heads
-    where not backing_off
-    order by created_at, id
+    cross join lateral (
+      select exists (
+        select 1 from app.imessage_outbox p
+        where p.channel = 'kakaotalk' and p.recipient_hash = heads.recipient_hash and p.kind <> 'nudge' and p.id <> heads.id
+          and p.created_at <= heads.created_at and p.created_at > heads.created_at - make_interval(hours => ${KAKAOTALK_RETRY_HOURS + 1})
+          and p.claim_attempts >= 2 and p.completed_at > heads.created_at
+      ) as held
+    ) h
+    cross join lateral (
+      select ${backingOff(q)} as backing_off,
+             case when heads.retrying or h.held then ${retryOver(q)} else false end as over,
+             case when heads.dedupe_key like ${`${GROUP_ROOM_LINE_PREFIX}%`} then ${firstPartLost(q)} else false end as lost
+      from app.imessage_outbox o where o.id = heads.id
+    ) r
+    cross join lateral (
+      select max(d.dispatched_at) as last_dispatch from app.imessage_outbox d
+      where d.channel = 'kakaotalk' and d.recipient_hash = heads.recipient_hash and d.created_at > now() - interval '1 day'
+    ) served
+    where not r.backing_off
+    order by served.last_dispatch nulls first, heads.created_at, heads.id
     limit ${HEAD_LIMIT}
   `;
 }
 
 // Whether any chat has a head row that may be handed out now; a cheap check,
-// with no lock, that keeps an idle long poll from running the claim.
+// with no lock, that keeps an idle long poll from running the claim. Only a
+// chat's head counts: rows queued behind a head that waits out its delay are
+// no work until it ends (design 10).
 export async function kakaotalkWorkWaiting(db: Database) {
   const [row] = await db<{ waiting: boolean }[]>`
     select exists (
-      select 1 from app.imessage_outbox o
-      where o.channel = 'kakaotalk' and o.state = 'queued' and not ${backingOff(db)}
+      select 1 from (
+        select distinct on (h.recipient_hash) h.id, h.state from app.imessage_outbox h
+        where h.channel = 'kakaotalk' and h.kind <> 'nudge' and h.state in ('waiting', 'queued')
+        order by h.recipient_hash, h.created_at, h.id
+      ) heads
+      join app.imessage_outbox o on o.id = heads.id
+      where heads.state = 'queued' and not ${backingOff(db)}
         and not exists (
           select 1 from app.jobs j
           where j.kind = 'imessage_send' and j.dedupe_key = 'outbox:' || o.id::text and j.state in ('pending', 'running')
+        )
+        and not exists (
+          select 1 from app.imessage_outbox l
+          where l.channel = 'kakaotalk' and l.state = 'dispatching' and l.recipient_hash = o.recipient_hash
+        )
+    ) or exists (
+      -- A requeued nudge whose chat has nothing left to send, which the claim suppresses.
+      select 1 from app.imessage_outbox n
+      where n.channel = 'kakaotalk' and n.kind = 'nudge' and n.state = 'queued'
+        and not exists (
+          select 1 from app.imessage_outbox c
+          where c.channel = 'kakaotalk' and c.kind <> 'nudge' and c.recipient_hash = n.recipient_hash and c.state in ('waiting', 'queued')
         )
     ) or exists (
       select 1 from app.imessage_outbox where channel = 'kakaotalk' and state = 'dispatching' and lease_expires_at <= now()
@@ -388,6 +596,13 @@ export async function claimKakaoTalkMessage(
       // (group-chat-scheduling design 10).
       const groupReply = row.kind === "turn" && row.dedupe_key.startsWith(GROUP_REPLY_PREFIX);
       if (row.dedupe_key.startsWith(GROUP_ROOM_LINE_PREFIX) && relay !== "mac") return { status: "blocked" };
+      // A row that is retrying, or that waited behind a retried one, goes only
+      // while it is still worth sending (design 10); otherwise the chat's next row decides.
+      const ended = retryEnd(row);
+      if (ended) {
+        await endRetry(tx, deps, row, ended);
+        return { status: "suppressed" };
+      }
       if (UNSUPPORTED.has(row.kind) || ((row.kind === "leave_room" || groupReply) && relay !== "mac")) {
         await suppress(tx, row.id, "unsupported");
         return { status: "suppressed" };
@@ -473,7 +688,9 @@ export async function claimKakaoTalkMessage(
           await suppress(tx, row.id, "not_member");
           continue;
         }
-        return { displayName: null, id: row.id, leaseToken: await lease(tx, [row.id]), mode: "leave" as const, roomId, text: "", ...answering(answers) };
+        const leaseToken = await lease(tx, [row.id]);
+        if (leaseToken === null) continue;
+        return { displayName: null, id: row.id, leaseToken, mode: "leave" as const, roomId, text: "", ...answering(answers) };
       }
 
       let name: string | null = null;
@@ -510,7 +727,9 @@ export async function claimKakaoTalkMessage(
         );
         const ids = [row.id];
         const text = await textOf(tx, deps, row, sealed);
-        return { displayName: name, id: row.id, leaseToken: await lease(tx, ids), mode: "reply" as const, roomId, text, ...(toGroup ? answering(answers) : {}) };
+        const leaseToken = await lease(tx, ids);
+        if (leaseToken === null) continue;
+        return { displayName: name, id: row.id, leaseToken, mode: "reply" as const, roomId, text, ...(toGroup ? answering(answers) : {}) };
       }
 
       // No notification of this chat is posted: at most the fixed nudge, which
@@ -526,7 +745,9 @@ export async function claimKakaoTalkMessage(
         order by created_at, id limit 1
       `;
       if (requeued) {
-        return { displayName: name, id: requeued.id, leaseToken: await lease(tx, [requeued.id]), mode: "nudge" as const, roomId, text: KAKAOTALK_NUDGE_TEXT };
+        const leaseToken = await lease(tx, [requeued.id]);
+        if (leaseToken === null) continue;
+        return { displayName: name, id: requeued.id, leaseToken, mode: "nudge" as const, roomId, text: KAKAOTALK_NUDGE_TEXT };
       }
       const [recent] = await tx`
         select 1 from app.imessage_outbox
@@ -548,7 +769,9 @@ export async function claimKakaoTalkMessage(
                 ${sealToken(key, KAKAOTALK_NUDGE_TEXT, context).ciphertext}, ${key.id})
       `;
       reportOutboxStages(tx, [{ channel: "kakaotalk", failure_category: null, kind: "nudge", state: "queued" }]);
-      return { displayName: name, id: created!.id, leaseToken: await lease(tx, [created!.id]), mode: "nudge" as const, roomId, text: KAKAOTALK_NUDGE_TEXT };
+      const leaseToken = await lease(tx, [created!.id]);
+      if (leaseToken === null) continue;
+      return { displayName: name, id: created!.id, leaseToken, mode: "nudge" as const, roomId, text: KAKAOTALK_NUDGE_TEXT };
     }
     return null;
   });
@@ -564,8 +787,11 @@ export type ReportOutcome = "accepted" | "failed" | "uncertain" | "not_started";
 // ends without leaving tells the room's host (tellFailedLeaves).
 export async function reportKakaoTalkResult(db: Database, id: string, token: string, outcome: ReportOutcome, reason?: "wrong_room", keys?: RoomPostKeys) {
   return db.begin(async (tx) => {
-    const [row] = await tx<{ state: string; kind: OutboxKind; lease_token_hash: string | null; live: boolean; claim_attempts: number; recipient_hash: string }[]>`
-      select state, kind, lease_token_hash, lease_expires_at > now() as live, claim_attempts, recipient_hash
+    const [row] = await tx<
+      { state: string; kind: OutboxKind; lease_token_hash: string | null; live: boolean; claim_attempts: number; recipient_hash: string; expired: boolean }[]
+    >`
+      select state, kind, lease_token_hash, lease_expires_at > now() as live, claim_attempts, recipient_hash,
+             created_at < now() - make_interval(hours => ${KAKAOTALK_RETRY_HOURS}) as expired
       from app.imessage_outbox where id = ${id} and channel = 'kakaotalk'
       for update
     `;
@@ -587,12 +813,19 @@ export async function reportKakaoTalkResult(db: Database, id: string, token: str
         for update
       `
     ).map((leased) => leased.id);
-    if (outcome === "not_started" && row.claim_attempts <= KAKAOTALK_REQUEUES) {
+    // Nothing was typed, so the row is sent again later: a nudge at most
+    // KAKAOTALK_REQUEUES times, anything else until KAKAOTALK_RETRY_HOURS after
+    // it was recorded (design 10), when the claim may still end it as stale.
+    if (outcome === "not_started" && (row.kind === "nudge" ? row.claim_attempts <= KAKAOTALK_REQUEUES : !row.expired)) {
       await tx`
         update app.imessage_outbox
         set state = 'queued', failure_category = 'not_started', lease_token_hash = null, lease_expires_at = null, updated_at = now()
         where id = any(${batch}::uuid[])
       `;
+      // Past the short requeues: logged once per row, by its ID only.
+      if (row.kind !== "nudge" && row.claim_attempts === KAKAOTALK_REQUEUES + 1) {
+        console.error("kakaotalk message moved to the long retry", { id });
+      }
       return { accepted: true as const, state: "queued" };
     }
     const state = outcome === "accepted" ? "accepted" : outcome === "uncertain" ? "uncertain" : "failed";
@@ -604,7 +837,9 @@ export async function reportKakaoTalkResult(db: Database, id: string, token: str
             ? "relay_wrong_room"
             : "relay_uncertain"
           : outcome === "not_started"
-            ? "not_started"
+            ? row.kind === "nudge"
+              ? "not_started"
+              : "retry_expired"
             : "relay_failed";
     if (category === "relay_wrong_room") console.error("kakaotalk relay sent to the wrong room", { id });
     reportOutboxStages(
@@ -622,6 +857,7 @@ export async function reportKakaoTalkResult(db: Database, id: string, token: str
     // and the group is marked left, its context with it.
     if (row.kind === "leave_room" && state === "accepted") await leftRoom(tx, row.recipient_hash);
     if (row.kind === "leave_room" && state !== "accepted") await tellFailedLeaves(tx, keys, [{ id, kind: row.kind, recipient_hash: row.recipient_hash }]);
+    if (state !== "accepted" && row.kind !== "nudge") await noteFailingChats(tx, [row.recipient_hash]);
     return { accepted: true as const, state };
   });
 }

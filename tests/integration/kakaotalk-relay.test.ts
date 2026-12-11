@@ -417,7 +417,7 @@ describe("the relay outbox", () => {
     expect((await rowOf(claim.id)).state).toBe("accepted");
   });
 
-  it("requeues a message the relay could not start three times, after 20, 60 and 180 seconds, then fails it", async () => {
+  it("requeues a message the relay could not start after 20, 60 and 180 seconds, then keeps it for the long retry", async () => {
     await linkedHost();
     let id = "";
     for (const delay of [20, 60, 180]) {
@@ -431,8 +431,11 @@ describe("the relay outbox", () => {
     }
     const last = (await relay.claim())!;
     expect(last.id).toBe(id);
-    expect((await relay.report(last.id, last.leaseToken, "not_started")).body).toEqual({ state: "failed" });
-    expect(await rowOf(id)).toMatchObject({ claim_attempts: 4, failure_category: "not_started", state: "failed" });
+    // Nothing was typed, so it is kept, sealed, for the long retry (host-kakaotalk-mac-relay design 10).
+    expect((await relay.report(last.id, last.leaseToken, "not_started")).body).toEqual({ state: "queued" });
+    expect(await rowOf(id)).toMatchObject({ claim_attempts: 4, failure_category: "not_started", state: "queued" });
+    expect((await rowOf(id)).text_ciphertext).not.toBeNull();
+    expect(await relay.claim()).toBeNull();
   });
 
   it("suppresses a summary whose proposal was superseded at claim time", async () => {

@@ -6,12 +6,14 @@
 -- when the relay goes down and another an hour later. The Mac relay
 -- (host-kakaotalk-mac-relay designs 1 and 7): a leave_room row is KakaoTalk
 -- only, and the heartbeat row names the relay that sent it, the phone by
--- default. Everything runs in a rolled-back transaction.
+-- default. The operator snapshot lists a message still in the long retry and a
+-- chat whose last three messages did not land (host-kakaotalk-mac-relay design
+-- 10). Everything runs in a rolled-back transaction.
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(26);
+select plan(31);
 
 select is_empty(
   $$
@@ -194,6 +196,56 @@ select is(
   array['uncertain', 'lease_expired', 'cleared', 'cleared'],
   'the every-minute check makes a message whose lease ended uncertain, with no relay call'
 );
+
+-- A message past its short requeues, and a chat whose last three messages did not land.
+-- Other KakaoTalk rows go first, so the bounded samples show these (rolled back with the rest).
+delete from app.imessage_outbox where channel = 'kakaotalk' and id not in ('00000000-0000-4000-8000-0000000000e9');
+insert into app.imessage_outbox (id, channel, kind, dedupe_key, recipient_hash, recipient_ciphertext, text_ciphertext, sealed_key_id,
+                                 state, failure_category, claim_attempts)
+values ('00000000-0000-4000-8000-0000000000ea', 'kakaotalk', 'notice', 'kt-retrying', repeat('8', 64), 'r', 't', 'k', 'queued', 'not_started', 4),
+       ('00000000-0000-4000-8000-0000000000eb', 'kakaotalk', 'notice', 'kt-short', repeat('7', 64), 'r', 't', 'k', 'queued', 'not_started', 3);
+insert into app.imessage_outbox (id, channel, kind, dedupe_key, recipient_hash, state, failure_category, completed_at, claim_attempts)
+values ('00000000-0000-4000-8000-0000000000ec', 'kakaotalk', 'notice', 'kt-fail-1', repeat('6', 64), 'failed', 'relay_failed', now() - interval '3 minutes', 1),
+       ('00000000-0000-4000-8000-0000000000ed', 'kakaotalk', 'notice', 'kt-fail-2', repeat('6', 64), 'uncertain', 'relay_uncertain', now() - interval '2 minutes', 1),
+       ('00000000-0000-4000-8000-0000000000ee', 'kakaotalk', 'notice', 'kt-fail-3', repeat('6', 64), 'failed', 'stale', now() - interval '1 minute', 2),
+       ('00000000-0000-4000-8000-0000000000ef', 'kakaotalk', 'notice', 'kt-fail-4', repeat('5', 64), 'failed', 'relay_failed', now() - interval '2 minutes', 1),
+       ('00000000-0000-4000-8000-0000000000f0', 'kakaotalk', 'notice', 'kt-fail-5', repeat('5', 64), 'failed', 'relay_failed', now() - interval '1 minute', 1),
+       -- Never handed out: does not make the second chat's streak three.
+       ('00000000-0000-4000-8000-0000000000f1', 'kakaotalk', 'notice', 'kt-fail-6', repeat('5', 64), 'failed', 'unreadable', now() - interval '3 minutes', 0);
+
+select ok(
+  (select c->'sample' ? '00000000-0000-4000-8000-0000000000ea' and not (c->'sample' ? '00000000-0000-4000-8000-0000000000eb')
+   from jsonb_array_elements(app.operator_diagnostics_snapshot(20)->'categories') c where c->>'name' = 'kakaotalk_retrying'),
+  'the snapshot lists a message past its short requeues as kakaotalk_retrying, and not one still in them'
+);
+
+select ok(
+  (select c->'sample' ? '00000000-0000-4000-8000-0000000000ee'
+   from jsonb_array_elements(app.operator_diagnostics_snapshot(20)->'categories') c where c->>'name' = 'kakaotalk_chat_failing'),
+  'the snapshot lists a chat whose last three messages did not land by its latest message'
+);
+
+select ok(
+  (select not (c->'sample' ? '00000000-0000-4000-8000-0000000000f0')
+   from jsonb_array_elements(app.operator_diagnostics_snapshot(20)->'categories') c where c->>'name' = 'kakaotalk_chat_failing'),
+  'a chat with only two messages handed out that did not land is not listed'
+);
+
+-- The every-minute check ends a message past its 24-hour retry window, and leaves a leave to the claim.
+insert into app.imessage_outbox (id, channel, kind, dedupe_key, recipient_hash, recipient_ciphertext, text_ciphertext, sealed_key_id,
+                                 state, failure_category, claim_attempts, created_at)
+values ('00000000-0000-4000-8000-0000000000f2', 'kakaotalk', 'notice', 'kt-expired-retry', repeat('4', 64), 'r', 't', 'k', 'queued', 'not_started', 9, now() - interval '25 hours'),
+       ('00000000-0000-4000-8000-0000000000f3', 'kakaotalk', 'leave_room', 'kt-expired-leave', repeat('3', 64), 'r', 't', 'k', 'queued', 'not_started', 9, now() - interval '25 hours');
+select app.check_kakaotalk_relay();
+
+select is(
+  (select array[state, failure_category, coalesce(text_ciphertext, 'cleared'), coalesce(recipient_ciphertext, 'cleared')]
+   from app.imessage_outbox where id = '00000000-0000-4000-8000-0000000000f2'),
+  array['failed', 'retry_expired', 'cleared', 'cleared'],
+  'the every-minute check ends a message past its retry window and clears its sealed values'
+);
+
+select is((select state from app.imessage_outbox where id = '00000000-0000-4000-8000-0000000000f3'), 'queued', 'a leave past its retry window is left to the claim');
 
 select * from finish();
 rollback;

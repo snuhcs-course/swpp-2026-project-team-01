@@ -32,7 +32,7 @@ END;
 $$;
 
 -- The operator's redacted, read-only snapshot (operational-diagnostics;
--- operations-and-release design 4, D5): eleven fixed categories, each with a count,
+-- operations-and-release design 4, D5): fifteen fixed categories, each with a count,
 -- the oldest timestamp and an oldest-first sample of opaque identifiers. Nothing
 -- else leaves the database: no payload, recipient, provider reference, text or
 -- failure detail. Nothing is changed, an expired lease included.
@@ -81,6 +81,31 @@ BEGIN
       -- A KakaoTalk message the Mac relay found in another room (host-kakaotalk-mac-relay design 5).
       app.diagnostics_category('kakaotalk_wrong_room',
         $s$SELECT id::text AS id, completed_at AS at FROM app.imessage_outbox WHERE failure_category = 'relay_wrong_room'$s$, n),
+      -- A KakaoTalk message the relay could not start past its short requeues, still in the long
+      -- retry (host-kakaotalk-mac-relay design 10; claim_attempts above KAKAOTALK_REQUEUES, 3).
+      app.diagnostics_category('kakaotalk_retrying',
+        $s$SELECT id::text AS id, created_at AS at FROM app.imessage_outbox
+           WHERE channel = 'kakaotalk' AND state = 'queued' AND kind <> 'nudge'
+             AND failure_category = 'not_started' AND claim_attempts > 3$s$, n),
+      -- A KakaoTalk chat whose last three messages handed out (claimed at least once; nudges aside) all ended without
+      -- landing, the latest within a day (design 10; KAKAOTALK_FAILING_STREAK): its latest row.
+      app.diagnostics_category('kakaotalk_chat_failing',
+        $s$SELECT l.id::text AS id, l.completed_at AS at FROM (
+             SELECT DISTINCT ON (recipient_hash) id, recipient_hash, completed_at FROM app.imessage_outbox
+             WHERE channel = 'kakaotalk' AND kind <> 'nudge' AND state IN ('accepted', 'failed', 'uncertain')
+               AND claim_attempts > 0 AND completed_at > now() - interval '1 day'
+             ORDER BY recipient_hash, completed_at DESC, id DESC
+           ) l
+           WHERE (
+             SELECT count(*) FROM (
+               SELECT r.state FROM app.imessage_outbox r
+               WHERE r.channel = 'kakaotalk' AND r.kind <> 'nudge' AND r.recipient_hash = l.recipient_hash
+                 AND r.state IN ('accepted', 'failed', 'uncertain') AND r.claim_attempts > 0
+               ORDER BY r.completed_at DESC, r.id DESC
+               LIMIT 3
+             ) last_three
+             WHERE last_three.state <> 'accepted'
+           ) = 3$s$, n),
       -- The SMS gateway phone silent past the default staleness threshold (sms-channel D16):
       -- SMS is not offered and its sends wait until a heartbeat arrives.
       app.diagnostics_category('sms_gateway_stale',

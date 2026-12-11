@@ -111,6 +111,8 @@ describe("diagnostics snapshot", () => {
       "inputs_unanswered",
       "kakaotalk_relay_down",
       "kakaotalk_wrong_room",
+      "kakaotalk_retrying",
+      "kakaotalk_chat_failing",
       "sms_gateway_stale",
     ]);
     expect(result.notMeasured.join(" ")).toMatch(/authorization_denials.*stale_actions.*provider_readiness.*recipient_delivery/);
