@@ -163,3 +163,8 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 - [x] 18.2 In a phone's KakaoTalk browser, a tap that would start Google opens the page in the phone's own browser through `kakaotalk://web/openExternal` (`apps/web/lib/in-app-browser.ts`, `KakaoTalkEscape` in the root layout).
 - [ ] 18.3 See both in KakaoTalk on an iPhone and an Android phone.
 - [x] 18.4 A member who signed in with Google but left Calendar off paints by hand: the room answer view gives an empty grid with the fingerprint of no times, the first send stores only the painted times, and **캘린더 연결하기** stays beside the send.
+
+## 19. A meeting's name is written, not copied (owner, 2026-12-11)
+
+- [x] 19.1 Both readings write a short calendar-style name; `wholePurpose` is removed (design 25).
+- [ ] 19.2 See names in a real room.

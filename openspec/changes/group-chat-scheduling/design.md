@@ -664,7 +664,7 @@ A meeting with no host, the usual one, booked no one's calendar and sent no invi
 Three things the owner saw in a real room.
 
 1. **The greeting asks for a mention.** The owner: "첫 소개에 너를 @붙여서 멘션해야만 답변한다고 알려주자", and, asked whether the name alone should stop working, chose to keep it working and recommend the mention. `ROOM_LINES.greeting` now says to type @ and mention the account. A KakaoTalk mention puts the account's profile name in front of the text and records the mentioned user ID in the row's `attachment` (`{"mentions":[{"user_id":…,"len":…,"at":[…]}]}`); the relay does not send that, and the service still recognizes a call by name. It works because the account's profile name, `티메 Thyme`, holds `Thyme`. Known gap, as §13 records for renaming: a profile name without one of `KAKAOTALK_GROUP_NAMES` would make a mention call nobody; sending the mention's user ID from the relay would close it.
-2. **A purpose is kept whole.** "저녁먹을 일정 잡아줘" became the meeting '저녁먹을'. The extraction instructions now say to keep a word such as 일정, 약속 or 모임 that ends the phrase, and `wholePurpose` (`kakaotalk-room-terms.ts`) puts such a word back when the model dropped it and the message writes it right after the purpose.
+2. **A purpose is kept whole** (replaced by §25: the name is now written, not copied). "저녁먹을 일정 잡아줘" became the meeting '저녁먹을'. The extraction instructions now say to keep a word such as 일정, 약속 or 모임 that ends the phrase, and `wholePurpose` (`kakaotalk-room-terms.ts`) puts such a word back when the model dropped it and the message writes it right after the purpose.
 3. **A meal's hours.** A meeting named for dinner was offered at 18:00, 13:00 and 10:00. `mealHours` (`group-options.ts`) reads one meal from the purpose (아침 08–11, 브런치 10–15, 점심 11–14, 저녁 or a drink 17–22) and `computeGroupOptions` narrows the weekly windows to it, for a meeting with or without a host; a purpose that names two meals, or none, changes nothing, and a host whose hours miss the meal's keeps their own. The room's grid still shows the whole day.
 
 Not verified with the real extraction model (paid) or in a real room.
@@ -689,6 +689,10 @@ The owner, after a dinner was offered at 18:00, 13:00 and 10:00 on three days: "
 `1) 12월 11일(금) 18:00–19:00 · 강남역 — 모두 가능 · 저녁 시간 · 이동 여유 있음`
 
 Not verified with the real extraction model (paid), against the production Routes setup, or in a real room.
+
+### 25. A meeting's name is written, not copied (2026-12-11)
+
+§21 kept the purpose's phrase whole ("저녁먹을 일정" stayed "저녁먹을 일정"). In a real room "@티메 Thyme 하경이랑 저녁이나 점심먹을 일정 잡는거 도와줘" then named the meeting '저녁이나 점심먹을 일정', and the owner asked for a name with some sense to it ("일정 이름을 너무 정직하게 붙이는 것 같은데, 센스있게"). Both readings (`kakaotalk-room-terms.ts`) now write the purpose as a short calendar-style name of 2 to 15 characters: who the meeting is with when the message names them, and what it is, with no request words or filler and nothing the message does not say ('하경이랑 저녁이나 점심먹을 일정 잡는거 도와줘' is '하경이랑 식사'; '저녁먹을 일정 잡아줘' is '저녁 식사'). A meal word stays when the message names one meal, so §21's meal hours still apply. `wholePurpose`, which put back a word the model dropped, is removed: it would turn a written name back into the request's words. The name is still cleaned as a purpose (`cleanPurpose`), and one read from earlier messages is still limited to letters and spaces. Not verified with the real extraction model (paid).
 
 ## Risks / Trade-offs
 

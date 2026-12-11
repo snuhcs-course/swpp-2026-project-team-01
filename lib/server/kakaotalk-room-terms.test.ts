@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contextInstructions, contradicts, extractionInstructions, givesTerms, parseContextExtraction, parseExtraction, wholePurpose, withoutStrayPlace } from "./kakaotalk-room-terms";
+import { contextInstructions, contradicts, extractionInstructions, givesTerms, parseContextExtraction, parseExtraction, withoutStrayPlace } from "./kakaotalk-room-terms";
 
 // The calling message read again on its own (group-chat-scheduling design 3).
 describe("parseExtraction", () => {
@@ -136,14 +136,14 @@ describe("contradicts", () => {
   });
 });
 
-// A purpose kept whole (group-chat-scheduling design 21).
-describe("wholePurpose", () => {
-  it("puts back the word that ends the purpose's phrase in the message", () => {
-    expect(wholePurpose("저녁먹을", "Thyme 다음 주에 저녁먹을 일정 잡아줘")).toBe("저녁먹을 일정");
-    expect(wholePurpose("동아리", "동아리 모임 잡아줘")).toBe("동아리 모임");
-    expect(wholePurpose("저녁먹을 일정", "저녁먹을 일정 잡아줘")).toBe("저녁먹을 일정");
-    expect(wholePurpose("스터디", "스터디 잡아줘")).toBe("스터디");
-    expect(wholePurpose("스터디", "스터디 일정표 보내줘")).toBe("스터디");
-    expect(wholePurpose(null, "일정 잡아줘")).toBeNull();
+// A meeting's name written, not copied (group-chat-scheduling design 25).
+describe("the meeting's name in the readings", () => {
+  it("asks for a short calendar-style name with no request words, and gives the owner's example", () => {
+    for (const instructions of [extractionInstructions(["Thyme"]), contextInstructions(["Thyme"])]) {
+      expect(instructions).toMatch(/short, natural name for the meeting/);
+      expect(instructions).toMatch(/'저녁먹을 일정( 잡아줘)?' is '저녁 식사'/);
+    }
+    expect(extractionInstructions(["Thyme"])).toContain("'하경이랑 저녁이나 점심먹을 일정 잡는거 도와줘' is '하경이랑 식사'");
   });
 });
+
