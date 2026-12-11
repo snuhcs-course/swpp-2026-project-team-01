@@ -77,6 +77,8 @@ export const REQUESTER_AUDIENCE = "requester";
 export const PUBLIC_INTAKE_AUDIENCE = "public_intake";
 // A KakaoTalk group chat's conversation (kakaotalk-group-conversations design 2).
 export const GROUP_CHAT_AUDIENCE = "group_chat";
+// An email meeting's conversation (host-email-cc design 5).
+export const EMAIL_MEETING_AUDIENCE = "email_meeting";
 
 // The eve principal of each discussion audience (agent configuration: audiences
 // and sessions). A host is its account ID; a requester is `request:{requestId}`
@@ -86,6 +88,7 @@ export function sessionPrincipalId(principal: Principal) {
   if (principal.type === "requester_request") return `request:${principal.id}`;
   if (principal.type === "public_intake") return `intake:${principal.id}`;
   if (principal.type === "kakaotalk_group") return `group:${principal.id}`;
+  if (principal.type === "email_meeting") return `email:${principal.id}`;
   return principal.id;
 }
 
@@ -96,6 +99,7 @@ function audienceOf(principal: Principal, host: HostDiscussion | null) {
   if (principal.type === "requester_request") return REQUESTER_AUDIENCE;
   if (principal.type === "public_intake") return PUBLIC_INTAKE_AUDIENCE;
   if (principal.type === "kakaotalk_group") return GROUP_CHAT_AUDIENCE;
+  if (principal.type === "email_meeting") return EMAIL_MEETING_AUDIENCE;
   return host?.audience ?? HOST_SETUP_AUDIENCE;
 }
 
@@ -107,6 +111,8 @@ function sessionAuth(principal: Principal, discussionId: string, generation: num
         ? { intakeId: principal.id }
         : principal.type === "kakaotalk_group"
           ? { groupId: principal.id }
+          : principal.type === "email_meeting"
+          ? { emailMeetingId: principal.id }
           : host?.requestId
           ? { requestId: host.requestId }
           : {};
@@ -129,6 +135,17 @@ function sessionAuth(principal: Principal, discussionId: string, generation: num
 async function guestMayUse(db: Database, principal: Principal, discussionId: string, kind: InternalGrant["kind"]) {
   // A group chat reaches only its own group_chat discussion while the account
   // is in the group; its history stays readable after it leaves.
+  // An email meeting reaches only its own discussion while it is open; its
+  // history stays readable after it ends.
+  if (principal.type === "email_meeting") {
+    const [row] = await db<{ open: boolean }[]>`
+      select m.state in ('offering', 'awaiting_host', 'booking', 'booked') as open
+      from app.discussions d join app.email_meetings m on m.id = d.principal_id
+      where d.id = ${discussionId} and d.principal_type = 'email_meeting' and d.principal_id = ${principal.id}
+        and d.audience = ${EMAIL_MEETING_AUDIENCE}
+    `;
+    return Boolean(row && (row.open || kind === "read"));
+  }
   if (principal.type === "kakaotalk_group") {
     const [row] = await db<{ open: boolean }[]>`
       select g.left_at is null as open

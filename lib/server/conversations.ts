@@ -371,6 +371,15 @@ export async function withPrincipalAuthority<T>(
       if (!group?.open) throw new ConversationClosedError();
       return operation(tx);
     }
+    // An email meeting takes input until it stops, expires or is cancelled
+    // (host-email-cc design 8).
+    if (principal.type === "email_meeting") {
+      const [meeting] = await tx<{ open: boolean }[]>`
+        select state in ('offering', 'awaiting_host', 'booking', 'booked') as open from app.email_meetings where id = ${principal.id} for share
+      `;
+      if (!meeting?.open) throw new ConversationClosedError();
+      return operation(tx);
+    }
     if (principal.type !== "requester_request") throw new ConversationClosedError();
 
     // A booked request stays open to questions about its meeting while its
