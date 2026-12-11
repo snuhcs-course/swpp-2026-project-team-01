@@ -15,3 +15,9 @@
 ## 3. Local review
 
 - [ ] 3.1 Run relevant lint, type and integration/browser checks; record any unavailable infrastructure before local review.
+
+## 4. Start by text (2026-12-11)
+
+- [x] 4.1 Offer Start by text on the host's page while SMS is healthy, with the consent first; accept an SMS code on a draft and run the fixed intake by text.
+- [x] 4.2 Take the intake's request lock only for messages a fixed step answers, so the meeting-purpose answer reaches the conversation.
+- [ ] 4.3 Try Start by text on a real phone against the production gateway.

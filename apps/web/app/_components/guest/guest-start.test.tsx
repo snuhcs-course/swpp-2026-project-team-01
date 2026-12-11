@@ -17,6 +17,14 @@ describe("GuestStart landing", () => {
     expect(html).not.toContain('href="/app"');
   });
 
+  it("offers Start by text only while SMS is available (guest-imessage-first design 5)", () => {
+    expect(renderToStaticMarkup(<GuestStart host={host} />)).not.toContain("Start by text");
+    const html = renderToStaticMarkup(<GuestStart host={host} sms />);
+    expect(html).toContain("Start by text");
+    expect(html).toContain("Start in iMessage, by text, on the web");
+    expect(html.indexOf("Start in iMessage")).toBeLessThan(html.indexOf("Start by text"));
+  });
+
   it("recognizes a signed-in account and offers its open request first", () => {
     const html = renderToStaticMarkup(
       <GuestStart host={host} visitor={{ name: "Ada Lovelace", openRequestPath: "/booking/1234", ownLink: false }} />,

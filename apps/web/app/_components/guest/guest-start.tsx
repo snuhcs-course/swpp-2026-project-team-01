@@ -105,13 +105,17 @@ export async function startDraft(target: StartTarget, timezone: string, options:
 
 export function GuestStart({
   host,
+  sms = false,
   visitor = null,
 }: {
   readonly host: { readonly displayName: string; readonly handle: string };
+  // Whether the page offers **Start by text** (guest-imessage-first design 5): SMS is
+  // configured and its gateway is healthy.
+  readonly sms?: boolean;
   readonly visitor?: GuestVisitor | null;
 }) {
   const [web, setWeb] = useState(false);
-  const [imessageFirst, setImessageFirst] = useState(false);
+  const [messengerFirst, setMessengerFirst] = useState<"imessage" | "sms" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   // A Google return lands on the web start, with its notice.
@@ -124,14 +128,15 @@ export function GuestStart({
   }, [host.handle]);
 
   const account = visitor && !visitor.ownLink ? visitor : null;
-  if (imessageFirst) return <ImessageStart host={host} onWeb={() => { setImessageFirst(false); setWeb(true); }} />;
+  const toWeb = () => { setMessengerFirst(null); setWeb(true); };
+  if (messengerFirst) return <ImessageStart channel={messengerFirst} host={host} onWeb={toWeb} />;
   if (web) return <WebStart account={account} host={host} notice={notice} />;
-  return <BookingLanding host={host} onWeb={() => { setImessageFirst(false); setWeb(true); }} onImessage={() => {
-    setImessageFirst(true);
-  }} visitor={visitor} />;
+  return <BookingLanding host={host} onWeb={toWeb} onImessage={() => setMessengerFirst("imessage")} onSms={sms ? () => setMessengerFirst("sms") : undefined} visitor={visitor} />;
 }
 
-function ImessageStart({ host, onWeb }: { readonly host: { readonly displayName: string; readonly handle: string }; readonly onWeb: () => void }) {
+// The messenger start: iMessage, or SMS (guest-imessage-first design 5), each with a
+// private draft whose code links before Thyme asks for the name there.
+function ImessageStart({ channel, host, onWeb }: { readonly channel: "imessage" | "sms"; readonly host: { readonly displayName: string; readonly handle: string }; readonly onWeb: () => void }) {
   const { zone } = useGuestTimezone();
   const [bookingId, setBookingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -169,9 +174,17 @@ function ImessageStart({ host, onWeb }: { readonly host: { readonly displayName:
 
   return <GuestFrame>
     <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-10">
-      <h1 className="font-display text-3xl">{linked ? "Continue in Messages" : `Connect iMessage to meet ${host.displayName}`}</h1>
-      <p>{linked ? "Thyme will ask for your name in Messages. Continue the request there." : "Send the one-time code from Messages. After it arrives, Thyme will ask for your name there."}</p>
-      {bookingId ? <ImessageUpdates context={{ bookingId, timezone: zone, run }} entryMode onLinked={setLinked} /> : <p role="status">Preparing your private request…</p>}
+      <h1 className="font-display text-3xl">{linked ? "Continue in Messages" : channel === "sms" ? `Connect by text to meet ${host.displayName}` : `Connect iMessage to meet ${host.displayName}`}</h1>
+      <p>
+        {linked
+          ? channel === "sms"
+            ? "Thyme will ask for your name by text. Continue the request there."
+            : "Thyme will ask for your name in Messages. Continue the request there."
+          : channel === "sms"
+            ? "Text the one-time code from your phone. After it arrives, Thyme will ask for your name by text."
+            : "Send the one-time code from Messages. After it arrives, Thyme will ask for your name there."}
+      </p>
+      {bookingId ? <ImessageUpdates context={{ bookingId, timezone: zone, run }} entryChannel={channel} entryMode onLinked={setLinked} /> : <p role="status">Preparing your private request…</p>}
       {error ? <p role="alert">{error}</p> : null}
       <Button onClick={onWeb} type="button" variant="outline">Continue with web instead</Button>
     </main>
@@ -181,11 +194,13 @@ function ImessageStart({ host, onWeb }: { readonly host: { readonly displayName:
 function BookingLanding({
   host,
   onImessage,
+  onSms,
   onWeb,
   visitor,
 }: {
   readonly host: { readonly displayName: string; readonly handle: string };
   readonly onImessage: () => void;
+  readonly onSms?: () => void;
   readonly onWeb: () => void;
   readonly visitor: GuestVisitor | null;
 }) {
@@ -213,7 +228,9 @@ function BookingLanding({
               ? "Guests use this page to book a meeting with you."
               : visitor
                 ? `You're signed in as ${visitor.name}. Continue with the same account.`
-                : "No account needed. Start in iMessage, on the web, or with your own AI agent."}
+                : onSms
+                  ? "No account needed. Start in iMessage, by text, on the web, or with your own AI agent."
+                  : "No account needed. Start in iMessage, on the web, or with your own AI agent."}
           </p>
           {visitor?.ownLink ? (
             <p className="lede small" role="note">
@@ -231,6 +248,11 @@ function BookingLanding({
             <button className={visitor?.openRequestPath ? "secondary-btn" : "primary-btn"} onClick={onImessage} type="button">
               Start in iMessage
             </button>
+            {onSms ? (
+              <button className="secondary-btn" onClick={onSms} type="button">
+                Start by text
+              </button>
+            ) : null}
             <button className="secondary-btn" onClick={onWeb} type="button">
               Continue with web
             </button>

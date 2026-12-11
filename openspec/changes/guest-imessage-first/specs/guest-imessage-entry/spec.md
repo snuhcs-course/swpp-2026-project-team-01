@@ -36,6 +36,21 @@ The linked conversation SHALL ask for the guest's name, then email, then offer t
 - **WHEN** the guest supplies details, chooses a current time and explicitly agrees in iMessage
 - **THEN** the same validation, revision and host-approval rules as web intake apply
 
+### Requirement: Start by text
+While SMS is configured and its gateway is healthy, the ready host's public page SHALL also offer **Start by text**. It SHALL show the SMS consent before any code, then the code to text to the SMS number. An SMS code arriving for that draft SHALL bind the number and run the same name, email, Calendar and later steps by text. A draft SHALL accept no other messenger code.
+
+#### Scenario: Text start
+- **WHEN** a guest chooses Start by text, ticks the consent and texts the displayed code
+- **THEN** the draft is linked to that number and Thyme asks for their name by text, then their email, then offers Calendar or skip
+
+#### Scenario: Gateway down
+- **WHEN** the SMS gateway has not been seen within its stale window
+- **THEN** the page offers no Start by text
+
+#### Scenario: Purpose after Calendar
+- **WHEN** a guest who skipped Calendar answers with the meeting purpose, in iMessage or by text
+- **THEN** the answer reaches the requester discussion
+
 ### Requirement: Recover safely
 The private booking page SHALL retain Calendar, status and web continuation for the same request. Unlinking iMessage SHALL stop later sender messages from reaching it. An incomplete draft SHALL remain private and expire under the existing draft lifetime.
 
