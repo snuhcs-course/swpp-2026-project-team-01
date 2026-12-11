@@ -1022,3 +1022,27 @@ The repository owner dropped the Telegram channel on 2026-12-04, recorded on 202
 | # | Choice | Alternatives | Recorded in | To change it |
 |---|---|---|---|---|
 | D1 | Drop Telegram entirely (owner, 2026-12-04). The product keeps to iMessage, SMS, WhatsApp and KakaoTalk, and SMS through the gateway phone now covers non-Apple devices without an app | Keeping Telegram for hosts only; hiding it as WhatsApp was hidden | `remove-telegram-channel` proposal | A new change that adds a channel; the old one stays in the archive |
+
+## `host-email-cc`
+
+The [proposal](../../openspec/changes/host-email-cc/proposal.md#decisions) records these choices, proposed on 2026-12-11 from the repository owner's request ("호스트가 CC로 Thyme 넣는 기능 기획해줘"). Tracking issue [#697](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/697). The owner chose D5 on 2026-12-11. D1 to D4 and D6 to D8 are **pending** until a teammate reviews the change.
+
+| # | Choice | Alternatives | Recorded in | To change it |
+|---|---|---|---|---|
+| D1 | The host is the From address that equals the Google sign-in address of an active, set-up host and passes the existing DMARC or aligned DKIM rule, found by a keyed hash (`google_identities.email_hash`) | Any address the host types in settings, which needs its own verification (Q2) | Proposal; design 2 | Design 2, then `findDelegatingHost` in `lib/server/email-meetings.ts` |
+| D2 | To recipients are attendees, Cc recipients and later additions are copied; the host promotes or drops people in words | Everyone on the thread must agree | Proposal; design 3 | Design 3 |
+| D3 | Three times from the host's calendars in the evaluation's spread order, in the host's zone and each zone a person named | Sending the group link `/g/<token>` | Proposal; design 4 | Design 4 |
+| D4 | Records of its own: `email_meetings`, `email_meeting_people`, `email_meeting_offers`, `email_meeting_agreements`; the meeting holds its thread and its own event as `group_meetings` does | A request per attendee; an `email_threads` row and an `app.bookings` row, which both require a request | Proposal; design 6 | Design 6, then `supabase/schemas/app/tables/email_meeting*.sql` |
+| D5 | **Owner, 2026-12-11:** the host's delegation email is the instruction to book. Every attendee agreeing to one offer, or the host naming a time, books without a further approval; a first email that asks to check first makes full agreement wait for the host | A second approval in the messenger for every booking | Proposal; design 5 | Design 5 |
+| D6 | Every reply names its recipients explicitly, built from the latest accepted message and frozen with the text | `reply-all`, which lets whoever wrote last choose who receives the host's free times | Proposal; design 7 | Design 7, then `lib/server/email-replies.ts` |
+| D7 | At most 10 attendees and 20 people a meeting, 20 new delegations per host a day, expiry after 14 days without a booking | No limits; a shorter expiry | Proposal; design 8 | Design 8 |
+| D8 | The model sees each sender as a role and display name, never an address; its tools act only on the meeting its input belongs to | Passing the raw message | Proposal; design 7 | Design 7 |
+
+### Implementation decisions
+
+| Decision | Choice | Alternatives | Recorded in | To change it |
+|---|---|---|---|---|
+| Who wrote an input | A fifth table, `email_meeting_inputs`, names each conversation input's author and provider message, and the tools read the author of the session's current input from it | A column on the shared `conversation_inputs`; trusting the model's claim | Design 6 (as built); `email_meeting_inputs.sql` | The table and the tools |
+| Reply subject check | `email_replies` holds at most one of `request_id` and `email_meeting_id`, not exactly one, because start refusals and delegation refusals name neither | Exactly one, which the existing start refusals break | `email_replies.sql` | A new migration |
+| Frozen recipients | A meeting reply seals `{to, cc}` in `recipients_ciphertext`, cleared with the text at every final state | Rebuilding recipients at each send, which lets a retry reach someone new | `email_replies.sql`; design 7 | The table and `lib/server/email-replies.ts` |
+| Local stack | The change's checks ran on a separate local stack (`project_id` `fmat-hecc`, ports 571xx), so another session's stack on 543xx was never reset; `supabase/config.toml` was changed only in the working tree | Resetting the shared local stack | This log | — |
