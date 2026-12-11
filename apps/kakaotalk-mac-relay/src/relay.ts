@@ -228,8 +228,9 @@ export class MacRelay {
     return { checked, group: sortedIds(sendableGroupRooms(rooms)), member: sortedIds(memberRooms(rooms)), replyable: sortedIds(sendableRooms(rooms)) };
   }
 
-  #delivery(): DeliveryDeps {
+  #delivery(roomCheck = false): DeliveryDeps {
     return {
+      roomCheck,
       db: this.#deps.db,
       landingMs: this.#deps.landingMs,
       landingStepMs: this.#deps.landingStepMs,
@@ -267,7 +268,7 @@ export class MacRelay {
     let outcome: Outcome;
     try {
       if (claim.mode === "reply" && typeof claim.roomId === "string" && typeof claim.text === "string" && claim.text !== "") {
-        outcome = await sendToRoom(this.#delivery(), claim.roomId, claim.text, answered(claim));
+        outcome = await sendToRoom(this.#delivery(probe.roomCheck), claim.roomId, claim.text, answered(claim));
       } else if (claim.mode === "leave" && typeof claim.roomId === "string") {
         outcome = await leaveRoom(this.#delivery(), claim.roomId, answered(claim));
       } else {

@@ -20,6 +20,17 @@ import { chatListName, chatListPicks, memberRooms, nameIsUnique, sameLabelRooms,
 // in that window only, after checking that it still shows what was read.
 // Check 3 and the leave's database check apply as before. A leave this way
 // needs the message that asked for it (the claim's answersLogId).
+//
+// While the helper can do the room check, a titled group the name rule
+// addresses is opened by the helper instead of kakaocli, and kakaocli sends
+// to 1:1 rooms (and open chats) only: kakaocli opens a chat by double-clicking
+// its row, which KakaoTalk 26 did not always take (from 2026-12-10, every send
+// to two titled groups ended "no window or input field" while their members'
+// messages kept arriving), and the helper opens the row through its own menu
+// with every other chat window closed. Checks 1 to 3 stay as they are; the
+// helper must find exactly one row under the name, and posts in its window
+// only while that window still shows what it read. The room check's content
+// match is not needed: the name already picks this room and no other.
 
 export type Outcome = {
   readonly outcome: "accepted" | "failed" | "uncertain" | "not_started";
@@ -99,6 +110,9 @@ export type DeliveryDeps = {
   // How long the landing check looks, and how often.
   readonly landingMs?: number;
   readonly landingStepMs?: number;
+  // Whether the helper can do the room check now (Probe.roomCheck): then the
+  // helper opens a titled group instead of kakaocli.
+  readonly roomCheck?: boolean;
 };
 
 const same = (a: string, b: string) => a === b || a.trim() === b.trim();
@@ -179,6 +193,20 @@ async function checkedWindow(
   return { bare, digest: scan.windows[index]!.digest, index, label };
 }
 
+// A titled group's one row, as the chat list shows its name (checkedName made
+// sure exactly one label is the name), opened by the helper: its window's
+// digest, which the post must find again.
+async function namedWindow(deps: DeliveryDeps, name: string): Promise<{ label: string; digest: string } | Outcome> {
+  const labels = await deps.ui.chatListNames();
+  if (labels === null) return { detail: "chat list unavailable", outcome: "not_started" };
+  const label = labels.find((shown) => shown.trim() === name);
+  if (label === undefined) return { detail: "chat list does not show the name exactly once", outcome: "not_started" };
+  const scan = await deps.ui.scanRooms(label);
+  if (scan.status !== "scanned") return { detail: scan.detail, outcome: scan.status === "unavailable" ? "not_started" : "failed" };
+  if (scan.windows.length !== 1) return { detail: `${scan.windows.length} rows show the name`, outcome: "not_started" };
+  return { digest: scan.windows[0]!.digest, label };
+}
+
 export async function sendToRoom(deps: DeliveryDeps, roomId: string, text: string, answersLogId: string | null = null): Promise<Outcome> {
   const rooms = await deps.db.rooms();
   const named = [...sendableRooms(rooms), ...sendableGroupRooms(rooms)].find((candidate) => candidate.chatId === roomId);
@@ -186,7 +214,13 @@ export async function sendToRoom(deps: DeliveryDeps, roomId: string, text: strin
   if (named) {
     const checked = await checkedName(deps, named, rooms);
     if ("outcome" in checked) return checked;
-    send = () => deps.messenger.send(checked.name, text);
+    if (deps.roomCheck && named.kind === "group" && !named.openChat) {
+      const opened = await namedWindow(deps, checked.name);
+      if ("outcome" in opened) return opened;
+      send = () => deps.ui.postInRoom(opened.label, 0, opened.digest, text);
+    } else {
+      send = () => deps.messenger.send(checked.name, text);
+    }
   } else {
     const group = memberRooms(rooms).find((candidate) => candidate.chatId === roomId);
     if (!group || group.openChat) return { detail: "room not sendable", outcome: "failed" };

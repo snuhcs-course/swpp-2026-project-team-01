@@ -8,6 +8,7 @@ import { SAMPLE_NOTICE_PREFIX } from "./imessage-notices";
 import { type OutboxKind, openedWithButtons, outboxSealContext } from "./imessage-outbox";
 import {
   KAKAOTALK_CLAIM_WAIT_MS,
+  KAKAOTALK_REQUEUE_DELAYS_SECONDS,
   KAKAOTALK_LEASE_SECONDS,
   KAKAOTALK_NUDGE_MINUTES,
   KAKAOTALK_NUDGE_TEXT,
@@ -49,7 +50,8 @@ import { type OutboxStageRow, reportOutboxStages } from "./outbox-analytics";
 // POST /kakaotalk/outbox/:id/result { leaseToken, outcome } is accepted once,
 // with the current token, while the lease holds: accepted, failed and
 // uncertain are final (and clear the sealed values); not_started puts the row
-// back in the queue, at most three times, then fails it; a nudge too, and a
+// back in the queue, at most three times and each time after a wait
+// (KAKAOTALK_REQUEUE_DELAYS_SECONDS) that holds its chat too, then fails it; a nudge too, and a
 // requeued nudge is claimed again before any new one (and suppressed once the
 // host writes, since content then follows in reply mode). A report after the lease ended makes
 // the row uncertain (if it is not already) and is refused with 409, as is a
@@ -271,8 +273,18 @@ export type ClaimRooms = {
   readonly checked?: ReadonlySet<string>;
 };
 
+// Whether a row the relay could not start still waits out its requeue delay
+// (KAKAOTALK_REQUEUE_DELAYS_SECONDS, by the claim it failed), as a fragment
+// over the alias o. A nudge is claimed again at once (claimKakaoTalkMessage).
+function backingOff(q: Transaction | Database) {
+  return q`(coalesce(o.failure_category, '') = 'not_started' and o.state = 'queued' and o.kind <> 'nudge'
+    and o.updated_at > now() - make_interval(secs => (${[...KAKAOTALK_REQUEUE_DELAYS_SECONDS]}::int[])[least(greatest(o.claim_attempts, 1), ${KAKAOTALK_REQUEUE_DELAYS_SECONDS.length})]))`;
+}
+
 // The open rows that head their chat, oldest first: one per chat, skipping a
 // chat that holds a lease, so a long quiet queue never hides newer chats.
+// A head the relay could not start waits out its requeue delay, and the chat
+// with it, so the chat's later rows never go before it.
 const HEAD_LIMIT = 200;
 
 async function headRows(q: Transaction | Database, recipientHash: string | null = null) {
@@ -282,6 +294,7 @@ async function headRows(q: Transaction | Database, recipientHash: string | null 
              o.id, o.kind, o.state, o.dedupe_key, o.recipient_hash, o.binding_id, o.requester_binding_id, o.host_account_id, o.request_id,
              o.recipient_ciphertext, o.text_ciphertext, o.sealed_key_id, o.created_at,
              o.created_at < now() - interval '1 hour' as stale,
+             ${backingOff(q)} as backing_off,
              exists (
                select 1 from app.jobs j
                where j.kind = 'imessage_send' and j.dedupe_key = 'outbox:' || o.id::text and j.state in ('pending', 'running')
@@ -295,6 +308,7 @@ async function headRows(q: Transaction | Database, recipientHash: string | null 
         )
       order by o.recipient_hash, o.created_at, o.id
     ) heads
+    where not backing_off
     order by created_at, id
     limit ${HEAD_LIMIT}
   `;
@@ -306,7 +320,7 @@ export async function kakaotalkWorkWaiting(db: Database) {
   const [row] = await db<{ waiting: boolean }[]>`
     select exists (
       select 1 from app.imessage_outbox o
-      where o.channel = 'kakaotalk' and o.state = 'queued'
+      where o.channel = 'kakaotalk' and o.state = 'queued' and not ${backingOff(db)}
         and not exists (
           select 1 from app.jobs j
           where j.kind = 'imessage_send' and j.dedupe_key = 'outbox:' || o.id::text and j.state in ('pending', 'running')
@@ -504,7 +518,8 @@ export async function claimKakaoTalkMessage(
       // locked phone still sends replies through posted or kept actions. The
       // Mac relay never nudges: a room it does not list waits (host-kakaotalk-mac-relay design 6).
       if (relay === "mac" || !row.binding_id || !name || locked) continue;
-      // A nudge the relay could not start is claimed again, as content is (design 5).
+      // A nudge the relay could not start is claimed again at once (design 5);
+      // only the phone relay nudges, and content waits out its requeue delay.
       const [requeued] = await tx<{ id: string }[]>`
         select id from app.imessage_outbox
         where channel = 'kakaotalk' and kind = 'nudge' and recipient_hash = ${row.recipient_hash} and state = 'queued'
