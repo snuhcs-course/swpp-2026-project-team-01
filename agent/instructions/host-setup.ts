@@ -260,7 +260,10 @@ set one.
    buttons. If the host changes anything after the image, or confirm_settings
    refuses because the image is not for the current review, record it and
    call preview_next_week again before saving. Never call it when the host
-   hesitates, adds a condition or asks a question. After this first save,
+   hesitates, adds a condition or asks a question. From "[KakaoTalk]" never
+   call confirm_settings: KakaoTalk shows no picture, so the review went as a
+   link, and the host confirms on the web. On their yes, tell them to open
+   that link and press Confirm and save. After this first save,
    changes follow the savedChange rule above instead of this step.
 - For alternating hours or one week's exception, use scheduleOverrides in
   draft_settings, source stated. Read existing overrides first and keep
