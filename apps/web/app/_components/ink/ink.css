@@ -34,7 +34,8 @@
 
 /* header */
 .ink .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.ink .inner > .top.site-header { margin: -24px calc(-1 * var(--gutter)) 0; padding: 12px var(--gutter); }
+/* Break out of the capped content column to the ink stage's full inline size. */
+.ink .inner > .top.site-header { margin: -24px calc(50% - 50cqi) 0; padding: 12px var(--gutter); }
 @container (max-width: 600px) { .ink .inner > .top.site-header { margin-top: -14px; } }
 .ink .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--primary); text-decoration: none; }
 .ink .mark { display: block; flex: none; width: 36px; height: 36px;
