@@ -375,7 +375,9 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
   if (command?.kind === "close" && live) return (await closeFromRoom(tx, deps, row, key)) ? "command" : null;
   if (command?.kind === "more" && live) return (await moreFromRoom(tx, deps, row, key)) ? "command" : null;
 
-  // The organizer's call in a room whose meeting was detached re-attaches it (design 8).
+  // The organizer's call in a room whose meeting was detached re-attaches it
+  // (design 8), unless the account is leaving the room: then the call is
+  // taken and nothing is said (issue #706).
   if (row.group_meeting_id && row.detached && callsAssistant(message.text, deps.names)) {
     await reattachRoom(tx, deps, row, key, null, key);
     return "command";

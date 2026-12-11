@@ -369,6 +369,8 @@ As built (task 3.1): `/kickout` detaches a live binding (the host is told), dele
 
 As built (task 5.1): the goodbye and the leave both name the `/kickout` they answer (§10, as built), so the room check can find its window. **A leave that does not succeed** (reported `failed` or `uncertain`, `not_started` past its three retries, or a lease that ran out) tells the host of the room's meeting that is not over, live or detached, in their linked conversation (`ROOM_HOST_NOTICES.leaveFailed`: the account is still in the room, posts nothing more about the meeting there, and anyone there can send `/kickout` again), once per leave; a member's next `/kickout` queues a new one. A room with no such meeting has no host to tell: a claimer whose start the `/kickout` ended was already told it will not start, and a booked room's binding has ended. The notice needs the relay's result route to pass the service's keys, which it does; a direct call without them tells no one. Nothing of it runs while `KAKAOTALK_ROOM_MEETINGS` is off.
 
+As built (2026-12-12, [#706](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/706)): nothing re-attaches a meeting in a room the account is leaving or has left. The organizer's call there is taken and answered with nothing, from the command path as from a call (§13). A leave that is done also detaches any binding of that room still live, so the meeting goes on through its link. Before this, an organizer who called Thyme between a `/kickout` and the leave left the meeting bound to a room the account was no longer in.
+
 ### 10. The Mac relay
 
 Group meetings start from a room only while `KAKAOTALK_ACTIVE_RELAY` is `mac`. While the phone is active, nothing starts, and posts to bound rooms wait.

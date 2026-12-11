@@ -969,7 +969,15 @@ async function leftRoom(tx: Transaction, roomHash: string) {
   const [group] = await tx<{ id: string }[]>`
     update app.kakaotalk_groups set left_at = coalesce(left_at, now()) where room_hash = ${roomHash} returning id
   `;
-  if (group) await tx`delete from app.kakaotalk_group_messages where group_id = ${group.id}`;
+  if (!group) return;
+  await tx`delete from app.kakaotalk_group_messages where group_id = ${group.id}`;
+  // A meeting still bound to the room goes on through its link, detached as a
+  // /kickout leaves it (group-chat-scheduling design 9): no later call or line
+  // treats it as bound to a room the account is no longer in (issue #706).
+  await tx`
+    update app.kakaotalk_room_meetings set detached_at = coalesce(detached_at, now()), updated_at = now()
+    where group_id = ${group.id} and ended_at is null and group_meeting_id is not null and detached_at is null
+  `;
 }
 
 // A leave row's sealed text: a marker, never sent (a sealed empty string does not open).

@@ -1516,6 +1516,36 @@ describe("a claim and the caller's confirmation (review H1)", () => {
 });
 
 describe("repeated /kickout and an invitation back (review M1)", () => {
+  // The organizer's call between a /kickout and the leave re-attached the meeting
+  // to a room the account then left (#706): it stays detached, and the leave
+  // detaches whatever is still bound.
+  it("re-attaches nothing in a room the account is leaving, and the leave detaches the room's meeting", async () => {
+    const organizer = member("나가는중");
+    const host = await linkedHost();
+    await claimFor(organizer, host.hostAccountId);
+    const { room } = await roomMeeting(host.hostAccountId, organizer);
+    expect((await say(room, member("내보냄"), "/kickout")).outcome).toBe("command");
+    const before = (await texts(room)).length;
+    expect((await say(room, organizer, "Thyme 어떻게 됐어?")).outcome).toBe("command");
+    expect((await roomRow(room))!).toMatchObject({ detached: true, ended: false });
+    expect(await texts(room)).toHaveLength(before);
+
+    // A binding the leave finds still attached is detached when the leave is done.
+    await db`
+      update app.kakaotalk_room_meetings set detached_at = null
+      where group_id = (select id from app.kakaotalk_groups where room_hash = ${channelSpace(room.roomId)})
+    `;
+    const [leave] = await db<{ id: string }[]>`select id from app.imessage_outbox where recipient_hash = ${channelSpace(room.roomId)} and kind = 'leave_room'`;
+    const token = randomUUID();
+    await db`
+      update app.imessage_outbox set state = 'dispatching', dispatched_at = now(), lease_token_hash = ${leaseTokenHash(token)},
+             lease_expires_at = now() + interval '2 minutes'
+      where id = ${leave!.id}
+    `;
+    expect(await reportKakaoTalkResult(db, leave!.id, token, "accepted")).toMatchObject({ accepted: true });
+    expect((await roomRow(room))!).toMatchObject({ detached: true, ended: false });
+  });
+
   it("queues one goodbye and one leave for two quick /kickouts", async () => {
     const room = newRoom();
     await callAccount(room, member("말함"), "Thyme, 안녕");
