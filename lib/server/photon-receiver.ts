@@ -111,7 +111,91 @@ export type InboundMessage = {
   // KakaoTalk only: the sender's profile name, sealed with the text
   // (host-kakaotalk-channel design 3).
   readonly kakaotalk?: KakaoTalkDetails;
+  // iMessage groups only (imessage-group-chats design 4 and 6).
+  readonly imessageGroup?: IMessageGroupDetails;
 };
+
+export type MembershipChange = "addMember" | "removeMember" | "leaveSpace";
+
+// What an iMessage group message adds to the receipt. No mention address and
+// no member address is kept: a mention is reduced to whether it names the
+// line, and a membership change to its kind, how many members it names and
+// whether the line is one of them.
+export type IMessageGroupDetails = {
+  // Where the mention of the line was, as an offset into `text` (from which
+  // its span is removed); null when the message does not mention the line.
+  readonly lineMention: { readonly start: number } | null;
+  // A membership change (addMember, removeMember or leaveSpace content);
+  // null for every other content type.
+  readonly membership: {
+    readonly change: MembershipChange;
+    readonly memberCount: number;
+    readonly includesLine: boolean;
+  } | null;
+};
+
+// A neutral label for a mention of anyone but the line: the span shows
+// whatever the sender's phone calls that member, which can be a number or an
+// email (imessage-group-chats design 3 and 4).
+export const MEMBER_MENTION_LABEL = "@멤버";
+
+// A mention or member address as Photon gives it: an E.164 number or an Apple
+// ID, possibly with a tel: or mailto: prefix or a formatted number.
+export function normalizeAddress(value: unknown) {
+  if (typeof value !== "string") return null;
+  const bare = value.trim().replace(/^(tel|mailto):/i, "");
+  return normalizeSender(bare) ?? (/^\+[\d\s().-]+$/.test(bare) ? normalizeSender(bare.replace(/[\s().-]/g, "")) : null);
+}
+
+type Mention = { readonly start: number; readonly length: number; readonly isLine: boolean };
+
+function mentionsOf(message: { mentions?: unknown; content?: { mentions?: unknown } | null }, linePhone: string | null, textLength: number) {
+  // The SDK puts iMessage mentions in the message's metadata, beside the
+  // content (message.mentions); a webhook payload may nest them in content.
+  const listed = Array.isArray(message.mentions) && message.mentions.length > 0 ? message.mentions : message.content?.mentions;
+  if (!Array.isArray(listed)) return [];
+  const mentions: Mention[] = [];
+  for (const entry of listed as unknown[]) {
+    if (!entry || typeof entry !== "object") continue;
+    const { address, start, length } = entry as { address?: unknown; start?: unknown; length?: unknown };
+    if (!Number.isInteger(start) || !Number.isInteger(length)) continue;
+    const from = start as number;
+    const size = length as number;
+    if (from < 0 || size < 1 || from + size > textLength) continue;
+    const normalized = normalizeAddress(address);
+    mentions.push({ isLine: linePhone !== null && normalized === linePhone, length: size, start: from });
+  }
+  // Overlapping spans are not something iMessage produces; keep the first of any.
+  mentions.sort((a, b) => a.start - b.start);
+  return mentions.filter((mention, index) => index === 0 || mention.start >= mentions[index - 1].start + mentions[index - 1].length);
+}
+
+// The text with the line's mention span removed and every other mention span
+// replaced by MEMBER_MENTION_LABEL, and where the line's mention was.
+export function groupText(body: string, mentions: readonly Mention[]) {
+  let kept = "";
+  let cursor = 0;
+  let lineMention: { start: number } | null = null;
+  for (const mention of mentions) {
+    kept += body.slice(cursor, mention.start);
+    if (mention.isLine) lineMention ??= { start: kept.length };
+    else kept += MEMBER_MENTION_LABEL;
+    cursor = mention.start + mention.length;
+  }
+  kept += body.slice(cursor);
+  return { lineMention, text: kept };
+}
+
+function membershipOf(content: { type?: unknown; members?: unknown } | null | undefined, linePhone: string | null) {
+  const change = content?.type;
+  if (change !== "addMember" && change !== "removeMember" && change !== "leaveSpace") return null;
+  const members = Array.isArray(content?.members) ? content.members : [];
+  return {
+    change,
+    includesLine: linePhone !== null && members.some((member) => normalizeAddress(member) === linePhone),
+    memberCount: members.length,
+  } as const;
+}
 
 function text(value: unknown, max: number) {
   return typeof value === "string" && value.length > 0 && value.length <= max ? value : null;
@@ -139,12 +223,13 @@ export function inboundMessage(payload: unknown): InboundMessage | null {
     direction?: unknown;
     platform?: unknown;
     sender?: { id?: unknown; platform?: unknown } | null;
-    space?: { id?: unknown; type?: unknown; platform?: unknown } | null;
-    content?: { type?: unknown; text?: unknown } | null;
+    space?: { id?: unknown; type?: unknown; platform?: unknown; phone?: unknown } | null;
+    content?: { type?: unknown; text?: unknown; members?: unknown; mentions?: unknown } | null;
+    mentions?: unknown;
     timestamp?: unknown;
   };
   const space = (event.space && typeof event.space === "object" ? event.space : message.space) as
-    | { id?: unknown; type?: unknown; platform?: unknown }
+    | { id?: unknown; type?: unknown; platform?: unknown; phone?: unknown }
     | null
     | undefined;
 
@@ -165,8 +250,18 @@ export function inboundMessage(payload: unknown): InboundMessage | null {
 
   const sentAt = typeof message.timestamp === "string" && !Number.isNaN(Date.parse(message.timestamp)) ? new Date(message.timestamp) : null;
   const body = contentType === "text" && typeof message.content?.text === "string" ? message.content.text : null;
+  const base = { channel: "imessage", contentType, messageId, sender, sentAt, spaceId, spaceType } as const;
+  if (spaceType === "dm") return { ...base, text: body };
 
-  return { channel: "imessage", contentType, messageId, sender, sentAt, spaceId, spaceType, text: body };
+  // A group: the line's own number in it is the space's phone (the pool
+  // number of whoever added the line), never PHOTON_LINE_NUMBER.
+  const linePhone = normalizeAddress(space?.phone ?? message.space?.phone);
+  const kept = body === null ? { lineMention: null, text: null } : groupText(body, mentionsOf(message, linePhone, body.length));
+  return {
+    ...base,
+    imessageGroup: { lineMention: kept.lineMention, membership: membershipOf(message.content, linePhone) },
+    text: kept.text,
+  };
 }
 
 export type ReceiverDependencies = {
