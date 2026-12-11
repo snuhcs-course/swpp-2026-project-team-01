@@ -47,7 +47,7 @@ Rejected: a separate inbox for delegation. A second inbox would make hosts remem
 
 The host is found by the keyed hash of the lowercased From address against a keyed hash of `google_identities.email`, which this change adds and keeps up to date at sign-in. The hash avoids scanning addresses in plain text. The host must be active with setup finished (the same guard as a public host page). A host found but not set up gets the fixed reply, to the host only.
 
-The adapter gains `to` and `cc` on `ReceivedMessage`. Recipients are the union of `to` and `cc`, less the host's address and the inbox. The inbox is in neither when it was in Bcc, or when the mail came through a list or alias. Both cases get the same fixed reply: "Put Thyme in To or Cc so it can reply to everyone." No recipients, more than 10 To recipients, or the daily limit each get their own fixed reply. These refusals go with `reply` and an explicit `to` of the sender alone.
+The adapter gains `to` and `cc` on `ReceivedMessage`. Recipients are the union of `to` and `cc`, less the host's address and the inbox. The inbox is in neither when it was in Bcc, or when the mail came through a list or alias. (Task 1.3 found that AgentMail also reports `bcc` when the inbox was a Bcc recipient; the rule stays "in neither `to` nor `cc`", so a list or alias delivery is refused the same way.) Both cases get the same fixed reply: "Put Thyme in To or Cc so it can reply to everyone." No recipients, more than 10 To recipients, or the daily limit each get their own fixed reply. These refusals go with `reply` and an explicit `to` of the sender alone.
 
 A delegation that starts writes, in one transaction:
 - the `email_meetings` row with the inbox and thread;
@@ -144,7 +144,8 @@ The daily limit of 20 is counted per host from `email_meetings.created_at`. The 
 
 ## Risks / Trade-offs
 
-- [AgentMail may not deliver mail that names the inbox only in Cc] → Task 1.3 checks it before any code. If it does not, the change asks hosts to put Thyme in To, and the specs change before implementation.
+- [AgentMail may not deliver mail that names the inbox only in Cc] → Task 1.3 found on 2026-12-11 that it does, from Gmail and Google Workspace senders, and that an explicit-recipient reply threads in Gmail. Outlook was not checked, on the owner's decision.
+- [A Workspace domain filed AgentMail's replies as spam in task 1.3] → The host would see Thyme going quiet. The owner decides whether a custom sending domain is needed before the switch goes on in Production.
 - [A reply with explicit `to` and `cc` may not thread in Gmail or Outlook] → Task 1.3 records the `In-Reply-To` and `References` that AgentMail sends, and how both clients show them.
 - [AgentMail does not document `Idempotency-Key` for messages] → The guest channel already depends on it. Task 1.3 checks it once with a repeated key. Without it, an uncertain send is never repeated at all, so a missed reply is possible and a duplicate is not.
 - [Participants never asked to talk to an AI, and their addresses are processed] → The first reply says what Thyme is, "stop" works for anyone, and Thyme writes only to people an accepted message named. Addresses are sealed, and the privacy policy is updated. AgentMail forbids cold outreach, and Thyme never starts a thread.
