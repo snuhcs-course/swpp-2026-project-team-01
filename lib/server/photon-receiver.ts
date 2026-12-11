@@ -105,7 +105,8 @@ export type InboundMessage = {
   readonly spaceId: string;
   readonly spaceType: "dm" | "group";
   readonly contentType: string;
-  // The text of a text message; null for every other content type.
+  // The text of a text message; null for every other content type, and for a
+  // group text whose mentions cannot be placed exactly (imessage-group-chats).
   readonly text: string | null;
   readonly sentAt: Date | null;
   // KakaoTalk only: the sender's profile name, sealed with the text
@@ -122,8 +123,9 @@ export type MembershipChange = "addMember" | "removeMember" | "leaveSpace";
 // line, and a membership change to its kind, how many members it names and
 // whether the line is one of them.
 export type IMessageGroupDetails = {
-  // Where the mention of the line was, as an offset into `text` (from which
-  // its span is removed); null when the message does not mention the line.
+  // Where the mention of the line was, as an offset into `text` (where its
+  // span is replaced by one space); null when the message does not mention
+  // the line.
   readonly lineMention: { readonly start: number } | null;
   // A membership change (addMember, removeMember or leaveSpace content);
   // null for every other content type.
@@ -149,29 +151,48 @@ export function normalizeAddress(value: unknown) {
 
 type Mention = { readonly start: number; readonly length: number; readonly isLine: boolean };
 
-function mentionsOf(message: { mentions?: unknown; content?: { mentions?: unknown } | null }, linePhone: string | null, textLength: number) {
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff;
+
+// The mentions of a group text, sorted, or "unreadable" when any listed entry
+// cannot be placed exactly: not an object, no integer offsets, outside the
+// text, splitting a surrogate pair or overlapping another. The offsets are
+// read as UTF-16 code units, as Apple's NSRange gives them; a span that does
+// not fit fails closed (the text is not kept), because a member's span left in
+// place could show their number or email (imessage-group-chats design 4).
+function mentionsOf(message: { mentions?: unknown; content?: { mentions?: unknown } | null }, linePhone: string | null, body: string) {
   // The SDK puts iMessage mentions in the message's metadata, beside the
   // content (message.mentions); a webhook payload may nest them in content.
-  const listed = Array.isArray(message.mentions) && message.mentions.length > 0 ? message.mentions : message.content?.mentions;
-  if (!Array.isArray(listed)) return [];
+  const own = message.mentions;
+  const listed = own === undefined || own === null || (Array.isArray(own) && own.length === 0) ? message.content?.mentions : own;
+  if (listed === undefined || listed === null) return [];
+  if (!Array.isArray(listed)) return "unreadable";
   const mentions: Mention[] = [];
   for (const entry of listed as unknown[]) {
-    if (!entry || typeof entry !== "object") continue;
+    if (!entry || typeof entry !== "object") return "unreadable";
     const { address, start, length } = entry as { address?: unknown; start?: unknown; length?: unknown };
-    if (!Number.isInteger(start) || !Number.isInteger(length)) continue;
+    if (!Number.isInteger(start) || !Number.isInteger(length)) return "unreadable";
     const from = start as number;
-    const size = length as number;
-    if (from < 0 || size < 1 || from + size > textLength) continue;
-    const normalized = normalizeAddress(address);
-    mentions.push({ isLine: linePhone !== null && normalized === linePhone, length: size, start: from });
+    const to = from + (length as number);
+    if (from < 0 || to <= from || to > body.length) return "unreadable";
+    if (isLowSurrogate(body.charCodeAt(from)) || (to < body.length && isLowSurrogate(body.charCodeAt(to))) || isHighSurrogate(body.charCodeAt(to - 1))) {
+      return "unreadable";
+    }
+    mentions.push({ isLine: linePhone !== null && normalizeAddress(address) === linePhone, length: to - from, start: from });
   }
-  // Overlapping spans are not something iMessage produces; keep the first of any.
   mentions.sort((a, b) => a.start - b.start);
-  return mentions.filter((mention, index) => index === 0 || mention.start >= mentions[index - 1].start + mentions[index - 1].length);
+  let end = 0;
+  for (const mention of mentions) {
+    if (mention.start < end) return "unreadable";
+    end = mention.start + mention.length;
+  }
+  return mentions;
 }
 
-// The text with the line's mention span removed and every other mention span
-// replaced by MEMBER_MENTION_LABEL, and where the line's mention was.
+// The text with the line's mention span replaced by one space (so the words on
+// either side never join into something new, such as a link code) and every
+// other mention span by MEMBER_MENTION_LABEL, and where the line's mention was.
+// The spans must be sorted and must not overlap, as mentionsOf returns them.
 export function groupText(body: string, mentions: readonly Mention[]) {
   let kept = "";
   let cursor = 0;
@@ -179,7 +200,7 @@ export function groupText(body: string, mentions: readonly Mention[]) {
   for (const mention of mentions) {
     kept += body.slice(cursor, mention.start);
     if (mention.isLine) lineMention ??= { start: kept.length };
-    else kept += MEMBER_MENTION_LABEL;
+    kept += mention.isLine ? " " : MEMBER_MENTION_LABEL;
     cursor = mention.start + mention.length;
   }
   kept += body.slice(cursor);
@@ -256,7 +277,9 @@ export function inboundMessage(payload: unknown): InboundMessage | null {
   // A group: the line's own number in it is the space's phone (the pool
   // number of whoever added the line), never PHOTON_LINE_NUMBER.
   const linePhone = normalizeAddress(space?.phone ?? message.space?.phone);
-  const kept = body === null ? { lineMention: null, text: null } : groupText(body, mentionsOf(message, linePhone, body.length));
+  const mentions = body === null ? [] : mentionsOf(message, linePhone, body);
+  // A text whose mentions cannot be placed exactly is not kept at all.
+  const kept = body === null || mentions === "unreadable" ? { lineMention: null, text: null } : groupText(body, mentions);
   return {
     ...base,
     imessageGroup: { lineMention: kept.lineMention, membership: membershipOf(message.content, linePhone) },

@@ -13,11 +13,18 @@ import { testTokenKey } from "./support/requests";
 // host's own message are ignored; a link code voids its attempt with no reply;
 // and nothing is kept as group context, no group is created and nothing is
 // queued to send.
+//
+// Nothing in the receipt path reads the switch yet: routing a group to the
+// group conversation is task 2.3, which waits for the device check of task
+// 1.2. So this file is a regression guard for today's behavior. Its `chat`
+// case expects the same as off on purpose: wiring the switch must change that
+// case, and so this file, in the same pull request.
 
 const db = testDatabase();
 let photon: FakePhoton;
 const switchOff = imessageHarness(db, () => photon, { receipt: () => ({ env: { IMESSAGE_GROUPS: "off" } }) });
 const unset = imessageHarness(db, () => photon);
+const chatNotWiredYet = imessageHarness(db, () => photon, { receipt: () => ({ env: { IMESSAGE_GROUPS: "chat" } }) });
 
 beforeAll(async () => {
   photon = await startFakePhoton();
@@ -42,6 +49,7 @@ describe("iMessage groups with the switch off", () => {
   it.each([
     ["explicitly off", switchOff],
     ["unset", unset],
+    ["chat, before task 2.3 wires it", chatNotWiredYet],
   ])("ignores every group message and keeps nothing (%s)", async (_label, im) => {
     const spaceId = `chat${crypto.randomUUID().slice(0, 12)}`;
     const before = await counts();

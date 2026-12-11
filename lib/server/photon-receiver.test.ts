@@ -168,7 +168,7 @@ describe("inboundMessage in an iMessage group", () => {
     const message = inboundMessage(
       groupEvent({ text: "Thyme 다음 주 시간 돼?", type: "text" }, { mentions: [{ address: "+15550000042", length: 5, start: 0 }] }),
     );
-    expect(message?.text).toBe(" 다음 주 시간 돼?");
+    expect(message?.text).toBe("  다음 주 시간 돼?");
     expect(message?.imessageGroup).toEqual({ lineMention: { start: 0 }, membership: null });
   });
 
@@ -176,7 +176,7 @@ describe("inboundMessage in an iMessage group", () => {
     const text = "저기 Thyme 시간 봐줘";
     const formatted = inboundMessage(groupEvent({ text, type: "text" }, { mentions: [{ address: "tel:+1 (555) 000-0042", length: 5, start: 3 }] }));
     expect(formatted?.imessageGroup?.lineMention).toEqual({ start: 3 });
-    expect(formatted?.text).toBe("저기  시간 봐줘");
+    expect(formatted?.text).toBe("저기   시간 봐줘");
     // The 1:1 number of the person who added the line is not this group's line.
     const other = inboundMessage(groupEvent({ text, type: "text" }, { mentions: [{ address: "+15550000000", length: 5, start: 3 }] }));
     expect(other?.imessageGroup?.lineMention).toBeNull();
@@ -204,26 +204,53 @@ describe("inboundMessage in an iMessage group", () => {
         type: "text",
       }),
     );
-    expect(message?.text).toBe(`${MEMBER_MENTION_LABEL}, , 이번 주 금요일`);
+    expect(message?.text).toBe(`${MEMBER_MENTION_LABEL},  , 이번 주 금요일`);
     expect(message?.imessageGroup?.lineMention).toEqual({ start: MEMBER_MENTION_LABEL.length + 2 });
     expect(JSON.stringify(message)).not.toContain("example.com");
   });
 
-  it("ignores a mention whose span falls outside the text, and an overlapping one", () => {
+  it("keeps no text when any mention cannot be placed exactly", () => {
+    const number = "+82 10-1234-5678 hi";
+    const unreadable: [string, string, unknown][] = [
+      ["a span past the end", number, [{ address: "+821012345678", length: 40, start: 0 }]],
+      [
+        "spans nested inside another, which must not bring the number back",
+        number,
+        [
+          { address: "+821012345678", length: 16, start: 0 },
+          { address: "+15559990000", length: 1, start: 1 },
+          { address: "+15559990001", length: 1, start: 3 },
+        ],
+      ],
+      ["a span that splits an emoji, as code-point offsets would", "😀😀 +82 10-1234-5678", [{ address: "+821012345678", length: 16, start: 3 }]],
+      ["an entry with no offsets", number, [{ address: "+821012345678" }]],
+      ["an entry that is not an object", number, ["+821012345678"]],
+      ["a list that is not a list", number, { address: "+821012345678", length: 16, start: 0 }],
+    ];
+    for (const [_case, text, mentions] of unreadable) {
+      const message = inboundMessage(groupEvent({ text, type: "text" }, { mentions }));
+      expect(message).toMatchObject({ contentType: "text", imessageGroup: { lineMention: null }, spaceType: "group", text: null });
+      expect(JSON.stringify(message)).not.toContain("5678");
+    }
+  });
+
+  it("places spans after an emoji by UTF-16 code units", () => {
+    const text = "😀 +82 10-1234-5678 Thyme";
     const message = inboundMessage(
-      groupEvent(
-        { text: "Thyme 안녕", type: "text" },
-        {
-          mentions: [
-            { address: "+15550000042", length: 5, start: 0 },
-            { address: "+15559990000", length: 3, start: 2 },
-            { address: "+15559990001", length: 40, start: 6 },
-          ],
-        },
-      ),
+      groupEvent({ text, type: "text" }, {
+        mentions: [
+          { address: "+821012345678", length: 16, start: 3 },
+          { address: "+15550000042", length: 5, start: 20 },
+        ],
+      }),
     );
-    expect(message?.text).toBe(" 안녕");
-    expect(message?.imessageGroup?.lineMention).toEqual({ start: 0 });
+    expect(message?.text).toBe(`😀 ${MEMBER_MENTION_LABEL}  `);
+    expect(message?.imessageGroup?.lineMention).toEqual({ start: 3 + MEMBER_MENTION_LABEL.length + 1 });
+  });
+
+  it("never joins the words around the line's mention into a link code", () => {
+    const message = inboundMessage(groupEvent({ text: "FMAT@ThymeABCDEFGHJK", type: "text" }, { mentions: [{ address: "+15550000042", length: 6, start: 4 }] }));
+    expect(message?.text).toBe("FMAT ABCDEFGHJK");
   });
 
   it("treats every mention as a member's when the group does not say which number the line uses", () => {
