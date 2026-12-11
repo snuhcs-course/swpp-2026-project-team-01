@@ -1,6 +1,6 @@
 # Acceptance Record
 
-Status: Phase 1 (`application-foundation`) and Phase 2 (`host-onboarding`) evidence recorded; Phase 3 (`requester-intake-and-feasibility`) release recorded, its acceptance evidence pending; Phase 4 (`host-review-and-booking`) released and checked on production; the guest's inbox check pending; Phase 5 (`agent-access`) local evidence recorded, named-client and production evidence pending; Phase 6 (`host-imessage-channel`) local evidence recorded, line, device and production evidence pending; Phase 7 (`requester-email-channel`) local evidence recorded, inbox and production evidence pending; Phase 8 (`operations-and-release`) local evidence recorded; the [release summary](#release-summary) lists every scenario's state; open gaps listed below
+Status: Phase 1 (`application-foundation`) and Phase 2 (`host-onboarding`) evidence recorded; Phase 3 (`requester-intake-and-feasibility`) release recorded, its acceptance evidence pending; Phase 4 (`host-review-and-booking`) released and checked on production; the guest's inbox check pending; Phase 5 (`agent-access`) local evidence recorded, named-client and production evidence pending; Phase 6 (`host-imessage-channel`) local evidence recorded, line, device and production evidence pending; Phase 7 (`requester-email-channel`) local evidence recorded, inbox and production evidence pending; Phase 8 (`operations-and-release`) local evidence recorded; `host-email-cc` local evidence and a first Production run recorded, its booking run pending; the [release summary](#release-summary) lists every scenario's state; open gaps listed below
 
 Date: 2026-10-23
 
@@ -547,3 +547,37 @@ Change: [`host-telegram-channel`](../../openspec/changes/archive/2026-11-24-host
 
 - **No controlled device run** of AC-32 to AC-34 yet (task 5.2): linking, a button approval and decline, a stale tap, a replay after restart, and blocking and unblocking the bot, on an Android phone and an iPhone.
 - **Teammate review of D1–D13** (task 1.2) and the archive (task 6.3, after `host-imessage-channel` and `host-whatsapp-channel`) remain.
+
+## `host-email-cc` — host email delegation
+
+Change: [`host-email-cc`](../../openspec/changes/host-email-cc/tasks.md) (#697), implemented in #705. Task 7.1 asks for one real delegation, from a test host to two test addresses, through to booking. The inbox's webhook delivers only to Production (`findmeatime.com`), and the AgentMail variables exist only on Production ([provider setup](03_provider_setup.md#state-on-2026-12-11)), so on 2026-12-11 the owner approved switching `EMAIL_DELEGATION` on in Production briefly instead of in another environment.
+
+### Suite runs
+
+| Command | Date | Revision | Environment | Result |
+|---|---|---|---|---|
+| `npm run lint`, `npm run typecheck`, `npm test` | 2026-12-11 | this change | Local | Passed; 226 files, 2026 unit tests |
+| `npx vitest run --project integration tests/integration/email-meetings.test.ts tests/integration/email-meeting-booking.test.ts tests/integration/email-meeting-eve.test.ts` | 2026-12-11 | this change | Local stack and `eve dev` | 3 files, 36 passed. `email-meeting-eve.test.ts` fails on `80ac44d5`: the model is offered no meeting tools |
+
+### Production run, 2026-12-11
+
+The test host is a Gmail host account with Google Calendar connected and settings confirmed (Asia/Seoul). The attendees are a second Gmail test address and a Google Workspace test address. The addresses are not recorded here.
+
+| Step | Time (UTC) | Result |
+|---|---|---|
+| `EMAIL_DELEGATION=on` added to Production, current deployment redeployed | 18:16–18:18 | Live on `findmeatime.com` |
+| The host emails both attendees with `findmeatime@agentmail.to` in Cc | 18:18:20 | One email meeting for that host (state `offering`), one host and two attendees; no request or request binding. No other host's mail was handled while the switch was on: Production held one email meeting, this one |
+| Thyme's first reply | 18:19 | Sent once, to all three, in the thread. It names Thyme as the host's AI scheduling assistant and says replying "stop" removes it. It offered **no** times: it asked for availability and time zones |
+| The Workspace attendee replies to everyone with Tuesday 15:00 Asia/Seoul, then confirms the year | 18:19, 18:21 | Thyme asked which year, then asked the host to confirm; no offer or agreement was recorded |
+| The host replies "please book Tuesday, December 15, 2026 at 3:00 PM Asia/Seoul" | 18:24 | Thyme answered that it could not complete the booking from this conversation. Nothing was booked |
+| `EMAIL_DELEGATION` removed from Production, redeployed | 18:26–18:28 | Live on `findmeatime.com`; `vercel env ls production` lists no `EMAIL_DELEGATION`, so delegation is off |
+
+**Cause.** The Production logs show eve discarding the email meeting's tools at every `session.started` and `turn.started`: `Dynamic tool "email_meeting_status" callback "execute" has a non-serializable capture`. `emailMeetingTools` took its dependencies as a parameter, and each tool's `execute` closed over that function. eve persists a dynamic tool's callbacks and accepts only JSON data in their closures, so it dropped the whole set and the model answered with no tools. The unit and integration tests called the tool functions directly, and no test ran an email meeting's turn through eve. This change makes the callbacks call `meetingToolDependencies()` from the module, as the group chat tools do, so the built closures are empty. It also adds `tests/integration/email-meeting-eve.test.ts`, which runs a delegated meeting's first turn through `eve dev` and checks that the model is offered all eleven meeting tools.
+
+The test meeting stays in `offering` with delegation off and expires on its own. With the switch off, replies in its thread follow the guest rules.
+
+### Known gaps
+
+- **Task 7.1 is not done.** A second run, with this fix deployed and the owner's approval to switch delegation on again, still has to reach a booking.
+- The first reply asked for availability instead of offering three times, and the model asked which year "Tuesday, December 15" meant. Both happened with no tools available; check them again on the second run.
+- **Teammate review of D1–D8** (task 1.1) remains.

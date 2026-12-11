@@ -163,6 +163,7 @@ Recorded on 2026-12-11 with the implementation (#697). Where these differ from t
 - **Offer positions (review).** Recording an offer locks the meeting row, so the meeting's turn and the host's messenger cannot take the same position.
 - **Notices.** The host's fixed messenger lines are `EMAIL_MEETING_NOTICES` in `lib/server/channel-texts.ts`, in English and Korean.
 - **`/app`.** `GET /api/host/email-meetings` and `POST /api/host/email-meetings/{id}` (`settle` or `cancel`) serve the cards; they authenticate the host as the request routes do. Email cards count under **All** and **Received**.
+- **Tool callbacks hold no functions (task 7.1).** eve keeps each dynamic tool's callbacks across steps and accepts only JSON data in their closures. The meeting tools call `meetingToolDependencies()` from their module and capture nothing; the first Production run of task 7.1 lost every tool to a captured dependency function. `tests/integration/email-meeting-eve.test.ts` runs a meeting's first turn through `eve dev` and checks that the model is offered the tools.
 
 ## Risks / Trade-offs
 

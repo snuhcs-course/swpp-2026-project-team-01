@@ -2,7 +2,7 @@
 
 > 한국어 번역본 (검토용). 원본: documentations/technical_specification/07_acceptance_record.md
 
-상태: 1단계(`application-foundation`)와 2단계(`host-onboarding`) 증거 기록됨; 3단계(`requester-intake-and-feasibility`) 릴리스 기록됨, 인수 증거는 보류 중; 4단계(`host-review-and-booking`) 릴리스되고 프로덕션에서 확인됨; 게스트 받은편지함 확인은 보류 중; 5단계(`agent-access`) 로컬 증거 기록됨, 명명된 클라이언트와 프로덕션 증거 보류 중; 6단계(`host-imessage-channel`) 로컬 증거 기록됨, 회선, 기기, 프로덕션 증거 보류 중; 7단계(`requester-email-channel`) 로컬 증거 기록됨, 받은편지함과 프로덕션 증거 보류 중; 8단계(`operations-and-release`) 로컬 증거 기록됨; [릴리스 요약](#release-summary)이 모든 시나리오의 상태를 나열; 열린 공백은 아래에 나열
+상태: 1단계(`application-foundation`)와 2단계(`host-onboarding`) 증거 기록됨; 3단계(`requester-intake-and-feasibility`) 릴리스 기록됨, 인수 증거는 보류 중; 4단계(`host-review-and-booking`) 릴리스되고 프로덕션에서 확인됨; 게스트 받은편지함 확인은 보류 중; 5단계(`agent-access`) 로컬 증거 기록됨, 명명된 클라이언트와 프로덕션 증거 보류 중; 6단계(`host-imessage-channel`) 로컬 증거 기록됨, 회선, 기기, 프로덕션 증거 보류 중; 7단계(`requester-email-channel`) 로컬 증거 기록됨, 받은편지함과 프로덕션 증거 보류 중; 8단계(`operations-and-release`) 로컬 증거 기록됨; `host-email-cc` 로컬 증거와 첫 프로덕션 실행 기록됨, 예약 실행은 보류 중; [릴리스 요약](#release-summary)이 모든 시나리오의 상태를 나열; 열린 공백은 아래에 나열
 
 날짜: 2026-10-23
 
@@ -548,3 +548,37 @@
 
 - **통제된 기기 실행 없음**: AC-32부터 AC-34까지(작업 5.2). 연결, 버튼 승인과 거절, 오래된 탭, 재시작 후 재생, 봇 차단과 차단 해제를 Android 휴대폰과 iPhone에서 확인해야 합니다.
 - **D1–D13에 대한 팀원 검토**(작업 1.2)와 보관(작업 6.3, `host-imessage-channel`과 `host-whatsapp-channel` 이후)이 남아 있습니다.
+
+## `host-email-cc` — host email delegation
+
+변경: [`host-email-cc`](../../openspec/changes/host-email-cc/tasks.md)(#697), #705에서 구현되었습니다. 작업 7.1은 테스트 호스트가 테스트 주소 두 개에 보내는 실제 위임 한 건을 예약까지 확인하도록 요구합니다. 받은편지함의 웹훅은 Production(`findmeatime.com`)으로만 전달되고 AgentMail 변수도 Production에만 있으므로([공급자 설정](03_provider_setup.md#state-on-2026-12-11)), 2026-12-11에 소유자가 다른 환경 대신 Production에서 `EMAIL_DELEGATION`을 잠시 켜는 것을 승인했습니다.
+
+### 테스트 묶음 실행
+
+| 명령 | 날짜 | 리비전 | 환경 | 결과 |
+|---|---|---|---|---|
+| `npm run lint`, `npm run typecheck`, `npm test` | 2026-12-11 | 이 변경 | 로컬 | 통과; 파일 226개, 단위 테스트 2026개 |
+| `npx vitest run --project integration tests/integration/email-meetings.test.ts tests/integration/email-meeting-booking.test.ts tests/integration/email-meeting-eve.test.ts` | 2026-12-11 | 이 변경 | 로컬 스택과 `eve dev` | 파일 3개, 36개 통과. `email-meeting-eve.test.ts`는 `80ac44d5`에서 실패합니다: 모델에 회의 도구가 제공되지 않습니다 |
+
+### 프로덕션 실행, 2026-12-11
+
+테스트 호스트는 Google Calendar가 연결되고 설정이 확인된(Asia/Seoul) Gmail 호스트 계정입니다. 참석자는 두 번째 Gmail 테스트 주소와 Google Workspace 테스트 주소입니다. 주소는 여기에 기록하지 않습니다.
+
+| 단계 | 시각(UTC) | 결과 |
+|---|---|---|
+| Production에 `EMAIL_DELEGATION=on`을 추가하고 현재 배포를 다시 배포 | 18:16–18:18 | `findmeatime.com`에서 라이브 |
+| 호스트가 `findmeatime@agentmail.to`를 참조(Cc)에 넣어 두 참석자에게 이메일을 보냄 | 18:18:20 | 그 호스트의 이메일 회의 한 건(상태 `offering`), 호스트 한 명과 참석자 두 명; 요청이나 요청 바인딩은 없음. 스위치가 켜져 있는 동안 다른 호스트의 메일은 처리되지 않았습니다: Production에는 이 이메일 회의 하나뿐이었습니다 |
+| Thyme의 첫 답장 | 18:19 | 스레드 안에서 세 사람 모두에게 한 번 전송되었습니다. Thyme를 호스트의 AI 일정 비서로 소개하고 "stop"이라고 답하면 제거된다고 알립니다. 시간은 **제안하지 않았고**, 가능한 시간과 시간대를 물었습니다 |
+| Workspace 참석자가 모두에게 답장으로 화요일 15:00 Asia/Seoul을 알리고, 이어서 연도를 확인해 줌 | 18:19, 18:21 | Thyme가 어느 해인지 물은 뒤 호스트에게 확인을 요청했으며, 제안이나 합의는 기록되지 않았습니다 |
+| 호스트가 "please book Tuesday, December 15, 2026 at 3:00 PM Asia/Seoul"이라고 답장 | 18:24 | Thyme는 이 대화로는 예약을 완료할 수 없다고 답했습니다. 예약된 것은 없습니다 |
+| Production에서 `EMAIL_DELEGATION`을 제거하고 다시 배포 | 18:26–18:28 | `findmeatime.com`에서 라이브; `vercel env ls production`에 `EMAIL_DELEGATION`이 나오지 않으므로 위임은 꺼진 상태입니다 |
+
+**원인.** Production 로그에는 eve가 `session.started`와 `turn.started`마다 이메일 회의의 도구를 버리는 모습이 남아 있습니다: `Dynamic tool "email_meeting_status" callback "execute" has a non-serializable capture`. `emailMeetingTools`는 의존성을 매개변수로 받았고 각 도구의 `execute`가 그 함수를 클로저로 붙잡고 있었습니다. eve는 동적 도구의 콜백을 저장하며 클로저에는 JSON 데이터만 허용하므로 도구 묶음 전체를 버렸고, 모델은 도구 없이 답했습니다. 단위 테스트와 통합 테스트는 도구 함수를 직접 호출했고, 이메일 회의의 턴을 eve로 실행하는 테스트는 없었습니다. 이 변경은 그룹 채팅 도구처럼 콜백이 모듈의 `meetingToolDependencies()`를 호출하게 하여 만들어진 클로저가 비어 있게 합니다. 또한 위임된 회의의 첫 턴을 `eve dev`로 실행해 모델에 회의 도구 열한 개가 모두 제공되는지 확인하는 `tests/integration/email-meeting-eve.test.ts`를 추가합니다.
+
+테스트 회의는 위임이 꺼진 채 `offering`에 남아 있으며 저절로 만료됩니다. 스위치가 꺼져 있으면 그 스레드의 답장은 게스트 규칙을 따릅니다.
+
+### 알려진 공백
+
+- **작업 7.1은 끝나지 않았습니다.** 이 수정을 배포하고 소유자가 위임을 다시 켜도록 승인한 상태에서, 예약에 이르는 두 번째 실행이 아직 필요합니다.
+- 첫 답장은 세 가지 시간을 제안하는 대신 가능한 시간을 물었고, 모델은 "Tuesday, December 15"가 어느 해인지 물었습니다. 둘 다 도구가 없는 상태에서 일어난 일이므로 두 번째 실행에서 다시 확인해야 합니다.
+- **D1–D8에 대한 팀원 검토**(작업 1.1)가 남아 있습니다.
