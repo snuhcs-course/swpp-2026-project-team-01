@@ -964,6 +964,16 @@ const callerWho = (caller: string | null) => {
   const name = roomName(caller);
   return name ? `${name}님` : "부른 분";
 };
+// The organizer as the lines that say who confirms, closes, continues or
+// cancels name them (design 27, the owner on 2026-12-11: "회의를 요청한 분
+// 대신 실제로 그 사람 이름을 언급해줘"): "모임을 부른 {name}님", their KakaoTalk
+// name as their call gave it and as the room already sees it, cleaned; or
+// "모임을 부른 분" when the binding holds no name (one from before) or the name
+// cleans to nothing. Both take the same particles (이, 만).
+const organizerWho = (organizer: string | null) => {
+  const name = roomName(organizer);
+  return name ? `모임을 부른 ${name}님` : "모임을 부른 분";
+};
 
 // One option as the room reads it (design 5 and 6): its number, time, place or
 // "online", and how many of the done participants can make it, shown only from
@@ -1049,8 +1059,8 @@ const termsSentence = (meeting: RoomIntroduction, host: string | null) => {
 //   2. what to do, with the link alone on the last line, so KakaoTalk shows it
 //      cleanly: Google, or painting by hand, and that a member's events are
 //      shown to them alone, on their own grid, which names each block by its
-//      title (2026-12-02; for a hosted meeting, the answers go to the host
-//      alone);
+//      title (2026-12-02; since 2026-12-11 a hosted meeting's line no longer
+//      adds that the answers go to its host alone, design 27);
 //   3. what happens next and the controls: only the times that work reach the
 //      room and nobody else is shown anyone's calendar contents, the caller can
 //      call again to change the terms before anyone answers, and anyone can
@@ -1061,9 +1071,7 @@ function introductionParts(meeting: RoomIntroduction, opening: string): readonly
   const host = meeting.host === null ? null : (roomName(meeting.host) ?? "주최자");
   return [
     `${opening} ${termsSentence(meeting, host)}`,
-    host === null
-      ? `아래 링크를 열고 구글 캘린더에서 일정 불러오기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${meeting.link}`
-      : `아래 링크를 열고 구글 캘린더에서 일정 불러오기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보이고, 답은 ${host}님에게만 가요.\n${meeting.link}`,
+    `아래 링크를 열고 구글 캘린더에서 일정 불러오기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${meeting.link}`,
     // Short since 2026-12-10 (the owner: "말이 너무 길어"); the rest is in /help (design 22).
     `일정 내용은 방에 공유하지 않고, 모두 되는 시간을 찾아 여기 올릴게요. 사용법은 /help를 보내 주세요.`,
   ];
@@ -1109,7 +1117,8 @@ export const ROOM_LINES = {
   // A meeting with no host whose dates passed with no time confirmed (design 12).
   meetingEnded: (purpose: string) => `'${roomPurpose(purpose)}' 모임은 날짜가 지나 닫혔어요. 다시 잡으려면 Thyme을 불러 주세요.`,
   // A call in a room whose meeting was detached, from anyone but its organizer (design 3).
-  detachedMeeting: (purpose: string) => `이 방에는 이미 열린 '${roomPurpose(purpose)}' 모임이 있어요. 모임을 부른 분만 다시 이어 가거나 취소할 수 있어요.`,
+  detachedMeeting: (purpose: string, organizer: string | null) =>
+    `이 방에는 이미 열린 '${roomPurpose(purpose)}' 모임이 있어요. ${organizerWho(organizer)}만 다시 이어 가거나 취소할 수 있어요.`,
   // A caller who started ORGANIZER_DAILY_STARTS meetings in 24 hours (design 13).
   startsToday: (caller: string | null) => `${callerWho(caller)}은 최근 하루 동안 모임을 다섯 번 시작해서 지금은 더 시작할 수 없어요. 나중에 다시 불러 주세요.`,
   // A caller recognized as a suspended host: neutral, never why (design 3, host-admission).
@@ -1123,21 +1132,22 @@ export const ROOM_LINES = {
   // When members finish, at most once every 30 minutes, with no names (D16).
   doneCount: (done: number, participants: number, link: string) => `${done}/${participants}명 완료했어요. 아직이면 링크에서 해 주세요: ${link}`,
   // The done count reached the number with painted answers among them (design 4).
-  everyoneAnswered: () => "모두 답했어요. 모임을 부른 분이 'Thyme 마감'을 보내면 후보를 올릴게요.",
+  everyoneAnswered: (organizer: string | null) => `모두 답했어요. ${organizerWho(organizer)}이 'Thyme 마감'을 보내면 후보를 올릴게요.`,
   // The organizer's 마감 (design 6), before the options arrive.
   closing: () => "마감했어요. 후보를 찾는 대로 이 방에 올릴게요.",
   // 마감 with nobody done (group-scheduling: Host closes the group early).
   nobodyDone: () => "아직 답한 사람이 없어서 마감하지 않았어요.",
   // The options, with group-scheduling's numbers (design 6). more: options remain to show.
-  options: (purpose: string, options: readonly RoomOption[], done: number, more: boolean) => {
+  // organizer: the binding's organizer name, or null (design 27).
+  options: (purpose: string, options: readonly RoomOption[], done: number, more: boolean, organizer: string | null) => {
     if (options.length === 0) {
-      return `'${roomPurpose(purpose)}' 모임은 범위 안에서 가능한 시간을 찾지 못했어요. 모임을 부른 분이 'Thyme 취소'를 보내고 다시 잡을 수 있어요.`;
+      return `'${roomPurpose(purpose)}' 모임은 범위 안에서 가능한 시간을 찾지 못했어요. ${organizerWho(organizer)}이 'Thyme 취소'를 보내고 다시 잡을 수 있어요.`;
     }
     const example = options[0]!.position;
     return [
       `'${roomPurpose(purpose)}' 후보예요.`,
       ...options.map((option) => roomOptionLine(option, done)),
-      `모임을 부른 분이 '${example}번으로 확정'처럼 보내면 정해져요.${more ? " 다른 시간이 더 필요하면 'Thyme 더'를 보내 주세요." : ""}`,
+      `${organizerWho(organizer)}이 '${example}번으로 확정'처럼 보내면 정해져요.${more ? " 다른 시간이 더 필요하면 'Thyme 더'를 보내 주세요." : ""}`,
     ].join("\n");
   },
   noMoreOptions: () => "더 보여 드릴 후보가 없어요.",

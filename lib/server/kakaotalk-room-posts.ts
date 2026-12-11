@@ -206,6 +206,30 @@ export type RoomBinding = {
   readonly detached: boolean;
 };
 
+// A room meeting row's sealed values (the organizer's name, a claim link) are
+// sealed to the row.
+export function roomMeetingContext(id: string) {
+  return `kakaotalk_room_meeting:${id}`;
+}
+
+// The organizer's KakaoTalk name a binding that has not ended holds (design
+// 27), as their call gave it, for the room's lines that say who confirms,
+// closes or cancels; they clean it (roomName). Null for a binding from before
+// the name was kept, or one that cannot be opened: the lines then say
+// "모임을 부른 분". Only room lines and the group conversation's status tool
+// read it; it never goes to a host's chat, a page, analytics or a log.
+export async function roomOrganizerName(q: Queryable, keys: Pick<RoomPostKeys, "tokenKeys">, bindingId: string) {
+  const [row] = await q<{ organizer_name_ciphertext: string | null; sealed_key_id: string | null }[]>`
+    select organizer_name_ciphertext, sealed_key_id from app.kakaotalk_room_meetings where id = ${bindingId} and ended_at is null
+  `;
+  if (!row?.organizer_name_ciphertext || !row.sealed_key_id) return null;
+  try {
+    return openToken(keys.tokenKeys, { ciphertext: row.organizer_name_ciphertext, keyId: row.sealed_key_id }, roomMeetingContext(bindingId));
+  } catch {
+    return null;
+  }
+}
+
 // The binding of a meeting that has not ended, live or detached.
 export async function roomBindingOf(q: Queryable, groupMeetingId: string, options: { readonly lock?: boolean } = {}) {
   const [row] = await q<RoomBinding[]>`
@@ -223,7 +247,7 @@ export async function roomBindingOf(q: Queryable, groupMeetingId: string, option
 // when the meeting has none that is open.
 export async function endRoomBinding(tx: Transaction, groupMeetingId: string) {
   const [row] = await tx<RoomBinding[]>`
-    update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now()
+    update app.kakaotalk_room_meetings set ended_at = now(), organizer_name_ciphertext = null, updated_at = now()
     where group_meeting_id = ${groupMeetingId} and ended_at is null
     returning id, group_id, group_meeting_id, detached_at is not null as detached
   `;

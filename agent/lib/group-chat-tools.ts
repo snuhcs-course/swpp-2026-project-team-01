@@ -48,7 +48,7 @@ export async function groupChatTools(
   return {
     ...start,
     [GROUP_MEETING_STATUS_TOOL]: defineTool({
-      description: "Read this group's meeting as the group may see it: its host's name (null when it has no host), terms, how many answered of how many, and its options. It names no one who answered or cannot come.",
+      description: "Read this group's meeting as the group may see it: its host's name (null when it has no host), the KakaoTalk name of the member who called for it, terms, how many answered of how many, and its options. It names no one who answered or cannot come.",
       inputSchema: roomToolInput,
       execute: (_input, toolCtx) => groupMeetingStatusForTool(roomToolDependenciesFromEnvironment(), call(toolCtx)),
     }),

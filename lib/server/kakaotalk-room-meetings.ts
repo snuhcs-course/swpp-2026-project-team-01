@@ -29,7 +29,17 @@ import { hostAcceptsRequests } from "./request-guard";
 import { type JobHandler, publishJob } from "./jobs";
 import { queueKakaoTalkLeave } from "./kakaotalk-outbox";
 import { callKept, dropGroupContext, withdrawPendingCalls } from "./kakaotalk-groups";
-import { answeredAlready, answeredLogId, lockRoom, noticeRoomHost, postRoomLine, roomBudgetLeft, roomIdOf } from "./kakaotalk-room-posts";
+import {
+  answeredAlready,
+  answeredLogId,
+  lockRoom,
+  noticeRoomHost,
+  postRoomLine,
+  roomBudgetLeft,
+  roomIdOf,
+  roomMeetingContext,
+  roomOrganizerName,
+} from "./kakaotalk-room-posts";
 import type { CallTerms } from "./kakaotalk-room-terms";
 import { closeRequest } from "./request-lifecycle";
 import { requestRef } from "./request-ref";
@@ -57,7 +67,8 @@ import { captureServerEvent } from "./product-analytics";
 //     told who claimed it, and the meeting is created by the ready job once
 //     setup confirmation makes the host ready (kakaotalk-room-ready.ts);
 //   - the start becomes the meeting's room binding (design 1), keeping the
-//     claim's hash and account so the claimer can still open the link.
+//     claim's hash and account so the claimer can still open the link, and
+//     the caller's sealed name for the room's lines (design 27).
 // The lapse sweep deletes starts past their expiry and tells the room once:
 // 24 hours or the range's end unclaimed, seven days after the claim or the
 // range's end claimed. Since the owner's decision of 2026-11-30 (design 12) a
@@ -90,9 +101,7 @@ export function roomMeetingDependenciesFromEnvironment(): RoomMeetingDependencie
   return { db: database(), origin: appOriginsFromEnvironment().appOrigin, tokenKey, tokenKeys: [tokenKey] };
 }
 
-export function roomMeetingContext(id: string) {
-  return `kakaotalk_room_meeting:${id}`;
-}
+export { roomMeetingContext };
 
 // The claim token has the shared group link's form, so one check serves both.
 export const isClaimToken = isGroupToken;
@@ -244,10 +253,11 @@ async function hostName(tx: Queryable, hostAccountId: string) {
 
 // Creates a waiting start's meeting through group-scheduling's creation, which
 // refuses a host who cannot take requests, and turns the start into the
-// meeting's room binding; the introduction to post. The start is locked.
+// meeting's room binding; the introduction to post. The start is locked. The
+// binding keeps the caller's sealed KakaoTalk name, which the room's lines
+// name the organizer by (design 27).
 async function createRoomMeeting(tx: Transaction, deps: Pick<RoomMeetingDependencies, "origin" | "tokenKey" | "tokenKeys">, start: StartRow) {
   const terms = termsOf(start);
-  // Read before the start's sealed values are cleared.
   const caller = callerName(deps.tokenKeys, start);
   const created = await createGroupMeetingForHost(tx, {
     hostAccountId: start.host_account_id!,
@@ -259,7 +269,7 @@ async function createRoomMeeting(tx: Transaction, deps: Pick<RoomMeetingDependen
   await tx`
     update app.kakaotalk_room_meetings
     set group_meeting_id = ${created.id}, bound_at = now(), expires_at = null, organizer_hash = null,
-        organizer_name_ciphertext = null, claim_ciphertext = null, purpose = null, duration_minutes = null,
+        claim_ciphertext = null, purpose = null, duration_minutes = null,
         range_start = null, range_end = null, participant_limit = null, updated_at = now()
     where id = ${start.id}
   `;
@@ -358,8 +368,9 @@ async function claimStart(deps: RoomMeetingDependencies, token: string, hostAcco
 // The account's claimed identity as Connected apps shows it (task 2.6), or
 // null: when the caller's confirmation in the room recorded it and, while a start that member called and
 // this account claimed still waits, the KakaoTalk name its claim page showed,
-// cleaned as there. A start's name is cleared when it becomes its meeting, so
-// a claim whose meetings all exist names no one. A linked identity is the
+// cleaned as there. A start's user ID hash is cleared when it becomes its
+// meeting (its name stays on the binding only for the room's lines, design
+// 27), so a claim whose meetings all exist names no one. A linked identity is the
 // host's own and is not shown. Removing it is kakaotalk.claimed_identity.remove
 // (imessage-links.ts).
 export async function readClaimedIdentity(db: Queryable, keys: readonly TokenKey[], hostAccountId: string): Promise<ClaimedKakaotalkIdentity | null> {
@@ -709,7 +720,7 @@ async function bindingIsStale(q: Queryable, row: StartRow) {
 // left as it is.
 async function endStaleBinding(tx: Transaction, row: StartRow) {
   if (!(await bindingIsStale(tx, row))) return false;
-  await tx`update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now() where id = ${row.id}`;
+  await tx`update app.kakaotalk_room_meetings set ended_at = now(), organizer_name_ciphertext = null, updated_at = now() where id = ${row.id}`;
   return true;
 }
 
@@ -858,9 +869,14 @@ async function openRoomMeeting(
     : await createGroupMeetingWithNoHost(tx, { organizerHash: call.organizerHash, place: terms.place, terms, tokenKey: deps.tokenKey });
   // Every refusal was checked before anything was ended: a refusal here is a bug, and rolls the call back.
   if ("problem" in created) throw new Error(`room meeting creation refused: ${created.problem}`);
+  // The binding holds the caller's KakaoTalk name, sealed to it, which the
+  // room's lines name the organizer by (design 27): a takeover's new binding
+  // names its own caller.
+  const id = randomUUID();
+  const name = call.organizerName?.trim() ? sealToken(deps.tokenKey, call.organizerName.trim().slice(0, 200), roomMeetingContext(id)) : null;
   const [binding] = await tx<{ id: string }[]>`
-    insert into app.kakaotalk_room_meetings (group_id, group_meeting_id, bound_at, host_account_id)
-    values (${call.groupId}, ${created.id}, now(), ${host})
+    insert into app.kakaotalk_room_meetings (id, group_id, group_meeting_id, bound_at, host_account_id, organizer_name_ciphertext, sealed_key_id)
+    values (${id}, ${call.groupId}, ${created.id}, now(), ${host}, ${name?.ciphertext ?? null}, ${name?.keyId ?? null})
     returning id
   `;
   const origin = deps.origin.replace(/\/+$/, "");
@@ -948,7 +964,7 @@ export async function startFromCall(
         if (!call.asks && !(mine && !existing.detached)) return hint("not_asked");
         if (existing.detached) {
           if (!mine) {
-            await refuse(`${existing.id}:detached`, ROOM_LINES.detachedMeeting(group.purpose));
+            await refuse(`${existing.id}:detached`, ROOM_LINES.detachedMeeting(group.purpose, await roomOrganizerName(tx, deps, existing.id)));
             return { outcome: "detached" as const };
           }
           await reattachRoom(tx, deps, existing, key, call.inputId, call.receiptId);
@@ -1076,7 +1092,7 @@ export function createRoomHostlessEndHandler(load: () => RoomMeetingDependencies
     if (group.range_end >= localDate(new Date(), groupTimezone(group.timezone))) return { ended: false };
     await cancelGroupRows(tx, group);
     if (row) {
-      await tx`update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now() where id = ${row.id}`;
+      await tx`update app.kakaotalk_room_meetings set ended_at = now(), organizer_name_ciphertext = null, updated_at = now() where id = ${row.id}`;
       await dropGroupContext(tx, row.group_id);
       if (!row.detached) await postRoomLine(tx, load(), row.group_id, `${row.id}:ended`, ROOM_LINES.meetingEnded(group.purpose));
     }
@@ -1136,7 +1152,7 @@ export async function cancelMeeting(tx: Transaction, deps: RoomMeetingDependenci
 // binding ends. The caller holds the room row and the meeting.
 async function closeMeetingRows(tx: Transaction, row: StartRow, group: GroupRow) {
   await cancelGroupRows(tx, group);
-  await tx`update app.kakaotalk_room_meetings set ended_at = now(), updated_at = now() where id = ${row.id}`;
+  await tx`update app.kakaotalk_room_meetings set ended_at = now(), organizer_name_ciphertext = null, updated_at = now() where id = ${row.id}`;
   await dropGroupContext(tx, row.group_id);
 }
 

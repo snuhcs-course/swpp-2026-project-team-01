@@ -14,7 +14,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(67);
+select plan(70);
 
 select is_empty(
   $$
@@ -261,14 +261,18 @@ select throws_ok(
 select throws_ok(
   $$ update app.kakaotalk_room_meetings set group_meeting_id = '00000000-0000-4000-8000-0000000000a1', bound_at = now(), expires_at = null
      where id = '00000000-0000-4000-8000-0000000000f1' $$,
-  '23514', null, 'a binding holds none of its start''s terms, name or organizer'
+  '23514', null, 'a binding holds none of its start''s terms or its organizer''s hash'
 );
 
--- The meeting is created: the row becomes its binding, keeping the spent claim.
-update app.kakaotalk_room_meetings
-set group_meeting_id = '00000000-0000-4000-8000-0000000000a1', bound_at = now(), expires_at = null, organizer_hash = null,
-    organizer_name_ciphertext = null, purpose = null, duration_minutes = null, range_start = null, range_end = null, participant_limit = null
-where id = '00000000-0000-4000-8000-0000000000f1';
+-- The meeting is created: the row becomes its binding, keeping the spent
+-- claim and the organizer's sealed name (design 27).
+select lives_ok(
+  $$ update app.kakaotalk_room_meetings
+     set group_meeting_id = '00000000-0000-4000-8000-0000000000a1', bound_at = now(), expires_at = null, organizer_hash = null,
+         purpose = null, duration_minutes = null, range_start = null, range_end = null, participant_limit = null
+     where id = '00000000-0000-4000-8000-0000000000f1' $$,
+  'a live binding keeps its organizer''s sealed name'
+);
 
 select throws_ok(
   $$ insert into app.kakaotalk_room_meetings (group_id, organizer_hash, expires_at)
@@ -290,7 +294,17 @@ select throws_ok(
   '23505', null, 'a meeting has one room'
 );
 
-update app.kakaotalk_room_meetings set ended_at = now() where id = '00000000-0000-4000-8000-0000000000f1';
+select lives_ok(
+  $$ update app.kakaotalk_room_meetings set detached_at = now() - interval '1 minute' where id = '00000000-0000-4000-8000-0000000000f1' $$,
+  'a detached binding keeps its organizer''s sealed name'
+);
+
+select throws_ok(
+  $$ update app.kakaotalk_room_meetings set ended_at = now() where id = '00000000-0000-4000-8000-0000000000f1' $$,
+  '23514', null, 'an ended binding holds no organizer name'
+);
+
+update app.kakaotalk_room_meetings set ended_at = now(), organizer_name_ciphertext = null where id = '00000000-0000-4000-8000-0000000000f1';
 
 select lives_ok(
   $$ insert into app.kakaotalk_room_meetings (id, group_id, organizer_hash, expires_at)
