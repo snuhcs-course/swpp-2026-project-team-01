@@ -28,6 +28,7 @@ import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { channelHash } from "./photon-receiver";
 import { requestRef } from "./request-ref";
 import { openToken, sealToken, type TokenKey } from "./token-encryption";
+import { alertAfterCommit, KAKAOTALK_ALERTS } from "./ops-alerts";
 import { type OutboxStageRow, reportOutboxStages } from "./outbox-analytics";
 
 // The KakaoTalk relay outbox (host-kakaotalk-channel design 5 and 7, D5 and
@@ -232,6 +233,7 @@ async function noteFailingChats(q: Database | Transaction, chats: readonly strin
     const landed = rows.findIndex((row) => row.state === "accepted");
     if ((landed === -1 ? rows.length : landed) === KAKAOTALK_FAILING_STREAK) {
       console.error("kakaotalk chat failing", { id: rows[0]!.id, streak: KAKAOTALK_FAILING_STREAK });
+      alertAfterCommit(q, KAKAOTALK_ALERTS.chatFailing(rows[0]!.id, KAKAOTALK_FAILING_STREAK));
     }
   }
 }
@@ -332,7 +334,10 @@ async function endRetry(tx: Transaction, keys: RoomPostKeys, row: OpenRow, categ
       returning channel, kind, state, failure_category
     `,
   );
-  if (row.retrying) await noteFailingChats(tx, [row.recipient_hash]);
+  if (row.retrying) {
+    alertAfterCommit(tx, KAKAOTALK_ALERTS.givenUp(row.id, category));
+    await noteFailingChats(tx, [row.recipient_hash]);
+  }
   await tellFailedLeaves(tx, keys, [row]);
 }
 
@@ -825,6 +830,7 @@ export async function reportKakaoTalkResult(db: Database, id: string, token: str
       // Past the short requeues: logged once per row, by its ID only.
       if (row.kind !== "nudge" && row.claim_attempts === KAKAOTALK_REQUEUES + 1) {
         console.error("kakaotalk message moved to the long retry", { id });
+        alertAfterCommit(tx, KAKAOTALK_ALERTS.longRetry(id, row.claim_attempts));
       }
       return { accepted: true as const, state: "queued" };
     }
@@ -841,7 +847,12 @@ export async function reportKakaoTalkResult(db: Database, id: string, token: str
               ? "not_started"
               : "retry_expired"
             : "relay_failed";
-    if (category === "relay_wrong_room") console.error("kakaotalk relay sent to the wrong room", { id });
+    if (category === "relay_wrong_room") {
+      console.error("kakaotalk relay sent to the wrong room", { id });
+      alertAfterCommit(tx, KAKAOTALK_ALERTS.wrongRoom(id));
+    }
+    // A message given up once its retry window passed, as endRetry reports one.
+    if (category === "retry_expired") alertAfterCommit(tx, KAKAOTALK_ALERTS.givenUp(id, category));
     reportOutboxStages(
       tx,
       await tx<OutboxStageRow[]>`

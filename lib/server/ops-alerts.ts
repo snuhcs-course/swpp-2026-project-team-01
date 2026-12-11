@@ -170,3 +170,52 @@ export function errorSummary(error: unknown) {
   const digest = typeof error === "object" && error !== null && "digest" in error ? String((error as { digest: unknown }).digest) : null;
   return digest ? `${name} (digest ${digest})` : name;
 }
+
+// ---- Lines from inside a transaction ----
+
+// Posts a line once the transaction `q` belongs to commits, or at once when `q`
+// is the pool; never throttled, for events that already happen once per row.
+export function alertAfterCommit(q: Queryable, text: string, options: OpsAlertOptions = {}) {
+  afterCommit(q, () => keepAlive(sendOpsAlert(text, options)));
+}
+
+// ---- KakaoTalk sends (host-kakaotalk-mac-relay design 10) ----
+// A line per event, by outbox ID only: nothing of the chat, the room or the text.
+
+export const KAKAOTALK_ALERTS = {
+  chatFailing: (id: string, streak: number) => `:warning: *KakaoTalk 채팅방에 연속 ${streak}번 보내지 못했어요* · outbox \`${id}\``,
+  givenUp: (id: string, category: string) => `:warning: *KakaoTalk 메시지를 재시도 끝에 포기했어요* · ${category} · outbox \`${id}\``,
+  longRetry: (id: string, attempts: number) => `:warning: *KakaoTalk 메시지가 긴 재시도로 넘어갔어요* · 릴레이가 ${attempts}번 시작하지 못했어요 · outbox \`${id}\``,
+  relayDown: (cause: string) => `:rotating_light: *KakaoTalk 릴레이가 멈췄어요* · ${cause}`,
+  wrongRoom: (id: string) => `:rotating_light: *KakaoTalk 릴레이가 다른 방에 입력했어요* · 바로 확인해 주세요 · outbox \`${id}\``,
+} as const;
+
+// ---- The operator-alert job ----
+// pg_cron publishes one when the KakaoTalk relay goes down, or stays down for
+// another hour, and for each message it gives up past its retry window
+// (app.check_kakaotalk_relay), since neither reaches app code. The payload names a known event and its cause code only; the line
+// is built here, never taken from the row.
+
+export const OPS_ALERT_JOB = "ops_alert";
+const RELAY_CAUSES = new Set(["silent", "listener_disabled", "accessibility_disabled"]);
+
+export function opsAlertJobText(payload: Record<string, unknown>) {
+  if (payload.event === "kakaotalk_relay_down" && typeof payload.cause === "string" && RELAY_CAUSES.has(payload.cause)) {
+    return KAKAOTALK_ALERTS.relayDown(payload.cause);
+  }
+  if (payload.event === "kakaotalk_given_up" && typeof payload.id === "string" && /^[0-9a-f-]{36}$/.test(payload.id)) {
+    return KAKAOTALK_ALERTS.givenUp(payload.id, "retry_expired");
+  }
+  return null;
+}
+
+export function createOpsAlertHandler(options: OpsAlertOptions = {}) {
+  const handler = async (_tx: unknown, job: { readonly payload: Record<string, unknown> }) => {
+    const text = opsAlertJobText(job.payload);
+    if (!text || !opsWebhookUrl(options.env ?? process.env)) return { sent: false };
+    // A refused or failed post is retried with the job's backoff.
+    if (!(await sendOpsAlert(text, options))) throw new Error("ops alert not accepted");
+    return { sent: true };
+  };
+  return Object.assign(handler, { messagingEndpoint: () => SLACK_WEBHOOK_ORIGIN });
+}

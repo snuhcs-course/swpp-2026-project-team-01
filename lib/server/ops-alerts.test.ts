@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createFailureThrottle,
+  createOpsAlertHandler,
+  opsAlertJobText,
   errorSummary,
   failureAlertText,
   opsWebhookUrl,
@@ -125,5 +127,27 @@ describe("failure alerts", () => {
     const allow = vi.spyOn(throttle, "allow");
     await expect(reportFailure({ details: [], key: "k", title: "t" }, { env: {}, throttle })).resolves.toBe(false);
     expect(allow).not.toHaveBeenCalled();
+  });
+});
+
+describe("the operator-alert job", () => {
+  const id = "3f0c2a9e-6f0d-4a53-9a0b-2f1f6f0f8a11";
+
+  it("builds a line only for a known event with a known cause or an outbox ID", () => {
+    expect(opsAlertJobText({ cause: "listener_disabled", event: "kakaotalk_relay_down" })).toBe(":rotating_light: *KakaoTalk 릴레이가 멈췄어요* · listener_disabled");
+    expect(opsAlertJobText({ event: "kakaotalk_given_up", id })).toBe(`:warning: *KakaoTalk 메시지를 재시도 끝에 포기했어요* · retry_expired · outbox \`${id}\``);
+    expect(opsAlertJobText({ cause: "<!channel> hi", event: "kakaotalk_relay_down" })).toBeNull();
+    expect(opsAlertJobText({ event: "kakaotalk_given_up", id: "room name" })).toBeNull();
+    expect(opsAlertJobText({ event: "something_else" })).toBeNull();
+  });
+
+  it("posts on production, and throws on a refused post so the job retries", async () => {
+    const payload = { cause: "silent", event: "kakaotalk_relay_down" };
+    await expect(createOpsAlertHandler({ env: production, fetch: okFetch() })(null, { payload })).resolves.toEqual({ sent: true });
+    await expect(createOpsAlertHandler({ env: {}, fetch: okFetch() })(null, { payload })).resolves.toEqual({ sent: false });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(createOpsAlertHandler({ env: production, fetch: okFetch(500) })(null, { payload })).rejects.toThrow();
+    warn.mockRestore();
+    expect(createOpsAlertHandler().messagingEndpoint()).toBe("https://hooks.slack.com");
   });
 });

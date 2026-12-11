@@ -4,6 +4,7 @@ import { EMAIL_RECEIPT_JOB } from "./agentmail-receiver";
 import { CALENDAR_ANALYSIS_JOB, createCalendarAnalysisHandler } from "./analysis";
 import { BOOKING_CANCEL_JOB, createBookingCancelHandler } from "./booking-cancellation";
 import { BOOKING_JOB, BOOKING_PENDING_JOB, createBookingHandler, createBookingPendingHandler } from "./bookings";
+import { createOpsAlertHandler, OPS_ALERT_JOB } from "./ops-alerts";
 import { createEmailDeliveryHandler, EMAIL_DELIVERY_JOB } from "./email-delivery";
 import { createEmailReceiptHandler } from "./email-receipts";
 import { createEmailReplyHandler, EMAIL_REPLY_JOB } from "./email-replies";
@@ -34,6 +35,7 @@ import { createOnboardingSlotImageHandler } from "./setup-channel-tools";
 // Handlers by job kind. The worker claims only kinds registered here, so a job
 // whose handler is not deployed yet stays pending and visible.
 export const JOB_HANDLERS: Readonly<Record<string, JobHandler>> = {
+  [OPS_ALERT_JOB]: createOpsAlertHandler(),
   [ACCOUNT_REQUESTS_CLOSE_JOB]: createAccountRequestsCloseHandler(),
   [BOOKING_CANCEL_JOB]: createBookingCancelHandler(),
   [BOOKING_JOB]: createBookingHandler(),

@@ -166,6 +166,8 @@ A row that waited behind a retried one is one whose chat has an earlier row, rec
 
 Neither shows a recipient, a room or text; the log lines carry only row IDs.
 
+**Slack.** The owner asked to hear of these as they happen, so each also posts one line, by row ID only, to the team's Slack channel through the operator alerts of [#702](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/702) (`SLACK_OPS_WEBHOOK_URL`, `lib/server/ops-alerts.ts`): a row moved to the long retry, a chat failing, a row given up as `retry_expired` after retrying (by a claim's `endRetry`, a `not_started` report past the window, or the every-minute check), a wrong-room report (design 5, marked urgent), and the relay going down (design 8) with its cause, again each hour it stays down. The app-side lines post once the transaction that recorded the event commits and never hold it open. The every-minute check runs in SQL, where a dead relay never reaches app code, so it publishes an `ops_alert` job instead (one per down alert, deduped by its time, and one per given-up row, deduped by its ID), which the worker posts; `wake_worker` wakes it after the insert. The job's payload names a known event and a cause code or row ID, and the line is built in app code, never taken from the row. As with every operator alert, only the production deployment posts, and a failed post never changes the send it reports.
+
 **Rejected.**
 
 - Keeping a sealed copy after a final failure to resend by hand: it would keep private text past the end the rest of the outbox guarantees.
