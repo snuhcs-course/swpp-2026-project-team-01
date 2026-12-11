@@ -6,6 +6,8 @@ import {
   chatListName,
   chatListPicks,
   checkableGroupRooms,
+  labeledDirectRooms,
+  listedOnce,
   memberRooms,
   nameIsUnique,
   sameLabelRooms,
@@ -139,6 +141,37 @@ describe("room rules", () => {
     expect(ids(sameLabelRooms(group, [...untitled, twin, titled, open, other], users))).toEqual([RECORDED.group, "800", "801", "802"]);
     // A 1:1 room of one of them never counts.
     expect(ids(sameLabelRooms(room(RECORDED.hostRoom), rooms, users))).toEqual([]);
+  });
+
+  it("lists a 1:1 room for its exact label when only an untitled group's label also names the person", () => {
+    const users = new Map([["91", ["Kim"]], ["92", ["Park"]]]);
+    const kim = direct("1", "Kim");
+    const untitled: Room = { ...direct("2", ""), activeMembersCount: 3, directMemberUserId: "0", kind: "group", memberNames: ["Kim", "Park"], memberUserIds: ["91", "92"] };
+    expect(sendableRooms([kim, untitled])).toEqual([]);
+    expect(labeledDirectRooms([kim, untitled], users).map((candidate) => candidate.chatId)).toEqual(["1"]);
+    // A room the name rule addresses stays in replyableRooms only.
+    expect(labeledDirectRooms([kim], users)).toEqual([]);
+    // Another room listed under exactly the name, in any case: an untitled group of Kim alone, a titled group, a second 1:1 room.
+    const alone: Room = { ...untitled, chatId: "3", memberNames: ["Kim"], memberUserIds: ["91"] };
+    expect(labeledDirectRooms([kim, untitled, alone], users)).toEqual([]);
+    expect(labeledDirectRooms([kim, untitled, { ...direct("4", ""), chatName: "KIM", kind: "group" }], users)).toEqual([]);
+    expect(labeledDirectRooms([kim, untitled, direct("5", "kim")], users)).toEqual([]);
+    // Another 1:1 room whose row may show the name: a friend whose nickname is "Kim" though the database names them first otherwise.
+    expect(labeledDirectRooms([kim, untitled, { ...direct("6", "Kim Minho"), memberNames: ["Kim Minho", "kim"] }], users)).toEqual([]);
+    // An untitled group whose one display member is also called "Kim" by a nickname.
+    const nick = new Map([...users, ["93", ["Kim Minho", "Kim"]]]);
+    expect(labeledDirectRooms([kim, untitled, { ...untitled, chatId: "7", memberNames: ["Kim Minho"], memberUserIds: ["93"] }], nick)).toEqual([]);
+    // Never a friend who has not written, an open chat or a room without a name.
+    expect(labeledDirectRooms([direct("1", "Kim", false), untitled], users)).toEqual([]);
+    expect(labeledDirectRooms([{ ...kim, openChat: true }, untitled], users)).toEqual([]);
+    expect(labeledDirectRooms([direct("1", ""), untitled], users)).toEqual([]);
+  });
+
+  it("finds a name in the chat list exactly once, case and form ignored", () => {
+    expect(listedOnce("Lee", ["Lee", "Lee Minho", "Lee, Choi"])).toBe(true);
+    expect(listedOnce("Lee", ["Lee", "Lee "])).toBe(false);
+    expect(listedOnce("Lee", ["Lee", "LEE"])).toBe(false);
+    expect(listedOnce("Lee", ["Lee Minho"])).toBe(false);
   });
 
   it("caps and filters the listed room IDs", () => {

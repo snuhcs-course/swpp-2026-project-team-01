@@ -253,13 +253,14 @@ Every Mac body (webhook, claim, result and heartbeat) carries `"relay": "mac"`. 
 ### Claim from the Mac
 
 ```json
-{ "relay": "mac", "locked": false, "postedRooms": [], "replyableRooms": ["486083133936417"], "groupRooms": ["486083613488751"], "memberRooms": ["486083613488751"], "checkedRooms": ["486083613488752"] }
+{ "relay": "mac", "locked": false, "postedRooms": [], "replyableRooms": ["486083133936417"], "groupRooms": ["486083613488751"], "memberRooms": ["486083613488751"], "checkedRooms": ["486083613488752"], "labeledRooms": ["486083133936418"] }
 ```
 
 - `replyableRooms`: the 1:1 rooms the relay may send to: the other person has written, and no other room's name contains the room's name.
 - `groupRooms`: the titled group rooms whose title no other room's name contains. A group's reply is handed out only for one of these.
 - `memberRooms`: the group rooms the account is in.
 - `checkedRooms` (optional, [`group-chat-scheduling`](../../openspec/changes/group-chat-scheduling/design.md) design 10): the groups, not open chats, that only the room check below can reach, because they have no title of their own or a title another room's name contains. The relay lists it only while its helper says it can read an opened chat window (`kakao-ax probe` gives `"roomCheck": true`); a relay that cannot, or one built before the room check, sends no `checkedRooms`. A room meeting's fixed line (an outbox notice whose dedupe key starts with `group-room:`) and a group's reply are handed out for a room in `groupRooms` or, while the service has `KAKAOTALK_ROOM_MEETINGS=1`, in `checkedRooms`. While that switch is on the service also answers a call in a group with no title, whose reply only the room check can deliver; with it off such a call stays context.
+- `labeledRooms` (optional, [`host-kakaotalk-mac-relay`](../../openspec/changes/host-kakaotalk-mac-relay/design.md) design 5): the 1:1 rooms, not open chats, whose other person has written and whose name another room's name contains, while no other room's chat-list label is that name. The helper opens the one row listed under exactly that name. Like `checkedRooms`, it is sent only while the helper says it can read an opened chat window. The service hands such a room what it hands a room in `replyableRooms`; a service built before it ignores the field, and the room's rows wait as before.
 - The service hands the Mac relay no nudge, and nothing while its last heartbeat says `locked`.
 
 A leave claim:

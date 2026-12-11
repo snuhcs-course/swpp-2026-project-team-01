@@ -38,15 +38,19 @@ The Mac relay SHALL forward no text from a group chat or an open chat. A pending
 - **THEN** the relay posts the new member list of user IDs, and no receipt is stored
 
 ### Requirement: Mac relay sends only to an exactly matched room
-The Mac relay SHALL send a message to a room only when the room's chat-list name is not empty and no other room's name contains it, ignoring case, and only when, just before sending, exactly one chat-list row contains that name and that row's name equals it. When either check fails, it SHALL send nothing and report `failed`. After each send it SHALL look in the database for the sent text from the account, newer than the send, and SHALL report `accepted` only when it is in the expected room. A message found in another room SHALL be reported `uncertain` with the reason `wrong_room`, and the service SHALL record an operational alert. A message not found SHALL be reported `uncertain`.
+The Mac relay SHALL send a message to a room only when the room's chat-list name is not empty and no other room's name contains it, ignoring case, and only when, just before sending, exactly one chat-list row contains that name and that row's name equals it. While its helper can read a chat window, the relay SHALL also send to a 1:1 room whose name another room's name contains when the other person has written and no other room's chat-list label equals that name, ignoring case, and then only through the helper, in the one chat-list row whose label equals the name. When either check fails, it SHALL send nothing and report `failed`. After each send it SHALL look in the database for the sent text from the account, newer than the send, and SHALL report `accepted` only when it is in the expected room. A message found in another room SHALL be reported `uncertain` with the reason `wrong_room`, and the service SHALL record an operational alert. A message not found SHALL be reported `uncertain`.
 
 #### Scenario: Unique name
 - **WHEN** a reply is claimed for a room whose name no other room contains and the chat list shows it once
 - **THEN** the relay sends it and reports `accepted` after the message appears in that room
 
 #### Scenario: Name contained in another room's name
-- **WHEN** a reply is claimed for a room named "Kim" while another room is named "Kim Jisoo"
+- **WHEN** a reply is claimed for a room named "Kim" while another room is named "Kim Jisoo", and the helper cannot read a chat window
 - **THEN** the room is not listed as sendable, and the reply stays queued
+
+#### Scenario: 1:1 room whose name an untitled group also lists
+- **WHEN** a reply is waiting for a host's 1:1 room named "Lee", an untitled group's label also lists "Lee", no other room is listed under exactly "Lee", and the helper can read a chat window
+- **THEN** the relay lists the room in `labeledRooms`, the service hands out the reply, and the helper posts it in the one chat-list row whose label is "Lee", never through `kakaocli`
 
 #### Scenario: Message lands in another room
 - **WHEN** the relay sends a reply and the text appears in a different room

@@ -182,6 +182,34 @@ describe("the room check", () => {
     expect(ui.scanned).toEqual(["이서연"]);
   });
 
+  it("posts to a 1:1 room an untitled group's label also names, through the one row listed under exactly its name", async () => {
+    const { deps, kakao, messenger, ui } = checkRooms();
+    // 김민지's own 1:1 room: the untitled group 702 also lists 김민지, so the name rule cannot address it.
+    kakao.addRoom({ chatId: "707", directMemberUserId: KIM, memberNames: ["김민지"], memberUserIds: [KIM], memberWrote: true });
+    kakao.add("707", KIM, "연결 코드예요");
+    expect(await sendToRoom({ ...deps, roomCheck: true }, "707", "연결됐어요")).toMatchObject({ detail: "landed", outcome: "accepted" });
+    expect(ui.scanned).toEqual(["김민지"]);
+    expect(ui.roomPosts).toEqual([{ chatId: "707", text: "연결됐어요" }]);
+    // kakaocli, which picks any row containing the name, is never used for it.
+    expect(messenger.sent).toEqual([]);
+    // Without the room check nothing is typed.
+    expect(await sendToRoom(deps, "707", "다시요")).toMatchObject({ outcome: "failed" });
+    // A chat list that shows the name twice, as a row the database does not know yet would: nothing is typed.
+    ui.labels = ["김민지", "김민지 ", "스터디방"];
+    expect(await sendToRoom({ ...deps, roomCheck: true }, "707", "잠시만요")).toMatchObject({ detail: "chat list does not show the name exactly once", outcome: "not_started" });
+    ui.labels = null;
+    // Another 1:1 room whose name contains the host's, as "Kim Jisoo" does "Kim": the host's room is reached the same way.
+    kakao.users_.set("9003", ["김민지나"]);
+    kakao.addRoom({ chatId: "709", directMemberUserId: "9003", memberNames: ["김민지나"], memberUserIds: ["9003"], memberWrote: true });
+    kakao.add("709", "9003", "안녕");
+    expect(await sendToRoom({ ...deps, roomCheck: true }, "707", "네 맞아요")).toMatchObject({ outcome: "accepted" });
+    expect(ui.roomPosts.map((post) => post.chatId)).toEqual(["707", "707"]);
+    // Once another room is listed under exactly the name, the room is not reached at all.
+    kakao.addRoom({ activeMembersCount: 2, chatId: "708", chatName: "김민지", kind: "group", memberUserIds: [KIM] });
+    expect(await sendToRoom({ ...deps, roomCheck: true }, "707", "또요")).toMatchObject({ outcome: "failed" });
+    expect(ui.roomPosts).toHaveLength(2);
+  });
+
   it("posts an answer only in the window that shows the message, of two rooms with the same title", async () => {
     const { deps, kakao, messenger, ui } = checkRooms();
     const call = kakao.add("700", KIM, "타임래빗, 스터디 잡아줘");

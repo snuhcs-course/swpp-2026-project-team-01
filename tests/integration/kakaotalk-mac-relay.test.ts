@@ -197,13 +197,44 @@ describe("a host on the Mac relay", () => {
     expect(host.roomId).not.toBe(RECORDED.group);
   });
 
-  it("keeps a message queued, with no nudge, while the host's name is not unique", async () => {
+  it("keeps a message queued, with no nudge, while the host's name is not unique and the helper cannot read a chat window", async () => {
     const host = await linkedHost("Kim");
     current.kakao.addRoom({ chatId: newKakaoTalkRoom(), directMemberUserId: "77", memberNames: ["Kim Jisoo"], memberWrote: true });
+    current.ui.probed = { ...current.ui.probed, roomCheck: false };
     expect(await current.relay.claimOnce()).toEqual({ status: "idle" });
     expect(current.messenger.sent).toEqual([]);
     const [open] = await db<{ kind: string; state: string }[]>`select kind, state from app.imessage_outbox where recipient_hash = ${mac.hash(host.roomId)} order by created_at`;
     expect(open).toMatchObject({ kind: "linked", state: "queued" });
+  });
+
+  it("sends to a host whose name an untitled group's label also lists, through the one row under exactly that name", async () => {
+    const host = await linkedHost("Lee");
+    // An untitled group of the host and another friend: its label lists "Lee", so kakaocli could pick it.
+    current.kakao.users_.set(host.userId, ["Lee"]);
+    current.kakao.users_.set("78", ["Choi"]);
+    const group = newKakaoTalkRoom();
+    current.kakao.addRoom({ activeMembersCount: 3, chatId: group, kind: "group", memberNames: ["Lee", "Choi"], memberUserIds: [host.userId, "78"] });
+    expect(await current.relay.claimOnce()).toMatchObject({ outcome: { detail: "landed", outcome: "accepted" }, status: "done" });
+    expect(current.ui.roomPosts).toEqual([{ chatId: host.roomId, text: expect.any(String) }]);
+    expect(current.messenger.sent).toEqual([]);
+    // Once another room is listed under exactly "Lee", the room is not reached at all, and the next notice waits.
+    current.kakao.addRoom({ chatId: newKakaoTalkRoom(), directMemberUserId: "79", memberNames: ["lee"], memberWrote: true });
+    await db.begin((tx) =>
+      recordOutbound(tx, {
+        bindingId: host.bindingId,
+        dedupeKey: `test:${randomUUID()}`,
+        hostAccountId: host.hostAccountId,
+        kind: "notice",
+        recipient: { address: host.roomId, spaceId: host.roomId },
+        recipientHash: mac.hash(host.roomId),
+        text: "A notice that waits.",
+        tokenKey: testTokenKey,
+      }),
+    );
+    await prepare(host.roomId);
+    expect(await current.relay.claimOnce()).toEqual({ status: "idle" });
+    expect(current.ui.roomPosts).toHaveLength(1);
+    expect(current.kakao.messages_.filter((message) => message.chatId === group && message.authorId === RECORDED.account)).toEqual([]);
   });
 
   it("claims nothing while the screen is locked, and the service hands out nothing to a locked Mac", async () => {
