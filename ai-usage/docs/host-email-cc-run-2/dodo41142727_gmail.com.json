@@ -1,0 +1,57 @@
+{
+  "branch": "docs/host-email-cc-run-2",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:1e95f2a5-403d-45e5-8d5c-9442fa98e8db": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 6,
+          "cache_read": 363697,
+          "cache_write_5m": 0,
+          "cache_write_1h": 983,
+          "output": 372,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T19:12:44.873Z",
+      "last": "2026-12-11T19:12:52.707Z"
+    },
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 16,
+          "cache_read": 1688223,
+          "cache_write_5m": 0,
+          "cache_write_1h": 6419,
+          "output": 3593,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T19:12:18.308Z",
+      "last": "2026-12-11T19:12:59.722Z"
+    },
+    "claude:8802a1d4-643a-4933-95f1-cfa97b10ada5/agent-ac338f8dad1d18116": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 8,
+          "cache_read": 323295,
+          "cache_write_5m": 116842,
+          "cache_write_1h": 0,
+          "output": 2541,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T19:12:35.270Z",
+      "last": "2026-12-11T19:12:53.990Z"
+    }
+  }
+}
