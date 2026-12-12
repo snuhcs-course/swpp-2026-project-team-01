@@ -15,25 +15,14 @@ import { GuestCard, GuestCardActions } from "./guest-card";
 import { COMPOSER_LOCKED, GuestFrame, openingMessages, RequestPanel } from "./guest-frame";
 import { browserLanguage, useGuestTimezone } from "./timezone";
 import { noticeOf } from "./notices";
+import { REQUESTER_IMESSAGE_OPERATIONS } from "@lib/contracts/requester-imessage";
 import { cta } from "@/lib/analytics";
 
 // A ready host's booking link, /{handle} (guest-flow-completion U6 to U8).
 //
-// It opens on an ink landing that names whose link it is, with three starts:
-// **Start in iMessage**, **Continue with web**, and **Start with agent** (the guest's own AI agent reads
-// /{handle}/SKILL.md or connects to /{handle}/mcp). Resending a booking link is
-// a secondary link under them; the page offers no email start (U20).
-//
-// **Continue with web** opens a chat-only screen, styled like the host
-// onboarding: two fixed messages from the host's assistant (a greeting, then a
-// request to connect the Google account and Calendar for a quick and exact
-// booking) and the identity card under them. No model runs and nothing is
-// written until the guest presses a button there. Either button then runs
-// request.start, which writes a hidden draft under the tab's nonce; **Continue
-// with Google** takes it through the Google consent, whose return identifies
-// it, and **Continue without Google** identifies it with a name and email. The
-// guest continues on /booking/{bookingId}. A cancelled consent returns here to
-// the web start, and trying again reuses the same draft.
+// The landing offers one Messages start, optional KakaoTalk and folded agent
+// instructions. Messages switches between iMessage and available Android/SMS
+// before identity. The web intake remains for existing Google returns only.
 //
 // A signed-in account (host-as-guest-session, #183) is recognized: on another
 // host's link the landing says so and offers **Continue your request** when the
@@ -110,7 +99,7 @@ export function GuestStart({
   visitor = null,
 }: {
   readonly host: { readonly displayName: string; readonly handle: string };
-  // Whether the page offers **Start by text** (guest-imessage-first design 5): SMS is
+  // Whether the Messages start offers Android/SMS: SMS is
   // configured and its gateway is healthy.
   readonly sms?: boolean;
   // Whether the page offers **Start in KakaoTalk** (guest-kakaotalk-start):
@@ -132,10 +121,9 @@ export function GuestStart({
   }, [host.handle]);
 
   const account = visitor && !visitor.ownLink ? visitor : null;
-  const toWeb = () => { setMessengerFirst(null); setWeb(true); };
-  if (messengerFirst) return <ImessageStart channel={messengerFirst} host={host} onWeb={toWeb} />;
+  if (messengerFirst) return <ImessageStart initialChannel={messengerFirst} host={host} sms={sms} onBack={() => setMessengerFirst(null)} />;
   if (web) return <WebStart account={account} host={host} notice={notice} />;
-  return <BookingLanding host={host} onWeb={toWeb} onImessage={() => setMessengerFirst("imessage")} onKakaoTalk={kakaotalk ? () => setMessengerFirst("kakaotalk") : undefined} onSms={sms ? () => setMessengerFirst("sms") : undefined} visitor={visitor} />;
+  return <BookingLanding host={host} onImessage={() => setMessengerFirst("imessage")} onKakaoTalk={kakaotalk ? () => setMessengerFirst("kakaotalk") : undefined} visitor={visitor} />;
 }
 
 // The messenger start's heading and line, before and after the code arrives.
@@ -155,9 +143,13 @@ function startCopy(channel: "imessage" | "sms" | "kakaotalk", linked: boolean, h
     : { lede: "Send the one-time code from Messages. After it arrives, Thyme will ask for your name there.", title: `Connect iMessage to meet ${host}` };
 }
 
-// The messenger start: iMessage, or SMS (guest-imessage-first design 5), each with a
-// private draft whose code links before Thyme asks for the name there.
-function ImessageStart({ channel, host, onWeb }: { readonly channel: "imessage" | "sms" | "kakaotalk"; readonly host: { readonly displayName: string; readonly handle: string }; readonly onWeb: () => void }) {
+// The messenger start keeps one private draft across channel changes; its code
+// links before Thyme asks for the guest's name (guest-imessage-first design 5).
+function ImessageStart({ initialChannel, host, sms, onBack }: { readonly initialChannel: "imessage" | "sms" | "kakaotalk"; readonly host: { readonly displayName: string; readonly handle: string }; readonly sms: boolean; readonly onBack: () => void }) {
+  const [channel, setChannel] = useState(initialChannel);
+  const [switching, setSwitching] = useState(false);
+  const [cardBusy, setCardBusy] = useState(false);
+  const [cardVersion, setCardVersion] = useState(0);
   const { zone } = useGuestTimezone();
   const [bookingId, setBookingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -193,13 +185,48 @@ function ImessageStart({ channel, host, onWeb }: { readonly channel: "imessage" 
     }
   }, [bookingId]);
 
+  async function switchChannel(next: "imessage" | "sms") {
+    if (!bookingId || next === channel || switching || cardBusy || linked) return;
+    setSwitching(true);
+    setError(null);
+    // Invalidate a pending code before changing the visible channel. A code
+    // arriving concurrently must never silently unlink a connected messenger.
+    const result = await run(REQUESTER_IMESSAGE_OPERATIONS.unlink, { pendingOnly: true });
+    if (result.ok) {
+      setCardVersion((version) => version + 1);
+      try {
+        const response = await fetch(`/api/requests/${bookingId}/imessage`, { cache: "no-store" });
+        if (!response.ok) throw new Error("status unavailable");
+        const status = await response.json() as { state: string };
+        if (status.state === "linked") setLinked(true);
+        else setChannel(next);
+      } catch {
+        setError("Your messaging connection could not be checked. Try again.");
+      }
+    } else setError(result.error.message);
+    setSwitching(false);
+  }
+
   return <GuestFrame>
     <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-10">
+      <Button className="self-start" onClick={onBack} type="button" variant="ghost">Back</Button>
       <h1 className="font-display text-3xl">{startCopy(channel, linked, host.displayName).title}</h1>
       <p>{startCopy(channel, linked, host.displayName).lede}</p>
-      {bookingId ? <ImessageUpdates context={{ bookingId, timezone: zone, run }} entryChannel={channel} entryMode onLinked={setLinked} /> : <p role="status">Preparing your private request…</p>}
+      <section aria-label="Connect your messaging app">
+        {initialChannel !== "kakaotalk" && sms ? (
+          <div aria-label="Messaging app" className="flex items-end gap-1" role="group">
+            {(["imessage", "sms"] as const).map((option) => (
+              <Button aria-pressed={channel === option} className="meeting-action-tab guest-channel-tab" disabled={!bookingId || switching || cardBusy || linked} key={option} onClick={() => void switchChannel(option)} type="button" variant="ghost">
+                <span>{option === "imessage" ? "iMessage" : "Android · SMS"}</span>
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        <div className="rounded-2xl bg-card p-5" aria-busy={switching} inert={switching}>
+          {bookingId ? <ImessageUpdates key={`${channel}:${cardVersion}`} context={{ bookingId, timezone: zone, run }} entryChannel={channel} entryMode onBusyChange={setCardBusy} onLinked={setLinked} /> : <p role="status">Preparing your private request…</p>}
+        </div>
+      </section>
       {error ? <p role="alert">{error}</p> : null}
-      <Button onClick={onWeb} type="button" variant="outline">Continue with web instead</Button>
     </main>
   </GuestFrame>;
 }
@@ -208,15 +235,11 @@ function BookingLanding({
   host,
   onImessage,
   onKakaoTalk,
-  onSms,
-  onWeb,
   visitor,
 }: {
   readonly host: { readonly displayName: string; readonly handle: string };
   readonly onImessage: () => void;
   readonly onKakaoTalk?: () => void;
-  readonly onSms?: () => void;
-  readonly onWeb: () => void;
   readonly visitor: GuestVisitor | null;
 }) {
   const [agent, setAgent] = useState(false);
@@ -243,7 +266,7 @@ function BookingLanding({
               ? "Guests use this page to book a meeting with you."
               : visitor
                 ? `You're signed in as ${visitor.name}. Continue with the same account.`
-                : `No account needed. Start in ${["iMessage", ...(onKakaoTalk ? ["KakaoTalk"] : []), ...(onSms ? ["by text"] : [])].join(", ")}, on the web, or with your own AI agent.`}
+                : "No account needed. Send Thyme one message to get started."}
           </p>
           {visitor?.ownLink ? (
             <p className="lede small" role="note">
@@ -259,22 +282,14 @@ function BookingLanding({
               </a>
             ) : null}
             <button className={visitor?.openRequestPath ? "secondary-btn" : "primary-btn"} onClick={onImessage} type="button">
-              Start in iMessage
+              Start in Messages
             </button>
             {onKakaoTalk ? (
               <button className="secondary-btn" onClick={onKakaoTalk} type="button">
                 Start in KakaoTalk
               </button>
             ) : null}
-            {onSms ? (
-              <button className="secondary-btn" onClick={onSms} type="button">
-                Start by text
-              </button>
-            ) : null}
-            <button className="secondary-btn" onClick={onWeb} type="button">
-              Continue with web
-            </button>
-            <button aria-controls={agent ? "agent-start-details" : undefined} aria-expanded={agent} className="secondary-btn" onClick={() => setAgent((open) => !open)} type="button">
+            <button aria-controls={agent ? "agent-start-details" : undefined} aria-expanded={agent} className="link-btn faint" onClick={() => setAgent((open) => !open)} type="button">
               {agent ? "Hide agent instructions" : "Start with your AI agent"}
             </button>
           </div>

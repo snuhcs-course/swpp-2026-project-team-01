@@ -796,7 +796,7 @@ export function EmailOnlyReceipt({ onSwitch }: { readonly onSwitch?: () => void 
 // (guest-imessage-first design 5).
 // KakaoTalk starts only here (guest-kakaotalk-start): Thyme's ID with Copy, how
 // to add Thyme as a friend, then the bare code to send in that 1:1 chat.
-export function ImessageUpdates({ context, onlyLinked = false, entryMode = false, entryChannel = "imessage", onLinked }: { readonly context: Pick<RequesterCardContext, "bookingId" | "timezone" | "run">; readonly onlyLinked?: boolean; readonly entryMode?: boolean; readonly entryChannel?: "imessage" | "sms" | "kakaotalk"; readonly onLinked?: (linked: boolean) => void }) {
+export function ImessageUpdates({ context, onlyLinked = false, entryMode = false, entryChannel = "imessage", onLinked, onBusyChange }: { readonly context: Pick<RequesterCardContext, "bookingId" | "timezone" | "run">; readonly onlyLinked?: boolean; readonly entryMode?: boolean; readonly entryChannel?: "imessage" | "sms" | "kakaotalk"; readonly onLinked?: (linked: boolean) => void; readonly onBusyChange?: (busy: boolean) => void }) {
   const [status, setStatus] = useState<RequesterImessageStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -808,6 +808,8 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   const [switching, setSwitching] = useState(false);
   const platform = useMessagesPlatform();
   const { bookingId, run } = context;
+
+  useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
 
   const check = useCallback(async () => {
     try {
@@ -825,7 +827,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   }, [check]);
 
   useEffect(() => {
-    if (status) onLinked?.(status.state === "linked" && status.channel === entryChannel);
+    if (status) onLinked?.(status.state === "linked");
   }, [entryChannel, onLinked, status]);
 
   // A code, or a link, ends the switch: cancelling the code returns to the receipt.
@@ -953,7 +955,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
         description={entryMode ? "Book this meeting by text message. You text Thyme a code to link your number." : "Get this request's updates by text message, and reply there. You text Thyme a code to link your number."}
         title={entryMode ? "Connect by text" : "Get updates by text"}
       >
-        <SmsConsent busy={busy} onStart={(consentVersion) => void startSms(consentVersion)} />
+        <SmsConsent busy={busy} compact={entryMode} onStart={(consentVersion) => void startSms(consentVersion)} />
         <GuestCardActions>
           <Button disabled={busy} onClick={() => setAskConsent(false)} type="button" variant="ghost">
             Cancel

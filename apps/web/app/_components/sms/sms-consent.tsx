@@ -13,8 +13,10 @@ export function SmsConsent({
   busy,
   onStart,
   label = "Get my code",
+  compact = false,
 }: {
   readonly busy: boolean;
+  readonly compact?: boolean;
   readonly onStart: (consentVersion: string) => void;
   readonly label?: string;
 }) {
@@ -39,7 +41,7 @@ export function SmsConsent({
           type="checkbox"
         />
         <span>
-          {SMS_CONSENT_TEXT}{" "}
+          {compact ? "I agree to SMS meeting updates and replies from Find Me a Time." : SMS_CONSENT_TEXT}{" "}
           <Link className="underline underline-offset-2" href="/privacy-policy" rel="noreferrer" target="_blank">
             Privacy Policy
           </Link>{" "}
@@ -50,7 +52,15 @@ export function SmsConsent({
           .
         </span>
       </label>
-      <p className="text-sm text-muted-foreground">{SMS_PRIVACY_NOTE}</p>
+      {compact ? (
+        <>
+          <p className="text-sm text-muted-foreground">Reply STOP to opt out. {SMS_PRIVACY_NOTE}</p>
+          <details className="text-sm text-muted-foreground">
+            <summary className="flex min-h-11 cursor-pointer items-center font-medium text-primary underline underline-offset-4">SMS consent details</summary>
+            <p className="pb-2">{SMS_CONSENT_TEXT}</p>
+          </details>
+        </>
+      ) : <p className="text-sm text-muted-foreground">{SMS_PRIVACY_NOTE}</p>}
       <div className="flex">
         <Button className="min-h-11" disabled={!ticked || busy} type="submit">
           {label}

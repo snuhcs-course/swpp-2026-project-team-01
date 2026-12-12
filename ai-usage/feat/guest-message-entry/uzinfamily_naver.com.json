@@ -1,0 +1,40 @@
+{
+  "branch": "feat/guest-message-entry",
+  "user": "uzinfamily@naver.com",
+  "sessions": {
+    "codex:01a26ac1-2595-7cb2-a710-8f4f92286637": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6.1-sol": {
+          "input": 50426,
+          "cache_read": 3276160,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 20200,
+          "reasoning": 3294
+        }
+      },
+      "first": "2026-12-12T14:57:15.845Z",
+      "last": "2026-12-12T15:39:06.646Z"
+    },
+    "codex:01a26ac1-6c59-7b31-8afe-9433a953220b": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 52636,
+          "cache_read": 772736,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 1678,
+          "reasoning": 516
+        }
+      },
+      "first": "2026-12-12T14:57:15.675Z",
+      "last": "2026-12-12T15:39:17.680Z"
+    }
+  }
+}

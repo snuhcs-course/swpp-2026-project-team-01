@@ -303,3 +303,7 @@
 .ink .meeting-action-tab:not(:disabled):hover { color: var(--primary-foreground); }
 .ink .meeting-action-tab:not(:disabled):hover::before { background: var(--primary); }
 @media (forced-colors: active) { .ink .meeting-action-tab::before { border: 1px solid ButtonText; } }
+
+/* Selected messenger flags sit on the handoff card, like the composer flags. */
+.ink .guest-channel-tab[aria-pressed="true"] { color: var(--primary-foreground); }
+.ink .guest-channel-tab[aria-pressed="true"]::before { background: var(--primary); }
