@@ -234,8 +234,8 @@ export function minimizedEvaluation(view: RequesterEvaluationView, timezone: str
     time: window(candidate, timezone),
   });
   const offered = view.candidates.filter((candidate) => !candidate.unresolvedRequesterLeg).map(shown);
-  // When nothing fits the guest's windows: the nearest open time before and
-  // after them (nearest-open-times design 2), outside the windows, so they are
+  // When nothing fits the guest's windows: the nearest feasible starts before
+  // and after their start range (nearest-open-start-times), so they are
   // offered in words and become times to choose once the guest picks one and
   // their availability is drafted for it. No id: choose_time cannot take them.
   const nearest = view.state === "completed" && offered.length === 0 && view.nearest ? view.nearest : null;

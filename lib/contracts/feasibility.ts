@@ -19,8 +19,8 @@ export type RequesterEvaluationView = RequesterEvaluation & {
   // Whether the booking destination can create Google Meet, for an online
   // request; null when it was not read (in person, or not finished).
   readonly meetAvailable: boolean | null;
-  // When no time fits the requester's windows: the nearest open time before
-  // and after them (nearest-open-times design 1). Like every candidate, they
+  // When no time fits the requester's windows: the nearest feasible starts
+  // around their start range (nearest-open-start-times). Like every candidate, they
   // carry no reason why the windows did not work.
   readonly nearest?: NearestOpenTimes;
 };
