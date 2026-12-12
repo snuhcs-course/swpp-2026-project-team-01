@@ -1,5 +1,6 @@
+import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EvaluationDeadlineError, guestHostPreferences, hostPlaces, rankingPrompt, startDeadline, usualPlace, validateRanking } from "./evaluation";
+import { EvaluationDeadlineError, guestHostPreferences, hostPlaces, rankCandidates, rankingPrompt, startDeadline, usualPlace, validateRanking } from "./evaluation";
 import type { BusyInterval, EvaluatedCandidate } from "./feasibility";
 import { requesterCalendarConfigFromEnvironment } from "./requester-calendar";
 
@@ -55,6 +56,58 @@ describe("the shared evaluation deadline", () => {
     const deadline = startDeadline(18_000);
     await expect(deadline.run(async () => Promise.reject(new Error("calendar")))).rejects.toThrow("calendar");
     deadline.clear();
+  });
+});
+
+describe("optional candidate ranking", () => {
+  const context = {
+    hostTimezone: "Asia/Seoul", requesterTimezone: "Asia/Seoul",
+    hostWeeklyWindows: [], requesterTimeRules: [], requesterWeeklyWindows: [],
+  };
+
+  it("cancels a stalled ranker and falls back before the shared deadline", async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    const model = new MockLanguageModelV4({
+      doGenerate: (options) => {
+        signal = options.abortSignal;
+        return new Promise(() => {});
+      },
+    });
+    const shared = startDeadline(18_000);
+    const ranking = rankCandidates(model, [], context, shared);
+    await vi.advanceTimersByTimeAsync(6_000);
+
+    expect(signal?.aborted).toBe(true);
+    await expect(ranking).resolves.toBeNull();
+    expect(shared.passed()).toBe(false);
+    expect(model.doGenerateCalls).toHaveLength(1);
+    shared.clear();
+  });
+
+  it("reserves time to publish before the earliest caller stops waiting", async () => {
+    vi.useFakeTimers();
+    const model = new MockLanguageModelV4({ doGenerate: () => new Promise(() => {}) });
+    const callerDeadlineAt = Date.now() + 15_000;
+    await vi.advanceTimersByTimeAsync(12_000);
+    const shared = startDeadline(18_000);
+    const ranking = rankCandidates(model, [], context, shared, { callerDeadlineAt });
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    await expect(ranking).resolves.toBeNull();
+    expect(model.doGenerateCalls[0]?.abortSignal?.aborted).toBe(true);
+    expect(shared.passed()).toBe(false);
+    shared.clear();
+  });
+
+  it("skips ranking when there is no time beyond the publication reserve", async () => {
+    vi.useFakeTimers();
+    const model = new MockLanguageModelV4();
+    const shared = startDeadline(1_000);
+
+    await expect(rankCandidates(model, [], context, shared)).resolves.toBeNull();
+    expect(model.doGenerateCalls).toHaveLength(0);
+    shared.clear();
   });
 });
 

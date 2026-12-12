@@ -70,6 +70,9 @@ export const EVALUATION_JOB = "evaluation";
 export const EVALUATION_DEADLINE_MS = 18_000;
 // The valid candidates the model may reorder.
 export const RANKING_LIMIT = 20;
+export const MCP_EVALUATION_WAIT_MS = 15_000;
+const RANKING_TIMEOUT_MS = 6_000;
+const RANKING_PUBLICATION_RESERVE_MS = 1_000;
 const AWAIT_POLL_MS = 250;
 
 export type EvaluationAudience = "requester" | "host";
@@ -422,25 +425,39 @@ export function rankingPrompt(candidates: readonly EvaluatedCandidate[], context
   });
 }
 
-// Asks the limited model to reorder the candidates. The caller wraps the model
-// with the ranking work item, so each attempt reserves allowance and at most two
-// are made (one retry); output is limited to 2,048 tokens by the same wrapper.
+// Ranking only breaks ties among already verified candidates. Leave enough of
+// the shared budget to publish the deterministic order if the ranker stalls.
 export async function rankCandidates(
   model: LanguageModel,
   candidates: readonly EvaluatedCandidate[],
   context: RankingContext,
-  signal: AbortSignal,
+  deadline: EvaluationDeadline,
+  { now = Date.now, callerDeadlineAt = Infinity }: { now?: () => number; callerDeadlineAt?: number } = {},
 ): Promise<string[] | null> {
-  const result = await generateText({
-    abortSignal: signal,
-    maxOutputTokens: 2048,
-    maxRetries: 1,
-    model,
-    prompt: rankingPrompt(candidates, context),
-    system: RANKING_INSTRUCTIONS,
-  });
+  const remaining = Math.min(deadline.at.getTime(), callerDeadlineAt) - now() - RANKING_PUBLICATION_RESERVE_MS;
+  if (remaining <= 0) return null;
 
-  return validateRanking(parseJson(result.text), candidates.map((candidate) => candidate.id));
+  const rankingDeadline = startDeadline(Math.min(remaining, RANKING_TIMEOUT_MS), now);
+  try {
+    const result = await deadline.run((signal) =>
+      rankingDeadline.run((rankingSignal) =>
+        generateText({
+          abortSignal: AbortSignal.any([signal, rankingSignal]),
+          maxOutputTokens: 2048,
+          maxRetries: 0,
+          model,
+          prompt: rankingPrompt(candidates, context),
+          system: RANKING_INSTRUCTIONS,
+        }),
+      ),
+    );
+    return validateRanking(parseJson(result.text), candidates.map((candidate) => candidate.id));
+  } catch (error) {
+    if (deadline.passed()) throw error;
+    return null;
+  } finally {
+    rankingDeadline.clear();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -461,8 +478,7 @@ export type EvaluationDependencies = {
   readonly notices?: NoticeDependencies;
 };
 
-// The providers an evaluation reads, without a ranking model unless one is
-// given: booking revalidation never ranks.
+// Booking revalidation uses these providers without an optional ranker.
 export function evaluationDependenciesFromEnvironment(model: LanguageModel | null = null): EvaluationDependencies {
   return {
     calendar: googleCalendarConfigFromEnvironment(),
@@ -474,16 +490,19 @@ export function evaluationDependenciesFromEnvironment(model: LanguageModel | nul
   };
 }
 
-// The ranking provider, FMAT_RANKING_MODEL or gpt-5.6-terra by default
-// (model-choice.ts), is loaded only when an evaluation runs.
 async function defaultDependencies(): Promise<EvaluationDependencies> {
-  const choice = rankingModelChoice();
-  const model =
-    choice.provider === "openai"
-      ? (await import("eve/models/openai")).openai(choice.modelId)
-      : choice.provider === "anthropic"
-        ? (await import("eve/models/anthropic")).anthropic(choice.modelId)
-        : (await import("./openrouter-model")).openrouterModel(choice.modelId);
+  let model: LanguageModel | null = null;
+  try {
+    const choice = rankingModelChoice();
+    model =
+      choice.provider === "openai"
+        ? (await import("eve/models/openai")).openai(choice.modelId)
+        : choice.provider === "anthropic"
+          ? (await import("eve/models/anthropic")).anthropic(choice.modelId)
+          : (await import("./openrouter-model")).openrouterModel(choice.modelId);
+  } catch {
+    console.warn("Could not initialize the optional scheduling ranker");
+  }
   return evaluationDependenciesFromEnvironment(model);
 }
 
@@ -680,6 +699,7 @@ export type EvaluateOptions = {
   readonly interval?: { readonly start: Date; readonly end: Date };
   readonly extraHostBusy?: readonly BusyInterval[];
   readonly rank?: boolean;
+  readonly rankingCallerDeadlineAt?: number;
   readonly requesterCalendar?: boolean;
   readonly routeMaxAgeHours?: number;
   // A fixed-interval check of a chosen pair checks its place only
@@ -942,7 +962,8 @@ async function evaluate(
   // The default two-week search is the fixed slot step, before any model call
   // (guest-flow-completion U9): it keeps the deterministic order, spread across days.
   const hasPreferenceSignal = stated.preferred.length > 0 || stated.lessPreferred.length > 0 || requesterPreferences !== null;
-  if (deps.model && valid.length > 1 && options.rank !== false && (!searchDefault || hasPreferenceSignal)) {
+  const hasTiedCandidates = new Set(valid.map((candidate) => result.preferenceRanks.get(candidate.id))).size < valid.length;
+  if (deps.model && hasTiedCandidates && options.rank !== false && (!searchDefault || hasPreferenceSignal)) {
     const principal: Principal =
       audience === "host"
         ? { id: loaded.request.hostAccountId, type: "host_account" }
@@ -953,20 +974,13 @@ async function evaluate(
       ranking: { id: evaluation.id, principal },
     }));
 
-    try {
-      ranking = await deadline.run((signal) =>
-        rankCandidates(model, valid, {
-          hostTimezone: settings.timezone,
-          requesterTimezone: requesterZone,
-          hostWeeklyWindows: settings.weeklyWindows,
-          requesterTimeRules: details.times ?? [],
-          requesterWeeklyWindows: audience === "requester" ? (requesterPreferences?.weeklyWindows ?? []) : [],
-        }, signal),
-      );
-    } catch (error) {
-      if (error instanceof EvaluationDeadlineError) throw error;
-      ranking = null;
-    }
+    ranking = await rankCandidates(model, valid, {
+      hostTimezone: settings.timezone,
+      requesterTimezone: requesterZone,
+      hostWeeklyWindows: settings.weeklyWindows,
+      requesterTimeRules: details.times ?? [],
+      requesterWeeklyWindows: audience === "requester" ? (requesterPreferences?.weeklyWindows ?? []) : [],
+    }, deadline, { now: deps.now, callerDeadlineAt: options.rankingCallerDeadlineAt });
   }
 
   const ordered = applyRanking(result.candidates, ranking, requesterZone, result.preferenceRanks);
@@ -1183,8 +1197,8 @@ export function createEvaluationHandler(
     const evaluationId = typeof job.payload.evaluationId === "string" ? job.payload.evaluationId : null;
     const audience: EvaluationAudience = job.payload.audience === "host" ? "host" : "requester";
     const [evaluation] = evaluationId
-      ? await tx<{ request_id: string; request_revision: number; settings_revision: number; state: EvaluationState }[]>`
-          select request_id, request_revision, settings_revision, state from app.evaluations where id = ${evaluationId}
+      ? await tx<{ request_id: string; request_revision: number; settings_revision: number; state: EvaluationState; created_at: Date }[]>`
+          select request_id, request_revision, settings_revision, state, created_at from app.evaluations where id = ${evaluationId}
         `
       : [];
 
@@ -1203,7 +1217,7 @@ export function createEvaluationHandler(
         { id: evaluationId!, requestId: evaluation.request_id },
         audience,
         deadline,
-        fixed ? { interval: fixed, rank: false } : {},
+        fixed ? { interval: fixed, rank: false } : { rankingCallerDeadlineAt: evaluation.created_at.getTime() + MCP_EVALUATION_WAIT_MS },
       );
     } catch (error) {
       if (error instanceof EvaluationDeadlineError) outcome = { category: "deadline", kind: "incomplete" };

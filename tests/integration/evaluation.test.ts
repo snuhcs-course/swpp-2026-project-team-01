@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { MockLanguageModelV4 } from "ai/test";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ConfirmedSettings } from "../../lib/contracts/setup";
 import {
   awaitEvaluation,
@@ -13,8 +13,9 @@ import {
 import { REQUESTER_CALENDAR_SCOPES, requesterGrantContext } from "../../lib/server/requester-calendar";
 import { parseTokenKey, sealToken } from "../../lib/server/token-encryption";
 import { createCalendarHost, fakeGoogleConfig, runJob } from "./support/calendar-host";
-import { testDatabase } from "./support/database";
+import { LOCAL_DATABASE_URL, testDatabase } from "./support/database";
 import { type FakeEvent, type FakeGoogle, startFakeGoogle } from "./support/fake-google";
+import { startFakeOpenAI } from "./support/fake-openai";
 import { FAKE_ROUTES_API_KEY, type FakeRoutes, startFakeRoutes } from "./support/fake-routes";
 
 // The evaluation job against fake Google Calendar, fake Routes and a mock model.
@@ -199,6 +200,45 @@ async function reservations(evaluationId: string) {
 }
 
 describe("evaluation job", () => {
+  it.each([true, false])("uses the configured ranker and publishes candidates when valid ranking is %s", async (valid) => {
+    const host = await seedHost();
+    const requestId = await seedRequest(host.hostAccountId);
+    const baseline = await evaluate(requestId);
+    const expected = await readHostEvaluation(db, baseline.evaluationId);
+    const candidateIds = expected!.candidates.slice(0, 3).map((candidate) => candidate.id).reverse();
+    expect(candidateIds).toHaveLength(3);
+    const { evaluationId } = await publish(requestId);
+    const [job] = await db<{ id: string }[]>`
+      select id from app.jobs where kind = ${EVALUATION_JOB} and payload->>'evaluationId' = ${evaluationId}
+    `;
+    const calendar = fakeGoogleConfig(google);
+    const fake = await startFakeOpenAI();
+    fake.rules.push({ includes: "candidate meeting times", reply: {
+      kind: "text", text: valid ? JSON.stringify({ order: candidateIds }) : "{}",
+    } });
+    vi.stubEnv("DATABASE_URL", process.env.TEST_DATABASE_URL ?? LOCAL_DATABASE_URL);
+    vi.stubEnv("TOKEN_ENCRYPTION_KEY", key.key.toString("base64"));
+    vi.stubEnv("GOOGLE_CLIENT_ID", calendar.clientId);
+    vi.stubEnv("GOOGLE_CLIENT_SECRET", calendar.clientSecret);
+    vi.stubEnv("GOOGLE_OAUTH_TOKEN_URL", calendar.tokenUrl);
+    vi.stubEnv("GOOGLE_CALENDAR_API_URL", calendar.apiBaseUrl);
+    vi.stubEnv("OPENAI_BASE_URL", fake.baseURL);
+    vi.stubEnv("OPENAI_API_KEY", "fake-openai-key");
+    vi.stubEnv("FMAT_RANKING_MODEL", "openai/gpt-5.6-terra");
+    try {
+      expect(await runJob(db, job!.id, createEvaluationHandler())).toBe("completed");
+      expect(fake.rules).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+      await fake.close();
+    }
+
+    const view = await readHostEvaluation(db, evaluationId);
+    expect(view).toMatchObject({ failureCategory: null, state: "completed", ranking: valid ? candidateIds : null });
+    if (!valid) expect(view!.candidates).toEqual(expected!.candidates);
+    expect(await reservations(evaluationId)).toBe(1);
+  });
+
   it("publishes candidates from the host's busy time and the requested windows", async () => {
     const host = await seedHost({
       events: [busyEvent("10:00", "11:00", { location: "Board room", summary: "Board meeting with Initech" })],
@@ -343,17 +383,28 @@ describe("evaluation job", () => {
     expect((await readHostEvaluation(db, evaluationId))!).toMatchObject({ candidates: [], failureCategory: "deadline", state: "incomplete" });
   });
 
-  it("does not publish a ranking that runs past the original deadline", async () => {
+  it("publishes deterministic candidates when optional ranking stalls", async () => {
     const host = await seedHost();
-    const requestId = await seedRequest(host.hostAccountId);
-    const model = rankingModel((ids) => JSON.stringify({ order: ids.reverse() }), 2_500);
+    const requestId = await seedRequest(host.hostAccountId, {
+      times: [{ effect: "prefer", weekdays: ["monday"], start: "12:00", end: "17:00" }],
+    });
+    const baseline = await evaluate(requestId);
+    const expected = await readHostEvaluation(db, baseline.evaluationId);
+    expect(expected!.candidates.length).toBeGreaterThan(1);
 
-    const { elapsed, evaluationId } = await evaluate(requestId, deps({ deadlineMs: 1_000, model }));
+    const model = new MockLanguageModelV4({
+      doGenerate: ({ abortSignal }) => new Promise((_, reject) => {
+        abortSignal?.addEventListener("abort", () => reject(abortSignal.reason), { once: true });
+      }),
+      modelId: "gpt-5.6-terra",
+      provider: "openai.responses",
+    });
+    const { evaluationId } = await evaluate(requestId, deps({ deadlineMs: 2_500, model }));
 
-    expect(elapsed).toBeLessThan(2_000);
     const hostView = await readHostEvaluation(db, evaluationId);
-    expect(hostView).toMatchObject({ candidates: [], failureCategory: "deadline", ranking: null, state: "incomplete" });
-    // The attempt that started stays charged.
+    expect(hostView).toMatchObject({ candidates: expected!.candidates, failureCategory: null, ranking: null, state: "completed" });
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect(model.doGenerateCalls[0]!.abortSignal?.aborted).toBe(true);
     expect(await reservations(evaluationId)).toBe(1);
   });
 
@@ -381,9 +432,9 @@ describe("evaluation job", () => {
     const { evaluationId } = await evaluate(requestId, deps({ model }), retryKey);
     const view = await awaitEvaluation(db, evaluationId, 1_000);
 
-    // The deterministic order spreads across the window (10:00, 12:00, 10:15, ...), so the
-    // model's picks, the third and the first, come first and the second follows (#242).
-    expect(view!.candidates.slice(0, 3).map((candidate) => candidate.start)).toEqual(["10:15", "10:00", "12:00"].map(iso));
+    // The model's first pick leads. Time spreading places an afternoon
+    // candidate before the second morning pick.
+    expect(view!.candidates.slice(0, 3).map((candidate) => candidate.start)).toEqual([iso("10:15"), iso("12:15"), iso("10:00")]);
     expect(await reservations(evaluationId)).toBe(1);
 
     const retried = await publish(requestId, retryKey);
