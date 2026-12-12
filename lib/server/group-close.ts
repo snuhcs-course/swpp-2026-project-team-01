@@ -23,6 +23,7 @@ import { hostPlaces, hostRulesOf } from "./evaluation";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
 import { recordOutbound } from "./imessage-outbox";
 import { type JobHandler, publishJob } from "./jobs";
+import { alertScheduleConfirmed } from "./ops-alerts";
 import { endRoomBinding, lockRoomOf, postRoomLine, type RoomPostKeys, roomBindingOf, roomOrganizerName } from "./kakaotalk-room-posts";
 import { placeBetween, type PlaceLookupConfig, placeLookupConfigFromEnvironment } from "./place-lookup";
 import { closeRequest, GROUP_LAPSE_JOB } from "./request-lifecycle";
@@ -796,6 +797,7 @@ async function recordChoice(
       uid: event.iCalUID ?? groupMeetingUid(group.id),
     });
     await confirmInRoom(tx, deps, group, option, event.joinUrl ?? null);
+    alertGroupBooked(tx, group, option, participants.length);
     return { already: option.position !== position, attendees: guests.length, booked: true, mailed: typed.length, option, painted: uninvited(participants) };
   }
 
@@ -806,6 +808,12 @@ async function recordChoice(
   // the group waits for a choice again.
   await releaseChoice(tx, group.id, attempt, written.kind === "removed");
   return { booked: false, problem: "calendar_rejected" };
+}
+
+// The team's channel hears of a booked group meeting once its transaction
+// commits (#702).
+function alertGroupBooked(tx: Transaction, group: GroupRow, option: StoredOption, participants: number) {
+  alertScheduleConfirmed(tx, { end: option.end, id: group.id, kind: "group", mode: option.mode, participants, start: option.start, timezone: group.timezone });
 }
 
 // The calendar file on the meeting's shared link (/g/<token>/calendar).
@@ -873,6 +881,7 @@ async function bookWithNoHost(tx: Transaction, deps: Pick<GroupCloseDependencies
     tokenKey: deps.tokenKeys[0]!,
   });
   await confirmInRoom(tx, deps, group, option, null);
+  alertGroupBooked(tx, group, option, participants.length);
   return { already: false, attendees: 0, booked: true, mailed: mailed.length, option, painted: uninvited(participants) };
 }
 

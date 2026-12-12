@@ -1,0 +1,23 @@
+{
+  "branch": "feat/ops-slack-alerts",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:328bbab7-5a66-476b-9459-961f0514e289": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 162,
+          "cache_read": 17539032,
+          "cache_write_5m": 0,
+          "cache_write_1h": 98370,
+          "output": 48358,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-11T13:35:47.840Z",
+      "last": "2026-12-11T13:48:59.511Z"
+    }
+  }
+}
