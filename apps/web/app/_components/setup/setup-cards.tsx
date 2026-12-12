@@ -96,20 +96,20 @@ function useCurrentCard() {
   }
 }
 
-// The height a card may take: the conversation's visible height less its
-// padding, so a long card (the weekly windows editor, the review) scrolls inside
-// itself and never pushes its actions under the composer.
+// Use the actual scroll viewport: the workspace below its header on the web,
+// or the conversation above its composer. A fixed composer allowance leaves
+// unused space when a host opens the standalone web review.
 function useCardRoom() {
   const ref = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<number | null>(null);
 
   useEffect(() => {
-    const log = ref.current?.closest<HTMLElement>("[data-slot=message-scroller-viewport]");
-    if (!log) return;
-    const measure = () => setRoom(Math.max(240, Math.floor(log.clientHeight - 48)));
+    const viewport = ref.current?.closest<HTMLElement>("[data-setup-viewport], [data-slot=message-scroller-viewport]");
+    if (!viewport) return;
+    const measure = () => setRoom(Math.max(240, Math.floor(viewport.clientHeight - 48)));
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(log);
+    observer.observe(viewport);
     return () => observer.disconnect();
   }, []);
 

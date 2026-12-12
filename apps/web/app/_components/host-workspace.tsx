@@ -71,7 +71,7 @@ function SetupWorkspace({ initialImessageOpen, onOpenDashboard, onOpenRequests }
         <WorkspaceMenu onSelectDashboard={onOpenDashboard} onSelectRequests={onOpenRequests} />
       </header>
 
-      <main aria-label="Workspace" className="min-h-0 flex-1 overflow-y-auto">
+      <main aria-label="Workspace" className="min-h-0 flex-1 overflow-y-auto" data-setup-viewport>
         {setup.loadError && !setupState ? <ErrorNotice message={setup.loadError} onRetry={() => void reloadSetup()} /> : null}
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pt-2 pb-8 sm:px-6">
           <SetupProvider value={setupValue}>
