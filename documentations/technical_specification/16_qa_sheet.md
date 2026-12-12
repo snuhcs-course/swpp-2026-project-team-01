@@ -136,8 +136,6 @@ On 2026-11-23 the repository owner decided every sub-issue of #325. #326, #329, 
 | H02 W-1 | Set up, /app dashboard | Press the gear (Open settings)<br>Case: Load failed | "Settings could not be loaded. Close and try again." |  |  |  |  |  |
 | H02 W-2/1 | Settings | Edit times → edit hours per weekday → save<br>Case: Changed elsewhere (stale revision) | error, then the latest values reload |  |  |  |  |  |
 | H02 W-2/2 | Settings | Edit times → edit hours per weekday → save<br>Case: Close with unsaved edits | "Discard your unsaved window edits?" |  |  |  |  |  |
-| H02 W-2.1/1 | Set up, confirmed zone is wrong | Settings → Change beside Meeting time zone → search and pick a zone → Save time zone<br>Case: Ready host | "Saved. Guests now see your new settings."; the line and the Dashboard show the new zone after a reload |  |  |  |  |  |
-| H02 W-2.1/2 | Settings | Change beside Meeting time zone → pick a zone<br>Case: Close with the list open | "Discard your unsaved time zone change?" |  |  |  |  |  |
 | H02 W-3/1 | Settings | Enter a weekly limit or preferred location → Save changes<br>Case: Limit out of range | "Enter 1–50 meetings per week, or leave the field empty for no limit." |  |  |  |  |  |
 | H02 W-3/2 | Settings | Enter a weekly limit or preferred location → Save changes<br>Case: Location empty or over 100 characters | "Enter a preferred area or venue of up to 100 characters." |  |  |  |  |  |
 | H02 W-3/3 | Settings | Enter a weekly limit or preferred location → Save changes<br>Case: Limit left empty | no limit |  |  |  |  |  |

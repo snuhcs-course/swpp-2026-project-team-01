@@ -1,0 +1,23 @@
+{
+  "branch": "fix/remove-timezone-setting",
+  "user": "haisung.choi@gmail.com",
+  "sessions": {
+    "claude:b3e03456-adf3-46df-a367-074709c0a46d": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 24,
+          "cache_read": 3797283,
+          "cache_write_5m": 0,
+          "cache_write_1h": 40285,
+          "output": 9526,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-12T10:36:57.305Z",
+      "last": "2026-12-12T10:54:33.482Z"
+    }
+  }
+}
