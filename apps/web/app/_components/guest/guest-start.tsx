@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { SlidersHorizontalIcon } from "lucide-react";
+import { ArrowLeftIcon, SlidersHorizontalIcon } from "lucide-react";
 import { InkStage, Brand, CopyButton } from "@/app/_components/ink/chrome";
 import { COPY } from "@/app/_components/ink/copy";
 import { ResendLinkForm } from "@/app/_components/requester/resend-link-form";
@@ -209,7 +209,10 @@ function ImessageStart({ initialChannel, host, sms, onBack }: { readonly initial
 
   return <GuestFrame>
     <main className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 py-10">
-      <Button className="self-start" onClick={onBack} type="button" variant="ghost">Back</Button>
+      <Button className="self-start" onClick={onBack} type="button" variant="primaryOutline">
+        <ArrowLeftIcon aria-hidden />
+        Back
+      </Button>
       <h1 className="font-display text-3xl">{startCopy(channel, linked, host.displayName).title}</h1>
       <p>{startCopy(channel, linked, host.displayName).lede}</p>
       <section aria-label="Connect your messaging app">

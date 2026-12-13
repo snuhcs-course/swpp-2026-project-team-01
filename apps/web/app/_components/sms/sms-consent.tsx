@@ -12,11 +12,13 @@ import { Button } from "@/components/ui/button";
 export function SmsConsent({
   busy,
   onStart,
+  onCancel,
   label = "Get my code",
   compact = false,
 }: {
   readonly busy: boolean;
   readonly compact?: boolean;
+  readonly onCancel?: () => void;
   readonly onStart: (consentVersion: string) => void;
   readonly label?: string;
 }) {
@@ -61,7 +63,12 @@ export function SmsConsent({
           </details>
         </>
       ) : <p className="text-sm text-muted-foreground">{SMS_PRIVACY_NOTE}</p>}
-      <div className="flex">
+      <div className={compact ? "flex items-center justify-end gap-2" : "flex"}>
+        {onCancel ? (
+          <Button disabled={busy} onClick={onCancel} type="button" variant="primaryOutline">
+            Cancel
+          </Button>
+        ) : null}
         <Button className="min-h-11" disabled={!ticked || busy} type="submit">
           {label}
         </Button>

@@ -209,7 +209,7 @@ export function NumberForm({
       {/* After the consent, so a keyboard or screen-reader user meets the checkbox before submitting. */}
       <div className={onCancel ? "flex items-center justify-end gap-2" : ink ? "field-row" : "flex"}>
         {onCancel ? (
-          <Button className="min-h-11" disabled={busy} onClick={onCancel} type="button" variant="ghost">
+          <Button className="min-h-11" disabled={busy} onClick={onCancel} type="button" variant="primaryOutline">
             Cancel
           </Button>
         ) : null}

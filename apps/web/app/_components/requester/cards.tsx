@@ -915,7 +915,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   if (kakaotalkCode) {
     const guide = COPY.en.kt.code;
     return (
-      <InnerStep description="Add Thyme as a KakaoTalk friend by its ID, then send the code below in a 1:1 chat with Thyme." title="Connect KakaoTalk">
+      <InnerStep description="Add Thyme as a KakaoTalk friend by its ID, then send the code below in a 1:1 chat with Thyme." entryMode={entryMode} title="Connect KakaoTalk">
         <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-secondary px-3 py-2">
           <p className="text-xs font-medium text-muted-foreground">{guide.idLabel}</p>
           <p className="font-mono text-sm" data-testid="kakaotalk-id">
@@ -935,8 +935,8 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
           Waiting for your message. The code works until {displayTime(new Date(kakaotalkCode.expiresAt), context.timezone)}.
         </p>
         <p className="text-xs text-muted-foreground">By sending the code, you agree to get KakaoTalk messages from Thyme about this request. Send stop to stop anytime.</p>
-        <GuestCardActions>
-          <Button disabled={busy} onClick={() => void command(REQUESTER_IMESSAGE_OPERATIONS.unlink, { pendingOnly: true })} type="button" variant="ghost">
+        <GuestCardActions alignEnd={entryMode}>
+          <Button disabled={busy} onClick={() => void command(REQUESTER_IMESSAGE_OPERATIONS.unlink, { pendingOnly: true })} type="button" variant={entryMode ? "primaryOutline" : "ghost"}>
             Cancel
           </Button>
         </GuestCardActions>
@@ -953,14 +953,17 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
     return (
       <InnerStep
         description={entryMode ? "Book this meeting by text message. You text Thyme a code to link your number." : "Get this request's updates by text message, and reply there. You text Thyme a code to link your number."}
+        entryMode={entryMode}
         title={entryMode ? "Connect by text" : "Get updates by text"}
       >
-        <SmsConsent busy={busy} compact={entryMode} onStart={(consentVersion) => void startSms(consentVersion)} />
-        <GuestCardActions>
-          <Button disabled={busy} onClick={() => setAskConsent(false)} type="button" variant="ghost">
-            Cancel
-          </Button>
-        </GuestCardActions>
+        <SmsConsent busy={busy} compact={entryMode} onCancel={entryMode ? () => setAskConsent(false) : undefined} onStart={(consentVersion) => void startSms(consentVersion)} />
+        {!entryMode ? (
+          <GuestCardActions>
+            <Button disabled={busy} onClick={() => setAskConsent(false)} type="button" variant="ghost">
+              Cancel
+            </Button>
+          </GuestCardActions>
+        ) : null}
         <ErrorLine message={error} />
       </InnerStep>
     );
@@ -971,6 +974,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
     return (
       <InnerStep
         description={`Find Me a Time reads messages only from numbers it knows. Enter the number your ${channelName(channel)} uses, then send one message from it.`}
+        entryMode={entryMode}
         title={`Get updates in ${channelName(channel)}`}
       >
         <NumberForm
@@ -1101,6 +1105,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
                 ? "Open Messages on this Mac, or send this message from your iPhone's Messages."
                 : "Send this message from your iPhone's Messages."
       }
+      entryMode={entryMode}
       title={sms ? "Get updates by text" : `Get updates in ${channelName(status.channel)}`}
     >
       <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-secondary px-3 py-2">
@@ -1124,7 +1129,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
       <p className="text-sm text-muted-foreground" role="status">
         Waiting for your message. The code works until {displayTime(new Date(status.expiresAt), context.timezone)}.
       </p>
-      <GuestCardActions>
+      <GuestCardActions alignEnd={entryMode}>
         {link ?? appLink ? (
           <Button asChild>
             <a href={link ?? appLink ?? undefined} rel={whatsapp && !phone ? "noreferrer" : undefined} target={whatsapp && !phone ? "_blank" : undefined}>
@@ -1137,7 +1142,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
             <a href={macLink}>Open Messages on this Mac</a>
           </Button>
         ) : null}
-        <Button disabled={busy} onClick={() => void command(REQUESTER_IMESSAGE_OPERATIONS.unlink, { pendingOnly: true })} type="button" variant="ghost">
+        <Button disabled={busy} onClick={() => void command(REQUESTER_IMESSAGE_OPERATIONS.unlink, { pendingOnly: true })} type="button" variant={entryMode ? "primaryOutline" : "ghost"}>
           Cancel
         </Button>
       </GuestCardActions>
@@ -1163,10 +1168,10 @@ export function ClosedImessageUpdates({ bookingId, timezone }: { readonly bookin
 
 // One step of linking iMessage inside the waiting card: a heading and a short
 // reason, then its controls, under a rule rather than a second card.
-function InnerStep({ children, description, title }: { readonly children: ReactNode; readonly description: string; readonly title: string }) {
+function InnerStep({ children, description, entryMode = false, title }: { readonly children: ReactNode; readonly description: string; readonly entryMode?: boolean; readonly title: string }) {
   const heading = useId();
   return (
-    <div aria-labelledby={heading} className="flex min-w-0 flex-col gap-3 border-t border-border pt-3" data-guest-card="imessage-link" role="group">
+    <div aria-labelledby={heading} className={`flex min-w-0 flex-col gap-3${entryMode ? "" : " border-t border-border pt-3"}`} data-guest-card="imessage-link" role="group">
       <div className="flex flex-col gap-0.5">
         <h4 className="text-base leading-snug font-semibold text-foreground" id={heading}>
           {title}

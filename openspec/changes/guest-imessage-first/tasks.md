@@ -48,3 +48,10 @@ The production build was attempted under Node 24 but stopped at `eve build` beca
 - [x] 7.2 Check the landing with and without KakaoTalk at phone and desktop widths, including disclosure expansion; run the existing guest landing tests and relevant static checks.
 
 Landing alignment validation: all 8 existing guest landing tests passed; lint passed with existing warnings. Local Next.js/Playwright checks passed all 9 combinations of 320px/390px/1440px and Messages-only/KakaoTalk/existing-request landings: matching messenger colors, 24px disclosure inset, disclosure expansion and no horizontal overflow. The agent disclosure uses the same 24px horizontal padding as the primary messenger buttons. The change refines the pending design's action presentation; product, setup and API behavior do not change, so no other owning documents require updates.
+
+## 8. Messenger handoff controls (2026-12-13)
+
+- [x] 8.1 Give Back and Cancel visible blue outlines, add a left arrow to Back, remove the top rule from both messenger cards, and align the Android actions to the right.
+- [x] 8.2 Verify the two entry tabs at phone and desktop widths and run relevant static and component checks.
+
+Handoff control validation: local Chromium checks at 390px and 1440px confirmed outlined Back and Cancel buttons, the Back arrow, no card-top rule, same-row right-aligned actions in both tabs and no horizontal overflow. The 15 guest-start, number-form and SMS-consent component tests passed; lint passed with existing warnings, typecheck, documentation links and strict OpenSpec 1.14.0 validation passed. The browser check used mocked request APIs and did not attempt message delivery.
