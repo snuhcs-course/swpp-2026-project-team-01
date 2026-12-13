@@ -110,6 +110,7 @@
   padding-inline: clamp(20px, 5cqi, 56px);
 }
 .ink .handoff.booking-landing { padding-top: clamp(12px, 3cqi, 36px); gap: 18px; }
+.ink .booking-landing .agent-start-toggle { padding-inline: 24px; text-align: start; }
 .ink .booking-landing .agent-start { padding-top: 0; gap: 10px; }
 .ink .booking-landing .alt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding-top: 0; }
 .ink .booking-landing .alt p { margin: 0; }
@@ -264,6 +265,7 @@
   .ink .wordmark { font-size: 24px; }
   .ink .mark { width: 32px; height: 32px; }
   .ink .start, .ink .handoff:not(.verify) > .start { align-items: stretch; flex-direction: column; width: 100%; }
+  .ink .booking-landing .agent-start-toggle { align-self: flex-start; }
   .ink .gbtn { width: 100%; justify-content: center; }
   .ink .handoff h1 { font-size: 11cqi; }
   .ink:lang(ko) .handoff h1 { font-size: 8cqi; }

@@ -41,3 +41,10 @@ Compact consent validation: component and consent-version tests passed; local mo
 Direct entry validation: the 15 existing number-form, guest-start and SMS-consent component tests passed; typecheck, lint (existing warnings only), local documentation links and strict OpenSpec 1.14.0 validation passed. A local Next.js/Playwright check with mocked request APIs passed at 320px, 390px and 1440px: number entry without a Connect click, Cancel/Next on one right-aligned row, no overflow, invalid-number rejection, unticked consent after SMS switching, immediate iMessage entry on return and one normalized-number submission. Node 24 typecheck passed; lint and component/browser checks used Node 22 because the installed native modules have a code-signature mismatch under Node 24. No real delivery or database-backed end-to-end suite was run for this UI change.
 
 The production build was attempted under Node 24 but stopped at `eve build` because the installed native bundler binding could not load. Node 22 cannot run `eve build`, which requires Node 24; the local Next.js browser check used Webpack successfully.
+
+## 7. Guest landing action alignment (2026-12-13)
+
+- [x] 7.1 Match the KakaoTalk start's button colors to Messages and give the agent disclosure the same horizontal inset as the messenger buttons, preserving its existing flow.
+- [x] 7.2 Check the landing with and without KakaoTalk at phone and desktop widths, including disclosure expansion; run the existing guest landing tests and relevant static checks.
+
+Landing alignment validation: all 8 existing guest landing tests passed; lint passed with existing warnings. Local Next.js/Playwright checks passed all 9 combinations of 320px/390px/1440px and Messages-only/KakaoTalk/existing-request landings: matching messenger colors, 24px disclosure inset, disclosure expansion and no horizontal overflow. The agent disclosure uses the same 24px horizontal padding as the primary messenger buttons. The change refines the pending design's action presentation; product, setup and API behavior do not change, so no other owning documents require updates.
