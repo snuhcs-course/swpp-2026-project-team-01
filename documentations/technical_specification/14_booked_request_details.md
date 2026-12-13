@@ -1,0 +1,7 @@
+# Booked requests in the workspace
+
+Requests shows a booked sent meeting as confirmed meeting details. It does the same while a host-initiated change leaves an original meeting standing. This replaces the archived webchat display and request-page link for booked sent meetings in the earlier guest account history flow. Detailed behavior is owned by the [booked-request-details change](../../openspec/changes/booked-request-details/specs/chat-workspaces/spec.md).
+
+The shared receipt gives the title, time, duration, participants, place and join link. Receiving hosts retain their existing change and cancellation controls. Guests can cancel after explicit confirmation until the meeting starts. A signed-in requester account can read or cancel its own sent meeting even after its private booking link expires; verified account association supplies this authority. Other accounts receive no details. Guest receipts omit the host-only calendar event URL.
+
+The account routes are `GET /api/host/workspace-requests/{requestId}` and `POST /api/host/workspace-requests/{requestId}/commands`. The latter accepts only `booking.cancel`, checks same-origin JSON requests, and uses the existing revision, idempotency, cancellation notice and provider cleanup pipeline. Active requests without a confirmed meeting keep their existing routing. Other inactive sent requests show their current status without archived chat.

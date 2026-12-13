@@ -402,14 +402,14 @@ type BookingRow = {
   readonly dispatched_at: Date | null;
 };
 
-async function latestBooking(db: Transaction | Database, requestId: string) {
+async function latestBooking(db: Transaction | Database, requestId: string, confirmedOnly = false) {
   const [row] = await db<(BookingRow & { details: LatestProposal["details"]; requester_name: string; contact_email: string })[]>`
     select b.id, b.request_id, b.state, b.failure_category, b.start_at, b.end_at, b.payload, b.evidence,
            b.dispatched_at, p.details, r.requester_name, r.contact_email
     from app.bookings b
     join app.proposals p on p.id = b.proposal_id
     join app.requests r on r.id = b.request_id
-    where b.request_id = ${requestId}
+    where b.request_id = ${requestId} and (${!confirmedOnly} or b.state = 'confirmed')
     -- A change in progress shows first, then the meeting that stands, then the latest attempt.
     order by case b.state when 'reserved' then 0 when 'dispatching' then 0 when 'confirmed' then 1 else 2 end, b.created_at desc
     limit 1
@@ -451,6 +451,12 @@ export async function readBookingStatus(
   const row = await latestBooking(db, requestId);
   if (!row) return null;
   return { failure: row.failure_category, receipt: receiptOf(row, audience), state: row.state };
+}
+
+// The standing receipt remains available while a replacement is being written.
+export async function readStandingBookingStatus(db: Transaction | Database, requestId: string): Promise<BookingStatusView | null> {
+  const row = await latestBooking(db, requestId, true);
+  return row ? { failure: row.failure_category, receipt: receiptOf(row, "requester"), state: row.state } : null;
 }
 
 // ---------------------------------------------------------------------------
