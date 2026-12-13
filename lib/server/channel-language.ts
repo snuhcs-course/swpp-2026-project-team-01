@@ -37,6 +37,20 @@ export async function hostConversationLanguage(q: Queryable, hostAccountId: stri
   return languageChoice(latest?.first_message) ?? languageChoice(latest?.message) ?? textLanguage(latest?.message) ?? fallback;
 }
 
+// A guest's latest message can be Korean even when their request started in an
+// English browser. Use it for a fixed notice in the linked conversation;
+// a guest who has not written yet keeps the request's recorded language.
+export async function requesterConversationLanguage(q: Queryable, requestId: string, fallback: ChannelLanguage): Promise<ChannelLanguage> {
+  const [latest] = await q<{ message: string }[]>`
+    select i.message from app.conversation_inputs i
+    join app.discussions d on d.id = i.discussion_id
+    where d.principal_type = 'requester_request' and d.principal_id = ${requestId} and d.audience = 'requester'
+    order by i.accepted_at desc, i.id desc
+    limit 1
+  `;
+  return languageChoice(latest?.message) ?? textLanguage(latest?.message) ?? fallback;
+}
+
 // The language a reply to `text` takes: the text's own when it is not a command,
 // else the host's conversation.
 export async function replyLanguage(q: Queryable, hostAccountId: string | null, text: string | null, isCommand: boolean): Promise<ChannelLanguage> {

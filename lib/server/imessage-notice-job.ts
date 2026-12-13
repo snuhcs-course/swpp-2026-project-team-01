@@ -1,6 +1,6 @@
 import { changeLines } from "./booking-emails";
 import { hostRequestUrl, type ProposalTermsRow, proposalTerms } from "./booking-notices";
-import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
+import { type ChannelLanguage, hostConversationLanguage, requesterConversationLanguage } from "./channel-language";
 import { channelReplies, locale } from "./channel-texts";
 import { database, type Database, type Transaction } from "./database";
 import { TUTORIAL_TEXT, tutorialCompletionText } from "./host-tutorial";
@@ -160,7 +160,14 @@ async function guestNoticeText(q: Transaction, requestId: string, notice: Exclud
 async function agreementText(q: Transaction, requestId: string, version: number) {
   if ((await awaitingAgreementVersion(q, requestId)) !== version) return null;
   const summary = await readAgreementSummary(q, requestId, version);
-  return summary ? agreementNoticeText(summary) : null;
+  if (!summary) return null;
+  const language = await requesterConversationLanguage(q, requestId, summary.language);
+  return agreementNoticeText({
+    ...summary,
+    hostName: summary.hostNameFallback ? (language === "ko" ? "호스트" : "Your host") : summary.hostName,
+    language,
+    requesterName: summary.requesterNameFallback ? (language === "ko" ? "게스트" : "You") : summary.requesterName,
+  });
 }
 
 async function recordGuestNotice(tx: Transaction, deps: NoticeJobDependencies, requestId: string, notice: GuestNotice) {

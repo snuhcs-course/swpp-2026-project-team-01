@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Queryable } from "./database";
-import { hostConversationLanguage, languageChoice, textLanguage } from "./channel-language";
+import { hostConversationLanguage, languageChoice, requesterConversationLanguage, textLanguage } from "./channel-language";
 
 describe("textLanguage", () => {
   it("reads Korean from Hangul and English from other letters, past the channel prefix", () => {
@@ -13,6 +13,24 @@ describe("textLanguage", () => {
     expect(textLanguage("👍")).toBeNull();
     expect(textLanguage("[WhatsApp] 10:30")).toBeNull();
     expect(textLanguage(null)).toBeNull();
+  });
+});
+
+describe("requester conversation language", () => {
+  it("uses the guest's Korean SMS message even when the request began in English", async () => {
+    let query = "";
+    const q = ((strings: TemplateStringsArray) => {
+      query = strings.join("?");
+      return Promise.resolve([{ message: "[SMS] 네, 이 일정으로 할게요" }]);
+    }) as unknown as Queryable;
+    expect(await requesterConversationLanguage(q, "request", "en")).toBe("ko");
+    expect(query).toContain("d.principal_type = 'requester_request'");
+    expect(query).toContain("d.audience = 'requester'");
+  });
+
+  it("uses the request language when the guest has not written in the conversation", async () => {
+    const q = (async () => []) as unknown as Queryable;
+    expect(await requesterConversationLanguage(q, "request", "ko")).toBe("ko");
   });
 });
 

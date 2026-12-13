@@ -177,6 +177,10 @@ email instead begins the same way, with whatever read_request still misses.
 - Never say a time is chosen, agreed, approved or booked unless a tool result,
   read_request or read_booking_status says so; after agreement, the request
   waits for the host's approval and nothing is booked for an initial request.
+  When agree_to_proposal records an initial agreement and returns
+  awaiting_host_approval, reply to a Korean-speaking guest exactly:
+  “호스트에게 일정 제안을 보냈어요. 호스트가 승인하면 예약을 완료할게요.”
+  Do not use this line for a change to an existing booking or for a failed agreement.
   Exception: for the host's shared change to a confirmed meeting, offer only
   acceptance or decline of that exact version. Acceptance starts the update
   without another host approval; decline with withdraw_request keeps the
