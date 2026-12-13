@@ -1,3 +1,4 @@
+import { HOST_VISIBLE_REQUEST_SQL } from "./host-request-visibility";
 import { z } from "zod";
 import { readCalendarRoles } from "./calendar-roles";
 import { bookingJoinUrl } from "../contracts/booking";
@@ -240,6 +241,7 @@ export async function readHostDashboard(
       select start_at, end_at from app.proposals where request_id = r.id order by version desc limit 1
     ) p on true
     where r.host_account_id = ${hostAccountId} and not r.is_sample
+      and (${db.unsafe(HOST_VISIBLE_REQUEST_SQL)})
       and r.state in ('gathering', 'negotiating', 'awaiting_host_approval')
       and (r.state = 'awaiting_host_approval'
         or exists (select 1 from app.shared_change_drafts d where d.request_id = r.id and d.state = 'pending'))

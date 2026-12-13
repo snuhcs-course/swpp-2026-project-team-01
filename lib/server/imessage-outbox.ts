@@ -1,3 +1,4 @@
+import { HOST_VISIBLE_REQUEST_SQL } from "./host-request-visibility";
 import type { MessageStreamEvent } from "eve/client";
 import { type StoredChannel, stripChannelMarkers } from "../contracts/messaging-channel";
 import { agentUrlFromEnvironment, type ConversationRuntime, eveRuntime } from "./conversations";
@@ -591,6 +592,21 @@ export function createImessageSendHandler(load: () => ImessageSendDependencies =
           return { state: "suppressed" as const };
         }
         if (binding) inWindow = binding.in_window;
+      }
+
+      // Old queued host notices/templates must also respect the submission
+      // boundary before any transport is called. Guest notices use a separate
+      // binding and are unaffected.
+      if (row.request_id && row.binding_id && ["notice", "template"].includes(row.kind) && (row.dedupe_key.startsWith("notice:") || row.dedupe_key.startsWith("template:notice:"))) {
+        const [submitted] = await claimTx`
+          select 1 from app.requests r where r.id = ${row.request_id}
+            and r.host_account_id = ${row.host_account_id}
+            and (${claimTx.unsafe(HOST_VISIBLE_REQUEST_SQL)})
+        `;
+        if (!submitted) {
+          await finish(claimTx, row.id, row.state, "suppressed", { category: "request_unsubmitted" });
+          return { state: "suppressed" as const };
+        }
       }
 
       if (row.request_id && row.kind === "notice" && row.dedupe_key.startsWith(SAMPLE_NOTICE_PREFIX)) {

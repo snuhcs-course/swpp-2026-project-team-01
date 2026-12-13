@@ -456,7 +456,7 @@ describe("setup in words", () => {
   it("lists the host's requests in setup, on the web too (#138)", async () => {
     const { call, host, inputId } = await setupHostWrote("Do I have any requests?");
     await typedOnTheWeb(inputId, "Do I have any requests?");
-    const request = await createTestRequest(db, { hostAccountId: host.hostAccountId });
+    const request = await createTestRequest(db, { submitted: true, hostAccountId: host.hostAccountId });
 
     const listed = await listHostRequestsForSetupTool(setupDeps, call);
     expect(listed.requests).toEqual([expect.objectContaining({ ref: requestRef(request.requestId), state: expect.any(String) })]);

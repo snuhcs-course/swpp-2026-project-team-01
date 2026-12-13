@@ -164,9 +164,9 @@ describe("a revised request by iMessage", () => {
     expect(await inputsOf(revised!.id)).toHaveLength(3);
     expect(await db`select 1 from app.requests where revised_from_request_id = ${revised!.id}`).toHaveLength(0);
 
-    // The host's view and summary name the earlier request.
+    // A fresh revised request is private until the guest submits it again.
     const view = await readHostRequest(db, earlier.hostAccountId, revised!.id);
-    expect(view?.revisedFrom).toEqual({ outcome: "declined", ref: requestRef(earlier.requestId) });
+    expect(view).toBeNull();
   });
 
   it("starts a revised request after the guest withdrew (U16)", async () => {

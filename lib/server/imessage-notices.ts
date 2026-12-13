@@ -1,3 +1,4 @@
+import { HOST_VISIBLE_REQUEST_SQL } from "./host-request-visibility";
 import type { Transaction } from "./database";
 import { publishJob } from "./jobs";
 
@@ -45,6 +46,7 @@ export async function enqueueHostNotice(tx: Transaction, requestId: string, noti
     select true as found from app.requests r
     join app.imessage_bindings b on b.host_account_id = r.host_account_id and b.state = 'active'
     where r.id = ${requestId}
+      and (${tx.unsafe(HOST_VISIBLE_REQUEST_SQL)})
       and (${notice.kind !== "sample_request"} or b.id = ${notice.kind === "sample_request" ? notice.bindingId : null})
   `;
   if (!bound) return false;

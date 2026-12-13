@@ -1,3 +1,4 @@
+import { HOST_VISIBLE_REQUEST_SQL } from "./host-request-visibility";
 import { z } from "zod";
 import type { RequestState } from "../contracts/request";
 import { enqueueHostCancellation, enqueueStatusNotice, type NoticeDependencies, noticeDependenciesFromEnvironment } from "./booking-notices";
@@ -47,6 +48,7 @@ async function lockForActor(tx: Transaction, actor: { readonly kind: string; rea
       select r.id, r.host_account_id, r.state, r.revision, a.status as host_status
       from app.requests r join app.host_accounts a on a.id = r.host_account_id
       where r.id = ${requestId} and r.host_account_id = ${actor.id} and r.state <> 'draft'
+        and (${tx.unsafe(HOST_VISIBLE_REQUEST_SQL)})
       for update of r
     `;
     if (!row || row.host_status !== "active") throw new CommandError("forbidden");

@@ -92,7 +92,7 @@ function toolNames(sessionId: string, include: (name: string) => boolean = isApp
 describe("the account assistant discussion", () => {
   it("opens one account discussion with host and sent-request tools", async () => {
     const host = await signInHost(db);
-    const request = await createTestRequest(db, { hostAccountId: host.hostAccountId });
+    const request = await createTestRequest(db, { submitted: true, hostAccountId: host.hostAccountId });
 
     await review(host.userId, "What does this request say?", request.requestId);
 
@@ -122,8 +122,8 @@ describe("the account assistant discussion", () => {
 
   it("answers another host's request, a draft and an unknown one alike, and opens none from the web", async () => {
     const [host, other] = await Promise.all([signInHost(db), signInHost(db)]);
-    const own = await createTestRequest(db, { hostAccountId: host.hostAccountId });
-    const foreign = await createTestRequest(db, { hostAccountId: other.hostAccountId });
+    const own = await createTestRequest(db, { submitted: true, hostAccountId: host.hostAccountId });
+    const foreign = await createTestRequest(db, { submitted: true, hostAccountId: other.hostAccountId });
 
 
     // The web routes refuse a request scope, even for the host's own request.
@@ -145,7 +145,7 @@ describe("the account assistant discussion", () => {
 
   it("fences the tools to the session's own request and live generation", async () => {
     const host = await signInHost(db);
-    const request = await createTestRequest(db, { hostAccountId: host.hostAccountId });
+    const request = await createTestRequest(db, { submitted: true, hostAccountId: host.hostAccountId });
     await review(host.userId, "Hello", request.requestId);
     const discussion = await discussionOf(host.hostAccountId, null);
     await settled(discussion!.id);
@@ -163,11 +163,11 @@ describe("the account assistant discussion", () => {
     expect(JSON.stringify(projection)).not.toContain(request.contactEmail);
     expect(JSON.stringify(projection)).not.toContain(request.bookingId);
 
-    const otherRequest = await createTestRequest(db, { hostAccountId: host.hostAccountId });
+    const otherRequest = await createTestRequest(db, { submitted: true, hostAccountId: host.hostAccountId });
     await expect(authorizeHostReviewTool(db, { ...call, requestId: otherRequest.requestId })).resolves.toMatchObject({ requestId: otherRequest.requestId });
     const outsider = await signInHost(db);
-    const foreign = await createTestRequest(db, { hostAccountId: outsider.hostAccountId });
-    const draft = await createTestRequest(db, { hostAccountId: host.hostAccountId });
+    const foreign = await createTestRequest(db, { submitted: true, hostAccountId: outsider.hostAccountId });
+    const draft = await createTestRequest(db, { submitted: true, hostAccountId: host.hostAccountId });
     await db`update app.requests set state = 'draft', requester_name = null, contact_email = null where id = ${draft.requestId}`;
     for (const target of [foreign.requestId, draft.requestId, randomUUID()]) {
       await expect(authorizeHostReviewTool(db, { ...call, requestId: target })).rejects.toBeInstanceOf(HostReviewToolDeniedError);

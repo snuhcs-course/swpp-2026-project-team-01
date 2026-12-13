@@ -1,0 +1,8 @@
+# Design
+Use one SQL visibility predicate for request alias r: sample requests are visible; real requests require an agreement joined through any of their proposals. Historical agreement evidence preserves visibility after reopening or closure. No request state or data migration is added. Unsubmitted legacy requests also disappear from the receiving host; their guest can continue them.
+
+Apply the predicate in host lists and detail reads, host tool authorization, shared host mutation locks, host booking status access, dashboard received blocks and notice enqueue. Queued notice jobs also pass through the filtered host detail projection. Already-frozen host notice/template outbox rows recheck submission before transport dispatch, so they cannot expose an old unsubmitted request. The guest's own views and sent history are unaffected. Existing post-submission weekly-limit/travel exception handling remains available; an unsubmitted no-match or full-week intake stays private and the guest gives other dates. No new host escalation is introduced.
+
+For requests already submitted and later choosing again, use Waiting for guest to choose a time. Show the request decision calendar only when the host explicitly opens the suggestion editor. The idle no-proposal card explains waiting and offers Suggest a time, without an automatic private search/calendar.
+
+Preserve the existing shared command and audience-projection architecture derived from vercel/eve eve-chat-template at 8c55ea7c132f; no upstream code is copied. The earlier request accordion and host-review contracts allowing pre-submission host inspection are explicitly superseded by this change.

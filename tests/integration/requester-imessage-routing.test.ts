@@ -248,8 +248,8 @@ describe("routing a guest's message", () => {
     await makeHostReady(db, host.hostAccountId, { displayName: "Dana Scully" });
     const { sender } = await im.link(host.hostAccountId);
     const guest = await linkedGuest(sender, "Fox Mulder");
-    const first = await createTestRequest(db, { hostAccountId: host.hostAccountId });
-    const second = await createTestRequest(db, { hostAccountId: host.hostAccountId });
+    const first = await createTestRequest(db, { submitted: true, hostAccountId: host.hostAccountId });
+    const second = await createTestRequest(db, { submitted: true, hostAccountId: host.hostAccountId });
     expect((await im.deliver({ sender, text: `request ${requestRef(first.requestId)}` })).outcome).toBe("command");
     await db.begin((tx) => enqueueHostNotice(tx, second.requestId, { kind: "new_request" }));
     const job = await jobFor(db, IMESSAGE_NOTICE_JOB, `notice:new_request:${second.requestId}`);

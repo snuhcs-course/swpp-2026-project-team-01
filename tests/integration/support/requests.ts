@@ -33,6 +33,7 @@ export async function createTestRequest(
     readonly confirmed?: boolean;
     readonly language?: "en" | "ko";
     readonly hostAccountId?: string;
+    readonly submitted?: boolean;
   } = {},
 ): Promise<TestRequest> {
   const hostAccountId = options.hostAccountId ?? (await newHostAccount(db));
@@ -51,6 +52,7 @@ export async function createTestRequest(
     values (${request!.id}, ${hashBookingId(bookingId)}, ${sealed.ciphertext}, ${sealed.keyId})
   `;
 
+  if (options.submitted) await recordPastSubmission(db, request!.id);
   return { bookingId, contactEmail, hostAccountId, requestId: request!.id };
 }
 
@@ -87,4 +89,22 @@ export async function jobFor(db: Database, kind: string, dedupeKey: string) {
     select id, state from app.jobs where kind = ${kind} and dedupe_key = ${dedupeKey}
   `;
   return row ?? null;
+}
+
+// Host-facing fixtures may represent a submitted request now choosing again.
+// Keep this explicit: ordinary intake fixtures remain private to the guest.
+export async function recordPastSubmission(db: Database, requestId: string) {
+  const [evaluation] = await db<{ id: string }[]>`
+    insert into app.evaluations (request_id, request_revision, settings_revision, state, completed_at, candidates)
+    select id, revision, 1, 'completed', now(), '[]'::jsonb from app.requests where id = ${requestId} returning id
+  `;
+  const start = new Date(Date.now() + 2 * 86_400_000);
+  const end = new Date(start.getTime() + 30 * 60_000);
+  const [proposal] = await db<{ id: string }[]>`
+    insert into app.proposals (request_id, version, evaluation_id, candidate_id, start_at, end_at, details)
+    values (${requestId}, (select coalesce(max(version),0)+1 from app.proposals where request_id=${requestId}),
+      ${evaluation!.id}, 'past-submission', ${start}, ${end},
+      ${db.json({ start: start.toISOString(), end: end.toISOString(), displayTimezones: ["Asia/Seoul"], durationMinutes: 30, participants: [], mode: "online", location: null, linkPlan: { kind: "google_meet" } })}) returning id
+  `;
+  await db`insert into app.agreements (proposal_id, request_revision, retry_key) select ${proposal!.id}, revision, ${randomUUID()} from app.requests where id=${requestId}`;
 }

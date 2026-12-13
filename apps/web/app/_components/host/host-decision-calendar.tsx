@@ -20,11 +20,11 @@ import { sourceLabel } from "@/app/_components/host-dashboard-labels";
 // progress or a closed request shows no calendar.
 const DECIDING = ["gathering", "negotiating", "awaiting_host_approval"];
 
-/** Whether the request has a time on screen to see against the host's week. */
+/** The calendar opens only when the host explicitly suggests a time. */
 export function showsDecisionCalendar(view: HostRequestView, editing: boolean) {
   if (view.sample || !DECIDING.includes(view.state)) return false;
   if (view.booking && ["reserved", "dispatching"].includes(view.booking.state)) return false;
-  return Boolean(editing || view.proposal || suggestedStart(view) || view.evaluation?.candidates.some((candidate) => candidate.status === "offered"));
+  return editing;
 }
 
 function suggestedStart(view: HostRequestView) {
