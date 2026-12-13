@@ -41,3 +41,7 @@ For the guest SMS entry only, `SmsConsent` uses a compact presentation: a short 
 ## Direct iMessage number entry (2026-12-13)
 
 Initialize the guest handoff's iMessage card at number entry, including after remounting it when switching back from SMS. Do not require a separate Connect iMessage click before showing the form. Keep the existing number validation, optional unticked consent and explicit Next submission. The number form accepts a cancel action so Cancel and Next share one right-aligned row, in that order, with intrinsic button widths even on phones. Other number forms retain their existing action layout unless they supply cancellation.
+
+## Remove guest handoff Cancel (2026-12-13)
+
+The owner asked to remove Cancel from both iMessage and Android · SMS onboarding tabs. Hide it in the initial number or consent step and in the code-waiting step of this public handoff; keep the other request-link surfaces' Cancel actions. Back and the channel flags remain available. Switching flags still cancels only a pending code before showing the new channel. Keep the iMessage Next and Android code actions right-aligned without relying on a Cancel button for layout.

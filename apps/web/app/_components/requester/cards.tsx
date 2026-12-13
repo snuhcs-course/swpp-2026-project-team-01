@@ -966,7 +966,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
         entryMode={entryMode}
         title={entryMode ? "Connect by text" : "Get updates by text"}
       >
-        <SmsConsent busy={busy} compact={entryMode} onCancel={entryMode ? () => setAskConsent(false) : undefined} onStart={(consentVersion) => void startSms(consentVersion)} />
+        <SmsConsent busy={busy} compact={entryMode} onStart={(consentVersion) => void startSms(consentVersion)} />
         {!entryMode ? (
           <GuestCardActions>
             <Button disabled={busy} onClick={() => setAskConsent(false)} type="button" variant="ghost">
@@ -988,10 +988,11 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
         title={`Get updates in ${channelName(channel)}`}
       >
         <NumberForm
+          alignActionsEnd={entryMode}
           id="guest-number"
           key={channel}
           look="card"
-          onCancel={() => setAskNumber(null)}
+          onCancel={entryMode ? undefined : () => setAskNumber(null)}
           onSubmit={async (number) => {
             setBusy(true);
             setError(null);
@@ -1152,9 +1153,11 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
             <a href={macLink}>Open Messages on this Mac</a>
           </Button>
         ) : null}
-        <Button disabled={busy} onClick={() => void command(REQUESTER_IMESSAGE_OPERATIONS.unlink, { pendingOnly: true })} type="button" variant={entryMode ? "primaryOutline" : "ghost"}>
-          Cancel
-        </Button>
+        {!entryMode ? (
+          <Button disabled={busy} onClick={() => void command(REQUESTER_IMESSAGE_OPERATIONS.unlink, { pendingOnly: true })} type="button" variant="ghost">
+            Cancel
+          </Button>
+        ) : null}
       </GuestCardActions>
       <ErrorLine message={error} />
     </InnerStep>

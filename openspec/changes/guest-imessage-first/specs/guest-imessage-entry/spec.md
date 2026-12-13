@@ -75,13 +75,13 @@ The public host page SHALL offer one **Start in Messages** action for iMessage a
 
 #### Scenario: Direct iMessage number entry
 - **WHEN** an unlinked guest opens the Messages handoff or switches back to its iMessage flag
-- **THEN** the mobile number form is shown without a separate Connect iMessage action, and Cancel and Next appear side by side at the right beneath the consent on phone and desktop widths
+- **THEN** the mobile number form is shown without a separate Connect iMessage action, and Next appears at the right beneath the consent on phone and desktop widths, without Cancel
 - **AND** a link code is created only after the guest submits a valid number
 
 #### Scenario: Messenger handoff controls
 - **WHEN** a guest views either the iMessage or Android · SMS flag on the Messages handoff
-- **THEN** the card starts without a horizontal rule, Back has a left arrow, and Back and Cancel have visible primary-color outlines
-- **AND** the Android · SMS code and Cancel actions share a right-aligned row, like the iMessage number actions
+- **THEN** the card starts without a horizontal rule, Back has a left arrow and a visible primary-color outline, and neither flag shows Cancel during entry or while its code waits for a message
+- **AND** the Android · SMS code action is right-aligned, like the iMessage Next action
 
 ### Requirement: Compact entry consent
 The guest SMS start SHALL show a short, unticked consent checkbox, policy links, STOP opt-out and the encryption and carrier-rate notice before the code action. The complete, unchanged versioned consent text SHALL remain available in an initially closed **SMS consent details** disclosure. Creating a code SHALL still require the checkbox.

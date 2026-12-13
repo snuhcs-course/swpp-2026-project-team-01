@@ -55,3 +55,10 @@ Landing alignment validation: all 8 existing guest landing tests passed; lint pa
 - [x] 8.2 Verify the two entry tabs at phone and desktop widths and run relevant static and component checks.
 
 Handoff control validation: local Chromium checks at 390px and 1440px confirmed outlined Back and Cancel buttons, the Back arrow, no card-top rule, same-row right-aligned actions in both tabs and no horizontal overflow. The 15 guest-start, number-form and SMS-consent component tests passed; lint passed with existing warnings, typecheck, documentation links and strict OpenSpec 1.14.0 validation passed. The browser check used mocked request APIs and did not attempt message delivery.
+
+## 9. Remove guest handoff Cancel (2026-12-13)
+
+- [x] 9.1 Remove Cancel from the iMessage and Android · SMS onboarding tabs, including their code-waiting steps, while preserving right-aligned primary actions and other link surfaces' cancellation.
+- [x] 9.2 Verify both tabs and their code-waiting steps, then run relevant component, lint and OpenSpec checks.
+
+Validation: reviewed the entry and code-waiting render paths for both flags. The 15 guest-start, number-form and SMS-consent component tests passed; lint passed with existing warnings, typecheck, documentation links, strict OpenSpec validation and `git diff --check` passed. Browser delivery and the database-backed end-to-end suite were not run for this UI-only change.
