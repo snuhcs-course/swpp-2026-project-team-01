@@ -44,14 +44,15 @@ export function DeleteAccountCard({ handle, focus = false }: { readonly handle: 
   if (step === "closed") {
     return (
       <section aria-label="Danger zone" className="rounded-2xl bg-card p-4 sm:p-5">
-        <h4 className="font-semibold">Danger zone</h4>
-        <button
-          className="mt-3 min-h-10 rounded-lg border border-destructive px-3 text-sm font-medium text-destructive transition-colors duration-150 hover:bg-destructive hover:text-white"
+        <h4 className="text-sm font-semibold">Danger zone</h4>
+        <Button
+          className="mt-3 border-destructive text-destructive hover:bg-destructive/10 focus-visible:ring-destructive"
           onClick={() => setStep("confirm")}
           type="button"
+          variant="primaryOutline"
         >
           Delete account
-        </button>
+        </Button>
       </section>
     );
   }
