@@ -13,7 +13,7 @@ import { localAuthConfig, signInHost } from "./support/auth";
 import { agreedRequest, asHost, bookingDeps, bookingOf, deliveriesOf, requestState, runBooking } from "./support/booking";
 import { testDatabase } from "./support/database";
 import { type FakeGoogle, startFakeGoogle } from "./support/fake-google";
-import { createTestRequest, testNotices } from "./support/requests";
+import { createTestRequest, recordPastSubmission, testNotices } from "./support/requests";
 import {
   asRequester,
   busy,
@@ -87,7 +87,7 @@ describe("the host projection", () => {
 
   it("serves the routes only to the request's own signed-in host", async () => {
     const host = await signInHost(db);
-    const mine = await createTestRequest(db, { hostAccountId: host.hostAccountId });
+    const mine = await createTestRequest(db, { submitted: true, hostAccountId: host.hostAccountId });
     const theirs = await createTestRequest(db);
     const routeDeps = () => ({ appOrigin: "http://localhost:3000", auth: localAuthConfig(), db }) as never;
     const get = (id: string) =>
@@ -247,7 +247,7 @@ describe("the rule and travel review", () => {
     expect((await bookingOf(db, approval.result.bookingId)).state).toBe("confirmed");
 
     // The booking fills the week for the host's next request.
-    const next = await createTestRequest(db, { hostAccountId: booked.hostAccountId });
+    const next = await createTestRequest(db, { submitted: true, hostAccountId: booked.hostAccountId });
     await db`update app.requests set details = ${db.json(COMPLETE_DETAILS as never)} where id = ${next.requestId}`;
     const evaluate = async (retryKey: string) => {
       const found = await asHost(db, next.hostAccountId, next.requestId, hostEvaluateCommand(), {}, { retryKey });
@@ -273,13 +273,14 @@ describe("the rule and travel review", () => {
     expect(everyMeeting?.candidates[0]?.basis).toContain("That week has 2 of your 3 weekly meetings.");
   });
 
-  it("holds every candidate in a full week until the host waives the limit (Only full weeks)", async () => {
+  it("holds every candidate of a previously submitted request until the host waives the limit (Only full weeks)", async () => {
     const request = await seedSchedulingRequest(db, google, {
       // Counting every meeting, one with a guest fills the week; busy time
       // without one would not.
       events: [ownMeeting()],
       settings: { weeklyLimit: 1, weeklyLimitCounts: "all_meetings" },
     });
+    await recordPastSubmission(db, request.requestId);
     const found = await asHost(db, request.hostAccountId, request.requestId, hostEvaluateCommand(), {}, { retryKey: "find" });
     if (!found.ok) throw new Error("evaluate failed");
     await runEvaluation(db, deps(), found.result.evaluationId);
@@ -299,12 +300,13 @@ describe("the rule and travel review", () => {
     expect((await readHostRequest(db, request.hostAccountId, request.requestId))?.weeklyLimitWaived).toBe(true);
   });
 
-  it("applies a host allowance for an unresolved trip of one candidate (Manual allowance confirmed)", async () => {
+  it("applies a host allowance after submission for an unresolved trip (Manual allowance confirmed)", async () => {
     const office = `Office ${randomUUID()}, Gangnam`;
     const request = await seedSchedulingRequest(db, google, {
       details: { location: `Cafe ${randomUUID()}`, mode: "in_person", times: [{ effect: "only" as const, from: MONDAY, to: MONDAY, start: "12:00", end: "13:00" }] },
       events: [{ ...busy("10:00", "11:00"), location: office }],
     });
+    await recordPastSubmission(db, request.requestId);
     const found = await asHost(db, request.hostAccountId, request.requestId, hostEvaluateCommand(), {}, { retryKey: "find" });
     if (!found.ok) throw new Error("evaluate failed");
     await runEvaluation(db, deps(), found.result.evaluationId);
@@ -331,6 +333,7 @@ describe("the rule and travel review", () => {
 
   it("refuses an allowance for a leg that is not unresolved", async () => {
     const request = await seedSchedulingRequest(db, google);
+    await recordPastSubmission(db, request.requestId);
     const found = await asHost(db, request.hostAccountId, request.requestId, hostEvaluateCommand(), {}, { retryKey: "find" });
     if (!found.ok) throw new Error("evaluate failed");
     await runEvaluation(db, deps(), found.result.evaluationId);

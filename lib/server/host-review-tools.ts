@@ -1,3 +1,4 @@
+import { HOST_VISIBLE_REQUEST_SQL } from "./host-request-visibility";
 import { hostConversationLanguage } from "./channel-language";
 import { BOOKING_WEEK_REPLY_NOTE } from "../contracts/timezone";
 import { cancelBookingCommand, changeBookingCommand } from "./booking-cancellation";
@@ -82,7 +83,8 @@ export async function authorizeHostReviewTool(q: Queryable, call: Pick<HostRevie
     const target = uuid.safeParse(call.requestId);
     if (!target.success) throw new HostReviewToolDeniedError();
     const [request] = await q<{ id: string }[]>`
-      select id from app.requests where id = ${target.data} and host_account_id = ${actor.id} and state <> 'draft'
+      select r.id from app.requests r where r.id = ${target.data} and r.host_account_id = ${actor.id} and r.state <> 'draft'
+        and (${q.unsafe(HOST_VISIBLE_REQUEST_SQL)})
     `;
     if (!request) throw new HostReviewToolDeniedError();
     return { hostAccountId: actor.id, requestId: request.id };
@@ -101,6 +103,7 @@ export async function authorizeHostReviewTool(q: Queryable, call: Pick<HostRevie
         and s.principal_type = 'host_account' and s.principal_id = a.id and s.state = 'active'
         and d.principal_type = 'host_account' and d.principal_id = a.id and d.audience = ${HOST_REVIEW_AUDIENCE}
         and d.request_id = ${requestId.data} and r.host_account_id = a.id and r.state <> 'draft' and r.group_meeting_id is null
+        and (${q.unsafe(HOST_VISIBLE_REQUEST_SQL)})
         and s.generation = (select max(generation) from app.agent_sessions where discussion_id = s.discussion_id)
     ) as allowed
     from app.host_accounts a
@@ -327,7 +330,7 @@ export async function openProposalVersions(db: Queryable, hostAccountId: string)
   const rows = await db<{ requestId: string; version: number }[]>`
     select r.id as "requestId", max(p.version)::int as version
     from app.requests r join app.proposals p on p.request_id = r.id
-    where r.host_account_id = ${hostAccountId} and r.state in ('negotiating', 'awaiting_host_approval', 'booking', 'booked')
+    where r.host_account_id = ${hostAccountId} and (${db.unsafe(HOST_VISIBLE_REQUEST_SQL)}) and r.state in ('negotiating', 'awaiting_host_approval', 'booking', 'booked')
     group by r.id
   `;
   return new Map(rows.map((row) => [row.requestId, row.version]));

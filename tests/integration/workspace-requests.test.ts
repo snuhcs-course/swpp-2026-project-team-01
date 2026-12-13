@@ -66,7 +66,7 @@ describe("signed-in account requests", () => {
   it("combines received and matched sent requests, without revealing another account's private link", async () => {
     const viewer = await signInHost(db);
     const outsider = await signInHost(db);
-    const received = await createTestRequest(db, { hostAccountId: viewer.hostAccountId });
+    const received = await createTestRequest(db, { submitted: true, hostAccountId: viewer.hostAccountId });
     const sent = await createTestRequest(db);
     const unmatched = await createTestRequest(db);
     await db`insert into app.requester_host_profiles (request_id, host_account_id) values (${sent.requestId}, ${viewer.hostAccountId})`;

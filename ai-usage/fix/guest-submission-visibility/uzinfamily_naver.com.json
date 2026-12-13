@@ -1,0 +1,159 @@
+{
+  "branch": "fix/guest-submission-visibility",
+  "user": "uzinfamily@naver.com",
+  "sessions": {
+    "codex:01a26dac-877d-7fa1-9490-7ce578821e36": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 398108,
+      "models": {
+        "gpt-6-sol": {
+          "input": 36919,
+          "cache_read": 6443520,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 12995,
+          "reasoning": 4758
+        }
+      },
+      "first": "2026-12-13T11:10:48.830Z",
+      "last": "2026-12-13T11:17:18.446Z"
+    },
+    "codex:01a26dad-4915-7120-992d-3d03e1fe060b": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6.1-sol": {
+          "input": 43941,
+          "cache_read": 9595776,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 23426,
+          "reasoning": 9593
+        }
+      },
+      "first": "2026-12-13T11:09:47.772Z",
+      "last": "2026-12-13T11:17:23.878Z"
+    },
+    "codex:01a26dd7-c18f-7fa1-8998-e97ce2e5505a": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 30681,
+          "cache_read": 896000,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 487,
+          "reasoning": 75
+        }
+      },
+      "first": "2026-12-13T11:09:47.685Z",
+      "last": "2026-12-13T11:17:51.677Z"
+    },
+    "codex:01a26ea8-03bf-7981-8f52-b8b57cb5ebf3": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 21670,
+          "cache_read": 286976,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 401,
+          "reasoning": 121
+        }
+      },
+      "first": "2026-12-13T11:11:43.848Z",
+      "last": "2026-12-13T11:13:19.522Z"
+    },
+    "codex:01a26eee-cec0-7f43-a3ca-7b7bc86a0fb6": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 1313496,
+      "models": {
+        "gpt-6-sol": {
+          "input": 35694,
+          "cache_read": 2827392,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 7125,
+          "reasoning": 2709
+        }
+      },
+      "first": "2026-12-13T11:09:55.637Z",
+      "last": "2026-12-13T11:14:26.864Z"
+    },
+    "codex:01a26f08-cdd5-7492-9598-cc853c142e97": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 11047,
+          "cache_read": 768384,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 539,
+          "reasoning": 118
+        }
+      },
+      "first": "2026-12-13T11:09:55.618Z",
+      "last": "2026-12-13T11:11:31.287Z"
+    },
+    "codex:01a26f1a-fb4c-76e3-a172-e64767f81d4d": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 30533,
+          "cache_read": 174080,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 861,
+          "reasoning": 352
+        }
+      },
+      "first": "2026-12-13T11:12:52.818Z",
+      "last": "2026-12-13T11:14:21.924Z"
+    },
+    "codex:01a26f1b-72ad-7750-a3f9-95c97673f842": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 17214,
+          "cache_read": 411904,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 532,
+          "reasoning": 190
+        }
+      },
+      "first": "2026-12-13T11:13:19.595Z",
+      "last": "2026-12-13T11:15:11.508Z"
+    },
+    "codex:01a26f1d-2818-7192-8dba-727b86c25028": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 14224,
+          "cache_read": 721280,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 691,
+          "reasoning": 176
+        }
+      },
+      "first": "2026-12-13T11:15:11.562Z",
+      "last": "2026-12-13T11:16:52.717Z"
+    }
+  }
+}

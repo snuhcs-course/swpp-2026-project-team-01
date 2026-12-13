@@ -45,7 +45,7 @@ const STATE_LABELS: Readonly<Record<RequestState, string>> = {
   draft: "Draft",
   expired: "Expired",
   gathering: "Gathering details",
-  negotiating: "Coordinating a time",
+  negotiating: "Waiting for guest to choose a time",
   withdrawn: "Request withdrawn",
 };
 
@@ -390,38 +390,19 @@ function stepCard(step: ReturnType<typeof nextHostStep>, context: HostCardContex
   }
 }
 
-// No proposal yet: the requester is still gathering details or choosing.
-function FindCard({ context, onRequestChanges }: { readonly context: HostCardContext; readonly onRequestChanges: () => void }) {
+// A submitted request that is choosing again waits for the guest.
+export function FindCard({ context, onRequestChanges }: { readonly context: HostCardContext; readonly onRequestChanges: () => void }) {
   const closed = ["booked", "declined", "withdrawn", "expired", "cancelled"].includes(context.view.state);
-  const [error, setError] = useState<string | null>(null);
-
   return (
     <GuestCard
-      description={closed ? "This request is closed." : `${context.view.requester.name} has not chosen a time yet. You can look at times privately or suggest one.`}
+      description={closed ? "This request is closed." : `${context.view.requester.name} is choosing a time. You’ll be asked to review once they submit their choice.`}
       id="find"
       label="Request"
-      title={closed ? STATE_LABELS[context.view.state] : "No proposal yet"}
+      title={closed ? STATE_LABELS[context.view.state] : "Waiting for guest to choose a time"}
     >
-      {closed ? null : (
-        <GuestCardActions>
-          <Button
-            onClick={async () => {
-              const outcome = await context.run("request.host_evaluate", {}, null);
-              setError(outcome.ok ? null : outcome.error.message);
-            }}
-            type="button"
-            variant="outline"
-          >
-            Find times
-          </Button>
-          <Button onClick={onRequestChanges} type="button" variant="ghost">
-            Request changes
-          </Button>
-        </GuestCardActions>
-      )}
-      <div aria-live="polite" role="status">
-        {error ? <p className="text-destructive">{error}</p> : null}
-      </div>
+      {closed ? null : <GuestCardActions>
+        <Button onClick={onRequestChanges} type="button" variant="outline">Suggest a time</Button>
+      </GuestCardActions>}
     </GuestCard>
   );
 }

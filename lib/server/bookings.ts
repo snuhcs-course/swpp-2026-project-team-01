@@ -1,3 +1,4 @@
+import { HOST_VISIBLE_REQUEST_SQL } from "./host-request-visibility";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { bookingJoinUrl, type BookingFailure, type BookingReceipt, type BookingState, type BookingStatusView } from "../contracts/booking";
@@ -95,6 +96,7 @@ export async function lockHostRequest(tx: Transaction, actor: Actor, requestId: 
     from app.requests r
     join app.host_accounts a on a.id = r.host_account_id
     where r.id = ${requestId} and r.host_account_id = ${actor.id} and r.state <> 'draft' and not r.is_sample
+      and (${tx.unsafe(HOST_VISIBLE_REQUEST_SQL)})
     for update of r
   `;
 
@@ -475,7 +477,8 @@ export const checkBookingCommand: CommandDefinition<Record<string, never>, Check
     const [request] =
       context.actor.kind === "host_account"
         ? await tx<{ id: string }[]>`
-            select id from app.requests where id = ${context.resourceId} and host_account_id = ${context.actor.id} and state <> 'draft'
+            select r.id from app.requests r where r.id = ${context.resourceId} and r.host_account_id = ${context.actor.id} and r.state <> 'draft'
+              and (${tx.unsafe(HOST_VISIBLE_REQUEST_SQL)})
           `
         : context.actor.kind === "requester_request" && context.actor.id === context.resourceId
           ? await tx<{ id: string }[]>`

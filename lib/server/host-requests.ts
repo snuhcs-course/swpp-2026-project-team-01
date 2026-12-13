@@ -1,3 +1,4 @@
+import { HOST_VISIBLE_REQUEST_SQL } from "./host-request-visibility";
 import { cancelBookingCommand, changeBookingCommand } from "./booking-cancellation";
 import { type HostCandidate, type HostEvaluationSummary, type HostRequestItem, type HostRequestOperation, type HostRequestView, type HostSuggestion, revisedFromOutcome } from "../contracts/host-request";
 import type { LinkPlan, ProposalTime, RequestDetails, RequestState } from "../contracts/request";
@@ -13,7 +14,7 @@ import { dismissChangesCommand, shareChangesCommand, suggestChangesCommand } fro
 
 // The host's projection of its requests (host-review-and-booking design 3): the
 // inbox list and one request's view, both limited to the host's own requests
-// and never a draft. The booking link never appears. Read by the /app routes and
+// and only submitted requests or tutorials. The booking link never appears. Read by the /app routes and
 // by the host-review tools, which minimize contact fields further.
 
 type ListRow = {
@@ -44,6 +45,7 @@ export async function listHostRequests(db: Queryable, hostAccountId: string, opt
            (not r.is_sample and (${db.unsafe(NEEDS_DECISION)})) as needs
     from app.requests r
     where r.host_account_id = ${hostAccountId} and r.state <> 'draft' and r.group_meeting_id is null
+      and (${db.unsafe(HOST_VISIBLE_REQUEST_SQL)})
       and (${options.includeFinishedSamples === true} or not r.is_sample or (r.closed_at is null and r.expires_at > now()))
     order by r.updated_at desc
     limit ${options.limit === undefined ? 100 : options.limit}
@@ -156,6 +158,7 @@ export async function readHostRequest(db: Database | Transaction, hostAccountId:
     from app.requests r left join app.host_settings s on s.host_account_id = r.host_account_id
     left join app.requests p on p.id = r.revised_from_request_id
     where r.id = ${requestId} and r.host_account_id = ${hostAccountId} and r.state <> 'draft' and r.group_meeting_id is null
+      and (${db.unsafe(HOST_VISIBLE_REQUEST_SQL)})
   `;
   if (!request) return null;
 

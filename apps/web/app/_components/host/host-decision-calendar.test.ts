@@ -17,8 +17,10 @@ const view = (overrides: Partial<HostRequestView> = {}) =>
   }) as unknown as HostRequestView;
 
 describe("the host's calendar beside a decision", () => {
-  it("is shown while a time is on screen, never for a sample or a closed request", () => {
-    expect(showsDecisionCalendar(view(), false)).toBe(true);
+  it("opens only in the suggestion editor, never for a sample or closed request", () => {
+    expect(showsDecisionCalendar(view(), false)).toBe(false);
+    expect(showsDecisionCalendar(view(), true)).toBe(true);
+    expect(showsDecisionCalendar(view({ proposal: null, evaluation: { candidates: [{ status: "offered" }] } } as never), false)).toBe(false);
     expect(showsDecisionCalendar(view({ sample: true }), false)).toBe(false);
     expect(showsDecisionCalendar(view({ state: "declined" }), false)).toBe(false);
     expect(showsDecisionCalendar(view({ proposal: null }), false)).toBe(false);
