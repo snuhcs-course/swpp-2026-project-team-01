@@ -176,11 +176,14 @@ describe("the room's fixed lines", () => {
 
   it("tells a hosted meeting's room the same as one with no host, in the same three messages (design 27)", () => {
     expect(everyLine(3).introduction).toEqual([
-      "안녕하세요, Thyme이에요. 박주최님이 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 '스터디 모임' 시간을 정하려고 해요.",
+      "안녕하세요, Thyme이에요. 박주최님이 12월 7일(월)~12월 11일(금) 중 2시간, 7명 기준으로 '스터디 모임' 시간을 정하려고 해요.",
       `아래 링크를 열고 구글 캘린더를 불러오거나 직접 불가능한 시간을 칠해주세요. 단톡방의 모든 멤버가 응답해주시면 일정 후보를 보내드릴게요.\n${LINK}`,
       "일정 내용은 방에 공유하지 않고, 모두 되는 시간을 찾아 여기 올릴게요. 사용법은 /help를 보내 주세요.",
     ]);
-    expect(ROOM_LINES.replaced(HOSTED)[0]).toBe("조건을 바꿔 새 링크를 만들었고, 이전 링크는 닫혔어요. 박주최님이 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 '스터디 모임' 시간을 정하려고 해요.");
+    expect(ROOM_LINES.replaced(HOSTED)[0]).toBe("조건을 바꿔 새 링크를 만들었고, 이전 링크는 닫혔어요. 박주최님이 12월 7일(월)~12월 11일(금) 중 2시간, 7명 기준으로 '스터디 모임' 시간을 정하려고 해요.");
+    // A host and one member is a meeting of 2: the host does not answer on the link but counts in the room's count.
+    expect(ROOM_LINES.introduction({ ...HOSTED, participants: 1 })[0]).toContain(", 2명 기준으로 ");
+    expect(ROOM_LINES.introduction({ ...NO_HOST, participants: 2 })[0]).toContain(", 2명 기준으로 ");
     // The link stands alone on the second message's last line.
     for (const parts of [ROOM_LINES.introduction(HOSTED), ROOM_LINES.introduction(NO_HOST)]) expect(parts[1].split("\n").at(-1)).toBe(LINK);
   });

@@ -1059,10 +1059,15 @@ export type RoomIntroduction = RoomMeetingTerms & {
   readonly link: string;
 };
 
-// The meeting's terms as one sentence, naming the host when it has one.
+// The meeting's terms as one sentence, naming the host when it has one. A
+// hosted meeting's participants are the people who answer on the link, which
+// leaves out the host (group-chat-scheduling design 8), so the room is told
+// the whole meeting's count, the host included: a host and one member is a
+// meeting of 2, never of 1.
 const termsSentence = (meeting: RoomIntroduction, host: string | null) => {
   const place = cleanPlace(meeting.place);
-  const terms = `${roomRangeText(meeting.rangeStart, meeting.rangeEnd)} 중 ${durationText(meeting.durationMinutes, "ko")}, ${meeting.participants}명 기준으로 ${place ? `${place}에서 ` : ""}'${roomPurpose(meeting.purpose)}' 시간을`;
+  const people = meeting.participants + (meeting.host === null ? 0 : 1);
+  const terms = `${roomRangeText(meeting.rangeStart, meeting.rangeEnd)} 중 ${durationText(meeting.durationMinutes, "ko")}, ${people}명 기준으로 ${place ? `${place}에서 ` : ""}'${roomPurpose(meeting.purpose)}' 시간을`;
   return host === null ? `${terms} 정할게요.` : `${host}님이 ${terms} 정하려고 해요.`;
 };
 
