@@ -4,7 +4,7 @@ import { enqueueHostCancellation, enqueueStatusNotice, type NoticeDependencies, 
 import { type BookingDependencies, bookingDependenciesFromEnvironment, lockHost, openCalendar } from "./bookings";
 import { assertRevision, type CommandDefinition, CommandError } from "./commands";
 import type { Transaction } from "./database";
-import { captureChangeBaseline, type ChangeBaseline } from "./request-change-baseline";
+import { type ChangeBaseline } from "./request-change-baseline";
 import { CalendarAccessError } from "./google-calendar";
 import { enqueueHostNotice } from "./imessage-notices";
 import { cancelReservedBooking, standingBookingOf } from "./request-lifecycle";
@@ -219,7 +219,7 @@ export const CHANGE_LIFETIME_DAYS = 7;
 
 export type ChangeBookingResult = { readonly state: "negotiating"; readonly revision: number; readonly expiresAt: string; readonly restore?: ChangeBaseline };
 
-// Either side reopens a booked meeting, until it starts, so a new time or
+// The receiving host reopens a booked meeting, until it starts, so a new time or
 // place can go through the usual proposal, agreement and approval. The booked
 // meeting stands meanwhile; withdrawing, declining or running out of time
 // leaves it as it was, and approval patches its event in place.
@@ -227,6 +227,7 @@ export const changeBookingCommand: CommandDefinition<Record<string, never>, Chan
   input: z.object({}).strict() as unknown as z.ZodType<Record<string, never>>,
   operation: CHANGE_BOOKING_OPERATION,
   async run(tx, context) {
+    if (context.actor.kind !== "host_account") throw new CommandError("forbidden");
     const request = await lockForActor(tx, context.actor, context.resourceId);
     if (request.state === "cancelled") throw new CommandError("request_closed");
     if (request.state !== "booked") {
@@ -247,13 +248,12 @@ export const changeBookingCommand: CommandDefinition<Record<string, never>, Chan
     const [clock] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
     if (booking.start_at.getTime() <= clock!.now.getTime()) throw new CommandError("invalid_input", { reason: "start_passed" });
 
-    const restore = context.actor.kind === "requester_request" ? await captureChangeBaseline(tx, request.id, "booked") : null;
     const expiresAt = new Date(Math.min(clock!.now.getTime() + CHANGE_LIFETIME_DAYS * 86_400_000, booking.start_at.getTime()));
     await tx`
       update app.requests
       set state = 'negotiating', closed_at = null, expires_at = ${expiresAt}, revision = revision + 1, updated_at = now()
       where id = ${request.id} and state = 'booked'
     `;
-    return { expiresAt: expiresAt.toISOString(), revision: request.revision + 1, state: "negotiating", ...(restore ? { restore } : {}) };
+    return { expiresAt: expiresAt.toISOString(), revision: request.revision + 1, state: "negotiating" };
   },
 };

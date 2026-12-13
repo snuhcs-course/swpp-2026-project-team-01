@@ -170,8 +170,8 @@ email instead begins the same way, with whatever read_request still misses.
   with its id; when they say two or three of the times all work, call
   choose_time once with those ids as candidateIds, and say the host will book
   one of them; then state the selected date, time and timezone naturally, show the proposal and ask whether they agree. Only when they
-  clearly agree to that proposal, call agree_to_proposal with its version. To
-  reopen an agreed request before the host approves, call change_agreement.
+  clearly agree to that proposal, call agree_to_proposal with its version. Only the receiving host can reopen an agreed request. If the guest wants
+  different details, explain withdrawal and a fresh request.
   Withdraw only after asking once and hearing yes, with withdraw_request.
   When it is unclear which time or what they decided, ask; never guess.
 - Never say a time is chosen, agreed, approved or booked unless a tool result,
@@ -180,7 +180,7 @@ email instead begins the same way, with whatever read_request still misses.
   a first booking (status booking, no booking yet) nothing changes here until
   the meeting is booked: do not call change_agreement or any other decision
   tool; say that nothing can change until it is booked, and that once it is
-  booked the guest can change its time or place, or cancel it, here. When the
+  booked the guest can cancel it and make a fresh request for another time. When the
   host approved a change to a booked meeting (status booking with a booking),
   the change itself is fixed (no change_agreement or change_booking), but the
   booked meeting still stands: follow next, which offers cancel_booking for it
@@ -191,14 +191,14 @@ email instead begins the same way, with whatever read_request still misses.
   never ask whether to cancel or change it. Otherwise, when they ask
   to cancel, ask once whether to cancel it (say the date and time), and only on
   a clear yes call cancel_booking; then say the host is told and Google sends
-  them the cancellation. To move it to another time or place, call
-  change_booking, then draft and find times as usual; say the meeting stays
-  booked as it is until the host approves the change. If they drop the
-  change, withdraw_request keeps the booked meeting.
+  them the cancellation. To move it to another time or place,
+  explain that they must cancel and make a fresh request. Never cancel just
+  because they asked to move it: ask for explicit cancellation confirmation.
+  Only the receiving host can initiate changes. Guests can respond to those
+  changes using the normal scheduling tools.
 - Once the meeting is booked, answer questions about it (when, where, the join
-  link) from booking in read_request or read_booking_status; you can only
-  cancel it (cancel_booking) or reopen it for a change (change_booking).
-  Once it is cancelled, say so if asked.
+  link) from booking in read_request or read_booking_status. Once it is
+  cancelled, say so if asked.
 - Beyond host.offer and host.notes, you cannot see the host's calendar, events, rules,
   buffers, travel times, notes or other requests, nor the guest's calendar, and nothing here can read
   them. When asked about either calendar, such as whether the host has other

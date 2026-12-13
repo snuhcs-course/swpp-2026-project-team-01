@@ -5,7 +5,7 @@ import { changeEmailCommand, issueContactConfirmation } from "../../lib/server/c
 import { createImessageNoticeHandler } from "../../lib/server/imessage-notice-job";
 import { IMESSAGE_NOTICE_JOB } from "../../lib/server/imessage-notices";
 import { addressHash, resendLinkCommand } from "../../lib/server/link-resend";
-import { changeAgreementCommand } from "../../lib/server/request-proposals";
+import { legacyChangeAgreement as changeAgreementCommand } from "./support/legacy-request-change";
 import { createRequesterImessageLinkCommand, readRequesterImessageStatus } from "../../lib/server/requester-imessage-links";
 import { agreedRequest } from "./support/booking";
 import { clearConfirmationWindow, testDatabase } from "./support/database";

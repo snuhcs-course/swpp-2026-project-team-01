@@ -10,8 +10,9 @@ describe("calls to action in the markup", () => {
     expect(renderToStaticMarkup(<SignInCard />)).toMatch(/<a[^>]*href="\/auth\/sign-in"[^>]*data-cta="host_sign_in"/);
   });
 
-  it("marks a guest's change of a meeting", () => {
+  it("does not offer guest reopening", () => {
     const html = renderToStaticMarkup(<MeetingActions bookingId="b" mode="booked" revision={1} />);
-    expect(html).toContain('data-cta="guest_change_meeting"');
+    expect(html).not.toContain('data-cta="guest_change_meeting"');
+    expect(html).toContain("Cancel meeting");
   });
 });

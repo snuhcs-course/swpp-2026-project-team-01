@@ -29,7 +29,7 @@ describe("statusText", () => {
   // sends the guest to the host.
   it("says nothing changes while the approved meeting is being booked", () => {
     expect(STATUS_TEXT.booking).toContain("Nothing can change here until it is booked");
-    expect(STATUS_TEXT.booking).toContain("Once it is booked, the guest can change");
+    expect(STATUS_TEXT.booking).toContain("Once it is booked, the guest can cancel");
     expect(STATUS_TEXT.booking).not.toMatch(/contact/i);
   });
 
@@ -53,9 +53,9 @@ describe("nextSteps", () => {
   it("lists only the decisions each state's commands accept", () => {
     expect(offered(nextSteps("gathering"))).toEqual(["apply_request_review", "choose_time", "agree_to_proposal", "withdraw_request"]);
     expect(offered(nextSteps("negotiating"))).toEqual(["apply_request_review", "choose_time", "agree_to_proposal", "withdraw_request"]);
-    expect(offered(nextSteps("awaiting_host_approval"))).toEqual(["change_agreement", "withdraw_request"]);
+    expect(offered(nextSteps("awaiting_host_approval"))).toEqual(["withdraw_request"]);
     expect(offered(nextSteps("booking"))).toEqual([]);
-    expect(offered(nextSteps("booked", "upcoming"))).toEqual(["cancel_booking", "change_booking"]);
+    expect(offered(nextSteps("booked", "upcoming"))).toEqual(["cancel_booking"]);
     expect(offered(nextSteps("booked", "started"))).toEqual([]);
     expect(offered(nextSteps("booked", "ended"))).toEqual([]);
     for (const state of ["cancelled", "declined", "expired", "withdrawn"] as const) expect(offered(nextSteps(state))).toEqual([]);
@@ -68,9 +68,9 @@ describe("nextSteps", () => {
   });
 
   // #278: change_agreement is offered only while the host has not decided.
-  it("offers change_agreement only while the request waits for the host", () => {
+  it("never offers guest reopening", () => {
     for (const state of REQUEST_STATES) {
-      expect(offered(nextSteps(state)).includes("change_agreement")).toBe(state === "awaiting_host_approval");
+      expect(offered(nextSteps(state)).includes("change_agreement")).toBe(false);
     }
   });
 });

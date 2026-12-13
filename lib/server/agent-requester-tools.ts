@@ -18,11 +18,11 @@ import {
 import { encodeDisplayName } from "./entry-documents";
 import { awaitEvaluation, MCP_EVALUATION_WAIT_MS } from "./evaluation";
 import { checkBookingCommand } from "./bookings";
-import { cancelBookingCommand, changeBookingCommand } from "./booking-cancellation";
+import { cancelBookingCommand } from "./booking-cancellation";
 import type { CommandDefinition } from "./commands";
 import { readReadiness } from "./readiness";
 import { withdrawRequestCommand } from "./request-lifecycle";
-import { agreeCommand, allowTripCommand, changeAgreementCommand, chooseCandidateCommand, evaluateCommand } from "./request-proposals";
+import { agreeCommand, allowTripCommand, chooseCandidateCommand, evaluateCommand } from "./request-proposals";
 import { localPatchSchema, updateDetailsCommand } from "./request-reviews";
 import { TIMES_FIELD_NOTE } from "./time-rules";
 import { readRequesterView } from "./requester-routes";
@@ -170,7 +170,7 @@ function outcomeOf(result: unknown) {
 }
 
 const REOPEN_FIRST =
-  "Ask whether the person wants to change the agreed time or details. If they do, call change_agreement first, then retry; otherwise tell them the request still waits for the host's approval.";
+  "Only the receiving host can reopen an agreed request. If the guest wants other details, explain withdrawal and a fresh request; withdraw only after explicit confirmation.";
 
 export const AGREED_NEXT =
   "The person agreed to this time. Tell them the host must still approve, nothing is booked yet, and the outcome arrives by email. They can ask you to check again with get_request.";
@@ -198,8 +198,7 @@ export function agreeNext(result: unknown) {
   return undefined;
 }
 
-export const CHANGE_AGREEMENT_NEXT =
-  "The agreement is reopened: the request is back to choosing a time and the host can no longer approve the earlier time. Change the details with update_request_details or find times with find_times, choose one, and agree again only when the person accepts that exact new time. Tell the person the earlier time is no longer waiting for the host.";
+
 
 async function waitForTimes(context: AgentToolContext, result: unknown) {
   const evaluationId = (result as { evaluationId?: string } | null)?.evaluationId;
@@ -301,7 +300,7 @@ export const REQUESTER_TOOLS: readonly AgentTool[] = [
   },
   requestCommandTool({
     description:
-      `Change the meeting details (purpose, durationMinutes, mode, location or meetingLink, times, travelMode). It applies at once: pass what the person stated, and confirm with them first anything you inferred (such as afternoon read as clock times, or in person from a place they named) or a value that differs from what the request holds. ${TIMES_FIELD_NOTE} The times are in the request's timezone, which get_request shows. Changing details after a proposal returns the request to choosing a time. While the request waits for the host's approval, call change_agreement first, only when the person asked to change it.`,
+      `Change the meeting details (purpose, durationMinutes, mode, location or meetingLink, times, travelMode). It applies at once: pass what the person stated, and confirm with them first anything you inferred (such as afternoon read as clock times, or in person from a place they named) or a value that differs from what the request holds. ${TIMES_FIELD_NOTE} The times are in the request's timezone, which get_request shows. Changing details after a proposal returns the request to choosing a time. Once agreed, the guest must withdraw and make a fresh request to change details; confirm before withdrawal.`,
     name: "update_request_details",
     command: (context) => loose(updateDetailsCommand({ origin: context.deps.origin, tokenKey: context.deps.tokenKey() })),
     commandInput: z.object({ details: localPatchSchema.omit({ contactEmail: true, contactName: true }) }).strict(),
@@ -353,18 +352,6 @@ export const REQUESTER_TOOLS: readonly AgentTool[] = [
     title: "Agree to the proposal",
   }),
   requestCommandTool({
-    description:
-      "Reopen the agreed request, as Change on the booking page does, while it waits for the host's approval (state awaiting_host_approval), only when the person asked to change its time or details. It returns to choosing a time at a new revision: the host can no longer approve the earlier time, and a new time needs a new agreement. Afterwards update_request_details, find_times, choose_time and agree_to_proposal work as usual. Not after the host approved: a booked meeting is changed with change_booking.",
-    name: "change_agreement",
-    command: () => loose(changeAgreementCommand),
-    commandInput: null,
-    next: () => CHANGE_AGREEMENT_NEXT,
-    scope: "request:decide",
-    staleNextAction:
-      "Read get_request again. If it still waits for the host's approval, retry with its current revision as expectedRevision and a new retryKey. Otherwise there is nothing to reopen: tell the person what is current. While the host's approval is being booked nothing changes, and a booked meeting is changed with change_booking.",
-    title: "Change the agreement",
-  }),
-  requestCommandTool({
     description: "Withdraw the request for good. Only when the person asked to cancel it.",
     destructive: true,
     name: "withdraw_request",
@@ -383,16 +370,6 @@ export const REQUESTER_TOOLS: readonly AgentTool[] = [
     commandInput: null,
     scope: "request:decide",
     title: "Cancel the booked meeting",
-  }),
-  requestCommandTool({
-    afterClosure: "booked",
-    description:
-      "Reopen the booked meeting for a change of time, place or meeting type, until it starts, when the person asked to move or change it. The meeting stays booked until the host approves a new version; then the same calendar event is updated. Afterwards change details, find times, choose and agree as usual; withdraw_request drops the change and keeps the booked meeting.",
-    name: "change_booking",
-    command: () => loose(changeBookingCommand),
-    commandInput: null,
-    scope: "request:decide",
-    title: "Change the booked meeting",
   }),
   requestCommandTool({
     description: "Check a booking whose calendar write is still uncertain.",
