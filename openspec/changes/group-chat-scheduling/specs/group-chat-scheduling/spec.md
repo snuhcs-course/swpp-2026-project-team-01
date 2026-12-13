@@ -370,6 +370,7 @@ After a member sends an answer on the meeting's page, with Google or painted, an
 #### Scenario: Changing a sent answer
 - **WHEN** a member on the sent screen chooses to change their answer
 - **THEN** the grid opens with what they sent, and sending the change shows the sent screen again
+- **AND** the Korean Google-answer editor is headed "일정 수정하기" with no introductory paragraph saying the answer was sent to the host or that the calendar is not reread
 
 #### Scenario: Painted answer with an email
 - **WHEN** a member sends a painted answer with an email address in a meeting with no host

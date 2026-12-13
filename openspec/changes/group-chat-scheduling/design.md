@@ -838,3 +838,7 @@ The Google answer grid combines its time zone, paint/clear gesture and calendar-
 ### 33. Room participation guidance (owner, 2026-12-13; #790)
 
 The second introduction message, for a hosted or unhosted meeting and a replacement alike, reads "아래 링크를 열고 구글 캘린더를 불러오거나 직접 불가능한 시간을 칠해주세요. 단톡방의 모든 멤버가 응답해주시면 일정 후보를 보내드릴게요." followed by the actual shared link alone on the next line. The third message retains its calendar-privacy assurance. This changes the room copy only; the link's manual grid interaction and meeting closing rules are unchanged.
+
+### 34. A heading for editing a sent answer (owner, 2026-12-13)
+
+After 답 바꾸기, the Korean Google-answer grid is headed "일정 수정하기" instead of "보냈어요" and omits the sent-receipt introduction under that heading entirely. The initial-answer introduction, English wording and editing/resubmission behavior are unchanged.
