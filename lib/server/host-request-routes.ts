@@ -1,3 +1,4 @@
+import { cancelSentBookingCommand } from "./booking-cancellation";
 import { z } from "zod";
 import { COMMAND_ERROR_MESSAGES, type CommandErrorCategory } from "../contracts/command-errors";
 import { HOST_REQUEST_OPERATIONS } from "../contracts/host-request";
@@ -9,7 +10,7 @@ import { hostRequestCommands, listHostRequests, readHostRequest } from "./host-r
 import { crossSiteRefusal } from "./same-origin";
 import { verifiedUserId } from "./supabase-auth";
 import { tokenKeyFromEnvironment, type TokenKey } from "./token-encryption";
-import { listWorkspaceRequests } from "./workspace-requests";
+import { listWorkspaceRequests, readSentRequestDetails } from "./workspace-requests";
 
 // Web routes for the host's requests in /app (host-review-and-booking design 3):
 //   GET  /api/host/requests                          the inbox
@@ -158,5 +159,40 @@ export function createSentRequestConversationHandler(load: () => ChatRouteDepend
     const url = new URL(request.url);
     url.searchParams.delete("follow");
     return guestEventsResponse(deps, { id: match.id, type: "requester_request" }, new Request(url, { signal: request.signal }));
+  };
+}
+
+export function createSentRequestDetailsHandler(load: () => ChatRouteDependencies = chatDependenciesFromEnvironment) {
+  return async (request: Request, context: Context) => {
+    const deps = load();
+    const host = await authenticatedHost(deps, request);
+    if (!host.hostAccountId) return host.refusal!;
+    const id = requestIdSchema.safeParse((await context.params).requestId);
+    if (!id.success) return unavailable();
+    const view = await readSentRequestDetails(deps.db, host.hostAccountId, id.data);
+    return view ? json(view) : unavailable();
+  };
+}
+
+const sentCommandBody = commandBody.extend({ operation: z.literal("booking.cancel") });
+export function createSentRequestCommandHandler(load: () => ChatRouteDependencies = chatDependenciesFromEnvironment) {
+  return async (request: Request, context: Context) => {
+    const deps = load();
+    const refused = crossSiteRefusal(request, deps, { json: true });
+    if (refused) return refused;
+    const host = await authenticatedHost(deps, request);
+    if (!host.hostAccountId) return host.refusal!;
+    const id = requestIdSchema.safeParse((await context.params).requestId);
+    if (!id.success) return unavailable();
+    const body = sentCommandBody.safeParse(await request.json().catch(() => null));
+    if (!body.success) return json({ error: { category: "invalid_input", message: COMMAND_ERROR_MESSAGES.invalid_input } }, 400);
+    const outcome = await runCommand(
+      { authenticate: async () => ({ id: host.hostAccountId!, kind: "host_account" }), db: deps.db },
+      cancelSentBookingCommand(),
+      { expectedRevision: body.data.expectedRevision ?? null, input: body.data.input ?? {}, resourceId: id.data, retryKey: body.data.retryKey },
+    );
+    const view = await readSentRequestDetails(deps.db, host.hostAccountId, id.data);
+    return outcome.ok ? json({ request: view, result: outcome.result }, outcome.replayed ? 200 : 201)
+      : json({ error: outcome.error, request: view }, COMMAND_STATUS[outcome.error.category]);
   };
 }

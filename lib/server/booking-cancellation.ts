@@ -92,17 +92,48 @@ export function cancelBookingCommand(
     async run(tx, context) {
       const request = await lockForActor(tx, context.actor, context.resourceId);
 
-      if (request.state === "cancelled") throw new CommandError("request_closed");
-      // While a change is open the booked meeting still stands and can be
-      // cancelled; a change already dispatching may be in the calendar.
-      const changing = request.state !== "booked" && (await standingBookingOf(tx, request.id)) !== null;
-      if (request.state === "booking" && !changing) throw new CommandError("booking_pending");
-      if (request.state !== "booked" && !changing) throw new CommandError("invalid_input", { reason: "not_booked" });
-      assertRevision(request.revision, context.expectedRevision);
-
-      return cancelLockedMeeting(tx, request, { byHost: context.actor.kind === "host_account", changing, notices: loadNotices });
+      return cancelRequestMeeting(tx, request, context.expectedRevision, context.actor.kind === "host_account", loadNotices);
     },
   };
+}
+
+// The signed-in account acts as the requester of this sent meeting, even when
+// its private booking link has expired. The verified account association is
+// rechecked under the same request lock as the cancellation.
+export function cancelSentBookingCommand(
+  loadNotices: () => NoticeDependencies = noticeDependenciesFromEnvironment,
+): CommandDefinition<Record<string, never>, CancelBookingResult> {
+  return {
+    input: z.object({}).strict() as unknown as z.ZodType<Record<string, never>>,
+    operation: CANCEL_BOOKING_OPERATION,
+    async run(tx, context) {
+      if (context.actor.kind !== "host_account") throw new CommandError("forbidden");
+      const [request] = await tx<LockedRequest[]>`
+        select r.id, r.host_account_id, r.state, r.revision
+        from app.requests r join app.requester_host_profiles p on p.request_id = r.id
+        where r.id = ${context.resourceId} and p.host_account_id = ${context.actor.id}
+          and r.host_account_id <> ${context.actor.id} and r.state <> 'draft' and r.group_meeting_id is null
+        for update of r
+      `;
+      if (!request) throw new CommandError("forbidden");
+      return cancelRequestMeeting(tx, request, context.expectedRevision, false, loadNotices);
+    },
+  };
+}
+
+async function cancelRequestMeeting(
+  tx: Transaction, request: LockedRequest, expectedRevision: number | null,
+  byHost: boolean, loadNotices: () => NoticeDependencies,
+): Promise<CancelBookingResult> {
+  if (request.state === "cancelled") throw new CommandError("request_closed");
+  // While a change is open the booked meeting still stands and can be
+  // cancelled; a change already dispatching may be in the calendar.
+  const changing = request.state !== "booked" && (await standingBookingOf(tx, request.id)) !== null;
+  if (request.state === "booking" && !changing) throw new CommandError("booking_pending");
+  if (request.state !== "booked" && !changing) throw new CommandError("invalid_input", { reason: "not_booked" });
+  assertRevision(request.revision, expectedRevision);
+
+  return cancelLockedMeeting(tx, request, { byHost, changing, notices: loadNotices });
 }
 
 // Cancels the confirmed meeting of a request the caller locked and checked,

@@ -9,7 +9,7 @@ import { AlertCircleIcon, ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, Chevro
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GuestCard, GuestCardActions } from "@/app/_components/guest/guest-card";
 import { WorkspaceMenu } from "@/app/_components/workspace-menu";
-import { SentRequestConversation } from "./sent-request-conversation";
+import { SentRequestDetailsPanel } from "./sent-request-details";
 import { EmailMeetingCard } from "./email-meeting-card";
 import type { EmailMeetingItem } from "@lib/contracts/email-meeting";
 import { postEmailMeetingAction, readEmailMeetings } from "@/lib/chat/email-meetings";
@@ -227,11 +227,15 @@ function Inbox({ initialRequest, onNotice }: { readonly initialRequest: string |
   );
 }
 
+export function opensSentRequestPage(item: WorkspaceRequestItem) {
+  return item.direction === "sent" && item.state !== "booked" && !item.hasBooking && item.active && item.bookingPath !== null;
+}
+
 function RequestListCard({ item, onChanged, onNotice, onToggle, open }: { readonly item: WorkspaceRequestItem; readonly onChanged: (tutorialCompletion?: TutorialCompletion) => void; readonly onNotice: (message: string) => void; readonly onToggle: () => void; readonly open: boolean }) {
   const received = item.direction === "received";
-  // An open sent request continues on its request page; any other sent request
-  // expands to its conversation, read only (guest-account-history D2).
-  const opensPage = !received && item.active && item.bookingPath !== null;
+  // Confirmed sent meetings expand to details, including during host changes.
+  // Only an active unbooked request continues on its request page.
+  const opensPage = opensSentRequestPage(item);
   const status = item.needsDecision ? "Needs your decision" : !received && item.state === "awaiting_host_approval" ? "Awaiting host approval" : STATE_LABELS[item.state];
   const content = (
     <>
@@ -253,7 +257,7 @@ function RequestListCard({ item, onChanged, onNotice, onToggle, open }: { readon
   const className = "flex w-full min-w-0 flex-col rounded-2xl bg-card px-5 py-4 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
   if (received) return <div className="overflow-hidden rounded-2xl bg-card"><button aria-controls={`request-panel-${item.requestId}`} aria-expanded={open} className={className} onClick={onToggle} type="button">{content}</button>{open ? <RequestPanel onChanged={onChanged} onUnavailable={() => onNotice("That request is not available.")} requestId={item.requestId} /> : null}</div>;
   if (opensPage) return <a className={className} href={item.bookingPath!}>{content}</a>;
-  return <div className="overflow-hidden rounded-2xl bg-card"><button aria-controls={`request-panel-${item.requestId}`} aria-expanded={open} className={className} onClick={onToggle} type="button">{content}</button>{open ? <SentRequestConversation bookingPath={item.bookingPath} requestId={item.requestId} /> : null}</div>;
+  return <div className="overflow-hidden rounded-2xl bg-card"><button aria-controls={`request-panel-${item.requestId}`} aria-expanded={open} className={className} onClick={onToggle} type="button">{content}</button>{open ? <SentRequestDetailsPanel onChanged={onChanged} requestId={item.requestId} /> : null}</div>;
 }
 
 // ---------------------------------------------------------------------------

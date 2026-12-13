@@ -1,0 +1,6 @@
+# Design
+Use the existing requester booking receipt projection, which removes the host-only calendar URL. A dedicated session-authorized sent detail endpoint checks requester_host_profiles and excludes the receiving host account before reading a receipt. A cancellation endpoint repeats that check under the request lock and uses shared cancellation lifecycle checks and notices with byHost=false. Neither endpoint depends on a recoverable booking link. Only booking.cancel is accepted, with same-origin protection, revision checks and retry identities.
+
+Booked sent rows and sent rows with a standing confirmed booking always expand into details, even while the request is active for a host change. Other inactive sent rows show current status without archived chat or a request-page link. Active unbooked routing is outside this bounded change. Existing conversation API retention is unaffected; Requests no longer calls it. Received requests keep the existing host receipt and change/cancel actions.
+
+Follow the existing command and requester-projection architecture derived from vercel/eve eve-chat-template at 8c55ea7c132f; reuse the existing receipt presentation derived from cal.diy (design reference only, as documented in the frontend architecture). No upstream code is copied.

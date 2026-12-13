@@ -1,7 +1,8 @@
+import { readBookingStatus, readStandingBookingStatus } from "./bookings";
 import type { RequestDetails, RequestState } from "../contracts/request";
-import type { WorkspaceRequestItem } from "../contracts/workspace-request";
+import type { SentRequestDetails, WorkspaceRequestItem } from "../contracts/workspace-request";
 import { openBookingLink } from "./booking-links";
-import type { Queryable } from "./database";
+import type { Database, Transaction, Queryable } from "./database";
 import { listHostRequests } from "./host-requests";
 import type { TokenKey } from "./token-encryption";
 
@@ -19,9 +20,8 @@ type SentRow = {
   active: boolean;
 };
 
-// A sent request's conversation is read from GET
-// /api/host/workspace-requests/{requestId}/conversation once it is no longer
-// active, for as long as the account exists (guest-account-history D2).
+// Sent meetings expand into an account-authorized receipt, including after
+// the booking link expires.
 // The requester account association comes from a verified Google subject or
 // signed-in account session, never from a typed contact address. This query
 // never reads the receiving host's private
@@ -78,6 +78,7 @@ export async function listWorkspaceRequests(db: Queryable, hostAccountId: string
       }
       return {
         active: row.active,
+        hasBooking: row.booking_start !== null,
         bookingPath,
         counterpartyName: row.host_name ?? "Host",
         direction: "sent" as const,
@@ -92,4 +93,20 @@ export async function listWorkspaceRequests(db: Queryable, hostAccountId: string
     }),
   ];
   return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 100);
+}
+
+// Account matching outlives the private link, but never grants the host view.
+export async function readSentRequestDetails(db: Database | Transaction, accountId: string, requestId: string): Promise<SentRequestDetails | null> {
+  const [row] = await db<{ state: SentRequestDetails["state"]; revision: number }[]>`
+    select r.state, r.revision from app.requests r
+    join app.requester_host_profiles p on p.request_id = r.id
+    where r.id = ${requestId} and p.host_account_id = ${accountId}
+      and r.host_account_id <> ${accountId} and r.state <> 'draft' and r.group_meeting_id is null
+  `;
+  if (!row) return null;
+  const booking = await readStandingBookingStatus(db, requestId) ?? await readBookingStatus(db, requestId, "requester");
+  const canCancel = booking?.state === "confirmed" && booking.receipt !== null
+    && Date.parse(booking.receipt.start) > Date.now()
+    && ["booked", "gathering", "negotiating", "awaiting_host_approval", "booking"].includes(row.state);
+  return { requestId, state: row.state, revision: row.revision, booking, canCancel };
 }

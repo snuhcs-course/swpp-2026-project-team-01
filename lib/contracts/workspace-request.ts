@@ -1,3 +1,4 @@
+import type { BookingStatusView } from "./booking";
 import type { RequestState } from "./request";
 
 // The signed-in account's Requests list. A sent request is linked only after
@@ -15,6 +16,16 @@ export type WorkspaceRequestItem = {
   // Only a matched sent request with a still-live private link has this path.
   readonly bookingPath: string | null;
   // A sent request still open for conversation; a received one is always false.
-  // An inactive sent request shows its conversation read-only in the list.
+  // Inactive sent requests and standing booked meetings expand into details.
   readonly active: boolean;
+  readonly hasBooking?: boolean;
+};
+
+// Account-authorized sent detail projection; no private host discussion/settings.
+export type SentRequestDetails = {
+  readonly requestId: string;
+  readonly state: RequestState;
+  readonly revision: number;
+  readonly booking: BookingStatusView | null;
+  readonly canCancel: boolean;
 };
