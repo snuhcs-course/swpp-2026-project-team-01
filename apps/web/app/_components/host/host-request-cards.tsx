@@ -189,7 +189,7 @@ export function ProposalReviewCard({ context, onRequestChanges }: { readonly con
             >
               Decline request
             </Button>
-            <Button onClick={() => setConfirmDecline(false)} type="button" variant="ghost">
+            <Button onClick={() => setConfirmDecline(false)} type="button" variant="primaryOutline">
               Keep it
             </Button>
           </GuestCardActions>
@@ -205,11 +205,11 @@ export function ProposalReviewCard({ context, onRequestChanges }: { readonly con
             <Button disabled={busy} onClick={view.sample ? () => void act("tutorial.finish", { action: "change" }) : onRequestChanges} type="button" variant="outline">
               Request changes
             </Button>
-            <Button className="border border-primary! bg-card text-primary hover:bg-secondary" disabled={busy} onClick={() => view.sample ? void act("tutorial.finish", { action: "decline" }) : setConfirmDecline(true)} type="button" variant="ghost">
+            <Button disabled={busy} onClick={() => view.sample ? void act("tutorial.finish", { action: "decline" }) : setConfirmDecline(true)} type="button" variant="primaryOutline">
               Decline
             </Button>
           </HostRequestActions>
-          {view.sample ? <Button className="self-start" disabled={busy} onClick={() => void act("tutorial.finish", { action: "end" })} type="button" variant="ghost">End tutorial</Button> : null}
+          {view.sample ? <Button className="self-start" disabled={busy} onClick={() => void act("tutorial.finish", { action: "end" })} type="button" variant="primaryOutline">End tutorial</Button> : null}
         </div>
       )}
       <StatusLine message={error} />
@@ -430,7 +430,7 @@ export function SuggestionEditor({
           <Button disabled={busy} type="submit">
             Save suggestion
           </Button>
-          <Button onClick={onClose} type="button" variant="ghost">
+          <Button onClick={onClose} type="button" variant="primaryOutline">
             Cancel
           </Button>
         </GuestCardActions>
@@ -553,7 +553,7 @@ export function SuggestionCard({ context, onRequestChanges }: { readonly context
         <Button disabled={busy} onClick={() => void act("request.share_changes", { suggestionId: suggestion.id })} type="button">
           Share revised details
         </Button>
-        <Button disabled={busy} onClick={() => void act("request.dismiss_changes", { suggestionId: suggestion.id }, null)} type="button" variant="ghost">
+        <Button disabled={busy} onClick={() => void act("request.dismiss_changes", { suggestionId: suggestion.id }, null)} type="button" variant="primaryOutline">
           {keepingBookedMeeting ? "Keep current meeting" : "Discard draft changes"}
         </Button>
       </GuestCardActions>
@@ -719,7 +719,7 @@ export function BookingCard({ context, onRequestChanges }: { readonly context: H
             >
               Cancel meeting
             </Button>
-            <Button onClick={() => setConfirmCancel(false)} type="button" variant="ghost">
+            <Button onClick={() => setConfirmCancel(false)} type="button" variant="primaryOutline">
               Keep it
             </Button>
           </GuestCardActions>
@@ -740,7 +740,7 @@ export function BookingCard({ context, onRequestChanges }: { readonly context: H
           <Button disabled={busy} onClick={onRequestChanges} type="button">
             Change meeting
           </Button>
-          <Button className="border border-primary! bg-card text-primary hover:bg-secondary" disabled={busy} onClick={() => setConfirmCancel(true)} type="button" variant="ghost">
+          <Button disabled={busy} onClick={() => setConfirmCancel(true)} type="button" variant="primaryOutline">
             Cancel meeting
           </Button>
         </HostRequestActions>
