@@ -30,9 +30,13 @@ import { requestRef } from "./request-ref";
 
 // The KakaoTalk room's fixed commands (group-chat-scheduling design 7, task
 // 3.1), handled in the receipt job before a group message reaches the group
-// conversation, whether or not it calls the account, so no instruction
-// planted in the room's messages can close, cancel, book or detach anything
-// through the model:
+// conversation, whether or not it calls the account. They are the fast path:
+// the same actions are also the model's tools when a member asks in their own
+// words (kakaotalk-room-tools.ts, group-room-actions-in-words), which share the
+// internals here and in kakaotalk-room-meetings.ts, and are kept from a planted
+// instruction not by staying away from the model but by taking the actor from
+// the relay event on the server and asking the same member to confirm the
+// irreversible ones in a later call:
 //
 //   <n>번으로 확정 / <n>번 확정   the organizer of the room's closed meeting books option n;
 //                               so does a short message that only picks an option in
@@ -223,11 +227,11 @@ export type RoomMessage = {
 
 export { ROOM_CHOICE_JOB };
 
-type RoomRowLocked = NonNullable<Awaited<ReturnType<typeof lockRoomRow>>>;
+export type RoomRowLocked = NonNullable<Awaited<ReturnType<typeof lockRoomRow>>>;
 
 // Whether a choice job for this meeting is still to run or running: a
 // confirmation or a cancel meanwhile queues no second one.
-async function choiceInFlight(tx: Transaction, groupMeetingId: string) {
+export async function choiceInFlight(tx: Transaction, groupMeetingId: string) {
   const [row] = await tx`
     select 1 from app.jobs where kind = ${ROOM_CHOICE_JOB} and state in ('pending', 'running') and payload ->> 'groupMeetingId' = ${groupMeetingId}
     limit 1
@@ -249,7 +253,11 @@ async function queueChoice(tx: Transaction, row: RoomRowLocked, groupMeetingId: 
 // calls Google, and the receipt is held while this runs). A meeting being
 // booked gets the job too, which resumes or settles that choice, but never a
 // second job while one is in flight.
-async function confirmFromRoom(tx: Transaction, deps: RoomCommandDependencies, row: RoomRowLocked, position: number, key: string, exact: boolean) {
+//
+// The same internals serve the model's tools (kakaotalk-room-tools.ts, group-
+// room-actions-in-words design 3): inputId names the call's input, so that a
+// refusal line stands in for the model's reply as a tool's lines do.
+export async function confirmFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: RoomRowLocked, position: number, key: string, exact: boolean, inputId: string | null = null) {
   if (!row.group_meeting_id || row.detached) return false;
   const group = await readGroup(tx, row.group_meeting_id);
   if (!group) return false;
@@ -257,23 +265,48 @@ async function confirmFromRoom(tx: Transaction, deps: RoomCommandDependencies, r
   // "1번이요" may be about anything, and it goes on as an ordinary message.
   if (!exact && group.state !== "closed" && group.state !== "booking") return false;
   if (group.state === "collecting") {
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:not-closed:${key}`, ROOM_LINES.notClosed(), { answers: key, limited: true });
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:not-closed:${key}`, ROOM_LINES.notClosed(), { answers: key, inputId, limited: true });
     return true;
   }
   if (group.state !== "closed" && group.state !== "booking") return false;
   if (group.state === "closed") {
     const shown = (await readOptions(tx, group.id)).slice(0, Math.max(group.notice_shown, 0));
     if (!shown.some((option) => option.position === position)) {
-      await postRoomLine(tx, deps, row.group_id, `${row.id}:no-option:${key}`, ROOM_LINES.noSuchOption(position), { answers: key, limited: true });
+      await postRoomLine(tx, deps, row.group_id, `${row.id}:no-option:${key}`, ROOM_LINES.noSuchOption(position), { answers: key, inputId, limited: true });
       return true;
     }
   }
   if (await choiceInFlight(tx, group.id)) {
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:in-flight:${key}`, ROOM_LINES.bookingPending(), { answers: key, limited: true });
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:in-flight:${key}`, ROOM_LINES.bookingPending(), { answers: key, inputId, limited: true });
     return true;
   }
   await queueChoice(tx, row, group.id, key, { position });
   return true;
+}
+
+// The organizer's cancel of the room's start or meeting, for the command and
+// the tool alike. A choice stuck past its write's flight: the job asks the
+// calendar first, and cancels only when no event exists (design 6, as built).
+export async function cancelRoomMeeting(tx: Transaction, deps: RoomMeetingDependencies, row: RoomRowLocked, key: string, inputId: string | null = null) {
+  const cancelled = await cancelFromRoom(tx, deps, row, key, inputId);
+  if (cancelled === "booking_stuck" && row.group_meeting_id) {
+    if (!(await choiceInFlight(tx, row.group_meeting_id))) await queueChoice(tx, row, row.group_meeting_id, key, { mode: "cancel" });
+    else await postRoomLine(tx, deps, row.group_id, `${row.id}:in-flight:${key}`, ROOM_LINES.bookingPending(), { answers: key, inputId, limited: true });
+  }
+  return cancelled;
+}
+
+// Anyone's stop (design 8), for the command and the tool alike: under the
+// room's group row, a call whose start is queued or running starts nothing
+// (design 13), and a live binding is detached. A start with no meeting yet has
+// no binding: stop leaves it as it is. Whether the room was detached.
+export async function stopRoom(tx: Transaction, deps: RoomMeetingDependencies, groupId: string, key: string, inputId: string | null = null) {
+  await lockRoom(tx, groupId);
+  const withdrawn = await withdrawPendingCalls(tx, deps.tokenKeys, groupId);
+  const row = await lockRoomRow(tx, groupId);
+  const detached = row ? await detachRoom(tx, deps, row, key, "stop", Date.now, inputId) : null;
+  if (!detached && withdrawn > 0) await postRoomLine(tx, deps, groupId, `stopped:${key}`, ROOM_LINES.stopped(), { answers: key, inputId, limited: true });
+  return detached !== null;
 }
 
 // A call that starts a meeting (design 13): under the group's daily reply
@@ -317,14 +350,7 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
     return "command";
   }
   if (command?.kind === "stop") {
-    // Under the room's group row: a call whose start is queued or running
-    // starts nothing (design 13). A start with no meeting yet has no binding:
-    // stop leaves it as it is.
-    await lockRoom(tx, group.id);
-    const withdrawn = await withdrawPendingCalls(tx, deps.tokenKeys, group.id);
-    const row = await lockRoomRow(tx, group.id);
-    const detached = row ? await detachRoom(tx, deps, row, key, "stop") : null;
-    if (!detached && withdrawn > 0) await postRoomLine(tx, deps, group.id, `stopped:${key}`, ROOM_LINES.stopped(), { answers: key, limited: true });
+    await stopRoom(tx, deps, group.id, key);
     return "command";
   }
   // Every other message that is no command and no call goes on untouched,
@@ -362,14 +388,7 @@ export async function handleRoomMessage(tx: Transaction, deps: RoomCommandDepend
     if (command.exact) return null;
   }
   if (command?.kind === "cancel") {
-    const cancelled = await cancelFromRoom(tx, deps, row, key);
-    // A choice stuck past its write's flight: the job asks the calendar first,
-    // and cancels only when no event exists (design 6, as built).
-    if (cancelled === "booking_stuck" && row.group_meeting_id) {
-      if (!(await choiceInFlight(tx, row.group_meeting_id))) await queueChoice(tx, row, row.group_meeting_id, key, { mode: "cancel" });
-      else await postRoomLine(tx, deps, row.group_id, `${row.id}:in-flight:${key}`, ROOM_LINES.bookingPending(), { answers: key, limited: true });
-    }
-    return cancelled ? "command" : null;
+    return (await cancelRoomMeeting(tx, deps, row, key)) ? "command" : null;
   }
   if (command?.kind === "own_claim") return (await confirmClaimFromRoom(tx, deps, row, key)) ? "command" : null;
   if (command?.kind === "close" && live) return (await closeFromRoom(tx, deps, row, key)) ? "command" : null;

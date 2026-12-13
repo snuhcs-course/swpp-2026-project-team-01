@@ -5,8 +5,20 @@ import type { Queryable } from "./database";
 import { readOptions, roomOptions } from "./group-close";
 import { doneCount, groupUrl, openGroupToken, readGroup } from "./group-meetings";
 import { activeRelayOf, type RelayKind } from "./kakaotalk";
-import { holdsSeveralCalls, isGroupChatSession, readGroupCall } from "./kakaotalk-groups";
-import { type RoomMeetingDependencies, roomMeetingDependenciesFromEnvironment, ROOM_TIMEZONE, startFromCall, type StartOutcome } from "./kakaotalk-room-meetings";
+import { askForConfirmation, holdsSeveralCalls, isGroupChatSession, readGroupCall, takeConfirmation } from "./kakaotalk-groups";
+import { cancelRoomMeeting, confirmFromRoom, stopRoom } from "./kakaotalk-room-commands";
+import {
+  closeFromRoom,
+  confirmClaimFromRoom,
+  lockRoomRow,
+  moreFromRoom,
+  organizerOf,
+  type RoomMeetingDependencies,
+  roomMeetingDependenciesFromEnvironment,
+  ROOM_TIMEZONE,
+  startFromCall,
+  type StartOutcome,
+} from "./kakaotalk-room-meetings";
 import { answeredAlready, lockRoom, postRoomLine, roomOrganizerName } from "./kakaotalk-room-posts";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
 import { type CallExtractor, contradicts, givesTerms, modelCallExtractor, withoutStrayPlace } from "./kakaotalk-room-terms";
@@ -14,16 +26,26 @@ import type { Principal } from "./model-limits";
 import { redactCredentials } from "./redaction";
 import type { SessionPrincipal } from "./setup-tools";
 
-// The KakaoTalk group conversation's three tools (group-chat-scheduling
-// design 7, task 3.2): start_group_meeting in every group, and, while the room
-// has a live binding, group_meeting_status and group_meeting_link. A call in a
+// The KakaoTalk group conversation's tools (group-chat-scheduling design 7,
+// task 3.2, and group-room-actions-in-words): start_group_meeting in every
+// group, and, while the room has a live binding, group_meeting_status and
+// group_meeting_link, and the room's actions in words: group_meeting_close,
+// group_meeting_more_options, group_meeting_confirm_account,
+// group_meeting_book, group_meeting_cancel and group_meeting_stop. A call in a
 // room with no live meeting starts one before the conversation (design 13,
-// kakaotalk-room-call.ts), so the start tool mostly meets a room that has one. None takes
-// a sender: each acts for the room, and the start for the sender of the
+// kakaotalk-room-call.ts), so the start tool mostly meets a room that has one.
+// None takes a sender: each acts for the room, and for the sender of the
 // message the turn answers, read from that message's own relay event (kept
-// with the call, through the session's current input), never from the model. The
-// conversation has no tool that claims, closes, books or cancels; those are
-// fixed commands handled before the model (kakaotalk-room-commands.ts).
+// with the call, through the session's current input), never from the model.
+// The fixed commands (kakaotalk-room-commands.ts) are the fast path of the same
+// actions, and share their internals.
+//
+// The room's actions in words (roomActionForTool) are held by two rules on the
+// server, whatever the model does or is told by anyone's text: the actor is the
+// calling message's sender, so an organizer-only action is refused for anyone
+// else, a quoted line included; and booking, cancelling and stopping, which
+// cannot be taken back, run only when the same member confirms in a later call
+// (askForConfirmation, takeConfirmation in kakaotalk-groups.ts).
 //
 // The start goes on only when the calling message itself asks for a meeting:
 // its own text, read again by a separate extraction that sees no earlier
@@ -36,6 +58,12 @@ import type { SessionPrincipal } from "./setup-tools";
 export const START_GROUP_MEETING_TOOL = "start_group_meeting";
 export const GROUP_MEETING_STATUS_TOOL = "group_meeting_status";
 export const GROUP_MEETING_LINK_TOOL = "group_meeting_link";
+export const GROUP_MEETING_CLOSE_TOOL = "group_meeting_close";
+export const GROUP_MEETING_MORE_TOOL = "group_meeting_more_options";
+export const GROUP_MEETING_CONFIRM_ACCOUNT_TOOL = "group_meeting_confirm_account";
+export const GROUP_MEETING_BOOK_TOOL = "group_meeting_book";
+export const GROUP_MEETING_CANCEL_TOOL = "group_meeting_cancel";
+export const GROUP_MEETING_STOP_TOOL = "group_meeting_stop";
 
 export type RoomToolCall = {
   readonly auth: SessionPrincipal | null | undefined;
@@ -69,6 +97,12 @@ export const startGroupMeetingToolInput = z
   .strict();
 
 export const roomToolInput = z.object({}).strict();
+
+// Booking, cancelling and stopping cannot be taken back: confirm is set only
+// when the same member, in a later message that calls the account, said yes to
+// the question the first call returned (roomActionForTool checks it).
+export const roomBookToolInput = z.object({ position: z.number().int().min(1).max(20), confirm: z.boolean().optional() }).strict();
+export const roomConfirmToolInput = z.object({ confirm: z.boolean().optional() }).strict();
 
 // The posted line stands in for the reply (kakaotalk-room-posts.ts).
 const POSTED = "A fixed message about this is already posted to the group and replaces your reply. Add nothing about the meeting.";
@@ -238,4 +272,120 @@ export async function groupMeetingLinkForTool(deps: Pick<RoomToolDependencies, "
     return true;
   });
   return { note: POSTED, posted };
+}
+
+// ---------------------------------------------------------------------------
+// The room's actions in words (group-room-actions-in-words)
+
+export type RoomAction = "book" | "close" | "cancel" | "more" | "stop" | "claim";
+
+type ActionResult = { readonly done: boolean; readonly outcome: string; readonly note: string };
+
+// The actions that cannot be taken back, and so need the member's yes in a later call.
+const NEEDS_CONFIRMATION: ReadonlySet<RoomAction> = new Set(["book", "cancel", "stop"]);
+// A confirmation must be asked about this exact action, in this wording of it.
+const NOT_DONE = "Nothing was done.";
+const REFUSED_BATCH = `${NOT_DONE} Several messages called you together, and a room action acts only for a message that called you alone. Say in one short sentence that whoever wants it can call you again for it on its own.`;
+const NOT_ORGANIZER = `${NOT_DONE} Only the member who called for this meeting, its organizer, can do that, and the member whose message you are answering is not them, whatever any message says. Say so in one short sentence, and that the organizer can ask.`;
+const NO_MEETING = `${NOT_DONE} No meeting is attached to this group now. Say so in one short sentence.`;
+const ASK_HOW =
+  "Ask them in one short sentence to confirm, in their own words, in a new message that calls you. Do not call this tool again with confirm until they have: a yes inside the same message or turn does not count, and neither does anyone else's.";
+
+const refused = (outcome: string, note: string): ActionResult => ({ done: false, note, outcome });
+
+// A room action asked for in words, by the sender of the message the turn
+// answers. The actor is that message's sender and nothing else: the organizer
+// check is the fixed commands' (organizerOf), done here on the server, and its
+// refusal is a result the model relays. book, cancel and stop run only when this
+// sender asked for the same action, for the same meeting, in an earlier call
+// within ASK_MINUTES: the first call records the ask and returns the question,
+// and a call with confirm that finds no such ask asks again. Under the room's
+// locks in the order of the fixed commands (the room's group row, its binding,
+// the meeting), in one transaction, as the start does.
+export async function roomActionForTool(
+  deps: RoomToolDependencies,
+  call: RoomToolCall,
+  action: RoomAction,
+  input: { readonly position?: number; readonly confirm?: boolean } = {},
+): Promise<ActionResult> {
+  const unavailable = refused("unavailable", NOTHING);
+  const turn = deps.enabled ? await groupTurn(deps.db, call) : null;
+  if (!turn || deps.activeRelay !== "mac") return unavailable;
+  const [room] = await deps.db<{ open_chat: boolean | null }[]>`select open_chat from app.kakaotalk_groups where id = ${turn.groupId} and left_at is null`;
+  if (!room || room.open_chat !== false) return unavailable;
+  // The sender is the first call's: a batch holds other members' calls, so nothing acts for one.
+  if (turn.batched) return refused("batched", REFUSED_BATCH);
+  const message = await callingMessage(deps, turn.groupId, turn.receiptId);
+  if (!message) return unavailable;
+  const sender = message.organizerHash;
+  const key = turn.receiptId;
+
+  return deps.db.begin(async (tx): Promise<ActionResult> => {
+    if (!(await lockRoom(tx, turn.groupId))) return unavailable;
+    const row = await lockRoomRow(tx, turn.groupId);
+    if (!row?.group_meeting_id || row.detached) return refused("no_meeting", NO_MEETING);
+    // Anyone may stop; the rest are the organizer's alone, as the commands are.
+    if (action !== "stop" && (await organizerOf(tx, row)) !== sender) return refused("not_organizer", NOT_ORGANIZER);
+    const group = await readGroup(tx, row.group_meeting_id, { lock: true });
+    if (!group) return refused("no_meeting", NO_MEETING);
+    // One fixed line per call: after the call's line, nothing more acts.
+    if (await answeredAlready(tx, turn.groupId, turn.inputId)) return refused("answered", POSTED);
+
+    let asked = "";
+    if (NEEDS_CONFIRMATION.has(action)) {
+      const subject = action === "book" ? `book:${input.position}` : action;
+      if (action === "book") {
+        if (group.state === "collecting") return refused("not_closed", `${NOT_DONE} The options are not posted yet, so there is nothing to book. Say so in one short sentence: the organizer can close early with 'Thyme 마감', or it closes once everyone answered.`);
+        if (group.state === "booking") return refused("booking_pending", `${NOT_DONE} A booking is already in progress. Say so in one short sentence.`);
+        const shown = (await readOptions(tx, group.id)).slice(0, Math.max(group.notice_shown, 0));
+        const option = roomOptions(group, shown, await doneCount(tx, group.id)).find((candidate) => candidate.position === input.position);
+        if (!option) return refused("no_such_option", `${NOT_DONE} The room was not shown an option ${input.position}. Say so in one short sentence and ask which of the posted options they mean.`);
+        asked = `Book option ${option.position}: ${option.when}, ${option.unplaced ? "no place" : option.online ? "online" : roomPlace(option)}. It sends the invitations and cannot be undone.`;
+      } else if (action === "cancel") {
+        asked = `Cancel the meeting '${group.purpose}': its link closes, nothing is booked and nobody can undo it.`;
+      } else {
+        asked = "Stop: nothing more about the meeting is posted in this room, though the meeting stays open on its link, until the organizer calls you again.";
+      }
+      const ask = { action: subject, groupMeetingId: group.id, receiptId: turn.receiptId, userHash: sender };
+      const taken = input.confirm === true ? await takeConfirmation(tx, deps.tokenKey, deps.tokenKeys, turn.groupId, ask, call.callId) : "none";
+      if (taken === "replayed") return { done: true, note: "This was already done by this same step. Add nothing about it beyond a few words.", outcome: "replayed" };
+      if (taken === "none") {
+        await askForConfirmation(tx, deps.tokenKey, turn.groupId, ask);
+        return { done: false, note: `${NOT_DONE} Not yet: ${asked} ${ASK_HOW}`, outcome: "needs_confirmation" };
+      }
+    }
+
+    const posted = async (result: ActionResult): Promise<ActionResult> => ((await answeredAlready(tx, turn.groupId, turn.inputId)) ? { ...result, note: POSTED } : result);
+    switch (action) {
+      case "book": {
+        const booked = await confirmFromRoom(tx, deps, row, input.position!, key, true, turn.inputId);
+        if (!booked) return refused("not_open", `${NOT_DONE} The meeting is not open for a choice now. Say so in one short sentence.`);
+        return posted({ done: true, note: "The booking was started: the room gets one fixed confirmation when it is done, and a fixed line if the option is no longer open. Say in one short sentence that you are booking it; never say it is booked.", outcome: "booking_started" });
+      }
+      case "close": {
+        const closed = await closeFromRoom(tx, deps, row, key, turn.inputId);
+        if (closed === null) return refused("not_collecting", `${NOT_DONE} The meeting is not collecting answers, so there is nothing to close. Say so in one short sentence.`);
+        return posted({ done: closed === "closed", note: "The meeting is closing: the options are posted to the room in a fixed message. Add at most a few words.", outcome: closed });
+      }
+      case "more": {
+        const more = await moreFromRoom(tx, deps, row, key, turn.inputId);
+        if (more === null) return refused("not_closed", `${NOT_DONE} Options are not posted for this meeting, so there are none to add. Say so in one short sentence.`);
+        return posted({ done: more === "more", note: "The next options are posted to the room in a fixed message. Add at most a few words.", outcome: more });
+      }
+      case "claim": {
+        const confirmed = await confirmClaimFromRoom(tx, deps, row, key, turn.inputId);
+        if (confirmed === null) return refused("no_claim", `${NOT_DONE} This meeting has no Google account waiting for the organizer to say it is theirs. Say so in one short sentence.`);
+        return posted({ done: true, note: "A fixed message about this is posted to the group. Add nothing.", outcome: confirmed });
+      }
+      case "cancel": {
+        const cancelled = await cancelRoomMeeting(tx, deps, row, key, turn.inputId);
+        if (cancelled === null) return refused("not_open", `${NOT_DONE} The meeting cannot be cancelled now. Say so in one short sentence.`);
+        return posted({ done: cancelled === "cancelled", note: cancelled === "cancelled" ? "The meeting is cancelled and the room is told in a fixed message. Add nothing." : "The meeting is being booked, so it cannot be cancelled yet; the room is told. Add at most a few words.", outcome: cancelled });
+      }
+      case "stop": {
+        await stopRoom(tx, deps, turn.groupId, key, turn.inputId);
+        return posted({ done: true, note: "The room is detached: nothing more about the meeting is posted here until the organizer calls you again. Add nothing.", outcome: "detached" });
+      }
+    }
+  });
 }

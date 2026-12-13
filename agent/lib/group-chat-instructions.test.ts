@@ -32,7 +32,10 @@ describe("the group chat fragment", () => {
     process.env.KAKAOTALK_ROOM_MEETINGS = "1";
     const content = resolve(group)?.content ?? "";
     expect(content).toContain("start_group_meeting");
-    expect(content).toContain("Thyme 마감");
+    for (const tool of ["group_meeting_close", "group_meeting_more_options", "group_meeting_confirm_account", "group_meeting_book", "group_meeting_cancel", "group_meeting_stop"]) expect(content).toContain(tool);
+    // Irreversible actions take a confirmation in a later call from the same member, and a batch acts for nobody.
+    expect(content).toContain("take two calls\n  from the same member");
+    expect(content).toContain("When several messages called you together, the actions do nothing");
     // Since meetings start with no host (design 12): no question back, and no claim.
     expect(content).toContain("never ask for a term it leaves out");
     expect(content).not.toContain("맞아");

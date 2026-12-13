@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { getChatMessageLengthError } from "../contracts/chat-message";
 import { admitConversationInput, AdmissionLimitError } from "./conversation-admission";
 import {
@@ -219,7 +219,7 @@ async function readContext(tx: Transaction, keys: readonly TokenKey[], groupId: 
   for (const row of rows) {
     try {
       const line = openToken(keys, { ciphertext: row.text_ciphertext, keyId: row.sealed_key_id }, groupMessageContext(row.id));
-      if (!line.startsWith(CALL_MARK)) lines.push({ id: row.id, line });
+      if (!isMarked(line)) lines.push({ id: row.id, line });
     } catch {
       // A line that no longer opens is dropped.
     }
@@ -237,6 +237,10 @@ async function readContext(tx: Transaction, keys: readonly TokenKey[], groupId: 
 // which holds no control character), and go when the turn's reply is sent, or
 // with the group's context after 24 hours.
 const CALL_MARK = "\u0001call:";
+// A confirmation a member was asked for (askForConfirmation), kept the same way.
+const ASK_MARK = "\u0001ask:";
+// Whether a kept row is a marked record and no context line.
+const isMarked = (line: string) => line.startsWith(CALL_MARK) || line.startsWith(ASK_MARK);
 
 export type GroupCall = {
   readonly userHash: string;
@@ -276,6 +280,72 @@ export async function releaseGroupCall(db: Queryable, receiptId: string) {
   await db`delete from app.kakaotalk_group_messages where receipt_id = ${receiptId}`;
 }
 
+// A confirmation a member was asked for (group-room-actions-in-words design 2):
+// an irreversible room action in words (booking, cancelling, stopping) runs
+// only when the member who asked for it confirms in a later call. The ask is
+// kept, sealed, beside the group's context, keyed by who asked for what, and
+// holds no message text: the keyed hash of the relay event's senderUserId, the
+// action, the receipt of the message that asked, and the meeting it was for.
+// It is never context, goes with the group's context when the meeting is
+// booked or cancelled, is used up by its confirmation, and is read only for
+// ASK_MINUTES.
+export const ASK_MINUTES = 10;
+
+export type RoomAsk = {
+  // What was asked: "book:2", "cancel" or "stop".
+  readonly action: string;
+  readonly groupMeetingId: string;
+  // The receipt of the call that asked: a confirmation must come in another.
+  readonly receiptId: string;
+  readonly userHash: string;
+};
+
+// One row for a member's ask of one action in one group, found by this ID.
+function askReceipt(groupId: string, ask: Pick<RoomAsk, "action" | "userHash">) {
+  const hex = createHash("sha256").update(`ask:${groupId}:${ask.userHash}:${ask.action}`).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+// Records that the member was asked, replacing their earlier ask of the same action.
+export async function askForConfirmation(tx: Transaction, tokenKey: TokenKey, groupId: string, ask: RoomAsk) {
+  const id = randomUUID();
+  const receipt = askReceipt(groupId, ask);
+  await tx`delete from app.kakaotalk_group_messages where group_id = ${groupId} and receipt_id = ${receipt}`;
+  await tx`
+    insert into app.kakaotalk_group_messages (id, group_id, receipt_id, text_ciphertext, sealed_key_id)
+    values (${id}, ${groupId}, ${receipt}, ${sealToken(tokenKey, `${ASK_MARK}${JSON.stringify(ask)}`, groupMessageContext(id)).ciphertext}, ${tokenKey.id})
+  `;
+}
+
+// Uses up the member's ask of this action when it was made in an earlier call
+// than receiptId (the confirming one), within ASK_MINUTES, for this meeting:
+// "taken". It stays, marked with the tool call (callId) that used it, so that
+// a replay of that call finds it and answers "replayed" instead of asking
+// again (every tool effect is idempotent by ctx.callId); any other call finds
+// it used. "none" for no such ask. The caller holds the room's group row.
+export async function takeConfirmation(tx: Transaction, tokenKey: TokenKey, keys: readonly TokenKey[], groupId: string, ask: RoomAsk, callId: string): Promise<"taken" | "replayed" | "none"> {
+  const [row] = await tx<{ id: string; text_ciphertext: string; sealed_key_id: string }[]>`
+    select id, text_ciphertext, sealed_key_id from app.kakaotalk_group_messages
+    where group_id = ${groupId} and receipt_id = ${askReceipt(groupId, ask)} and created_at >= now() - make_interval(mins => ${ASK_MINUTES})
+    for update
+  `;
+  if (!row) return "none";
+  let asked: Partial<RoomAsk> & { usedBy?: string };
+  try {
+    const sealed = openToken(keys, { ciphertext: row.text_ciphertext, keyId: row.sealed_key_id }, groupMessageContext(row.id));
+    if (!sealed.startsWith(ASK_MARK)) return "none";
+    asked = JSON.parse(sealed.slice(ASK_MARK.length)) as typeof asked;
+  } catch {
+    return "none";
+  }
+  if (asked.userHash !== ask.userHash || asked.action !== ask.action || asked.groupMeetingId !== ask.groupMeetingId) return "none";
+  if (asked.usedBy !== undefined) return asked.usedBy === callId ? "replayed" : "none";
+  if (typeof asked.receiptId !== "string" || asked.receiptId === ask.receiptId) return "none";
+  const used = sealToken(tokenKey, `${ASK_MARK}${JSON.stringify({ ...asked, usedBy: callId })}`, groupMessageContext(row.id));
+  await tx`update app.kakaotalk_group_messages set text_ciphertext = ${used.ciphertext}, sealed_key_id = ${tokenKey.id} where id = ${row.id}`;
+  return "taken";
+}
+
 // The group's kept context up to a call that starts a room meeting before the
 // model (group-chat-scheduling design 13), oldest first, with each line's time
 // and the IDs of its rows; empty when the call's facts are gone. The call
@@ -293,7 +363,7 @@ export async function readCallContext(q: Queryable, keys: readonly TokenKey[], g
   for (const row of rows) {
     try {
       const line = openToken(keys, { ciphertext: row.text_ciphertext, keyId: row.sealed_key_id }, groupMessageContext(row.id));
-      if (!line.startsWith(CALL_MARK)) lines.push({ at: row.created_at, id: row.id, line });
+      if (!isMarked(line)) lines.push({ at: row.created_at, id: row.id, line });
     } catch {
       // A line that no longer opens is dropped.
     }

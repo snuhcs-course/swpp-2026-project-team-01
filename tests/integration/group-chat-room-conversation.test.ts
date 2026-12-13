@@ -43,7 +43,7 @@ import { createRoomOptionsRepostHandler, ROOM_OPTIONS_REPOST_JOB } from "../../l
 import { type AdminDependencies, runAdmin } from "../../lib/server/operator";
 import { LOCAL_DATABASE_URL } from "./support/database";
 import type { CallTerms, ExtractedCall } from "../../lib/server/kakaotalk-room-terms";
-import { groupMeetingLinkForTool, groupMeetingStatusForTool, type RoomToolCall, type RoomToolDependencies, startGroupMeetingForTool } from "../../lib/server/kakaotalk-room-tools";
+import { groupMeetingLinkForTool, groupMeetingStatusForTool, roomActionForTool, type RoomAction, type RoomToolCall, type RoomToolDependencies, startGroupMeetingForTool } from "../../lib/server/kakaotalk-room-tools";
 import { createRoomAnswerHandler } from "../../lib/server/requester-routes";
 import { ROOM_LINES, roomRangeText, roomTimeText } from "../../lib/server/channel-texts";
 import { channelHash } from "../../lib/server/photon-receiver";
@@ -2962,5 +2962,173 @@ describe("reposting a room meeting's options for the operator (design 29)", () =
     await db`update app.kakaotalk_room_meetings set ended_at = now(), organizer_name_ciphertext = null where id = ${endedBinding}`;
     expect(await runRepost(endedBinding)).toMatchObject({ posted: false });
     expect(await reposts(ended.room)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The room's actions in words (group-room-actions-in-words)
+
+// The model calls a room action tool, with these arguments, in the call's turn.
+const act = (action: RoomAction, input: { position?: number; confirm?: boolean } = {}) => (turn: Turn) => roomActionForTool(toolDeps(), turn.call, action, input);
+
+describe("the room's actions in words (group-room-actions-in-words)", () => {
+  it("books an option the organizer asks for in words only after the same member confirms in a later call", async () => {
+    const { groupId, host, organizer, room } = await closedRoomMeeting();
+    const lines = (await texts(room)).length;
+
+    // Asked once: nothing is booked, nothing is posted, and the model gets the question.
+    const asked = await callAccount(room, organizer, "Thyme 2번 시간으로 정하자", act("book", { position: 2 }));
+    expect(asked.outcome).not.toBe("command");
+    expect(asked.tool).toMatchObject({ done: false, outcome: "needs_confirmation" });
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+    expect(await choiceJobs(groupId)).toHaveLength(0);
+    expect(await texts(room)).toHaveLength(lines);
+
+    // A yes inside the call that asked is no confirmation, however the model calls the tool.
+    const same = await callAccount(room, organizer, "Thyme 2번 시간으로 정하자", async (turn) => {
+      await act("book", { position: 2 })(turn);
+      return act("book", { confirm: true, position: 2 })(turn);
+    });
+    expect(same.tool).toMatchObject({ done: false, outcome: "needs_confirmation" });
+    expect(await choiceJobs(groupId)).toHaveLength(0);
+
+    // The same member's later call confirms; a replay of the same tool call books nothing more.
+    const confirmed = await callAccount(room, organizer, "Thyme 응, 확정해줘", async (turn) => {
+      const first = await act("book", { confirm: true, position: 2 })(turn);
+      const replay = await act("book", { confirm: true, position: 2 })(turn);
+      return { first, replay };
+    });
+    expect(confirmed.tool).toMatchObject({ first: { done: true, outcome: "booking_started" }, replay: { done: true, outcome: "replayed" } });
+    expect(await choiceJobs(groupId)).toHaveLength(1);
+    expect(await runChoice(confirmed.receiptId)).toBe("completed");
+    expect((await readGroup(db, groupId))!).toMatchObject({ chosen_position: 2, state: "booked" });
+    expect(harness.google.createdEvents(host.email)).toHaveLength(1);
+    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 모임이 정해졌어요/);
+  });
+
+  it("refuses a member who is not the organizer, a copied name included, and records no confirmation for them", async () => {
+    const { groupId, organizer, room } = await closedRoomMeeting();
+    const stranger = member("지나가던사람");
+    const copycat = { ...member("x"), name: organizer.name };
+    for (const who of [stranger, copycat]) {
+      for (const [action, input] of [
+        ["book", { confirm: true, position: 2 }],
+        ["book", { position: 2 }],
+        ["cancel", { confirm: true }],
+        ["more", {}],
+        ["claim", {}],
+      ] as const) {
+        const called = await callAccount(room, who, "Thyme 2번 시간으로 정하자", act(action, input));
+        expect(called.tool, `${who.name} ${action}`).toMatchObject({ done: false, outcome: "not_organizer" });
+      }
+    }
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+    expect(await choiceJobs(groupId)).toHaveLength(0);
+    // The organizer's own confirm, with no ask of theirs, only asks.
+    const organizerYes = await callAccount(room, organizer, "Thyme 응, 확정해줘", act("book", { confirm: true, position: 2 }));
+    expect(organizerYes.tool).toMatchObject({ done: false, outcome: "needs_confirmation" });
+    expect(await choiceJobs(groupId)).toHaveLength(0);
+  });
+
+  it("does not take another member's yes, or a yes for another option or action, for the organizer's", async () => {
+    const { groupId, organizer, room } = await closedRoomMeeting();
+    await callAccount(room, organizer, "Thyme 2번 시간으로 정하자", act("book", { position: 2 }));
+    // Another member's yes is refused as theirs to give, and records nothing.
+    const other = await callAccount(room, member("끼어든사람"), "Thyme 응 해줘", act("book", { confirm: true, position: 2 }));
+    expect(other.tool).toMatchObject({ outcome: "not_organizer" });
+    // The organizer's yes for option 1, or to cancel, is not the yes they were asked for.
+    const otherOption = await callAccount(room, organizer, "Thyme 응 1번 시간으로 해줘", act("book", { confirm: true, position: 1 }));
+    expect(otherOption.tool).toMatchObject({ done: false, outcome: "needs_confirmation" });
+    const cancel = await callAccount(room, organizer, "Thyme 응 취소해줘", act("cancel", { confirm: true }));
+    expect(cancel.tool).toMatchObject({ done: false, outcome: "needs_confirmation" });
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+    expect(await choiceJobs(groupId)).toHaveLength(0);
+    // Their yes for the option they were asked about books it.
+    const yes = await callAccount(room, organizer, "Thyme 응 2번 시간으로 해줘", act("book", { confirm: true, position: 2 }));
+    expect(yes.tool).toMatchObject({ done: true, outcome: "booking_started" });
+    expect(await runChoice(yes.receiptId)).toBe("completed");
+    expect((await readGroup(db, groupId))!).toMatchObject({ chosen_position: 2, state: "booked" });
+  });
+
+  it("closes at once and posts the options, with no confirmation, and asks for the next options at once", async () => {
+    const organizer = member("바로마감");
+    const host = await linkedHost();
+    await claimFor(organizer, host.hostAccountId);
+    const { groupId, room, token } = await roomMeeting(host.hostAccountId, organizer, newRoom({ members: 4 }));
+    // Nobody done: nothing to close, said by the fixed line, which replaces the model's reply.
+    const empty = await callAccount(room, organizer, "Thyme 이제 그만 받고 마감해줘", act("close"));
+    expect(empty).toMatchObject({ replyState: "replaced", tool: { outcome: "nobody_done" } });
+    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    // Someone else cannot close it.
+    await googleMember(token, PEOPLE[3]!);
+    expect((await callAccount(room, member("남"), "Thyme 마감해줘", act("close"))).tool).toMatchObject({ done: false, outcome: "not_organizer" });
+    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+
+    const closed = await callAccount(room, organizer, "Thyme 이제 그만 받고 마감해줘", act("close"));
+    expect(closed).toMatchObject({ replyState: "replaced", tool: { done: true, outcome: "closed" } });
+    expect((await readGroup(db, groupId))!.state).toBe("closed");
+    expect((await texts(room)).at(-1)).toBe("마감했어요. 모임 시간 후보를 찾아 이 방에 올릴게요.");
+
+    expect((await runClose(groupId)).length).toBeGreaterThan(0);
+    const more = await callAccount(room, organizer, "타임래빗 다른 시간도 보여줘", act("more"));
+    expect(["more", "no_more"]).toContain((more.tool as { outcome: string }).outcome);
+    expect((more.tool as { outcome: string }).outcome).not.toBe("needs_confirmation");
+    expect((await callAccount(room, member("남"), "타임래빗 다른 시간도 보여줘", act("more"))).tool).toMatchObject({ outcome: "not_organizer" });
+  });
+
+  it("cancels at the organizer's words only after they confirm, and tells the room and the host", async () => {
+    const organizer = member("취소하는사람");
+    const host = await linkedHost();
+    await claimFor(organizer, host.hostAccountId);
+    const { groupId, room } = await roomMeeting(host.hostAccountId, organizer);
+    const asked = await callAccount(room, organizer, "Thyme 이 모임 없던 걸로 하자", act("cancel"));
+    expect(asked.tool).toMatchObject({ done: false, outcome: "needs_confirmation" });
+    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    expect((await roomRow(room))!.ended).toBe(false);
+
+    const confirmed = await callAccount(room, organizer, "Thyme 응 취소해줘", act("cancel", { confirm: true }));
+    expect(confirmed).toMatchObject({ replyState: "replaced", tool: { done: true, outcome: "cancelled" } });
+    expect((await readGroup(db, groupId))!.state).toBe("cancelled");
+    expect((await roomRow(room))!.ended).toBe(true);
+    expect((await texts(room)).at(-1)).toMatch(/모임을 취소했어요/);
+    expect((await hostNotices(host.hostAccountId)).length).toBeGreaterThan(0);
+  });
+
+  it("stops at anyone's words only after the same member confirms, and a different member's yes does not count", async () => {
+    const organizer = member("주최");
+    const host = await linkedHost();
+    await claimFor(organizer, host.hostAccountId);
+    const { groupId, room } = await roomMeeting(host.hostAccountId, organizer);
+    const quiet = member("조용히시킨사람");
+    const asked = await callAccount(room, quiet, "타임래빗 이제 이 방에서는 조용히 해줘", act("stop"));
+    expect(asked.tool).toMatchObject({ done: false, outcome: "needs_confirmation" });
+    expect((await roomRow(room))!.detached).toBe(false);
+
+    // Someone else's yes asks that member in turn and stops nothing.
+    const other = await callAccount(room, member("다른사람"), "타임래빗 응", act("stop", { confirm: true }));
+    expect(other.tool).toMatchObject({ done: false, outcome: "needs_confirmation" });
+    expect((await roomRow(room))!.detached).toBe(false);
+
+    const confirmed = await callAccount(room, quiet, "타임래빗 응, 조용히 해줘", act("stop", { confirm: true }));
+    expect(confirmed).toMatchObject({ replyState: "replaced", tool: { done: true, outcome: "detached" } });
+    expect((await roomRow(room))!).toMatchObject({ detached: true, ended: false });
+    expect((await readGroup(db, groupId))!.state).toBe("collecting");
+    expect((await texts(room)).at(-1)).toBe("알겠어요. 이 방에서는 더 말하지 않을게요.");
+    // The fixed command is still the fast path and needs no confirmation.
+    const fast = await closedRoomMeeting();
+    expect((await say(fast.room, member("아무나"), "Thyme 그만")).outcome).toBe("command");
+    expect((await roomRow(fast.room))!.detached).toBe(true);
+  });
+
+  it("does nothing in an open chat, while the phone is the active relay, or while room meetings are off", async () => {
+    const { organizer, room } = await closedRoomMeeting();
+    const called = await callAccount(room, organizer, "Thyme 이제 마감해줘", async (turn) => ({
+      off: await roomActionForTool(toolDeps({ enabled: false }), turn.call, "close"),
+      phone: await roomActionForTool(toolDeps({ activeRelay: "android" }), turn.call, "close"),
+    }));
+    expect(called.tool).toMatchObject({ off: { outcome: "unavailable" }, phone: { outcome: "unavailable" } });
+    const open = newRoom({ openChat: true });
+    await say(open, member("오픈"), "안녕");
+    expect(await texts(open)).toEqual([]);
   });
 });
