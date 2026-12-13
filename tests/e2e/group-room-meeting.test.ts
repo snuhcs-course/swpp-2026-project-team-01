@@ -137,7 +137,8 @@ test("a member is done in two taps with Google, their busy times already on the 
   await expect(page.getByText("3명 중 0명 완료")).toBeVisible();
   await page.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" }).click();
   await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
-  await expect(page.getByRole("status").filter({ hasText: "캘린더의 바쁜 시간을 채웠어요." })).toBeVisible();
+  await expect(page.locator(".room-head .lede")).toHaveText("구글 캘린더를 토대로 안 되는 시간을 칠했어요. 안 되는 시간이 더 있다면 직접 칠해주세요");
+  await expect(page.locator(".room-actions [role=status]")).toBeEmpty();
   // The busy time is filled in, never painted over, and named by its event's
   // title on the block's first slot and in each slot's name.
   await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-label", /19:00–19:30, 카페 알바, 캘린더 일정이 있어요, 누르면 되는 시간으로 바꿔요$/);

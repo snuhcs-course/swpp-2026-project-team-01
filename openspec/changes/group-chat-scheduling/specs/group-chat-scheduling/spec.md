@@ -298,6 +298,11 @@ For a meeting bound to a room, the shared link SHALL let a member be done in two
 - **WHEN** a member opens the link from the room, taps **구글 캘린더에서 일정 불러오기**, approves the consent screen and taps **이대로 보내기**
 - **THEN** they are done, with their calendar's busy times as their unavailable times, and nothing else was asked
 
+#### Scenario: Korean guidance on the calendar-filled grid
+- **WHEN** a member opens the Korean answer page with calendar busy times filled in
+- **THEN** the introduction reads "구글 캘린더를 토대로 안 되는 시간을 칠했어요. 안 되는 시간이 더 있다면 직접 칠해주세요" and no duplicate calendar-loaded message appears beside **이대로 보내기**
+- **AND** empty-calendar, loading and error feedback remain available
+
 #### Scenario: Member signed in with Google but left Calendar off
 - **WHEN** a member approves Google sign-in without Calendar access
 - **THEN** the grid opens with no calendar times, the member paints the times they cannot make and sends, the send stores only the painted times and reads no calendar, and connecting Calendar stays on offer

@@ -193,8 +193,9 @@ const ko = {
     legendFreed: "되는 시간으로 바꾼 캘린더 일정",
     legendLocked: "캘린더 일정",
     legendPainted: "내가 칠한 안 되는 시간",
-    lede: "캘린더의 바쁜 시간을 채웠어요. 더 안 되는 시간이 있으면 칠한 뒤 보내 주세요.",
-    loaded: (count: number): string => (count === 0 ? "이 기간에는 캘린더 일정이 없어요." : "캘린더의 바쁜 시간을 채웠어요."),
+    lede: "구글 캘린더를 토대로 안 되는 시간을 칠했어요. 안 되는 시간이 더 있다면 직접 칠해주세요",
+    // The introduction explains the filled grid; only an empty calendar needs a status.
+    loaded: (count: number): string => (count === 0 ? "이 기간에는 캘린더 일정이 없어요." : ""),
     loading: "캘린더에서 바쁜 시간을 읽고 있어요…",
     resend: "바꾼 내용 보내기",
     retry: "다시 읽기",
