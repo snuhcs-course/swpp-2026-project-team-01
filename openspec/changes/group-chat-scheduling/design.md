@@ -533,7 +533,7 @@ How it is posted: the introduction is one line given as several texts to `postRo
 
 Until now the account said nothing in a group until a member called it: a room that had just invited it saw no sign that it was there or how to use it. The owner's decision, verbatim: "응 먼저 인사하자! 인사 + 쓰는법." This section replaces, for the invitation only, the rule that the account posts in a group only in answer to a member's message or about a meeting already started there. It changes nothing for 1:1 chats, where the account still never writes first (D13), and nothing about what the account reads.
 
-**The greeting.** One fixed message, `ROOM_LINES.greeting`: "안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 @를 입력해 저(Thyme)를 멘션해서 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!" (since 2026-12-10, §21; it was "안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 'Thyme'이라고 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!") It holds nothing about the room or its members. The name it gives (`GREETING_NAME`) must call the account in the deployment: the greeting is posted only when `callsAssistant` accepts it under `KAKAOTALK_GROUP_NAMES` (Production's list `Thyme(dev),Thyme,TimeRabbit,타임래빗` does), so it never promises a name that does not work.
+**The original greeting (reworded in §31).** One fixed message, `ROOM_LINES.greeting`: "안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 @를 입력해 저(Thyme)를 멘션해서 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!" (since 2026-12-10, §21; it was "안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 'Thyme'이라고 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!") It holds nothing about the room or its members. The name it gives (`GREETING_NAME`) must call the account in the deployment: the greeting is posted only when `callsAssistant` accepts it under `KAKAOTALK_GROUP_NAMES` (Production's list `Thyme(dev),Thyme,TimeRabbit,타임래빗` does), so it never promises a name that does not work.
 
 **Telling the invitation from any other membership change.** KakaoTalk writes an invitation as a feed line (`NTChatMessage.type` 0) whose text is JSON: the inviter, the invited `members` with their user IDs, and `feedType` 1, the only feed type recorded (`apps/kakaotalk-mac-relay/fixtures/db/messages.json`). The relay's membership event (§2) now says `invited: true`, with the line's time as `postedAt`, when the line is an invitation that lists the account's own user ID, and `isOpenChat` on every membership event. It reads the line's text on the Mac and sends only that fact: never the inviter's or the members' names, which the line holds. A user ID that a JSON number cannot hold exactly matches nothing, so such an invitation is taken as someone else's. The relay reports the fact and decides nothing: whether to greet is the service's. Another member joining or leaving, a feed line that cannot be read, and any other feed type are membership changes as before.
 
@@ -762,6 +762,12 @@ A beta tester set their times on a phone by tapping slots one by one. Dragging w
 Rejected: telling a swipe from a paint by its direction, since painting down a day is the commonest drag; a switch between painting and scrolling, one more thing to find.
 
 Seen in the browser tests at 390px with real touch input, and by the owner on a real phone on 2026-12-13.
+
+### 31. Room guidance and confirmation wording (2026-12-13)
+
+The owner changed four fixed room messages. The invitation greeting now identifies Thyme as an AI agent and asks for a date or period; purpose and length are optional. The second invitation message, also used by `/help`, says the same and describes up to three candidates without the extra natural-language command examples and confirmation explanation. The options post begins `'<purpose>' 일정 후보예요.` and names the organizer as `모임을 주선한 <name>님` (or `모임을 주선한 분` when no safe name is held); it asks them to mention Thyme when choosing a numbered option and offers `Thyme 더` only when more options remain. The command parser already accepts a mention before a choice.
+
+The room confirmation for a meeting without a linked host account begins `🔔'<purpose>' 모임이 <time>로 정해졌어요.`; a stated place follows in that first paragraph. One blank line separates it from the existing invitation and calendar-file instructions. The meeting still has the person who called it as organizer. These wording changes leave the meeting and command behavior unchanged and require no relay update.
 
 ## Risks / Trade-offs
 

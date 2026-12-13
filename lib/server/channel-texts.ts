@@ -981,10 +981,11 @@ const callerWho = (caller: string | null) => {
 // 대신 실제로 그 사람 이름을 언급해줘"): "모임을 부른 {name}님", their KakaoTalk
 // name as their call gave it and as the room already sees it, cleaned; or
 // "모임을 부른 분" when the binding holds no name (one from before) or the name
-// cleans to nothing. Both take the same particles (이, 만).
-const organizerWho = (organizer: string | null) => {
+// cleans to nothing. The options line calls them the person who arranged the
+// meeting; both phrases take the same particles (이, 만).
+const organizerWho = (organizer: string | null, action: "부른" | "주선한" = "부른") => {
   const name = roomName(organizer);
-  return name ? `모임을 부른 ${name}님` : "모임을 부른 분";
+  return name ? `모임을 ${action} ${name}님` : `모임을 ${action} 분`;
 };
 
 // One option as the room reads it (design 5 and 6): its number, time, place or
@@ -1105,13 +1106,13 @@ export const ROOM_LINES = {
   help: () =>
     [
       "😻 Thyme와 함께 모임 잡는 방법을 알려드릴게요!",
-      "• 모임 잡기: @로 Thyme을 멘션하고 기간과 함께 모임의 목적을 알려주세요.",
-      "• 일정 수합하기: 올려드린 링크에서 구글 캘린더를 연동하거나 가능한 시간을 직접 칠해 주세요. 일정 수합이 완료되면 모임 시간 후보 세 개를 단톡방에 올려드려요.",
-      "• Thyme를 부른 분만: 'Thyme 마감'은 지금 답으로 후보 올리기, '2번으로 확정'은 일정 결정하기, 'Thyme 더'는 다른 시간 추천받기, 'Thyme 취소'는 모임 취소예요. 'Thyme 이제 마감해줘', 'Thyme 2번 시간으로 정하자'처럼 편하게 말씀하셔도 돼요. 확정이나 취소는 되돌릴 수 없어서 말로 하시면 한 번 더 여쭤볼게요. 아무도 답하기 전이면 저를 다시 불러 조건을 바꿀 수 있어요.",
-      "• 누구나: 'Thyme 그만'이나 'Thyme 이 방에서는 조용히 해줘'라고 하면 저는 이 방에서 더 이상 말하지 않고(한 번 더 여쭤봐요), '/kickout'을 보내면 방에서 나가요.",
+      "• 모임 잡기: @로 저(Thyme)를 멘션하고 원하는 날짜나 기간을 알려 주세요. 모임 목적이나 소요 시간도 함께 알려 주시면 반영할게요.",
+      "• 일정 수합하기: 올려드린 링크에서 구글 캘린더를 연동하거나 가능한 시간을 직접 칠해 주세요. 일정 수합이 완료되면 모임 시간 후보를 최대 세 개 단톡방에 올려드려요.",
+      "• 모임을 주선한 분만: 'Thyme 마감'은 지금 답으로 후보 올리기, '2번으로 확정'은 일정 결정하기, 'Thyme 더'는 다른 시간 추천받기, 'Thyme 취소'는 모임 취소예요. 아무도 답하기 전이면 저를 다시 불러 조건을 바꿀 수 있어요.",
+      "• 누구나: 'Thyme 그만'을 보내면 저는 이 방에서 더 이상 말하지 않고, '/kickout'을 보내면 방에서 나가요.",
     ].join("\n"),
   greeting: () =>
-    `안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 @를 입력해 저(${GREETING_NAME})를 멘션해서 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!`,
+    `안녕하세요, AI 에이전트 Thyme이에요. 이 단톡방에서 모임을 잡으려면 @로 저(${GREETING_NAME})를 멘션하고 원하는 날짜나 기간을 알려 주세요. 모임 목적이나 소요 시간도 함께 알려 주시면 반영할게요.`,
   // The room's meeting, its host and its link again: a call to a bound room, and group_meeting_link.
   meetingLink: (host: string | null, purpose: string, link: string) =>
     `이 방의 '${roomPurpose(purpose)}' 모임은 ${roomName(host) ?? "주최자"}님이 주최해요. 아직이면 링크에서 답해 주세요: ${link}`,
@@ -1155,9 +1156,9 @@ export const ROOM_LINES = {
     }
     const example = options[0]!.position;
     return [
-      `'${roomPurpose(purpose)}' 후보예요.`,
+      `'${roomPurpose(purpose)}' 일정 후보예요.`,
       ...options.map((option) => roomOptionLine(option, done)),
-      `${organizerWho(organizer)}이 '${example}번으로 확정'처럼 보내면 정해져요.${more ? " 다른 시간이 더 필요하면 'Thyme 더'를 보내 주세요." : ""}`,
+      `${organizerWho(organizer, "주선한")}이 저를 멘션하고 '${example}번으로 확정'처럼 원하시는 일정을 알려주시면 그 일정으로 최종 결정할게요.${more ? " 다른 후보를 더 추천받고 싶으시다면 'Thyme 더'를 보내 주세요." : ""}`,
     ].join("\n");
   },
   noMoreOptions: () => "더 보여 드릴 후보가 없어요.",
@@ -1175,7 +1176,7 @@ export const ROOM_LINES = {
   // the service's invitation by email (design 20); the file is for the rest.
   // With the meeting's place, when its call named one (design 24).
   confirmationNoHost: (meeting: { readonly purpose: string; readonly when: string; readonly place?: string | null; readonly calendarUrl: string }) =>
-    `'${roomPurpose(meeting.purpose)}' 모임이 정해졌어요: ${meeting.when}${meeting.place ? ` · ${roomPlace({ online: false, place: meeting.place })}` : ""}. 구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${meeting.calendarUrl}`,
+    `🔔'${roomPurpose(meeting.purpose)}' 모임이 ${meeting.when}로 정해졌어요.${meeting.place ? ` 장소: ${roomPlace({ online: false, place: meeting.place })}.` : ""}\n\n구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${meeting.calendarUrl}`,
   // The one confirmation (design 5 and 6): the time, the place or Meet link, and the calendar file.
   confirmation: (meeting: { readonly purpose: string; readonly when: string; readonly place: string | null; readonly online: boolean; readonly joinUrl: string | null; readonly calendarUrl: string }) => {
     // Only Google's own Meet link, never another one an event could carry.

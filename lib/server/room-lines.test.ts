@@ -148,7 +148,7 @@ describe("the room's fixed lines", () => {
     expect(shown).toContain("1) 12월 7일(월) 19:00–21:00 · 강남역 스터디카페 — 모두 가능 · 평일 저녁");
     expect(shown).toContain("2) 12월 8일(화) 19:00–21:00 · 신논현역 — 3명 중 2명 가능 · 평일 저녁");
     expect(shown).toContain("3) 12월 9일(수) 19:00–20:00 · 온라인 — 3명 중 1명 가능 · 평일 저녁");
-    expect(shown).toContain("'1번으로 확정'처럼 보내면 정해져요. 다른 시간이 더 필요하면 'Thyme 더'를 보내 주세요.");
+    expect(shown).toContain("저를 멘션하고 '1번으로 확정'처럼 원하시는 일정을 알려주시면 그 일정으로 최종 결정할게요. 다른 후보를 더 추천받고 싶으시다면 'Thyme 더'를 보내 주세요.");
   });
 
   it("states the terms a meeting with no host used and how its caller changes them, and books no invitation", () => {
@@ -169,7 +169,7 @@ describe("the room's fixed lines", () => {
     expect(optionsNoHost).not.toMatch(/\d · /);
     // Members with an address get the invitation by email (design 20); the file is for everyone else.
     expect(confirmationNoHost).toBe(
-      `'스터디 모임' 모임이 정해졌어요: 12월 7일(월) 19:00–21:00. 구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${LINK}/calendar`,
+      `🔔'스터디 모임' 모임이 12월 7일(월) 19:00–21:00로 정해졌어요.\n\n구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${LINK}/calendar`,
     );
     expect(confirmationNoHost).not.toMatch(/따로 가지 않/);
   });
@@ -186,8 +186,8 @@ describe("the room's fixed lines", () => {
   });
 
   it("greets an invited room in one short message that says how to call the account by a name that calls it (design 14)", () => {
-    expect(ROOM_LINES.greeting()).toBe("안녕하세요, Thyme이에요. 약속 잡을 일이 있으면 @를 입력해 저(Thyme)를 멘션해서 불러 주세요. 모임 이름이나 목적 같은 정보를 알려 주시면 일정 조정을 도와드릴게요!");
-    expect(ROOM_LINES.greeting()).toContain(`저(${GREETING_NAME})를 멘션해서`);
+    expect(ROOM_LINES.greeting()).toBe("안녕하세요, AI 에이전트 Thyme이에요. 이 단톡방에서 모임을 잡으려면 @로 저(Thyme)를 멘션하고 원하는 날짜나 기간을 알려 주세요. 모임 목적이나 소요 시간도 함께 알려 주시면 반영할게요.");
+    expect(ROOM_LINES.greeting()).toContain(`저(${GREETING_NAME})를 멘션하고`);
     expect(ROOM_LINES.greeting()).not.toMatch(/\n|https?:/);
     // The name it gives calls the account by default, and as a call's first word.
     expect(callsAssistant(`${GREETING_NAME} 다음 주 스터디 잡아줘`, GROUP_NAMES)).toBe(true);
@@ -238,7 +238,7 @@ describe("the room's fixed lines", () => {
   it("names the organizer by their KakaoTalk name where it says who confirms, closes or cancels, and falls back without one (design 27)", () => {
     const options = roomOptions({ purpose: FIXTURE.purpose, timezone: zone }, UNPLACED, 4);
     expect(ROOM_LINES.options(FIXTURE.purpose, options, 4, true, "김민수").split("\n").at(-1)).toBe(
-      "모임을 부른 김민수님이 '1번으로 확정'처럼 보내면 정해져요. 다른 시간이 더 필요하면 'Thyme 더'를 보내 주세요.",
+      "모임을 주선한 김민수님이 저를 멘션하고 '1번으로 확정'처럼 원하시는 일정을 알려주시면 그 일정으로 최종 결정할게요. 다른 후보를 더 추천받고 싶으시다면 'Thyme 더'를 보내 주세요.",
     );
     expect(ROOM_LINES.options(FIXTURE.purpose, [], 4, false, "김민수")).toBe(
       "'스터디 모임' 모임은 범위 안에서 가능한 시간을 찾지 못했어요. 모임을 부른 김민수님이 'Thyme 취소'를 보내고 다시 잡을 수 있어요.",
@@ -246,7 +246,7 @@ describe("the room's fixed lines", () => {
     expect(ROOM_LINES.detachedMeeting(FIXTURE.purpose, "김민수")).toBe("이 방에는 이미 열린 '스터디 모임' 모임이 있어요. 모임을 부른 김민수님만 다시 이어 가거나 취소할 수 있어요.");
     // A binding from before the name was kept, and a name that cleans to nothing, keep the earlier wording.
     for (const unknown of [null, "", "www.evil.com"]) {
-      expect(ROOM_LINES.options(FIXTURE.purpose, options, 4, false, unknown).split("\n").at(-1)).toBe("모임을 부른 분이 '1번으로 확정'처럼 보내면 정해져요.");
+      expect(ROOM_LINES.options(FIXTURE.purpose, options, 4, false, unknown).split("\n").at(-1)).toBe("모임을 주선한 분이 저를 멘션하고 '1번으로 확정'처럼 원하시는 일정을 알려주시면 그 일정으로 최종 결정할게요.");
       expect(ROOM_LINES.options(FIXTURE.purpose, [], 4, false, unknown)).toContain("모임을 부른 분이 'Thyme 취소'를 보내고");
       expect(ROOM_LINES.detachedMeeting(FIXTURE.purpose, unknown)).toContain("모임을 부른 분만 다시 이어 가거나");
     }
@@ -257,7 +257,7 @@ describe("the room's fixed lines", () => {
 
   it("cleans every name and purpose people chose, and drops a link-like place", () => {
     const options = ROOM_LINES.options("공지‮ www.evil.com", roomOptions({ purpose: FIXTURE.purpose, timezone: zone }, [{ ...STORED[0]!, place: "evil.com 앞" }], 3), 3, false, null);
-    expect(options).toMatch(/^'모임' 후보예요\./);
+    expect(options).toMatch(/^'모임' 일정 후보예요\./);
     expect(options).toContain("· 장소 미정 —");
     expect(ROOM_LINES.meetingLink("www.evil.com", FIXTURE.purpose, LINK)).toContain("주최자님이 주최해요");
   });
@@ -295,7 +295,7 @@ describe("the room's fixed lines", () => {
     expect(ROOM_LINES.introduction(placed)[0]).toBe("안녕하세요, Thyme이에요. 12월 7일(월)~12월 11일(금) 중 2시간, 6명 기준으로 강남역에서 '스터디 모임' 시간을 정할게요.");
     expect(ROOM_LINES.introduction({ ...NO_HOST, place: "https://evil.example/map" })[0]).not.toMatch(/evil|에서 '/);
     expect(ROOM_LINES.confirmationNoHost({ calendarUrl: `${LINK}/calendar`, place: "강남역", purpose: FIXTURE.purpose, when: "12월 7일(월) 19:00–21:00" })).toMatch(
-      /^'스터디 모임' 모임이 정해졌어요: 12월 7일\(월\) 19:00–21:00 · 강남역\. /,
+      /^🔔'스터디 모임' 모임이 12월 7일\(월\) 19:00–21:00로 정해졌어요\. 장소: 강남역\.\n\n/,
     );
     expect(cleanPlace("'강남역' 2번 출구")).toBe("강남역 2번 출구");
     expect(cleanPlace("010-1234-5678 앞")).toBeNull();

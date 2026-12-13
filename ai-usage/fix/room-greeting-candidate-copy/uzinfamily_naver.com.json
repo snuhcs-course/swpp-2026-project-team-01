@@ -1,0 +1,91 @@
+{
+  "branch": "fix/room-greeting-candidate-copy",
+  "user": "uzinfamily@naver.com",
+  "sessions": {
+    "codex:01a26fa1-b1f5-7680-a21f-416ed2c37543": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 268516,
+      "models": {
+        "gpt-6-sol": {
+          "input": 125108,
+          "cache_read": 3525376,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 8024,
+          "reasoning": 3683
+        }
+      },
+      "first": "2026-12-13T14:11:14.542Z",
+      "last": "2026-12-13T14:24:03.567Z"
+    },
+    "codex:01a26fa9-9404-7e82-87c6-4a56d47929e8": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 375098,
+      "models": {
+        "gpt-6-sol": {
+          "input": 45444,
+          "cache_read": 10804224,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 26176,
+          "reasoning": 13456
+        }
+      },
+      "first": "2026-12-13T14:10:59.445Z",
+      "last": "2026-12-13T14:24:14.120Z"
+    },
+    "codex:01a26faa-8dd5-7a91-bc88-7675ac6f1a9a": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 21618,
+          "cache_read": 419968,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 392,
+          "reasoning": 86
+        }
+      },
+      "first": "2026-12-13T14:10:59.368Z",
+      "last": "2026-12-13T14:24:20.543Z"
+    },
+    "codex:01a26fc7-0e76-7340-8290-12abf9d13270": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 20198,
+          "cache_read": 106496,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 154,
+          "reasoning": 39
+        }
+      },
+      "first": "2026-12-13T14:20:46.117Z",
+      "last": "2026-12-13T14:20:49.707Z"
+    },
+    "codex:01a26fc9-2ee5-7fa0-bd0d-254b21715664": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 26067,
+          "cache_read": 23040,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 248,
+          "reasoning": 125
+        }
+      },
+      "first": "2026-12-13T14:23:09.549Z",
+      "last": "2026-12-13T14:23:19.569Z"
+    }
+  }
+}
