@@ -164,8 +164,8 @@ test("a member is done in two taps with Google, their busy times already on the 
   await expect(slot(page, 0, "19:30")).toHaveClass(/rg-locked/);
   await expect(slot(page, 0, "20:00")).toHaveClass(/rg-free/);
   // What a press on a block does is its own line right above the grid, kept out of analytics.
-  await expect(page.getByText("캘린더 일정을 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요.")).toBeVisible();
-  await expect(page.getByText("캘린더 일정을 누르면 그 일정을 되는 시간으로 바꾸고")).toHaveClass(/ph-no-capture/);
+  await expect(page.getByText("캘린더 일정도 눌러서 되는 시간으로 바꿀 수 있어요. 일부만 안 된다면 다시 칠해주세요.")).toBeVisible();
+  await expect(page.getByText("캘린더 일정도 눌러서 되는 시간으로 바꿀 수 있어요. 일부만 안 된다면 다시 칠해주세요.")).toHaveClass(/ph-no-capture/);
   // The browser holds the titles cookie its Google return set, so no way back to them is offered.
   await expect(page.getByRole("button", { name: "일정 이름을 보려면 구글로 다시 계속해 주세요." })).toHaveCount(0);
   await page.getByRole("button", { name: "이대로 보내기" }).click();

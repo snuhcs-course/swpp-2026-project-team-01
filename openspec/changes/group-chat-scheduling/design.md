@@ -757,7 +757,7 @@ A beta tester set their times on a phone by tapping slots one by one. Dragging w
 - **A drag on the slots paints, from the first slot it leaves.** A tap still toggles one slot, and a drag that shrinks back gives up what it leaves. A second finger, or the browser taking the touch, undoes the drag.
 - **Everything else scrolls the page.** The hours at the left, the day row (always in view), the send bar, the space around the grid, and a busy calendar event's block, which takes no paint. The grid is still no box of its own on a phone (§26).
 - **A painting finger scrolls along.** Near or over the edge of the rows in view, on the side it has moved toward, the page scrolls about four hours a second and the block follows. So one drag reaches any hour.
-- **The help.** "누르거나 끌어서 칠하고, 다시 하면 지워요.", and on a touch screen "스크롤은 왼쪽 시각에서 해요."
+- **The help.** "누르거나 끌어서 칠하고 지울 수 있어요.", and on a touch screen "스크롤은 왼쪽 시각에서 해요."
 
 Rejected: telling a swipe from a paint by its direction, since painting down a day is the commonest drag; a switch between painting and scrolling, one more thing to find.
 

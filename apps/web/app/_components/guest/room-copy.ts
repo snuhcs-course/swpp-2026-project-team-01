@@ -118,7 +118,7 @@ const ko = {
       ? "일정 내용은 본인에게만 보여요. 계정 만들기도, 다른 질문도 없어요."
       : "일정 내용은 본인에게만 보이고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요. 시간이 정해지면 초대장이 메일로 와요.",
   grid: "시간표",
-  gridHint: "누르거나 끌어서 칠하고, 다시 하면 지워요.",
+  gridHint: "누르거나 끌어서 칠하고 지울 수 있어요.",
   // On a touch screen only: a finger on the slots paints, so it scrolls from the hours.
   gridScroll: "스크롤은 왼쪽 시각에서 해요.",
   // For a screen reader and a keyboard only.
@@ -187,7 +187,7 @@ const ko = {
     // not so when it lies inside a longer event still busy.
     eventBusy: (event: EventName | null): string => `${koEventName(event)} 다시 안 되는 시간으로 돌렸어요.`,
     eventFreed: (event: EventName | null, undo: boolean): string => `${koEventName(event)} 되는 시간으로 바꿨어요.${undo ? " 다시 누르면 되돌려요." : ""}`,
-    eventHint: "캘린더 일정을 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요. 되는 시간으로 바꾼 일정은 끌어서 일부만 다시 칠할 수 있어요.",
+    eventHint: "캘린더 일정도 눌러서 되는 시간으로 바꿀 수 있어요. 일부만 안 된다면 다시 칠해주세요.",
     failed: "보내지 못했어요. 다시 해 주세요.",
     legendFree: "되는 시간",
     legendFreed: "되는 시간으로 바꾼 캘린더 일정",

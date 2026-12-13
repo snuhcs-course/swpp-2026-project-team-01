@@ -301,6 +301,7 @@ For a meeting bound to a room, the shared link SHALL let a member be done in two
 #### Scenario: Korean guidance on the calendar-filled grid
 - **WHEN** a member opens the Korean answer page with calendar busy times filled in
 - **THEN** the introduction reads "구글 캘린더를 토대로 안 되는 시간을 칠했어요. 안 되는 시간이 더 있다면 직접 칠해주세요" and no duplicate calendar-loaded message appears beside **이대로 보내기**
+- **AND** the painting hint reads "누르거나 끌어서 칠하고 지울 수 있어요."; the calendar-specific hint reads "캘린더 일정도 눌러서 되는 시간으로 바꿀 수 있어요. 일부만 안 된다면 다시 칠해주세요." without repeating the undo instructions
 - **AND** empty-calendar, loading and error feedback remain available
 
 #### Scenario: Member signed in with Google but left Calendar off
