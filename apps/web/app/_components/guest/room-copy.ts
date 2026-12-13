@@ -116,7 +116,9 @@ const ko = {
       ? "일정 내용은 본인에게만 보여요. 계정 만들기도, 다른 질문도 없어요."
       : "일정 내용은 본인에게만 보이고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요. 시간이 정해지면 초대장이 메일로 와요. 계정 만들기도, 다른 질문도 없어요.",
   grid: "시간표",
-  gridHint: "누르면 칠하고 다시 누르면 지워요. 길게 누른 채 끌면 여러 칸을 한 번에 칠해요.",
+  gridHint: "누르거나 끌어서 칠하고, 다시 하면 지워요.",
+  // On a touch screen only: a finger on the slots paints, so it scrolls from the hours.
+  gridScroll: "스크롤은 왼쪽 시각에서 해요.",
   // For a screen reader and a keyboard only.
   gridKeys: "키보드는 화살표로 옮기고 스페이스로 칠해요.",
   // A meal's grid opens at its hours (design 26); this shows the rest of the day.
@@ -183,7 +185,7 @@ const ko = {
     // not so when it lies inside a longer event still busy.
     eventBusy: (event: EventName | null): string => `${koEventName(event)} 다시 안 되는 시간으로 돌렸어요.`,
     eventFreed: (event: EventName | null, undo: boolean): string => `${koEventName(event)} 되는 시간으로 바꿨어요.${undo ? " 다시 누르면 되돌려요." : ""}`,
-    eventHint: "캘린더 일정을 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요. 되는 시간으로 바꾼 일정은 길게 누른 채(마우스는 누른 채) 끌어 일부만 다시 칠할 수 있어요.",
+    eventHint: "캘린더 일정을 누르면 그 일정을 되는 시간으로 바꾸고, 다시 누르면 되돌려요. 되는 시간으로 바꾼 일정은 끌어서 일부만 다시 칠할 수 있어요.",
     failed: "보내지 못했어요. 다시 해 주세요.",
     legendFree: "되는 시간",
     legendFreed: "되는 시간으로 바꾼 캘린더 일정",
@@ -296,7 +298,7 @@ const en: RoomCopy = {
       const { name, verb } = enEventName(event);
       return `${name} now ${verb} as a time you can make.${undo ? " Press again to undo." : ""}`;
     },
-    eventHint: "Press a calendar event to mark it as a time you can make, and press again to undo. On an event marked that way, press and hold, then drag (or drag with a mouse), to paint part of it again.",
+    eventHint: "Press a calendar event to mark it as a time you can make, and press again to undo. On an event marked that way, drag to paint part of it again.",
     failed: "That didn't go through. Try again.",
     legendFree: "Free",
     legendFreed: "A calendar event marked as free",
@@ -358,7 +360,8 @@ const en: RoomCopy = {
       ? "Your events are shown to you alone. No account and no questions."
       : "Your events are shown to you alone; only the times that work for everyone (or for the most people, when none does) are posted in the group chat. Once the time is set, the invitation comes to your email. No account and no questions.",
   grid: "Times",
-  gridHint: "Tap to paint, tap again to clear. Press and hold, then drag to paint several.",
+  gridHint: "Tap or drag to paint, and again to clear.",
+  gridScroll: "Swipe on the hours at the left to scroll.",
   gridKeys: "With a keyboard, move with the arrow keys and paint with Space.",
   earlier: (hour) => `Show times before ${hour}:00`,
   kicker: "Finding a time",

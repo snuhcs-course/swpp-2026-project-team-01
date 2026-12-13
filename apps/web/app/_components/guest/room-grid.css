@@ -84,6 +84,10 @@
 .ink .room-hint { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 15px; font-weight: 500; line-height: 1.45; color: var(--ink); }
 .ink .room-hint .rg-swatch { margin-top: 4px; }
 
+/* where a finger scrolls: for a touch screen only */
+.ink .rg-touch { display: none; }
+@media (any-pointer: coarse) { .ink .rg-touch { display: inline; } }
+
 /* the legend: each state named beside its swatch */
 .ink .rg-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--body-ink); }
 .ink .rg-legend li { display: inline-flex; align-items: center; gap: 8px; }
@@ -131,6 +135,9 @@
 .ink .rg-table tbody th { position: sticky; left: 0; z-index: 1; text-align: right; vertical-align: top; padding-right: 6px; }
 .ink .rg-clock { display: block; transform: translateY(-1px); font-size: 12px; line-height: 1; color: var(--muted-ink); font-variant-numeric: tabular-nums; }
 .ink .rg-cell { height: var(--rg-row); padding: 0; border-radius: 4px; cursor: pointer; transition: background-color 120ms; }
+/* a finger on a slot that takes paint paints (room-grid.tsx): it scrolls from the hour axis, the day row, a calendar
+   event and around the grid, and two fingers still zoom */
+.ink .rg-table:not([data-disabled]) :is(.rg-free, .rg-painted, .rg-freed) { touch-action: pinch-zoom; }
 .ink .rg-hour .rg-cell { box-shadow: inset 0 2px 0 var(--surface); }
 .ink .rg-cell.rg-locked, .ink .rg-table[data-disabled] .rg-cell { cursor: default; }
 .ink .rg-table:not([data-disabled]) .rg-cell.rg-toggle { cursor: pointer; }

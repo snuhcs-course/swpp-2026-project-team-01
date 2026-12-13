@@ -481,7 +481,7 @@ export function PaintAnswer({
       </div>
       <Legend copy={copy} mode="free" />
       <p className="fine" id={`${id}-hint`}>
-        {copy.gridHint} {copy.zone(zoneLabel(terms.timezone))} <span className="sr-only">{copy.gridKeys}</span>
+        {copy.gridHint} <span className="rg-touch">{copy.gridScroll} </span>{copy.zone(zoneLabel(terms.timezone))} <span className="sr-only">{copy.gridKeys}</span>
       </p>
       <EarlierTimes copy={copy} hours={hours} />
       <div className="rg-board ph-no-capture">
@@ -1106,7 +1106,7 @@ export function RoomAnswer({
             </div>
           ) : null}
           <p className="fine" id={`${id}-hint`}>
-            {copy.gridHint} {copy.zone(zoneLabel(terms.timezone))} <span className="sr-only">{copy.gridKeys}</span>
+            {copy.gridHint} <span className="rg-touch">{copy.gridScroll} </span>{copy.zone(zoneLabel(terms.timezone))} <span className="sr-only">{copy.gridKeys}</span>
           </p>
           <Legend copy={copy} freed={toggles} mode="busy" />
           {toggles ? (

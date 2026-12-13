@@ -11,7 +11,8 @@ import { expect as baseExpect, test } from "./support/session";
 // sending (#552), a tick drawn before its save returns, with the list kept in
 // view beside the grid (2026-12-02), each block named by its event's title with a status line
 // that names the event changed (2026-12-02), a painted answer on a phone
-// by touch, the same device's second answer replacing its first, a change
+// by touch, a finger that paints on the slots and scrolls from the hours
+// (2026-12-13), the same device's second answer replacing its first, a change
 // from another device refused, painted answers reaching the number without
 // closing the meeting, and pages that never show who is done. The fake Google
 // is the consent screen, which answers at once with one configured account, so
@@ -56,23 +57,45 @@ async function twoTaps(page: Page, token: string) {
   return page.url();
 }
 
-// A long press on one slot, then a drag to another, as a finger paints.
+type Point = { x: number; y: number };
+
+async function middle(target: Locator): Promise<Point> {
+  const box = (await target.boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+// Real touches through the browser's own input, so its scrolling and the page's handlers both see them.
+async function finger(page: Page) {
+  const client = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", touchPoints: readonly Point[]) =>
+    client.send("Input.dispatchTouchEvent", { touchPoints: touchPoints.map((point, id) => ({ ...point, id })), type });
+  const touch = {
+    cancel: () => send("touchCancel", []),
+    down: (...points: Point[]) => send("touchStart", points),
+    async drag(from: Point, to: Point) {
+      for (let step = 1; step <= 8; step += 1) await send("touchMove", [{ x: from.x + ((to.x - from.x) * step) / 8, y: from.y + ((to.y - from.y) * step) / 8 }]);
+    },
+    // A swipe that rests before it lifts, so no momentum is left to swallow the next tap.
+    async swipe(from: Point, to: Point) {
+      await touch.down(from);
+      await touch.drag(from, to);
+      await page.waitForTimeout(200);
+      await touch.up();
+    },
+    up: () => send("touchEnd", []),
+  };
+  return touch;
+}
+
+// A plain drag from one slot to another, with no hold first, as a finger paints.
 async function touchPaint(page: Page, from: Locator, to: Locator) {
   await to.scrollIntoViewIfNeeded();
   await from.scrollIntoViewIfNeeded();
-  const start = (await from.boundingBox())!;
-  const end = (await to.boundingBox())!;
-  const client = await page.context().newCDPSession(page);
-  const point = (box: { x: number; y: number; width: number; height: number }) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
-  await client.send("Input.dispatchTouchEvent", { touchPoints: [point(start)], type: "touchStart" });
-  await page.waitForTimeout(600);
-  for (let step = 1; step <= 8; step += 1) {
-    const x = point(start).x + ((point(end).x - point(start).x) * step) / 8;
-    const y = point(start).y + ((point(end).y - point(start).y) * step) / 8;
-    await client.send("Input.dispatchTouchEvent", { touchPoints: [{ x, y }], type: "touchMove" });
-  }
-  await client.send("Input.dispatchTouchEvent", { touchPoints: [], type: "touchEnd" });
-  await client.detach();
+  const [start, end] = [await middle(from), await middle(to)];
+  const touch = await finger(page);
+  await touch.down(start);
+  await touch.drag(start, end);
+  await touch.up();
 }
 
 async function newPhone(browser: Browser) {
@@ -577,6 +600,23 @@ test.describe("on a phone", () => {
     await expect(slot(page, 1, "12:30")).toHaveClass(/rg-freed/);
     await expect(page.getByRole("status").filter({ hasText: `${quoted("점심")} 일정을 되는 시간으로 바꿨어요.` })).toBeVisible();
     await expect(page.getByText("되는 시간으로 바꾼 캘린더 일정")).toBeVisible();
+    // A drag from the freed event paints part of it and leaves it freed, and the same drag clears it again.
+    await touchPaint(page, slot(page, 1, "12:30"), slot(page, 1, "13:30"));
+    await expect(slot(page, 1, "12:30")).toHaveClass(/rg-painted/);
+    await expect(slot(page, 1, "13:30")).toHaveClass(/rg-painted/);
+    await expect(slot(page, 1, "12:00")).toHaveClass(/rg-freed/);
+    await touchPaint(page, slot(page, 1, "13:30"), slot(page, 1, "12:30"));
+    await expect(slot(page, 1, "12:30")).toHaveClass(/rg-freed/);
+    await expect(page.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(0);
+    // A busy event takes no paint, so a finger that begins on it scrolls the page and flips nothing.
+    await slot(page, 0, "19:00").evaluate((cell) => cell.scrollIntoView({ block: "center" }));
+    const busy = await middle(slot(page, 0, "19:00"));
+    const scrolled = await page.evaluate(() => window.scrollY);
+    const touch = await finger(page);
+    await touch.swipe(busy, { x: busy.x, y: busy.y + 150 });
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(scrolled - 50);
+    await expect(slot(page, 0, "19:00")).toHaveClass(/rg-locked/);
+    await expect(page.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(0);
     // No label spills out of its block, even on a half-hour event with a long title in a phone's narrow column.
     await slot(page, 2, "10:00").scrollIntoViewIfNeeded();
     const spills = await page.locator(".rg-label").evaluateAll((labels) =>
@@ -603,7 +643,7 @@ test.describe("on a phone", () => {
     await page.goto(`/g/${token}`);
     await page.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
     await page.getByLabel("이름").fill("박서연");
-    // A long press, then a drag down the evening: six slots from 18:00.
+    // A plain drag down the evening, with no hold: six slots from 18:00.
     await touchPaint(page, slot(page, 4, "18:00"), slot(page, 4, "20:30"));
     await expect(page.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(6);
     await expect(slot(page, 4, "20:30")).toHaveAttribute("aria-label", /20:30–21:00, 되는 시간으로 칠했어요$/);
@@ -644,6 +684,75 @@ test.describe("on a phone", () => {
     await page.getByRole("button", { name: "16시 이전 시간도 보기" }).tap();
     await expect(slot(page, 0, "08:00")).toBeVisible();
     await expect(page.getByRole("button", { name: "16시 이전 시간도 보기" })).toHaveCount(0);
+  });
+
+  test("a finger on the slots paints at once, and the hours, the day row and the screen's edge scroll (2026-12-13)", async ({ db, page }) => {
+    test.setTimeout(120_000);
+    const { token } = await roomMeeting(db, 3);
+    await page.goto(`/g/${token}`);
+    await page.getByRole("button", { name: "구글 없이 직접 칠하기" }).tap();
+    await expect(page.getByText("스크롤은 왼쪽 시각에서 해요.")).toBeVisible();
+    const painted = page.locator('[role="gridcell"][aria-selected="true"]');
+    const top = () => page.evaluate(() => window.scrollY);
+    const touch = await finger(page);
+    await slot(page, 1, "10:00").evaluate((cell) => cell.scrollIntoView({ block: "center" }));
+    await slot(page, 1, "09:00").tap();
+    await expect(painted).toHaveCount(1);
+
+    // A drag paints the block, one that shrinks back gives up what it leaves, and neither moves the page.
+    const before = await top();
+    const [from, far, near] = [await middle(slot(page, 1, "10:00")), await middle(slot(page, 3, "12:00")), await middle(slot(page, 2, "10:30"))];
+    await touch.down(from);
+    await touch.drag(from, far);
+    await expect(painted).toHaveCount(16);
+    await touch.drag(far, near);
+    await expect(painted).toHaveCount(5);
+    await touch.up();
+    expect(await top()).toBe(before);
+    if (process.env.ROOM_SHOT) await page.screenshot({ path: process.env.ROOM_SHOT.replace("desktop", "drag-phone") });
+
+    // A second finger, or the browser taking the touch, gives the slots back, and the next drag is a fresh one.
+    await touch.down(near);
+    await touch.drag(near, far);
+    await expect(slot(page, 2, "10:30")).toHaveAttribute("aria-selected", "false");
+    await touch.down(far, from);
+    await expect(painted).toHaveCount(5);
+    await touch.up();
+    await touch.down(far);
+    await touch.drag(far, from);
+    await expect(painted).toHaveCount(16);
+    await touch.cancel();
+    await expect(painted).toHaveCount(5);
+    await touchPaint(page, slot(page, 4, "10:00"), slot(page, 4, "11:00"));
+    await expect(painted).toHaveCount(8);
+
+    // The hours at the left and the day row scroll the page and paint nothing.
+    for (const handle of [page.locator(".rg-table tbody th").nth(8), page.locator(".rg-table thead th").nth(3)]) {
+      await slot(page, 1, "12:00").evaluate((cell) => cell.scrollIntoView({ block: "center" }));
+      const start = await top();
+      const at = await middle(handle);
+      await touch.swipe(at, { x: at.x, y: at.y - 120 });
+      await expect.poll(top).toBeGreaterThan(start + 50);
+      await expect(painted).toHaveCount(8);
+    }
+
+    // A painting finger held over the send bar scrolls on to the last row, painting what it passes.
+    await slot(page, 0, "12:00").evaluate((cell) => cell.scrollIntoView({ block: "center" }));
+    await expect(slot(page, 0, "23:30")).not.toBeInViewport();
+    const noon = await middle(slot(page, 0, "12:00"));
+    const bar = await middle(page.locator(".room-actions"));
+    await touch.down(noon);
+    await touch.drag(noon, { x: noon.x, y: bar.y });
+    await expect(slot(page, 0, "23:30")).toHaveAttribute("aria-selected", "true");
+    // Back near the top, it scrolls up again and gives the evening back.
+    await touch.drag({ x: noon.x, y: bar.y }, { x: noon.x, y: 60 });
+    await expect(slot(page, 0, "08:00")).toHaveAttribute("aria-selected", "true");
+    await expect(slot(page, 0, "12:30")).toHaveAttribute("aria-selected", "false");
+    await touch.up();
+    await expect(painted).toHaveCount(17);
+    const still = await top();
+    await page.waitForTimeout(200);
+    expect(await top()).toBe(still);
   });
 
   test("a range longer than a week shows one week at a time and never scrolls sideways", async ({ db, page }) => {
