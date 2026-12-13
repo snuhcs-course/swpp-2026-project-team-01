@@ -55,6 +55,7 @@ import { handleRoomMessage, roomCommandDependencies, type RoomCommandDependencie
 import { recordLinkedIdentity } from "./kakaotalk-identities";
 import { openToken, sealToken, type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 import { handleSmsKeyword, smsKeyword } from "./sms-keywords";
+import { emailFromText, guestNameFromText } from "./guest-intake-text";
 
 // The imessage_receipt job (host-imessage-channel design 7): what one stored
 // Photon receipt may do. It checks messaging admission first, then opens the
@@ -698,8 +699,8 @@ async function guestMessage(
     const draft = intakeRequest;
     const language = draft.details.language ?? senderLanguage(receipt);
     if (!draft.requester_name) {
-      const name = text.trim();
-      if (name.length < 1 || name.length > 200 || name.includes("@")) {
+      const name = guestNameFromText(text);
+      if (!name || name.length > 200 || name.includes("@")) {
         await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: language === "ko" ? "성함을 알려주세요." : "Please tell me your name." });
         return "replied";
       }
@@ -709,7 +710,7 @@ async function guestMessage(
     }
     const identity = identifyRequestInput.safeParse({
       name: draft.requester_name,
-      email: text,
+      email: emailFromText(text) ?? text,
       timezone: draft.details.timezone ?? "UTC",
       language: draft.details.language ?? language,
     });
@@ -729,12 +730,15 @@ async function guestMessage(
       select calendar_settled_at, details->>'purpose' as purpose from app.requests where id = ${binding.request_id}
     `;
     if (step && !step.calendar_settled_at && !step.purpose) {
-      const skip = CALENDAR_SKIP.test(text);
-      if (skip) await tx`update app.requests set calendar_settled_at = now() where id = ${binding.request_id} and calendar_settled_at is null`;
-      await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: skip
-        ? language === "ko" ? `좋아요. ${request.host_name ?? "호스트"}님과 어떤 주제로 만나고 싶으세요? 편한 날짜나 시간도 함께 알려주세요.` : `What would you like to meet ${request.host_name ?? "your host"} about? If you know when suits you, tell me that too.`
-        : language === "ko" ? "먼저 캘린더를 연결하거나 '건너뛰기'라고 보내주세요. 예약 전용 링크는 이메일에 있어요." : "First connect Calendar from the private link in your email, or reply 'skip' here." });
-      return "replied";
+      // Only an exact skip is answered here. Anything else was not locked
+      // (answersIntakeStep) and goes to the conversation below.
+      if (CALENDAR_SKIP.test(text)) {
+        await tx`update app.requests set calendar_settled_at = now() where id = ${binding.request_id} and calendar_settled_at is null`;
+        await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: language === "ko"
+          ? `좋아요. ${request.host_name ?? "호스트"}님과 어떤 주제로 만나고 싶으세요? 편한 날짜나 시간도 함께 알려주세요.`
+          : `What would you like to meet ${request.host_name ?? "your host"} about? If you know when suits you, tell me that too.` });
+        return "replied";
+      }
     }
     if (step?.calendar_settled_at && !step.purpose && CALENDAR_DONE.test(text)) {
       await guestReply(tx, deps, receipt, binding, { dedupeKey: `receipt:${receipt.id}`, kind: "command", text: language === "ko" ? `${request.host_name ?? "호스트"}님과 어떤 주제로 만나고 싶으세요?` : `What would you like to meet ${request.host_name ?? "your host"} about?` });
@@ -749,8 +753,10 @@ const CALENDAR_DONE = /^(?:done|connected|완료|연결했어요)[.!\s]*$/i;
 
 // Whether a fixed step of the messenger intake answers this message: every
 // message on a draft (name, then email), and on a gathering request before its
-// purpose, any message while Calendar is unsettled or "done" once it is.
-// Anything else goes to the conversation (guest-imessage-first design 2 and 3).
+// purpose, an exact skip while Calendar is unsettled or "done" once it is.
+// Anything else goes to the conversation, which can settle the Calendar step
+// in the guest's words (guest-imessage-first design 2 and 3,
+// guest-intake-in-words).
 async function answersIntakeStep(tx: Transaction, requestId: string, state: string, text: string) {
   if (state === "draft") return true;
   if (state !== "gathering") return false;
@@ -758,7 +764,7 @@ async function answersIntakeStep(tx: Transaction, requestId: string, state: stri
     select calendar_settled_at is not null as settled, details->>'purpose' as purpose from app.requests where id = ${requestId}
   `;
   if (!step || step.purpose) return false;
-  return !step.settled || CALENDAR_DONE.test(text);
+  return step.settled ? CALENDAR_DONE.test(text) : CALENDAR_SKIP.test(text);
 }
 
 // The closed notice, at most once per binding.

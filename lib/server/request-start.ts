@@ -356,7 +356,7 @@ export function identifyRequestCommand(options: IdentifyOptions): CommandDefinit
 // can still change it from the Calendar receipt. A group's participant has no
 // skip (group-scheduling design 3): their step stays open until Calendar is
 // connected and its calendars are chosen.
-export async function settleCalendarStep(tx: Transaction, requestId: string) {
+export async function settleCalendarStep(tx: Queryable, requestId: string) {
   await tx`
     update app.requests set calendar_settled_at = coalesce(calendar_settled_at, now())
     where id = ${requestId} and group_meeting_id is null

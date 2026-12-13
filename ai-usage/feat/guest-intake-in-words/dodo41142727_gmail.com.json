@@ -1,0 +1,23 @@
+{
+  "branch": "feat/guest-intake-in-words",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:74df761e-faa1-4041-8881-7940f3394f2d/agent-a2e2d2c7f2acef634": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-sonnet-5-5": {
+          "input": 74,
+          "cache_read": 6805002,
+          "cache_write_5m": 99133,
+          "cache_write_1h": 0,
+          "output": 32703,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-13T13:53:43.004Z",
+      "last": "2026-12-13T14:04:58.830Z"
+    }
+  }
+}

@@ -50,6 +50,7 @@ const REQUESTER_TOOLS = [
   "cancel_booking",
   "change_booking",
   "resend_booking_link",
+  "skip_calendar",
   "use_host_calendars",
   "record_group_answers",
   // thyme-mood-cats: the web conversation's cat, with no side effect.

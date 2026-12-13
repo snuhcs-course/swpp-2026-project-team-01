@@ -20,6 +20,7 @@ import {
   withdrawRequestForTool,
   cancelBookingForTool,
   resendBookingLinkForTool,
+  skipCalendarForTool,
   useHostCalendarsForTool,
   useHostCalendarsToolInput,
 } from "../../lib/server/request-tools";
@@ -144,6 +145,12 @@ function requesterTools() {
         "Choose whether the guest's own host calendars count as their busy time for this request only, when the guest is also a host (read_request shows yourHostCalendars) and says so in words (\"don't use my calendars for this one\", \"check my calendars too\"). It never changes their host settings or which calendars their own hosting checks. It uses all of the calendars in yourHostCalendars or none: when they name only some (\"skip my work calendar\"), say it can use all of them or none for one request, and ask which. Only while times are being chosen; then find times again.",
       inputSchema: useHostCalendarsToolInput,
       execute: (input, toolCtx) => useHostCalendarsForTool(database(), call(toolCtx), input),
+    }),
+    skip_calendar: defineTool({
+      description:
+        "Settle the Calendar step without Google, as the fixed 'skip' reply does, when read_request shows calendarStep.settled false and the guest says in their own words that they want to go on without connecting Calendar (\"I don't have one\", \"just go ahead\", \"캘린더 없어요\", \"그냥 진행할게요\"). Never for a question about how to connect, a hesitation, or a guest who said they will connect. It changes nothing else, and the guest can still connect Calendar later from their private booking page.",
+      inputSchema: z.object({}),
+      execute: (_input, toolCtx) => skipCalendarForTool(database(), call(toolCtx)),
     }),
     record_group_answers: defineTool({
       description:
