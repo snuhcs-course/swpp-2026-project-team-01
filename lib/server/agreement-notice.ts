@@ -1,4 +1,5 @@
 import { isValidTimeZone } from "../contracts/timezone";
+import type { RequestLanguage } from "../contracts/request";
 import { bookingUrl } from "./booking-links";
 import { type Queryable, type Transaction } from "./database";
 import { enqueueEmail } from "./email-delivery";
@@ -14,8 +15,11 @@ import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
 
 export type AgreementSummary = {
   readonly version: number;
+  readonly language: RequestLanguage;
   readonly hostName: string;
+  readonly hostNameFallback: boolean;
   readonly requesterName: string;
+  readonly requesterNameFallback: boolean;
   readonly purpose: string | null;
   readonly start: Date;
   readonly end: Date;
@@ -38,6 +42,7 @@ export async function readAgreementSummary(q: Queryable, requestId: string, vers
       changes_booking: boolean;
       end_at: Date;
       host_name: string | null;
+      language: string | null;
       location: string | null;
       mode: string | null;
       purpose: string | null;
@@ -48,6 +53,7 @@ export async function readAgreementSummary(q: Queryable, requestId: string, vers
   >`
     select p.start_at, p.end_at, p.details ->> 'mode' as mode, p.details ->> 'location' as location,
            r.requester_name, r.details ->> 'purpose' as purpose, r.details ->> 'timezone' as timezone,
+           r.details ->> 'language' as language,
            s.settings ->> 'displayName' as host_name,
            exists (select 1 from app.bookings b where b.request_id = r.id and b.state = 'confirmed') as changes_booking
     from app.proposals p
@@ -59,15 +65,21 @@ export async function readAgreementSummary(q: Queryable, requestId: string, vers
   if (!row) return null;
 
   const mode = row.mode === "in_person" ? "in_person" : "online";
+  const language = row.language === "ko" ? "ko" : "en";
+  const hostName = row.host_name?.trim();
+  const requesterName = row.requester_name?.trim();
   return {
     changesBooking: row.changes_booking,
     durationMinutes: Math.round((row.end_at.getTime() - row.start_at.getTime()) / 60_000),
     end: row.end_at,
-    hostName: row.host_name?.trim() || "Your host",
+    hostName: hostName || (language === "ko" ? "호스트" : "Your host"),
+    hostNameFallback: !hostName,
+    language,
     location: mode === "in_person" ? row.location?.trim() || null : null,
     mode,
     purpose: row.purpose?.trim() || null,
-    requesterName: row.requester_name?.trim() || "You",
+    requesterName: requesterName || (language === "ko" ? "게스트" : "You"),
+    requesterNameFallback: !requesterName,
     start: row.start_at,
     timezone: row.timezone && isValidTimeZone(row.timezone) ? row.timezone : "UTC",
     version,
@@ -75,20 +87,33 @@ export async function readAgreementSummary(q: Queryable, requestId: string, vers
 }
 
 // The date and time in the guest's timezone, with the zone named.
-export function agreementWhen(summary: Pick<AgreementSummary, "start" | "end" | "timezone">) {
+export function agreementWhen(summary: Pick<AgreementSummary, "start" | "end" | "timezone" | "language">) {
   const zone = summary.timezone;
+  if (summary.language === "ko") {
+    const day = new Intl.DateTimeFormat("ko-KR", { day: "numeric", month: "long", timeZone: zone, weekday: "short", year: "numeric" }).format(summary.start);
+    const clock = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit", timeZone: zone });
+    return `${day} ${clock.format(summary.start)}–${clock.format(summary.end)} (${zone})`;
+  }
   const day = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", timeZone: zone, weekday: "short", year: "numeric" }).format(summary.start);
   const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone });
   return `${day}, ${clock.format(summary.start)}–${clock.format(summary.end)} (${zone})`;
 }
 
-export function agreementWhere(summary: Pick<AgreementSummary, "mode" | "location">) {
-  if (summary.mode === "online") return "Online";
+export function agreementWhere(summary: Pick<AgreementSummary, "mode" | "location" | "language">) {
+  if (summary.mode === "online") return summary.language === "ko" ? "온라인" : "Online";
+  if (summary.language === "ko") return summary.location ? `대면 · ${summary.location}` : "대면";
   return summary.location ? `In person at ${summary.location}` : "In person";
 }
 
-// The fixed lines of the notice, in English (decision log "Product language").
+// The fixed lines of the notice, in the request's language.
 export function agreementDetailLines(summary: AgreementSummary) {
+  if (summary.language === "ko") return [
+    `참석자: ${summary.hostName}, ${summary.requesterName}`,
+    ...(summary.purpose ? [`목적: ${summary.purpose}`] : []),
+    `시간: ${agreementWhen(summary)}`,
+    `소요 시간: ${summary.durationMinutes}분`,
+    `장소: ${agreementWhere(summary)}`,
+  ];
   return [
     `People: ${summary.hostName} and ${summary.requesterName}`,
     ...(summary.purpose ? [`Purpose: ${summary.purpose}`] : []),
@@ -101,6 +126,18 @@ export function agreementDetailLines(summary: AgreementSummary) {
 // The chat text: what was sent, that it waits for the host's approval and is
 // not booked (or, for a change, that the booked meeting stands), without a link.
 export function agreementNoticeText(summary: AgreementSummary) {
+  if (summary.language === "ko") {
+    const status = summary.changesBooking
+      ? `${summary.hostName}님의 승인을 기다리고 있어요. 그동안 기존 예약은 그대로 유지돼요.`
+      : "호스트의 승인을 기다리고 있어요. 아직 예약되지 않았어요.";
+    return [
+      `🔔 ${summary.hostName}님에게 일정 제안을 보냈어요:`,
+      ...agreementDetailLines(summary).map((line) => `- ${line}`),
+      "",
+      status,
+      "결정되면 이 대화로 알려드릴게요.",
+    ].join("\n");
+  }
   const status = summary.changesBooking
     ? `It is waiting for ${summary.hostName}'s approval. Your booked meeting stays as it is until then.`
     : `It is waiting for ${summary.hostName}'s approval and is not booked yet.`;

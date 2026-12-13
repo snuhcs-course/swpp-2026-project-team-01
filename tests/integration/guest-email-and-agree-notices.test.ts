@@ -247,16 +247,29 @@ describe("the agreement notice in the guest's linked chat (#179)", () => {
   });
 
   // meeting-requests "Guest linked by SMS agrees" (sms-channel task 4.6).
-  it("sends the same notice by SMS as plain text, without the booking link", async () => {
+  it("sends a Korean request's notice by SMS as Korean plain text, without the booking link", async () => {
     await setGatewaySeen(db, 0);
     const number = newSmsNumber();
     const request = await agreedRequest(db, google, {
+      details: { language: "en", purpose: "피자 먹기" },
       beforeAgree: async (seeded) => {
         const create = createRequesterImessageLinkCommand({ ...linkOptions, smsNumber: TEST_SMS_NUMBER });
         expect((await asGuest(seeded.requestId, create as CommandDefinition<unknown, unknown>, { channel: "sms", consentVersion: SMS_CONSENT_VERSION })).ok).toBe(true);
         const pending = await readRequesterImessageStatus(db, [testTokenKey], seeded.requestId, TEST_LINE, TEST_WHATSAPP_NUMBER, TEST_SMS_NUMBER);
         if (pending.state !== "pending") throw new Error(`Expected a pending code, got ${pending.state}.`);
         await im.deliverSms(smsGateEvents.received({ message: pending.message, sender: number }));
+        await db`
+          insert into app.discussions (principal_type, principal_id, audience)
+          values ('requester_request', ${seeded.requestId}, 'requester')
+          on conflict (principal_type, principal_id, audience, request_id) do nothing
+        `;
+        const [discussion] = await db<{ id: string }[]>`
+          select id from app.discussions where principal_type = 'requester_request' and principal_id = ${seeded.requestId} and audience = 'requester'
+        `;
+        await db`
+          insert into app.conversation_inputs (discussion_id, client_input_id, fingerprint, message)
+          values (${discussion!.id}, ${randomUUID()}, 'test-language', '[SMS] 네, 이 시간으로 할게요')
+        `;
       },
     });
     const jobs = await db<{ id: string }[]>`
@@ -269,8 +282,11 @@ describe("the agreement notice in the guest's linked chat (#179)", () => {
     `;
     expect(row!.channel).toBe("sms");
     await im.send(row!.id);
-    const [sent] = im.smsSends.filter((send) => send.recipient === number && send.text.startsWith("🔔 You sent this to"));
-    expect(sent!.text).toContain("is not booked yet");
+    const [sent] = im.smsSends.filter((send) => send.recipient === number && send.text.startsWith("🔔 ") && send.text.includes("님에게 일정 제안을 보냈어요"));
+    expect(sent!.text).toContain("- 목적: 피자 먹기");
+    expect(sent!.text).toContain("- 소요 시간:");
+    expect(sent!.text).toContain("호스트의 승인을 기다리고 있어요. 아직 예약되지 않았어요.");
+    expect(sent!.text).not.toContain("People:");
     expect(sent!.text).not.toContain("/booking/");
     expect((await im.outbox({ recipientHash: smsSenderHash(number) })).filter((outbox) => outbox.id === row!.id)).toHaveLength(1);
   });

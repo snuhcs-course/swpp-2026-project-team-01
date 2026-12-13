@@ -5,17 +5,20 @@ import { guestNoticeKey } from "./imessage-notices";
 
 // The notice a guest gets in their linked chat when they agree to a proposal
 // (guest-email-and-agree-notices design 4, #179): what they sent, from the
-// agreed version's records, in English, without the booking link.
+// agreed version's records, in the request's language, without the booking link.
 
 const summary: AgreementSummary = {
   changesBooking: false,
   durationMinutes: 30,
   end: new Date("2026-11-30T01:30:00Z"),
   hostName: "Ada Lovelace",
+  hostNameFallback: false,
+  language: "en",
   location: null,
   mode: "online",
   purpose: "Talk about compilers",
   requesterName: "Grace Hopper",
+  requesterNameFallback: false,
   start: new Date("2026-11-30T01:00:00Z"),
   timezone: "Asia/Seoul",
   version: 2,
@@ -50,6 +53,25 @@ describe("the agreement notice text", () => {
     expect(text).not.toContain("not booked");
   });
 
+  it("renders a Korean request's details and pending status in Korean", () => {
+    const text = agreementNoticeText({ ...summary, language: "ko", purpose: "피자 먹기" });
+    expect(text).toContain("🔔 Ada Lovelace님에게 일정 제안을 보냈어요:");
+    expect(text).toContain("- 참석자: Ada Lovelace, Grace Hopper");
+    expect(text).toContain("- 목적: 피자 먹기");
+    expect(text).toMatch(/- 시간: 2026년 11월 30일.*오전 10:00–오전 10:30 \(Asia\/Seoul\)/);
+    expect(text).toContain("- 소요 시간: 30분");
+    expect(text).toContain("- 장소: 온라인");
+    expect(text).toContain("호스트의 승인을 기다리고 있어요. 아직 예약되지 않았어요.");
+    expect(text).not.toMatch(/People:|When:|Where:|is not booked yet/);
+  });
+
+  it("keeps the existing booking clear in a Korean change notice", () => {
+    const text = agreementNoticeText({ ...summary, changesBooking: true, language: "ko", location: "카페", mode: "in_person" });
+    expect(text).toContain("- 장소: 대면 · 카페");
+    expect(text).toContain("기존 예약은 그대로 유지돼요.");
+    expect(text).not.toContain("아직 예약되지 않았어요.");
+  });
+
   it("carries no link", () => {
     expect(agreementNoticeText(summary)).not.toMatch(/https?:\/\//);
   });
@@ -82,6 +104,24 @@ describe("reading the agreed version", () => {
     const read = await readAgreementSummary(q, "request", 3);
     expect(read).toMatchObject({ durationMinutes: 60, hostName: "Your host", location: null, purpose: null, timezone: "UTC", version: 3 });
     expect(seen[0]).toContain("from app.agreements a where a.proposal_id = p.id");
+    expect(seen[0]).toContain("r.details ->> 'language' as language");
+  });
+
+  it("uses the recorded request language and Korean fallbacks", async () => {
+    const { q } = queryable([{
+      changes_booking: false,
+      end_at: new Date("2026-11-30T02:00:00Z"),
+      host_name: null,
+      language: "ko",
+      location: null,
+      mode: "online",
+      purpose: "피자 먹기",
+      requester_name: null,
+      start_at: new Date("2026-11-30T01:00:00Z"),
+      timezone: "Asia/Seoul",
+    }]);
+    const read = await readAgreementSummary(q, "request", 3);
+    expect(read).toMatchObject({ hostName: "호스트", language: "ko", requesterName: "게스트" });
   });
 
   it("is null without an agreement row", async () => {
