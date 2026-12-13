@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { type ChangeEvent, type FormEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import type { CtaName } from "@lib/contracts/analytics-events";
 import { cta as ctaMark } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
@@ -48,6 +49,7 @@ export function NumberForm({
   cta,
   id: prefix,
   look,
+  onCancel,
   onSubmit,
   t,
 }: {
@@ -57,6 +59,7 @@ export function NumberForm({
   // prefix (the Connected apps card and a card on the page) from sharing one.
   readonly id: string;
   readonly look: "ink" | "card";
+  readonly onCancel?: () => void;
   readonly onSubmit: SubmitNumber;
   readonly t: NumberCopy;
 }) {
@@ -139,7 +142,10 @@ export function NumberForm({
       className={
         ink
           ? "primary-btn"
-          : "inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover aria-disabled:opacity-50 sm:w-auto"
+          : cn(
+              "inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover aria-disabled:opacity-50",
+              onCancel ? "w-auto" : "w-full sm:w-auto",
+            )
       }
       type="submit"
       {...(cta ? ctaMark(cta) : {})}
@@ -201,7 +207,14 @@ export function NumberForm({
         </span>
       </label>
       {/* After the consent, so a keyboard or screen-reader user meets the checkbox before submitting. */}
-      <div className={ink ? "field-row" : "flex"}>{button}</div>
+      <div className={onCancel ? "flex items-center justify-end gap-2" : ink ? "field-row" : "flex"}>
+        {onCancel ? (
+          <Button className="min-h-11" disabled={busy} onClick={onCancel} type="button" variant="ghost">
+            Cancel
+          </Button>
+        ) : null}
+        {button}
+      </div>
     </form>
   );
 }

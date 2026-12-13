@@ -285,11 +285,11 @@ function BookingLanding({
               Start in Messages
             </button>
             {onKakaoTalk ? (
-              <button className="secondary-btn" onClick={onKakaoTalk} type="button">
+              <button className={visitor?.openRequestPath ? "secondary-btn" : "primary-btn"} onClick={onKakaoTalk} type="button">
                 Start in KakaoTalk
               </button>
             ) : null}
-            <button aria-controls={agent ? "agent-start-details" : undefined} aria-expanded={agent} className="link-btn faint" onClick={() => setAgent((open) => !open)} type="button">
+            <button aria-controls={agent ? "agent-start-details" : undefined} aria-expanded={agent} className="link-btn faint agent-start-toggle" onClick={() => setAgent((open) => !open)} type="button">
               {agent ? "Hide agent instructions" : "Start with your AI agent"}
             </button>
           </div>
