@@ -15,14 +15,14 @@ import { cta } from "@/lib/analytics";
 // where the visitor sends Thyme the link message before signing in.
 export function Landing({ flow, kakaotalkConfigured, locale }: { readonly flow: MessagingChannel | null; readonly kakaotalkConfigured: boolean; readonly locale: Locale }) {
   const t = COPY[locale].landing;
-  const start = flow ? <ImessageStartBlock locale={locale} /> : <><GoogleStart locale={locale} />{kakaotalkConfigured ? <p className="alt">Or <a className="link-btn" href="/?flow=kakaotalk">{t.kakaoStart}</a></p> : null}</>;
+  const start = flow ? <ImessageStartBlock locale={locale} /> : <GoogleStart locale={locale} showReason={false} />;
   const page = (
     <div className="ld" data-screen="landing">
       <header className="ld-top ld-site-header site-header">
         <Brand />
         <div className="ld-actions"><a className="ld-signin" href="/auth/sign-in" {...cta("host_sign_in")}>{t.signIn}</a></div>
       </header>
-      <FloatHero locale={locale} start={start} />
+      <FloatHero kakaotalkConfigured={!flow && kakaotalkConfigured} locale={locale} start={start} />
 
       <Features locale={locale} />
 
@@ -48,7 +48,6 @@ export function Landing({ flow, kakaotalkConfigured, locale }: { readonly flow: 
           Find Me a Time
         </p>
         <div className="ld-foot-row">
-          <p>{t.tagline}</p>
           <p>© 2026 Find Me a Time. {t.rights}</p>
           <p>
             {t.operator} <a href={`mailto:${t.contact}`}>{t.contact}</a>

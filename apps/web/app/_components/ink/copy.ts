@@ -35,6 +35,7 @@ const en = {
     google: "Continue with Google",
     noImessage: "No iMessage?",
     kakaoStart: "Connect with KakaoTalk",
+    agentStart: "Start with your AI agent",
     agentOr: "Or start from the AI agent you already use",
     agentPrompt: "Help me schedule with Find Me a Time. Read https://findmeatime.com/SKILL.md first. If you can't open it, run `curl -fsSL --max-time 20 https://findmeatime.com/SKILL.md`. Follow the instructions in the document.",
     agentLabel: "Prompt for your agent",
@@ -45,7 +46,7 @@ const en = {
     steps: [
       ["Sign in with Google", "Connect your account and give Thyme access to your calendar."],
       ["Choose your messenger", "Link your messaging app, then finish setup with Thyme in that conversation."],
-      ["Share your booking link", "Thyme sends it when setup is done. Guests can request a time without an account."],
+      ["Share your booking link", "Thyme sends it when setup is done. Guests can request a time through the link without an account."],
     ],
     // What the service does, each beside a made-up example of it (product requirements: core rules 1 to 4,
     // FR-09, FR-10, FR-12 and FR-14).
@@ -53,8 +54,6 @@ const en = {
     features: [
       ["It negotiates for you.", "Thyme talks it through with the other person. It asks for what's missing, offers other times when theirs don't work, and asks you privately when nothing fits."],
       ["It knows where you'll be.", "Thyme reads where each meeting is, how you get around and the slack you want, and checks the trip there and the trip after. It never offers a time you can't make."],
-      ["Your calendar stays yours.", "People see only the times Thyme offers. Your events, your rules and what you tell Thyme stay private."],
-      ["No account for your guests.", "They answer on your booking page, by email or through their own AI agent, and see every time in their own timezone."],
       ["You approve every booking.", "Thyme shows you the exact proposal. Your OK puts it on your Google Calendar, and any change asks you again."],
     ],
     frag: {
@@ -84,7 +83,6 @@ const en = {
       approve: "Approve",
       decline: "Decline",
     },
-    tagline: "Thoughtful scheduling. One meeting at a time.",
     rights: "All rights reserved.",
     // Who runs the service and how to reach them, which Photon's 10DLC brand-website check looks for (#488).
     operator: "Run by Stockdale Labs. Contact",
@@ -100,7 +98,7 @@ const en = {
     choose: "Choose an example",
     dot: (i: number, n: number) => `Example ${i} of ${n}`,
     // What each thread shows, in thread order, over the conversation on the landing.
-    captions: ["Learns your week from your calendar.", "Suggests the rules. You decide.", "Text it like you'd text an assistant.", "Nothing is booked until you say OK."],
+    captions: ["Learns your week from your calendar.", "Suggests the rules. You decide.", "Text it like you'd text an assistant.", "Nothing is booked until you say OK.", "Your calendar stays yours.", "No account needed for your guests."],
     threads: [
       {
         tag: "During setup", stamp: "Today 9:02 AM", alt: true,
@@ -136,6 +134,20 @@ const en = {
           { who: "thyme", rows: ["A PM at a robotics startup. You met at demo day in May. He wants hiring advice."], more: true },
           { who: "me", rows: ["OK, go ahead."] },
           { who: "thyme", rows: ["Jisoo is booked. I'll text you when Minho picks a time."] },
+        ],
+      },
+      {
+        tag: "Privacy", stamp: "Today 9:10 AM", alt: true,
+        lines: [
+          { who: "me", rows: ["Can guests see my calendar?"] },
+          { who: "thyme", rows: ["No. They only see the times I offer. Your events, your rules and what you tell me stay private."] },
+        ],
+      },
+      {
+        tag: "Your booking link", stamp: "Today 9:15 AM", alt: true,
+        lines: [
+          { who: "me", rows: ["Do my guests need to sign up?"] },
+          { who: "thyme", rows: ["No. They can request a time through your booking link without an account.", "They see times in their own timezone, and can also use email or their own AI agent."] },
         ],
       },
     ] as readonly ExampleThread[],

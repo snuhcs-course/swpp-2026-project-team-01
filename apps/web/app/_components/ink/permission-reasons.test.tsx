@@ -14,6 +14,13 @@ describe("permission reasons on the web", () => {
     expect(html).toContain(escaped(PERMISSION_REASONS.en.googleSignIn));
   });
 
+  it("keeps the sign-in destination when the public hero omits the reason", () => {
+    const html = renderToStaticMarkup(<GoogleStart locale="en" showReason={false} />);
+    expect(html).toContain('href="/auth/sign-in"');
+    expect(html).not.toContain('data-reason="googleSignIn"');
+    expect(html).not.toContain(escaped(PERMISSION_REASONS.en.googleSignIn));
+  });
+
   it("gives the note review page the note reason", () => {
     expect(NOTE_REVIEW_COPY.en.why).toBe(PERMISSION_REASONS.en.noteReview);
     expect(NOTE_REVIEW_COPY.ko.why).toBe(PERMISSION_REASONS.ko.noteReview);
