@@ -13,6 +13,7 @@ import {
 import {
   askChannels,
   channelName,
+  configuredChannels,
   deviceKind,
   type DeviceKind,
   displayWhatsAppNumber,
@@ -162,7 +163,7 @@ export function appLinkFor(channel: MessagingChannel, platform: MessagesPlatform
   return deepLinkFor(platform, lineNumber, message);
 }
 
-export function ImessageCard({ onLater, expandedInitially = false }: { readonly onLater?: () => void; readonly expandedInitially?: boolean }) {
+export function ImessageCard({ onLater, expandedInitially = false, initialChannel = null }: { readonly onLater?: () => void; readonly expandedInitially?: boolean; readonly initialChannel?: MessagingChannel | null }) {
   const [status, setStatus] = useState<ImessageStatus | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState<ImessageOperation | null>(null);
@@ -177,7 +178,7 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
   const device = useDeviceKind();
   const korean = useKoreanBrowser();
   // The channel the host chose with the app question or Use ... instead.
-  const [chosen, setChosen] = useState<MessagingChannel | null>(null);
+  const [chosen, setChosen] = useState<MessagingChannel | null>(initialChannel);
   // The numbers entered for iMessage and WhatsApp while the card is open, and the channel whose number the
   // card is asking for.
   const [numbers, setNumbers] = useState<Partial<Record<MessagingChannel, string>>>({});
@@ -328,6 +329,7 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
       title={`Use Find Me a Time from ${channelName(channel)}`}
     >
       {notice}
+      {status.state === "linked" ? <p className="text-sm text-muted-foreground">Your {channelName(status.channel)} stays connected until you send the new link code from {channelName(channel)}.</p> : null}
       <NumberForm
         cta="host_link_messenger"
         id="card-number"
@@ -342,13 +344,45 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
           setChosen(other);
         })}
         {onLater ? <QuietButton onClick={onLater}>Maybe later</QuietButton> : null}
+        {status.state === "linked" ? <QuietButton onClick={() => setChosen(null)}>Keep {channelName(status.channel)}</QuietButton> : null}
       </CardActions>
     </CardShell>
   );
 
-  if (askNumber && (status.state === "none" || status.state === "pending")) {
+  if (askNumber && (status.state === "none" || status.state === "pending" || status.state === "linked")) {
     return numberCard(askNumber, device ? switchChannels(device, status.channels, askNumber, korean) : []);
   }
+
+  // A linked host can prepare a different channel without ending the current link. The server
+  // replaces the binding only when a code sent from the new channel arrives.
+  const startChannel = (channel: MessagingChannel, others: readonly MessagingChannel[], previous: MessagingChannel | null = null) => {
+    const name = channelName(channel);
+    const switchingNotice = previous ? <p className="text-sm text-muted-foreground">Your {channelName(previous)} stays connected until you send the new link code from {name}.</p> : null;
+    const keepCurrent = previous ? <QuietButton onClick={() => setChosen(null)}>Keep {channelName(previous)}</QuietButton> : null;
+    if (needsNumber(channel) && !numbers[channel]) return numberCard(channel, others);
+    if (channel === "sms") {
+      return (
+        <CardShell description="Get request summaries and approve meetings by text message, from any phone. You text Thyme a code to link your number." label={name} title="Use Find Me a Time by text message">
+          {notice}
+          {switchingNotice}
+          <SmsConsent busy={busy !== null} label={busy === "imessage.link.create" ? "Getting your code..." : "Get my code"} onStart={(consentVersion) => void command("imessage.link.create", { channel: "sms", consentVersion }).then((outcome) => openOnPhone(outcome?.status))} />
+          <CardActions>{switchers(others, setChosen)}{keepCurrent}{onLater ? <QuietButton onClick={onLater}>Maybe later</QuietButton> : null}</CardActions>
+        </CardShell>
+      );
+    }
+    return (
+      <CardShell description={channel === "kakaotalk" ? "Get request summaries and approve meetings from your own KakaoTalk. You send Thyme a code to link it." : `Get request summaries and approve meetings from your own ${name}. You send one message to link it.`} label={name} title={`Use Find Me a Time from ${name}`}>
+        {notice}
+        {switchingNotice}
+        <CardActions>
+          <Button disabled={busy !== null} onClick={() => void connect(channel)} type="button"><MessageCircleIcon aria-hidden />{busy === "imessage.link.create" ? "Getting your code..." : `Connect ${name}`}</Button>
+          {switchers(others, setChosen)}
+          {keepCurrent}
+          {onLater ? <QuietButton onClick={onLater}>Maybe later</QuietButton> : null}
+        </CardActions>
+      </CardShell>
+    );
+  };
 
   switch (status.state) {
     case "unavailable":
@@ -379,55 +413,14 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
           </CardShell>
         );
       }
-      const name = channelName(channel);
       const others = switchChannels(device!, status.channels, channel, korean);
-      if (needsNumber(channel) && !numbers[channel]) return numberCard(channel, others);
-      if (channel === "sms") {
-        return (
-          <CardShell
-            description="Get request summaries and approve meetings by text message, from any phone. You text Thyme a code to link your number."
-            label={name}
-            title="Use Find Me a Time by text message"
-          >
-            {notice}
-            <SmsConsent
-              busy={busy !== null}
-              label={busy === "imessage.link.create" ? "Getting your code..." : "Get my code"}
-              onStart={(consentVersion) =>
-                void command("imessage.link.create", { channel: "sms", consentVersion }).then((outcome) => openOnPhone(outcome?.status))
-              }
-            />
-            <CardActions>
-              {switchers(others, setChosen)}
-              {onLater ? <QuietButton onClick={onLater}>Maybe later</QuietButton> : null}
-            </CardActions>
-          </CardShell>
-        );
-      }
-      return (
-        <CardShell
-          description={
-            channel === "kakaotalk"
-              ? "Get request summaries and approve meetings from your own KakaoTalk. You send Thyme a code to link it."
-              : `Get request summaries and approve meetings from your own ${name}. You send one message to link it.`
-          }
-          label={name}
-          title={`Use Find Me a Time from ${name}`}
-        >
-          {notice}
-          <CardActions>
-            <Button disabled={busy !== null} onClick={() => void connect(channel)} type="button">
-              <MessageCircleIcon aria-hidden />
-              {busy === "imessage.link.create" ? "Getting your code..." : `Connect ${name}`}
-            </Button>
-            {switchers(others, setChosen)}
-            {onLater ? <QuietButton onClick={onLater}>Maybe later</QuietButton> : null}
-          </CardActions>
-        </CardShell>
-      );
+      return startChannel(channel, others);
     }
 
     case "pending": {
+      if (chosen && chosen !== status.channel && status.channels[chosen]) {
+        return startChannel(chosen, configuredChannels(status.channels).filter((channel) => channel !== chosen));
+      }
       const others = device ? switchChannels(device, status.channels, status.channel, korean) : [];
       return (
         <PendingCode
@@ -450,6 +443,9 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
     }
 
     case "fallback":
+      if (chosen && chosen !== status.channel && status.channels[chosen]) {
+        return startChannel(chosen, configuredChannels(status.channels).filter((channel) => channel !== chosen));
+      }
       return (
         <FallbackCode
           busy={busy}
@@ -462,6 +458,9 @@ export function ImessageCard({ onLater, expandedInitially = false }: { readonly 
       );
 
     case "linked": {
+      if (chosen && chosen !== status.channel && status.channels[chosen]) {
+        return startChannel(chosen, configuredChannels(status.channels).filter((channel) => channel !== chosen && channel !== status.channel), status.channel);
+      }
       const name = channelName(status.channel);
       if (!expanded && !status.delivery && !error) {
         return (
