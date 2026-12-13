@@ -66,37 +66,35 @@ describe("the room meeting's link", () => {
   it("shows a sent answer's device the sent screen: that it went, to wait for the room, and the way to change it", () => {
     const mine = { answerId: "6f1f7f9e-6c1d-4b8f-9d55-0f6a0c1d2e3f", available: [{ end: "2026-12-11T12:00:00.000Z", start: "2026-12-11T10:00:00.000Z" }], email: null, name: "박서연" };
     const html = renderToStaticMarkup(<RoomMeeting mine={mine} progress={{ done: 7, open: true, participants: 6 }} terms={terms} token={TOKEN} />);
-    expect(html).toContain("잘 보냈어요");
+    expect(html).toContain("내 일정이 잘 전달됐어요.");
     expect(html).toContain("7명 완료");
-    expect(html).toContain("단톡방에서 안내를 기다려 주세요.");
+    expect(html).toContain("모든 멤버가 응답을 완료하면 단톡방에 일정 후보를 보내드릴게요. 잠시만 기다려주세요.");
     expect(html).toContain("이 창은 닫아도 돼요.");
     // Nobody's name, the member's own included.
     expect(html).not.toContain("박서연");
     expect(html).toContain("답 바꾸기");
     // The grid is behind 답 바꾸기, so nothing reads as still to do.
     expect(html).not.toContain('role="grid"');
-    // An answer with an address (Google's, or one typed on a painted answer)
-    // is told of the invitation by email, with a host or without (design 20);
-    // one with none is told that the room's link adds the time.
+    // Korean room receipts use the same short next step with or without an email.
     const next = ROOM_COPY.ko.sentScreen.next;
-    expect(next("김호스트", true, true)).toContain("김호스트님이 시간을 고르면 초대장이 메일로 와요.");
-    expect(next(null, true, true)).toContain("시간이 정해지면 초대장이 메일로 와요.");
+    expect(next("김호스트", true, true)).toBe("모든 멤버가 응답을 완료하면 단톡방에 일정 후보를 보내드릴게요. 잠시만 기다려주세요.");
+    expect(next(null, true, true)).toBe(next("김호스트", true, true));
     expect(next(null, true, false)).toBe("답이 모이면 모임을 부른 분이 시간을 정해요. 시간이 정해지면 초대장이 메일로 와요.");
     for (const text of [next("김호스트", false, true), next(null, false, true)]) {
       expect(text).not.toContain("초대");
-      expect(text).toContain("정해진 시간은 단톡방에 올라오는 링크로 캘린더에 넣을 수 있어요.");
+      expect(text).toBe(next(null, true, true));
     }
     expect(next(null, false, false)).toBe("답이 모이면 모임을 부른 분이 시간을 정해요.");
     expect(html).not.toContain("초대");
-    // A painted answer that holds an address is promised the invitation.
+    // A painted answer with an email gets the same concise room receipt.
     const withEmail = renderToStaticMarkup(<RoomMeeting mine={{ ...mine, email: "seoyeon@example.com" }} progress={{ done: 7, open: true, participants: 6 }} terms={{ ...terms, hostName: null }} token={TOKEN} />);
-    expect(withEmail).toContain("시간이 정해지면 초대장이 메일로 와요.");
+    expect(withEmail).toContain("모든 멤버가 응답을 완료하면 단톡방에 일정 후보를 보내드릴게요. 잠시만 기다려주세요.");
     // The sent screen shows no address, the member's own included.
     expect(withEmail).not.toContain("seoyeon@example.com");
     expect(ROOM_COPY.en.sentScreen.next(null, true, true)).toContain("the invitation comes to your email.");
     // A room the account was stopped in gets no posts: the screen does not say to wait there.
     const stopped = renderToStaticMarkup(<RoomMeeting mine={mine} progress={{ done: 7, open: true, participants: 6 }} terms={{ ...terms, roomPosts: false }} token={TOKEN} />);
-    expect(stopped).toContain("잘 보냈어요");
+    expect(stopped).toContain("내 일정이 잘 전달됐어요.");
     expect(stopped).not.toContain("단톡방");
     expect(ROOM_COPY.en.sentScreen.next(null, false, true)).toContain("Wait for it there.");
   });
@@ -362,7 +360,7 @@ describe("the room meeting's link", () => {
 
   it("tells a member before Google that their events are shown to them alone", () => {
     const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 0, open: true, participants: 6 }} terms={terms} token={TOKEN} />);
-    expect(html).toContain("일정 내용은 본인에게만 보여요. 계정 만들기도, 다른 질문도 없어요.");
+    expect(html).toContain("나의 일정은 다른 팀원들에게 공유되지 않아요.");
     // Since 2026-12-11 (design 27) the line no longer says the answers go to the host alone.
     expect(html).not.toContain("님에게만 가요");
     expect(html).not.toContain("바쁜 시간만");

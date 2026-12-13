@@ -80,10 +80,6 @@
 .ink .room-sign-out { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; }
 .ink .room-sign-out .fine { margin: 0; }
 
-/* what a press on a calendar block does: its own line right above the grid, beside the calendar swatch */
-.ink .room-hint { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 15px; font-weight: 500; line-height: 1.45; color: var(--ink); }
-.ink .room-hint .rg-swatch { margin-top: 4px; }
-
 /* where a finger scrolls: for a touch screen only */
 .ink .rg-touch { display: none; }
 @media (any-pointer: coarse) { .ink .rg-touch { display: inline; } }
