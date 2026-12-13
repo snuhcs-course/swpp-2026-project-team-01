@@ -26,16 +26,6 @@ Invite Thyme into a group chat to gather availability and settle on a meeting ti
 |:---:|:---:|
 | ![Thyme coordinating a group meeting in a KakaoTalk room](documentations/assets/readme/kakaotalk-room.png) | ![Thyme helping an iMessage group choose a meeting time](documentations/assets/readme/imessage-group.png) |
 
-The messenger screen images are from the team's final project poster; the landing page image shows the live site.
-
-## Explore the project
-
-- [Product overview](documentations/01_one_pager.md) and [requirements](documentations/02_product_requirements.md)
-- [Documentation index](documentations/README.md) and [capability specifications](openspec/specs/)
-- [Developer setup](documentations/technical_specification/03_provider_setup.md) and [repository guidance](AGENTS.md)
-
-The application lives in `apps/web/`, Thyme in `agent/`, shared contracts and server code in `lib/`, and tests in `tests/`. Use Node.js 24 and `npm ci` to install dependencies. See the developer setup before running the local services.
-
 ## Checks
 
 Run `npm run check`, `npm run build`, `npm run lint`, `npm run typecheck`, and `npm test` after installing dependencies and configuring the local environment.
