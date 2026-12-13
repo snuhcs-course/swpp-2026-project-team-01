@@ -16,15 +16,16 @@ export async function copyGroupAccountId(accountId: string, clipboard: Pick<Clip
   }
 }
 
-export function GroupMeetingGuide({ accountId }: { readonly accountId: string }) {
+export function GroupMeetingGuide({ accountId, openInitially = false }: { readonly accountId: string; readonly openInitially?: boolean }) {
   const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle");
+  const [open, setOpen] = useState(openInitially);
 
   async function copyId() {
     setCopyStatus(await copyGroupAccountId(accountId, navigator.clipboard));
   }
 
   return (
-    <Dialog onOpenChange={() => setCopyStatus("idle")}>
+    <Dialog onOpenChange={(nextOpen) => { setOpen(nextOpen); setCopyStatus("idle"); }} open={open}>
       <div className="mt-2.5 grid min-h-12 w-full max-w-[720px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-xl bg-card px-3 py-2 text-card-foreground sm:flex sm:gap-4">
         <span className="col-span-2 whitespace-nowrap text-[10px] font-semibold tracking-wide text-muted-foreground sm:text-xs">PLAN WITH A GROUP</span>
         <span className="min-w-0 text-xs sm:flex-1 sm:text-sm">Make plans together in KakaoTalk.</span>

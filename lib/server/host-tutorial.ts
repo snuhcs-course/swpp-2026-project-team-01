@@ -14,9 +14,8 @@ import { enqueueHostNotice } from "./imessage-notices";
 export { TUTORIAL_TEXT };
 
 export function tutorialCompletionText(language: ChannelLanguage, result: unknown) {
-  const feedback = TUTORIAL_FEEDBACK[language];
-  const parsed = tutorialFinishResult.safeParse(result);
-  return [feedback.complete, parsed.data?.action ? feedback[parsed.data.action] : null, feedback.practice].filter(Boolean).join("\n");
+  void result;
+  return TUTORIAL_FEEDBACK[language].complete;
 }
 
 // A completed sample remains a completed action even when it disappears from
@@ -123,7 +122,7 @@ export function chooseTutorialCommand(
   };
 }
 
-const finishInput = z.object({ action: tutorialAction.optional(), version: z.number().int().positive().optional() }).strict();
+const finishInput = z.object({ action: tutorialAction.optional(), notifyHost: z.boolean().optional(), version: z.number().int().positive().optional() }).strict();
 
 export const finishSampleCommand: CommandDefinition<z.infer<typeof finishInput>, z.infer<typeof tutorialFinishResult>> = {
   input: finishInput,
@@ -147,6 +146,7 @@ export const finishSampleCommand: CommandDefinition<z.infer<typeof finishInput>,
       update app.requests set state = 'withdrawn', closed_at = now(), revision = revision + 1, updated_at = now()
       where id = ${resourceId}
     `;
+    if (input.notifyHost) await enqueueHostNotice(tx, resourceId, { kind: "tutorial_complete" });
     return { sample: true, action: input.action ?? null };
   },
 };

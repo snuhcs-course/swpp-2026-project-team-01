@@ -191,7 +191,7 @@ describe("slot preview and acceptance", () => {
     await sendPreview(call, host, `I recorded online meetings. ${randomUUID()}`);
     const image = photon.sends.find(send => send.content.kind === "image" && send.content.preview.reviewRef === ref && send.channel === channel);
     expect(image?.content).toMatchObject({ kind: "image", language: "en", preview: { meetingMode: "online", reviewRef: ref, days: expect.any(Array) } });
-    expect(image?.content).toMatchObject({ summary: expect.stringMatching(/^❓ 4\/4 · Open times\nI recorded online meetings\. \[removed credential\][\s\S]*Open these settings for booking\?$/u) });
+    expect(image?.content).toMatchObject({ summary: expect.stringMatching(/^❓ 4\/4 · Open times\nI recorded online meetings\. \[removed credential\]\n\n(?:This|Next) week's open times · [\s\S]*Open these settings for booking\?$/u) });
     const [reply] = await im.outbox({ hostAccountId: host.hostAccountId, kind: "turn" });
     expect(reply!.state).toBe("waiting");
     expect(await im.send(reply!.id)).toEqual({ result: "completed", sent: [] });

@@ -15,7 +15,7 @@ function fixture(text: string) {
   const tx = vi.fn(async () => []) as unknown as Parameters<typeof channelProcessor>[0];
   const db = vi.fn(async () => [{ id: "input" }]);
   const conversation = { db };
-  const deps = { db, conversation, tokenKey: { id: "key", key: Buffer.alloc(32) } } as unknown as Parameters<typeof channelProcessor>[1];
+  const deps = { db, conversation, origin: "http://localhost:3000", setup: { calendar: {} }, tokenKey: { id: "key", key: Buffer.alloc(32) } } as unknown as Parameters<typeof channelProcessor>[1];
   const message = {
     text, hostAccountId: "host", authUserId: "user", bindingId: "binding", recipient: { address: "sender", spaceId: "room" },
     receipt: { id: "receipt", channel: "kakaotalk", senderHash: "hash", contentType: "text" },
@@ -31,11 +31,12 @@ describe("host language entry routing", () => {
     expect(executeCommand).not.toHaveBeenCalled();
     expect(recordOutbound).toHaveBeenCalledWith(f.tx, expect.objectContaining({ text: HOST_LANGUAGE_QUESTION, dedupeKey: "receipt:receipt" }));
   });
-  it("accepts a recognized choice as the first real input and queues its reply", async () => {
+  it("accepts a recognized choice, queues the calendar step, and suppresses a duplicate model reply", async () => {
     const f = fixture("Korean");
     expect(await channelProcessor(f.tx, f.deps, f.message)).toBe("forwarded");
     expect(acceptHostMessage).toHaveBeenCalledWith(f.conversation, "user", { clientInputId: "receipt", message: "[KakaoTalk] Korean" });
-    expect(recordOutbound).toHaveBeenCalledWith(f.tx, expect.objectContaining({ inputId: "input", kind: "turn" }));
+    expect(recordOutbound).toHaveBeenCalledWith(f.tx, expect.objectContaining({ kind: "command", dedupeKey: "onboarding-calendar:binding", text: expect.stringContaining("1/4") }));
+    expect(recordOutbound).toHaveBeenCalledWith(f.tx, expect.objectContaining({ inputId: "input", kind: "turn", suppressedAs: "language_choice" }));
   });
   it("allows STOP before language choice", async () => {
     const f = fixture("stop");

@@ -3,6 +3,7 @@ import { parseCookieHeader } from "@supabase/ssr";
 import type { User } from "@supabase/supabase-js";
 import { GOOGLE_CALENDAR_SCOPES, grantedCalendarScopes } from "../contracts/google-scopes";
 import { SETUP_REVIEW_PATH, SETUP_REVIEW_RETURN } from "../contracts/setup-review";
+import { GROUP_GUIDE_PATH, GROUP_GUIDE_RETURN } from "../contracts/group-guide";
 import { cancelScheduledDeletion } from "./account-deletion";
 import { senderHash } from "./agentmail";
 import { isLiveHostTransaction } from "./agent-authorize";
@@ -197,6 +198,8 @@ function renewedConsentPath(recorded: string | null) {
     params.set("return", RETURN_IMESSAGE);
   } else if (recorded === SETUP_REVIEW_RETURN) {
     params.set("return", SETUP_REVIEW_RETURN);
+  } else if (recorded === GROUP_GUIDE_RETURN) {
+    params.set("return", GROUP_GUIDE_RETURN);
   } else if (recorded) {
     params.set("return", "consent");
     params.set("transaction", recorded);
@@ -250,7 +253,8 @@ export function createGoogleSignInHandler(load: () => GoogleSignInDependencies =
     });
 
     if (error || !data.url) {
-      const destination = params.get("return") === SETUP_REVIEW_RETURN ? `${SETUP_REVIEW_PATH}&sign_in=failed` : "/app?sign_in=failed";
+      const destination = params.get("return") === SETUP_REVIEW_RETURN ? `${SETUP_REVIEW_PATH}&sign_in=failed`
+        : params.get("return") === GROUP_GUIDE_RETURN ? `${GROUP_GUIDE_PATH}&sign_in=failed` : "/app?sign_in=failed";
       return auth.redirect(`${origin}${destination}`, [consentCookie(origin, false)]);
     }
 
@@ -258,7 +262,7 @@ export function createGoogleSignInHandler(load: () => GoogleSignInDependencies =
     const linkAttempt = linkToken ? await readConnectAttempt(deps.db, [deps.tokenKey], linkToken) : null;
     const claimToken = params.get("return") === "claim" ? params.get("token") : null;
     const claimReturn = claimToken && fromClaimPage(request, origin, claimToken) && (await claimIsLive(deps.db, claimToken)) ? `claim:${claimToken}` : null;
-    const fixedReturn = [RETURN_IMESSAGE, SETUP_REVIEW_RETURN].find(value => value === params.get("return")) ?? null;
+    const fixedReturn = [RETURN_IMESSAGE, SETUP_REVIEW_RETURN, GROUP_GUIDE_RETURN].find(value => value === params.get("return")) ?? null;
     const returnTo = linkAttempt?.role === "host" ? `link:${linkToken}` : claimReturn ?? consentReturn ?? fixedReturn;
     return auth.redirect(data.url, [
       returnCookie(returnTo ?? "", origin, returnTo ? RETURN_SECONDS : 0),
@@ -282,7 +286,8 @@ export function createGoogleCallbackHandler(load: () => GoogleSignInDependencies
     const code = new URL(request.url).searchParams.get("code");
     const recorded = recordedReturn(request);
     const reviewReturn = recorded === SETUP_REVIEW_RETURN;
-    const failed = `${origin}${reviewReturn ? `${SETUP_REVIEW_PATH}&sign_in=failed` : "/app?sign_in=failed"}`;
+    const groupGuideReturn = recorded === GROUP_GUIDE_RETURN;
+    const failed = `${origin}${reviewReturn ? `${SETUP_REVIEW_PATH}&sign_in=failed` : groupGuideReturn ? `${GROUP_GUIDE_PATH}&sign_in=failed` : "/app?sign_in=failed"}`;
     const started = startSecretOf(request);
     const continued = continuationOf(request);
     const asked = consentAsked(request);
@@ -321,7 +326,7 @@ export function createGoogleCallbackHandler(load: () => GoogleSignInDependencies
         properties: { outcome: caught instanceof SignUpLimitError ? "limited" : "failed" },
         subject: { kind: "anonymous", scope: "sign_in" },
       });
-      return auth.redirect(caught instanceof SignUpLimitError ? `${origin}${reviewReturn ? `${SETUP_REVIEW_PATH}&sign_in=limited` : "/app?sign_in=limited"}` : failed, clear);
+      return auth.redirect(caught instanceof SignUpLimitError ? `${origin}${reviewReturn ? `${SETUP_REVIEW_PATH}&sign_in=limited` : groupGuideReturn ? `${GROUP_GUIDE_PATH}&sign_in=limited` : "/app?sign_in=limited"}` : failed, clear);
     }
 
     // An attempt from the iMessage start moves to the host, and a sender that
@@ -386,6 +391,7 @@ export function createGoogleCallbackHandler(load: () => GoogleSignInDependencies
     // The claim page says where the claimed meeting stands, and hands a new host on to /app.
     if (claimToken) return auth.redirect(`${origin}/g/claim/${encodeURIComponent(claimToken)}`, clear);
     if (reviewReturn) return auth.redirect(`${origin}${SETUP_REVIEW_PATH}`, clear);
+    if (groupGuideReturn) return auth.redirect(`${origin}${GROUP_GUIDE_PATH}`, clear);
     const consent = recorded && !linkToken && recorded !== RETURN_IMESSAGE && (await isLiveHostTransaction(deps.db, recorded)) ? `${origin}/connect/consent?transaction=${recorded}` : null;
     return auth.redirect(consent ?? `${origin}/app${calendarReturn ? "?calendar=connected" : ""}`, clear);
   };

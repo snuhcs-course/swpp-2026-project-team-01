@@ -52,10 +52,8 @@ test("a ready host sees the share links without a chat", async ({ baseURL, conte
 });
 
 for (const [button, confirmation] of [
-  ["Approve this proposal", "You approved the sample request."],
-  ["Decline", "You declined the sample request."],
-  ["Request changes", "You requested changes to the sample."],
-  ["End tutorial", "You ended the tutorial."],
+  ["Approve this proposal", TUTORIAL_FEEDBACK.en.complete],
+  ["Decline", TUTORIAL_FEEDBACK.en.complete],
 ]) {
   test(`a newly onboarded host sees the practice result after clicking ${button}`, async ({ baseURL, context, db, page }) => {
     const host = await signedInHost(db, context, baseURL!);
@@ -69,6 +67,8 @@ for (const [button, confirmation] of [
     await expect(page.getByRole("heading", { name: "Requests" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Alex Kim \(sample\)/ })).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByRole("heading", { name: "Approve this meeting?" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Request changes" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "End tutorial" })).toHaveCount(0);
     await page.getByRole("button", { name: button, exact: true }).click();
     await expect(page.getByText("No requests yet.", { exact: false })).toBeVisible();
     await expect(page.getByRole("heading", { name: confirmation, exact: true })).toBeVisible();

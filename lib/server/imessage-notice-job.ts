@@ -3,7 +3,7 @@ import { hostRequestUrl, type ProposalTermsRow, proposalTerms } from "./booking-
 import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
 import { channelReplies, locale } from "./channel-texts";
 import { database, type Database, type Transaction } from "./database";
-import { TUTORIAL_TEXT } from "./host-tutorial";
+import { TUTORIAL_TEXT, tutorialCompletionText } from "./host-tutorial";
 import { readHostRequest } from "./host-requests";
 import { decisionButtons, requestRef, requestSummary } from "./imessage-commands";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
@@ -237,6 +237,8 @@ async function noticeText(
         text: [`❓ ${tutorial.sample}`, requestSummary(view, language), channel === "imessage" ? link : "", tutorial.guide].filter(Boolean).join("\n\n"),
       };
     }
+    case "tutorial_complete":
+      return view.sample && view.state === "withdrawn" ? { text: tutorialCompletionText(language, null) } : null;
     // The host's first message about a request (#122): the guest has picked and
     // agreed to a time, so the summary names the request and what it follows.
     case "awaiting_approval": {

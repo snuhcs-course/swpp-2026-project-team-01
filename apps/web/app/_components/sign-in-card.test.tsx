@@ -14,3 +14,10 @@ describe("setup review sign-in", () => {
     expect(html).toContain('href="/auth/sign-in?return=setup-review"');
   });
 });
+
+describe("group guide sign-in", () => {
+  it("preserves the guide destination through Google sign-in and retry", () => {
+    expect(renderToStaticMarkup(<SignInCard groupGuide />)).toContain('href="/auth/sign-in?return=group-guide"');
+    expect(renderToStaticMarkup(<SignInCard groupGuide notice="failed" />)).toContain('href="/auth/sign-in?return=group-guide"');
+  });
+});

@@ -17,6 +17,7 @@ import { confirmSettingsCommand } from "./setup-commands";
 import { savedChangeProblem, saveReadyHostChange } from "./setup-saved-change";
 import { authorizeSetupTool, type SetupToolCall } from "./setup-tools";
 import { activeBindingOfHost, bindingRecipient } from "./imessage-links";
+import { dashboardGroupGuideUrl } from "./kakaotalk-room-guide";
 import { disconnectHostCalendar } from "./host-calendar-disconnect";
 import { encodeDisplayName } from "./entry-documents";
 import { hostConversationLanguage, textLanguage } from "./channel-language";
@@ -26,7 +27,7 @@ import { lockCalendarRoles, lockDraft } from "./analysis";
 import { normalizeBusy } from "./feasibility";
 import { computeSlotPreview, nextWeekRange } from "./slot-preview";
 import type { SlotPreview } from "../contracts/slot-preview";
-import { channelReplies } from "./channel-texts";
+import { channelReplies, onboardingChangeSummary } from "./channel-texts";
 import type { Queryable, Transaction } from "./database";
 import type { ClaimedJob, JobHandler } from "./jobs";
 import { slotPreviewNoteExclusions } from "./note-decisions";
@@ -208,7 +209,7 @@ export async function confirmSettingsForTool(deps: SetupDependencies, call: Setu
     const language = await hostConversationLanguage(deps.db, actor.id);
     const links = agentShareLinks(deps.appOrigin, outcome.result.handle);
     return {
-      reply: setupConfirmationReply(language, links.booking, outcome.result.tutorialOffered ? TUTORIAL_TEXT[language].offer : null, outcome.result.tutorialOffered),
+      reply: setupConfirmationReply(language, links.booking, outcome.result.tutorialOffered ? TUTORIAL_TEXT[language].offer : null, outcome.result.tutorialOffered, dashboardGroupGuideUrl(deps.appOrigin)),
       links,
       // The first save ends setup (issue #368); a later one only saves changes.
       message: outcome.result.tutorialOffered
@@ -305,7 +306,7 @@ export const previewNextWeekToolInput = z
   .object({
     week: z.enum(["this_week", "next_week"]).optional().describe("The host timezone week to show when explicitly requested. By default, first setup shows this week when it has three meeting starts, otherwise next week."),
     changeSummary: z.string().trim().min(1).max(240).optional()
-      .describe("One short line in the host’s language on what you just recorded or changed; omit for a plain preview. No open times or questions."),
+      .describe("Host-language summary of changed preferences; omit for a plain preview. No open times or questions."),
     skipNoteReview: z
       .boolean()
       .optional()
@@ -454,7 +455,7 @@ export async function previewNextWeekForTool(deps: SetupDependencies, call: Setu
   // The model's summary leads the image's text, which stands in for the turn
   // reply, so it drops a copied channel marker too (#410).
   const change = input.changeSummary && stripChannelMarkers(redactCredentials(input.changeSummary, { bareUuids: true })).trim();
-  const text = change ? `${change}\n${times.replace(/^[❓🔔] /u, "")}` : times;
+  const text = change ? `${onboardingChangeSummary(change, preview, language)}\n\n${times.replace(/^[❓🔔] /u, "")}` : times;
   // Before the first save this is setup's last step (issue #368).
   const summary = !informational && proposal.records.confirmed === null ? withSetupStep(language, "openTimes", text) : text;
   const outcome = await runCommand({ authenticate: async () => actor, db: deps.db }, {

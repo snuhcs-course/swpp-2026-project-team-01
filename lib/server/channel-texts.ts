@@ -284,6 +284,18 @@ function meetingDetails(preview: SlotPreview, language: ChannelLanguage) {
   return parts.filter(Boolean).join(", ");
 }
 
+// The model supplies the short recap before a slot image. When it recaps this
+// combination of host answers, keep the wording about preferences and usual
+// travel consistent rather than implying a rule for every meeting.
+export function onboardingChangeSummary(summary: string, preview: SlotPreview, language: ChannelLanguage) {
+  if (language === "ko" && preview.place && preview.meetingMode === "either" && preview.travelMode === "transit"
+    && summary.includes(preview.place) && summary.includes("대면") && summary.includes("온라인") && summary.includes("대중교통")) {
+    const place = !preview.place.endsWith("근처") && summary.includes(`${preview.place} 근처`) ? `${preview.place} 근처` : preview.place;
+    return `${place}에서 대면 또는 온라인으로 만나는 걸 선호하시고, 주로 대중교통으로 이동하시는 것으로 기록했어요.`;
+  }
+  return summary;
+}
+
 function recommendedText(preview: SlotPreview, language: ChannelLanguage) {
   const slots = preview.recommended ?? [];
   if (!slots.length) return "";
@@ -571,7 +583,7 @@ export const CHANNEL_REPLIES = {
     calendarUnreadable: (origin: string) => `Google Calendar couldn't be read. Reconnect it at ${origin}/app, then try again.`,
     saved: (link: string) => `Saved. Your booking link is ${link}`,
     // The first save ends setup (issue #368): said plainly, with the link.
-    setupDone: (link: string) => `✅ Setup is done.\n\nBooking link: ${link}\nShare this link with people you want to meet.`,
+    setupDone: (link: string, groupGuideUrl?: string | null) => `✅ Setup is done.\n\nBooking link: ${link}\nShare this link with people you want to meet.${groupGuideUrl ? `\nFor a group meeting, see how to invite Thyme: ${groupGuideUrl}` : ""}`,
     destinationGone: (origin: string) => `Bookings can't be added to that calendar any more. Choose another at ${origin}/app.`,
     settingsMoved: "Your settings changed meanwhile. Ask me to show the current ones.",
     couldNotSave: (origin: string) => `I couldn't save that here. Open ${origin}/app.`,
@@ -693,7 +705,7 @@ export const CHANNEL_REPLIES = {
       noteReviewLater: (url: string) => `🔔 메모처럼 보이는 기록도 일정으로 두고, 그 시간에 일정을 잡지 않을게요. 나중에 여기서 확인할 수 있어요:\n${url}`,
       slotSummary: (preview: SlotPreview) =>
         hasOpenTime(preview)
-          ? `${preview.saved || preview.informational ? "🔔" : "❓"} ${preview.week === "this_week" ? "이번 주" : "다음 주"} 열어둘 시간 · ${weekText(preview.weekStart, "ko")}\n${preview.fallbackFromThisWeek ? "이번 주엔 미팅 시간 세 개가 남지 않아 다음 주를 살펴봤어요.\n" : ""}${openSummary(preview, "ko")}\n${meetingDetails(preview, "ko")}\n\n캘린더의 빈 시간을 바탕으로 고른 추천이에요:\n${recommendedText(preview, "ko")}\n옅게 표시한 곳은 모두 가능한 시간이고, 번호를 붙인 곳이 추천이에요.\n\n${preview.saved ? "지금 게스트가 가능한 시간으로 예약할 수 있어요." : preview.informational ? "이번 주 미리보기예요." : "이 설정으로 예약을 열까요?"}`
+          ? `${preview.saved || preview.informational ? "🔔" : "❓"} ${preview.week === "this_week" ? "이번 주" : "다음 주"} 예약 가능한 시간 · ${weekText(preview.weekStart, "ko")}\n${preview.fallbackFromThisWeek ? "이번 주엔 미팅 가능한 시간이 충분하지 않아 다음 주를 살펴봤어요.\n" : ""}${openSummary(preview, "ko")}\n${meetingDetails(preview, "ko")}\n\n캘린더의 빈 시간을 바탕으로 고른 추천이에요:\n${recommendedText(preview, "ko")}\n이미지에서 옅게 표시한 곳은 모두 가능한 시간이고, 번호를 붙인 곳이 추천이에요.\n\n${preview.saved ? "지금 게스트가 가능한 시간으로 예약할 수 있어요." : preview.informational ? "이번 주 미리보기예요." : "이 설정으로 예약을 열까요?"}`
           : `❓ ${preview.week === "this_week" ? "이번 주" : "다음 주"} · ${weekText(preview.weekStart, "ko")}\n이 설정으로 비어 있는 시간이 없어요.\n${meetingDetails(preview, "ko")}\n\n미팅 가능 시간을 바꿔볼까요?`,
     },
     notes: {
@@ -764,7 +776,7 @@ export const CHANNEL_REPLIES = {
     reviewNotCurrent: (current: string) => `그 검토는 더 이상 현재 검토가 아니에요. 현재 검토는 ${current}이에요. 보여 달라고 말씀해 주세요.`,
     calendarUnreadable: (origin: string) => `Google Calendar를 읽지 못했어요. ${origin}/app 에서 다시 연결한 뒤 다시 시도해 주세요.`,
     saved: (link: string) => `저장했어요. 예약 링크는 ${link} 이에요.`,
-    setupDone: (link: string) => `✅ 설정이 끝났어요.\n\n예약 링크: ${link}\n이 링크를 미팅할 사람에게 공유하면 예약을 받을 수 있어요.`,
+    setupDone: (link: string, groupGuideUrl?: string | null) => `✅ 설정이 끝났어요.\n\n예약 링크: ${link}\n이 링크를 공유해 미팅 일정을 잡아보세요.${groupGuideUrl ? `\n단체 미팅을 잡고 싶다면 초대 방법을 확인해 주세요: ${groupGuideUrl}` : ""}`,
     destinationGone: (origin: string) => `그 캘린더에는 더 이상 예약을 추가할 수 없어요. ${origin}/app 에서 다른 캘린더를 골라 주세요.`,
     settingsMoved: "그사이 설정이 바뀌었어요. 현재 설정을 보여 달라고 말씀해 주세요.",
     couldNotSave: (origin: string) => `여기서는 저장하지 못했어요. ${origin}/app 을 열어 주세요.`,

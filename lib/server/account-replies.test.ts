@@ -32,8 +32,14 @@ describe("complete account replies", () => {
     expect(reply.parts.map(part => part.kind)).toEqual(["status", "booking_link", "tutorial_offer"]);
     expect(reply.text).toContain("설정이 끝났어요.");
     expect(reply.text).toContain("https://findmeatime.test/host");
-    expect(reply.text).toContain("예약 링크: https://findmeatime.test/host\n이 링크를 미팅할 사람에게 공유하면 예약을 받을 수 있어요.");
+    expect(reply.text).toContain("예약 링크: https://findmeatime.test/host\n이 링크를 공유해 미팅 일정을 잡아보세요.");
     expect(reply.text).toContain("샘플 연습을 해볼까요?");
+  });
+  it("links the group invitation guide only on a first save when it is available", () => {
+    const guide = "https://findmeatime.test/app?view=dashboard&guide=group";
+    const first = setupConfirmationReply("ko", "https://findmeatime.test/host", null, true, guide);
+    expect(first.text).toContain(`단체 미팅을 잡고 싶다면 초대 방법을 확인해 주세요: ${guide}`);
+    expect(setupConfirmationReply("ko", "https://findmeatime.test/host", null, false, guide).text).not.toContain(guide);
   });
   it("keeps the labeled booking link when no tutorial is offered", () => {
     const reply = setupConfirmationReply("en", "https://findmeatime.test/host", null, true);

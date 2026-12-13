@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Queryable } from "./database";
-import { awaitingHostLanguage, HOST_INTRODUCTION, HOST_LANGUAGE_QUESTION, HOST_ONBOARDING_WELCOME } from "./host-onboarding-language";
+import { awaitingHostLanguage, firstCalendarStepKey, firstCalendarStepPending, HOST_INTRODUCTION, HOST_LANGUAGE_QUESTION, HOST_ONBOARDING_WELCOME } from "./host-onboarding-language";
 
 function query(rows: unknown[][]) {
   return vi.fn(async () => rows.shift() ?? []) as unknown as Queryable;
@@ -23,5 +23,16 @@ describe("new host language gate", () => {
   });
   it("continues an already-started conversation or a retried language input", async () => {
     expect(await awaitingHostLanguage(query([[], [{ id: "accepted-choice" }]]), "host")).toBe(false);
+  });
+  it("holds the hours prompt until the first calendar step is recorded", async () => {
+    expect(await firstCalendarStepPending(query([[{ message: "[KakaoTalk] 한국어" }], []]), "host", "binding")).toBe(true);
+    const recorded = query([[{ message: "[KakaoTalk] 한국어" }], [{ id: "calendar-step" }]]);
+    expect(await firstCalendarStepPending(recorded, "host", "binding")).toBe(false);
+    expect(firstCalendarStepKey("binding")).toBe("onboarding-calendar:binding");
+  });
+  it("does not alter an existing conversation that did not start with a language choice", async () => {
+    const existing = query([[{ message: "[KakaoTalk] Hello" }]]);
+    expect(await firstCalendarStepPending(existing, "host", "binding")).toBe(false);
+    expect(existing).toHaveBeenCalledTimes(1);
   });
 });

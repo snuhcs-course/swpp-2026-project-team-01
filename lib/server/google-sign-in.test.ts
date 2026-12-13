@@ -39,3 +39,17 @@ describe("setup review OAuth return", () => {
     expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
   });
 });
+
+describe("group invitation guide OAuth return", () => {
+  it("records a fixed destination and ignores caller-supplied next URLs", async () => {
+    auth.signInWithOAuth.mockResolvedValue({ data: { url: "https://accounts.google.com/example" }, error: null });
+    const response = await createGoogleSignInHandler(() => deps)(new Request(`${origin}/auth/sign-in?return=group-guide&next=https://evil.example`));
+    expect(response.headers.getSetCookie().join(";")).toContain("fmat_auth_return=group-guide; Path=/auth; Max-Age=600; HttpOnly; SameSite=Lax; Secure");
+  });
+  it("keeps the guide destination if sign-in is cancelled", async () => {
+    const response = await createGoogleCallbackHandler(() => deps)(new Request(`${origin}/auth/callback?error=access_denied`, {
+      headers: { cookie: "fmat_auth_return=group-guide" },
+    }));
+    expect(response.headers.get("location")).toBe(`${origin}/app?view=dashboard&guide=group&sign_in=failed`);
+  });
+});

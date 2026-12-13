@@ -181,7 +181,7 @@ function Inbox({ initialRequest, onNotice }: { readonly initialRequest: string |
           ))}
         </div>
         <div role="status">
-          {tutorialCompletion ? <GuestCard id="tutorial-complete" title={tutorialFeedback[tutorialCompletion.action]} description={tutorialFeedback.practice} /> : null}
+          {tutorialCompletion ? <GuestCard id="tutorial-complete" title={tutorialFeedback.complete} description={tutorialFeedback.practice} /> : null}
         </div>
         {error ? <p role="alert">{error}</p> : null}
         {items === null && !error ? (

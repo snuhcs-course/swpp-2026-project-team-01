@@ -12,7 +12,7 @@ import {
 } from "../contracts/imessage";
 import { configuredChannels, type MessagingChannel } from "../contracts/messaging-channel";
 import { recordSmsConsent, SMS_CONSENT_INPUT, smsConsentOf, withSmsHealth } from "./sms";
-import { defaultCalendarRoles, readDefaultRoleCalendars } from "./calendar-roles";
+import { defaultCalendarRoles, otherConflictCandidates, readCalendarRoles, readDefaultRoleCalendars } from "./calendar-roles";
 import { SETUP_OVERVIEW, withoutSetupStep, withSetupStep } from "../contracts/setup-progress";
 import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
@@ -159,6 +159,12 @@ export const CALENDAR_ASK_CAUSES: Readonly<Record<CalendarAskCause, string>> = {
   ended: "Your Google Calendar access has ended, so it needs connecting again.",
 };
 
+const CALENDAR_ASK_CAUSES_KO: Readonly<Record<CalendarAskCause, string>> = {
+  not_granted: "Google 로그인에서 캘린더 권한이 확인되지 않아 아직 일정을 볼 수 없어요.",
+  no_lasting_access: "Google 로그인에서 지속적인 캘린더 권한을 받지 못해 다시 동의가 필요해요.",
+  ended: "Google 캘린더 연결이 종료되어 다시 연결해야 해요.",
+};
+
 export const LINK_TEXTS = {
   // An attempt from the iMessage start has no host until a browser signs in (D15);
   // the link lets the sender sign in from this thread (D19), and the sign-in
@@ -183,8 +189,9 @@ export const LINK_TEXTS = {
   } satisfies Record<ChannelLanguage, string>,
   // With the reason Calendar is still not usable when the host has a Google
   // grant (#407); a host with none is simply asked.
-  welcomeCalendar: (url: string, cause: CalendarAskCause | null = null) =>
-    `❓ You're connected to Find Me a Time. ${SETUP_OVERVIEW.en}\n\n${withSetupStep("en", "calendar", `Connect Google Calendar: ${url}`)}\n${cause ? `${CALENDAR_ASK_CAUSES[cause]}\n` : ""}${PERMISSION_REASONS.en.googleSignIn}`,
+  welcomeCalendar: (url: string, cause: CalendarAskCause | null = null, language: ChannelLanguage = "en") => language === "ko"
+    ? `❓ Find Me a Time에 연결됐어요. ${SETUP_OVERVIEW.ko}\n\n${withSetupStep("ko", "calendar", `Google 캘린더를 연결해 주세요: ${url}`)}\n${cause ? `${CALENDAR_ASK_CAUSES_KO[cause]}\n` : ""}${PERMISSION_REASONS.ko.googleSignIn}`
+    : `❓ You're connected to Find Me a Time. ${SETUP_OVERVIEW.en}\n\n${withSetupStep("en", "calendar", `Connect Google Calendar: ${url}`)}\n${cause ? `${CALENDAR_ASK_CAUSES[cause]}\n` : ""}${PERMISSION_REASONS.en.googleSignIn}`,
   backFromGoogle: "You're back from Google. Let's keep going here: tell me your meeting preferences, or send setup to see what's next.",
   fallbackCode: (code: string, minutes: number) => `Your Find Me a Time code is ${code}. It expires in ${minutes} minutes.`,
 } as const;
@@ -474,6 +481,27 @@ function linkedLanguage(tx: Transaction, hostAccountId: string, channel: Messagi
 // The linked message (D19): a ready host is told what Thyme can do; a host still
 // setting up is welcomed into setup in this conversation, with Calendar first when
 // it is not usable yet, since setup cannot go further without it.
+export async function firstCalendarStepText(tx: Transaction, hostAccountId: string, origin: string, language: ChannelLanguage, liveCalendars: readonly CalendarListEntry[] | null) {
+  const [grant] = await tx<{ cause: CalendarAskCause; usable: boolean }[]>`
+    select ${calendarUsable(tx)} as usable,
+      case
+        when g.invalidated_at is not null then 'ended'
+        when g.refresh_token_ciphertext is null then 'no_lasting_access'
+        else 'not_granted'
+      end as cause
+    from app.provider_grants g where g.host_account_id = ${hostAccountId}
+  `;
+  if (!grant?.usable) return LINK_TEXTS.welcomeCalendar(calendarConnectUrl(origin), grant?.cause ?? null, language);
+  const roles = await readCalendarRoles(tx, hostAccountId);
+  const texts = channelReplies(language).onboarding;
+  const others = roles && roles.conflictCalendars.length === 1 && liveCalendars?.find(entry => entry.primary)?.id === roles.bookingCalendar.id
+    ? otherConflictCandidates(liveCalendars) : [];
+  const text = roles ? texts.rolesDefault(roles.bookingCalendar.summary, others) : texts.rolesNeeded;
+  // Setup starts here, so the message first says what it covers (issue #368);
+  // a host who saved settings before is not starting setup over.
+  return (await savedSettingsOnce(tx, hostAccountId)) ? withoutSetupStep(text) : `${SETUP_OVERVIEW[language]}\n${text}`;
+}
+
 async function linkedText(tx: Transaction, hostAccountId: string, options: BindOptions, channel: MessagingChannel) {
   if ((await readReadiness(tx, hostAccountId)).ready) return LINK_TEXTS.linked[await linkedLanguage(tx, hostAccountId, channel)];
   const [grant] = await tx<{ cause: CalendarAskCause; usable: boolean }[]>`
@@ -494,8 +522,6 @@ async function linkedText(tx: Transaction, hostAccountId: string, options: BindO
   const language = await hostConversationLanguage(tx, hostAccountId);
   const texts = channelReplies(language).onboarding;
   const text = roles ? texts.rolesDefault(roles.calendar, roles.others) : texts.rolesNeeded;
-  // Setup starts here, so the message first says what it covers (issue #368);
-  // a host who saved settings before is not starting setup over.
   return (await savedSettingsOnce(tx, hostAccountId)) ? withoutSetupStep(text) : `${SETUP_OVERVIEW[language]}\n${text}`;
 }
 

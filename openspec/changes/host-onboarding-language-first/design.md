@@ -14,6 +14,8 @@ Follow the existing eve-based linked receipt/admission pipeline from `vercel/eve
 
 ## Deferred analysis and verification
 
-When the model first reads setup after the choice, the service rechecks settled analysis and queues its one-time hours prompt before projecting chat state. The binding's existing sent marker prevents duplicates. Existing setup-test fixtures now explicitly contain a completed greeting; the new-entry regression opts into an empty conversation. STOP remains available before language selection.
+After the choice, the receipt records the chosen-language calendar step before forwarding the first input. The model's reply to that choice is suppressed because the service owns the first setup messages. The receipt then rechecks settled analysis and queues the one-time hours prompt; a concurrent model read holds that prompt until the calendar step is recorded. The binding's existing sent marker prevents duplicates. KakaoTalk claims the calendar row before the hours row. Existing setup-test fixtures contain a completed greeting; the new-entry regression opts into an empty conversation. STOP remains available before language selection.
 
 All unit suites passed except one localhost-listen sandbox denial, which passed when rerun with port access. Additional routing tests cover unknown replies, accepted language input and STOP. The new integration regression could not start because Docker/Podman is unavailable locally; it remains for CI. No paid-model evaluation or real messenger delivery was run.
+
+The follow-up regression covers the missing calendar step and duplicate hours question reported from KakaoTalk. Focused unit tests, typecheck and lint passed. The integration test was extended to check the calendar text, ordering and one hours row, but could not run locally because Docker/Podman is unavailable. The relay needs no update.

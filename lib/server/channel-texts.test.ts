@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HoursSuggestion, SlotPreview } from "../contracts/slot-preview";
-import { calendarListText, CHANNEL_REPLIES, groupSlotText, linkLike, meetingHeatmap, noteReadBack, noteWhenText, quotedTitle, ROOM_LINES, type WeeklyListEntry } from "./channel-texts";
+import { calendarListText, CHANNEL_REPLIES, groupSlotText, linkLike, meetingHeatmap, noteReadBack, noteWhenText, onboardingChangeSummary, quotedTitle, ROOM_LINES, type WeeklyListEntry } from "./channel-texts";
 
 // No fixed reply asks the host to type a command or a reference
 // (channel-actions-in-words D3), in either language.
@@ -123,6 +123,21 @@ describe("a group join's open times as text, for a chat without pictures", () =>
 });
 
 describe("chat setup guidance", () => {
+  it("phrases the host's place, both meeting modes and transit as preferences", () => {
+    const preview: SlotPreview = { ...PREVIEW, meetingMode: "either", place: "강남역" };
+    const original = "강남역 근처에서 대면 또는 온라인으로 만나고, 대중교통 이동으로 기록했어요.";
+    expect(onboardingChangeSummary(original, preview, "ko")).toBe("강남역 근처에서 대면 또는 온라인으로 만나는 걸 선호하시고, 주로 대중교통으로 이동하시는 것으로 기록했어요.");
+    expect(onboardingChangeSummary("금요일 시간을 바꿨어요.", preview, "ko")).toBe("금요일 시간을 바꿨어요.");
+  });
+
+  it("names the Korean booking window and explains the image and next-week fallback", () => {
+    const preview: SlotPreview = { ...PREVIEW, week: "next_week", weekStart: "2026-12-14", fallbackFromThisWeek: true };
+    const summary = CHANNEL_REPLIES.ko.onboarding.slotSummary(preview);
+    expect(summary).toContain("다음 주 예약 가능한 시간 · 12월 14일~20일");
+    expect(summary).toContain("이번 주엔 미팅 가능한 시간이 충분하지 않아 다음 주를 살펴봤어요.");
+    expect(summary).toContain("이미지에서 옅게 표시한 곳은 모두 가능한 시간이고, 번호를 붙인 곳이 추천이에요.");
+  });
+
   it("explains a familiar-time pick by category without a calendar title", () => {
     const preview: SlotPreview = { ...PREVIEW, recommended: [
       { date: "2026-11-17", start: "10:30", end: "11:00", reason: "coffee_chat_pattern" },
@@ -164,7 +179,9 @@ describe("chat setup guidance", () => {
 
   it("says plainly that setup is done, with the booking link", () => {
     expect(CHANNEL_REPLIES.en.setupDone("https://findmeatime.com/ada")).toBe("✅ Setup is done.\n\nBooking link: https://findmeatime.com/ada\nShare this link with people you want to meet.");
-    expect(CHANNEL_REPLIES.ko.setupDone("https://findmeatime.com/ada")).toBe("✅ 설정이 끝났어요.\n\n예약 링크: https://findmeatime.com/ada\n이 링크를 미팅할 사람에게 공유하면 예약을 받을 수 있어요.");
+    expect(CHANNEL_REPLIES.ko.setupDone("https://findmeatime.com/ada")).toBe("✅ 설정이 끝났어요.\n\n예약 링크: https://findmeatime.com/ada\n이 링크를 공유해 미팅 일정을 잡아보세요.");
+    expect(CHANNEL_REPLIES.ko.setupDone("https://findmeatime.com/ada", "https://findmeatime.com/app?view=dashboard&guide=group"))
+      .toContain("단체 미팅을 잡고 싶다면 초대 방법을 확인해 주세요: https://findmeatime.com/app?view=dashboard&guide=group");
   });
 
   it("makes the open-times choice and note review easy to scan", () => {

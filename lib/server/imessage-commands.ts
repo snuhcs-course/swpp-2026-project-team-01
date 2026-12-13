@@ -21,6 +21,7 @@ import { recordDestinationAccess } from "./calendar-roles";
 import { CalendarAccessError, openHostCalendar } from "./google-calendar";
 import { listHostRequests, readHostRequest } from "./host-requests";
 import { calendarConnectUrl } from "./imessage-links";
+import { dashboardGroupGuideUrl } from "./kakaotalk-room-guide";
 import { recordOutbound } from "./imessage-outbox";
 import { stopRequesterChannelBindings } from "./requester-imessage-bindings";
 import type { WhatsAppButtons } from "./photon";
@@ -384,9 +385,9 @@ async function decide(
 
 // The reply to a settings save. The first save ends setup, so it says so
 // plainly with the booking link (issue #368) and adds the one tutorial offer.
-export function savedSettingsText(language: ChannelLanguage, booking: string, firstSave: boolean) {
+export function savedSettingsText(language: ChannelLanguage, booking: string, firstSave: boolean, groupGuideUrl: string | null = null) {
   const texts = channelReplies(language);
-  return firstSave ? `${texts.setupDone(booking)}\n\n${TUTORIAL_TEXT[language].offer}` : texts.saved(booking);
+  return firstSave ? `${texts.setupDone(booking, groupGuideUrl)}\n\n${TUTORIAL_TEXT[language].offer}` : texts.saved(booking);
 }
 
 // The decline reply names the other dates only when the decline kept some.
@@ -477,7 +478,7 @@ async function confirmSettings(deps: CommandDependencies, message: BoundMessage,
 
   const outcome = await run(deps, message, confirmSettingsCommand(live, deps.setup.appOrigin, { bindingId: message.bindingId }), message.hostAccountId, { proposalHash: proposal.proposalHash }, proposal.records.draftRevision);
   if (outcome.ok) {
-    return { saved: true, text: savedSettingsText(language, outcome.result.links.booking, outcome.result.tutorialOffered) };
+    return { saved: true, text: savedSettingsText(language, outcome.result.links.booking, outcome.result.tutorialOffered, dashboardGroupGuideUrl(deps.origin)) };
   }
   if (outcome.error.reason === "destination_not_writable") {
     await recordDestinationAccess(deps.db, message.hostAccountId, live);
@@ -515,7 +516,7 @@ async function savedDecisionReply(
       return { requestId, text: texts.dropped };
     case "setup.confirm_settings": {
       const links = saved.result?.links as { booking?: string } | undefined;
-      return { requestId, text: savedSettingsText(language, links?.booking ?? `${deps.origin}/app`, saved.result?.tutorialOffered === true) };
+      return { requestId, text: savedSettingsText(language, links?.booking ?? `${deps.origin}/app`, saved.result?.tutorialOffered === true, dashboardGroupGuideUrl(deps.origin)) };
     }
     default:
       return null;
