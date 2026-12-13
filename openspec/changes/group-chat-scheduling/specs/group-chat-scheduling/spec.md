@@ -520,6 +520,10 @@ The organizer SHALL be able to book an offered option by the fixed command `<n>�
 - **WHEN** the organizer writes "2번으로 확정" in the room after the options were posted
 - **THEN** option 2 is booked as one event in the host's booking destination with every done participant who signed in with Google as an attendee, each address typed on a painted answer gets the service's own invitation email instead, and the room gets one confirmation
 
+#### Scenario: Hosted meeting confirmation wording
+- **WHEN** a hosted room meeting is confirmed
+- **THEN** its confirmation begins "🔔'<purpose>' 모임이 <time>로 정해졌어요.", includes a known place or Google Meet link in that first paragraph, leaves one blank line, then says members who answered with Google Calendar or left an email got the invitation and members without one can add the linked calendar file themselves
+
 #### Scenario: Organizer picks in words
 - **WHEN** the organizer writes "그럼 2번으로 할게요" or "Thyme 첫 번째로 확정해 주세요" in the room after the options were posted
 - **THEN** that option is booked as for the fixed command
@@ -578,6 +582,8 @@ The organizer's confirmation, the organizer's `<account name> 마감`, `<account
 
 ### Requirement: Greeting when the account is invited
 When the account is invited into a group, or a group is made with the account in it, the room SHALL get a fixed greeting followed by the fixed help text as a second message without anyone calling the account: the greeting says hello, tells the room to call the account by a name that calls it in the deployment, and asks for a date or period while inviting optional purpose and length. The greeting and help pair SHALL be posted once per invitation: the same invitation reported again SHALL post nothing more, and an invitation back into a room the account left SHALL get the pair again when the invitation is timed after the leave was recorded, with no further wait. Another member joining or leaving SHALL post nothing. The greeting SHALL NOT be posted for an invitation whose time is unknown, more than 30 minutes old when the service reads it, or more than a minute ahead of its clock; in a 1:1 chat, in an open chat or a room the relay has not said is not one; while room meetings are switched off or the phone is the active relay; while the group's calls may not be answered under the daily reply limits; once 30 groups were greeted in the last 24 hours, across all groups; or where the name it gives does not call the account. With room meetings on, the account's own invitation SHALL still make the group known and revive a group the account left, whether or not it is greeted. The greeting and help pair SHALL count as one of the room's lines with no new result and SHALL NOT count toward the daily replies. A member's message that the relay reports as the first row its database holds for a room it had not seen SHALL post the greeting and help pair as the account's invitation does, with the message's time as the invitation's and under the same conditions, when the service has no record of the room and the message does not call the account; a room the service already knows, one the account left included, SHALL NOT be greeted from a message. When the relay starts signed in to another account, it SHALL NOT report that account's earlier messages or invitations. The relay SHALL tell the service only that the account itself was invited and when, and nothing of the invitation's text, such as the inviter's or the members' names.
+
+The fixed hint shown when a call did not ask to arrange a meeting SHALL ask for a date or period and present purpose and duration as optional, consistently with the greeting and help.
 
 #### Scenario: A group made with the account in it
 - **WHEN** a member makes a new group with the account among its members and writes its first message, which does not call the account, and the relay has reported no invitation for the room

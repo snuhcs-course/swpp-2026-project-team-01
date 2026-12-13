@@ -1093,6 +1093,10 @@ function introductionParts(meeting: RoomIntroduction, opening: string): readonly
 // KAKAOTALK_GROUP_NAMES), so it never promises a name that does not work.
 export const GREETING_NAME = "Thyme";
 
+function roomConfirmation(purpose: string, when: string, where: string | null, calendarUrl: string): string {
+  return `🔔'${roomPurpose(purpose)}' 모임이 ${when}로 정해졌어요.${where ? ` 장소: ${where}.` : ""}\n\n구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${calendarUrl}`;
+}
+
 export const ROOM_LINES = {
   // The one greeting when the account is invited into a group (design 14, the owner's decision of
   // 2026-12-02, "인사 + 쓰는법"): hello, and how to call it.
@@ -1139,7 +1143,7 @@ export const ROOM_LINES = {
   // A call for a new meeting that gives no dates, in its own words or in the room's (design 15).
   askDates: () => "약속 시간을 잡아 드릴게요. 언제쯤이 좋을까요? 'Thyme 다음 주에 잡아줘'처럼 날짜나 한 달 안쪽의 기간을 넣어 다시 불러 주세요.",
   // A call whose own text asks for no meeting, or disagrees with what the model read (design 3).
-  startHint: () => "모임을 잡으려면 Thyme을 부르는 메시지 하나에 무엇을, 언제, 얼마나 할지 적어 주세요. 예: Thyme, 다음 주 금요일 저녁 2시간 잡아줘",
+  startHint: () => "모임을 잡으려면 Thyme을 부르는 메시지 하나에 원하는 날짜나 기간을 알려 주세요. 모임 목적이나 소요 시간도 함께 알려 주시면 반영할게요. 예: Thyme, 다음 주 금요일 저녁에 잡아줘",
   // When members finish, at most once every 30 minutes, with no names (D16).
   doneCount: (done: number, participants: number, link: string) => `${done}/${participants}명 완료했어요. 아직이면 링크에서 해 주세요: ${link}`,
   // The organizer's 마감 (design 6), before the options arrive.
@@ -1174,16 +1178,13 @@ export const ROOM_LINES = {
   // the service's invitation by email (design 20); the file is for the rest.
   // With the meeting's place, when its call named one (design 24).
   confirmationNoHost: (meeting: { readonly purpose: string; readonly when: string; readonly place?: string | null; readonly calendarUrl: string }) =>
-    `🔔'${roomPurpose(meeting.purpose)}' 모임이 ${meeting.when}로 정해졌어요.${meeting.place ? ` 장소: ${roomPlace({ online: false, place: meeting.place })}.` : ""}\n\n구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${meeting.calendarUrl}`,
+    roomConfirmation(meeting.purpose, meeting.when, meeting.place ? roomPlace({ online: false, place: meeting.place }) : null, meeting.calendarUrl),
   // The one confirmation (design 5 and 6): the time, the place or Meet link, and the calendar file.
   confirmation: (meeting: { readonly purpose: string; readonly when: string; readonly place: string | null; readonly online: boolean; readonly joinUrl: string | null; readonly calendarUrl: string }) => {
     // Only Google's own Meet link, never another one an event could carry.
     const meet = googleMeetLink(meeting.joinUrl);
-    const where = meeting.online ? (meet ? `온라인 (Google Meet: ${meet})` : "온라인") : roomPlace(meeting);
-    return (
-      `'${roomPurpose(meeting.purpose)}' 모임이 정해졌어요: ${meeting.when} · ${where}. ` +
-      `구글로 답했거나 메일을 남긴 분께는 초대장이 가요. 캘린더에 넣기: ${meeting.calendarUrl}`
-    );
+    const where = meeting.online ? (meet ? `온라인 (Google Meet: ${meet})` : "온라인") : meeting.place ? roomPlace(meeting) : null;
+    return roomConfirmation(meeting.purpose, meeting.when, where, meeting.calendarUrl);
   },
   // The organizer's 취소 (design 8): a start, or a meeting that is not booked.
   cancelledStart: (purpose: string) => `'${roomPurpose(purpose)}' 모임을 취소했어요.`,

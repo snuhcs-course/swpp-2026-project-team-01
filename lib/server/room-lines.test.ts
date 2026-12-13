@@ -185,6 +185,15 @@ describe("the room's fixed lines", () => {
     for (const parts of [ROOM_LINES.introduction(HOSTED), ROOM_LINES.introduction(NO_HOST)]) expect(parts[1].split("\n").at(-1)).toBe(LINK);
   });
 
+  it("uses the same confirmation wording for hosted meetings, keeping their place or Meet link", () => {
+    const { confirmation, confirmationNoHost, confirmationOnline } = everyLine(3);
+    expect(confirmation).toBe(
+      `🔔'스터디 모임' 모임이 12월 7일(월) 19:00–21:00로 정해졌어요. 장소: 강남역 스터디카페.\n\n구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${LINK}/calendar`,
+    );
+    expect(confirmationOnline).toContain("장소: 온라인 (Google Meet: https://meet.google.com/abc-defg-hij).\n\n구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요.");
+    expect(ROOM_LINES.confirmation({ calendarUrl: `${LINK}/calendar`, joinUrl: null, online: false, place: null, purpose: FIXTURE.purpose, when: "12월 7일(월) 19:00–21:00" })).toBe(confirmationNoHost);
+  });
+
   it("greets an invited room in one short message that says how to call the account by a name that calls it (design 14)", () => {
     expect(ROOM_LINES.greeting()).toBe("안녕하세요, AI 에이전트 Thyme이에요. 이 단톡방에서 모임을 잡으려면 @로 저(Thyme)를 멘션하고 원하는 날짜나 기간을 알려 주세요. 모임 목적이나 소요 시간도 함께 알려 주시면 반영할게요.");
     expect(ROOM_LINES.greeting()).toContain(`저(${GREETING_NAME})를 멘션하고`);
@@ -196,11 +205,15 @@ describe("the room's fixed lines", () => {
     expect(callsAssistant(GREETING_NAME, groupSettings({ KAKAOTALK_GROUP_NAMES: "Thyme(dev)" }).names)).toBe(false);
   });
 
+  it("asks for dates while treating purpose and duration as optional in the start hint", () => {
+    expect(ROOM_LINES.startHint()).toBe("모임을 잡으려면 Thyme을 부르는 메시지 하나에 원하는 날짜나 기간을 알려 주세요. 모임 목적이나 소요 시간도 함께 알려 주시면 반영할게요. 예: Thyme, 다음 주 금요일 저녁에 잡아줘");
+  });
+
   it("posts only Google's own Meet link in the confirmation", () => {
     const line = (joinUrl: string) =>
       ROOM_LINES.confirmation({ calendarUrl: `${LINK}/calendar`, joinUrl, online: true, place: null, purpose: FIXTURE.purpose, when: "12월 9일(수) 19:00–20:00" });
     expect(line("https://meet.google.com/abc-defg-hij")).toContain("온라인 (Google Meet: https://meet.google.com/abc-defg-hij)");
-    expect(line("https://evil.example/meet")).toContain("· 온라인. ");
+    expect(line("https://evil.example/meet")).toContain("장소: 온라인.\n\n");
     expect(line("https://evil.example/meet")).not.toContain("evil");
   });
 

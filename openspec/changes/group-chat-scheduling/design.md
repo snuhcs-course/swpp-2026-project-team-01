@@ -842,3 +842,9 @@ The second introduction message, for a hosted or unhosted meeting and a replacem
 ### 34. A heading for editing a sent answer (owner, 2026-12-13)
 
 After 답 바꾸기, the Korean Google-answer grid is headed "일정 수정하기" instead of "보냈어요" and omits the sent-receipt introduction under that heading entirely. The initial-answer introduction, English wording and editing/resubmission behavior are unchanged.
+
+### 35. Hosted room confirmation uses the approved wording (owner, 2026-12-14)
+
+Section 31 updated only `ROOM_LINES.confirmationNoHost`, so a meeting with a linked host account still posted the earlier confirmation. Both confirmation paths now use one formatter: the bell heading with purpose and time, a known place or the approved Google Meet link when present, one blank line, and the same invitation and calendar-file guidance. An unknown place is omitted. The booking and invitation behavior is unchanged, and the Mac relay needs no update.
+
+The owner also clarified that "얼마나" in the start hint means duration, which is optional. `ROOM_LINES.startHint` now asks for a date or period, invites optional purpose and duration, and gives an example with dates alone, as the greeting and help already do.

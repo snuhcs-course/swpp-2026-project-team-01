@@ -208,3 +208,11 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 - [x] 25.2 Align the spec and design, update affected test expectations and run relevant checks.
 
 Validation: 27 fixed-line and room-command unit tests passed; lint passed with existing warnings, typecheck, documentation links, strict OpenSpec validation and `git diff --check` passed. Integration expectations were updated but the local Supabase stack could not start because Docker and Podman are unavailable here. The Mac relay needs no update.
+
+## 26. Hosted room confirmation copy (owner, 2026-12-14)
+
+- [x] 26.1 Use the approved bell heading and invitation guidance for hosted as well as unhosted room confirmations, preserving a known place or Google Meet link.
+- [x] 26.2 Update fixed-line and integration expectations and document the hosted scenario.
+- [x] 26.3 Make the fixed start hint ask for dates while presenting purpose and duration as optional, with matching test and spec expectations.
+- [x] 26.4 Audit the other room copy paths and align stale integration expectations for the approved option guidance and confirmation heading.
+- [ ] 26.5 Verify the new messages in a real room after the release branch is deployed.
