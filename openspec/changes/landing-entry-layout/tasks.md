@@ -10,3 +10,4 @@
 - [x] Give the setup steps a slightly darker full-width gray background and check it on desktop and phone widths.
 - [x] Replace the host's guest-signup explanation with a labeled guest-side scheduling conversation and verify it at desktop and phone widths.
 - [x] Separate the last feature illustration from the gray setup band with responsive bottom spacing and verify desktop/phone widths.
+- [x] Set the hero introduction to the user's chosen “Your calendar. Your rules. Thyme handles the rest.” copy and include it in the pull request.

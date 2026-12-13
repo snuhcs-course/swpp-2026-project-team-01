@@ -4,6 +4,8 @@ Keep the existing landing composition and routing. Make the reason on the shared
 
 Use the current ink palette and typography. The existing components at `f7f6d9d1` supply this layout; no new module, dependency or upstream implementation is introduced.
 
+The hero introduction reads **Your calendar. Your rules. Thyme handles the rest.**, matching the poster's tone while emphasizing the user's calendar and preferences. This is a copy change; the existing agreement and host-approval requirements remain unchanged.
+
 The requested landing exception replaces the earlier requirement to explain Google directly on the public hero. Permission copy stays in the messaging handoff, Calendar connection card and linked conversation.
 
 ## Consolidated feature overview

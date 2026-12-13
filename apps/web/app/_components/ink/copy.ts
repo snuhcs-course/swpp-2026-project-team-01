@@ -32,7 +32,7 @@ const en = {
   landing: {
     signIn: "Sign in",
     headline: ["The assistant that", "negotiates your meetings."],
-    lede: "Share your link. Thyme settles the time and books it once you say OK.",
+    lede: "Your calendar. Your rules. Thyme handles the rest.",
     google: "Continue with Google",
     noImessage: "No iMessage?",
     kakaoStart: "Connect with KakaoTalk",
