@@ -1070,10 +1070,8 @@ const termsSentence = (meeting: RoomIntroduction, host: string | null) => {
 // owner's decision of 2026-11-30, "지금 너무 길다", design 13):
 //   1. who it is and the terms used;
 //   2. what to do, with the link alone on the last line, so KakaoTalk shows it
-//      cleanly: Google, or painting by hand, and that a member's events are
-//      shown to them alone, on their own grid, which names each block by its
-//      title (2026-12-02; since 2026-12-11 a hosted meeting's line no longer
-//      adds that the answers go to its host alone, design 27);
+//      cleanly: import Google Calendar or paint by hand, then wait for the
+//      options once every member has answered (owner, 2026-12-13; design 33);
 //   3. what happens next and the controls: only the times that work reach the
 //      room and nobody else is shown anyone's calendar contents, the caller can
 //      call again to change the terms before anyone answers, and anyone can
@@ -1084,7 +1082,7 @@ function introductionParts(meeting: RoomIntroduction, opening: string): readonly
   const host = meeting.host === null ? null : (roomName(meeting.host) ?? "주최자");
   return [
     `${opening} ${termsSentence(meeting, host)}`,
-    `아래 링크를 열고 구글 캘린더에서 일정 불러오기만 누르면 돼요(구글이 없으면 직접 칠해도 돼요). 일정 내용은 본인에게만 보여요.\n${meeting.link}`,
+    `아래 링크를 열고 구글 캘린더를 불러오거나 직접 불가능한 시간을 칠해주세요. 단톡방의 모든 멤버가 응답해주시면 일정 후보를 보내드릴게요.\n${meeting.link}`,
     // Short since 2026-12-10 (the owner: "말이 너무 길어"); the rest is in /help (design 22).
     `일정 내용은 방에 공유하지 않고, 모두 되는 시간을 찾아 여기 올릴게요. 사용법은 /help를 보내 주세요.`,
   ];

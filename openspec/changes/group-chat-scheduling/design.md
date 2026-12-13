@@ -710,7 +710,7 @@ Seen in the browser tests at 390px; not on a real phone.
 
 Two of the owner's requests on 2026-12-11.
 
-**"답은 {host}님에게만 가요" goes.** About the room meeting page's line under the Google button for a hosted meeting, "일정 내용은 본인에게만 보이고, 답은 Haesung Choi님에게만 가요. 계정 만들기도, 다른 질문도 없어요.", the owner asked for "일정 내용은 본인에게만 보여요." with the rest kept. The hosted Korean page note (`googleNote` in `room-copy.ts`) reads "나의 일정은 다른 팀원들에게 공유되지 않아요." after the owner's 2026-12-13 wording revision. Its English remains "Your events are shown to you alone. No account and no questions." The introduction's second message for a hosted meeting (`introductionParts`) says only "일정 내용은 본인에게만 보여요.", so a hosted and an unhosted introduction's second message are the same. The note for a meeting with no host is unchanged. Nothing about who sees the answers changed: a hosted meeting's host still sees what any host of a group meeting sees.
+**"답은 {host}님에게만 가요" goes.** About the room meeting page's line under the Google button for a hosted meeting, "일정 내용은 본인에게만 보이고, 답은 Haesung Choi님에게만 가요. 계정 만들기도, 다른 질문도 없어요.", the owner asked for "일정 내용은 본인에게만 보여요." with the rest kept. The hosted Korean page note (`googleNote` in `room-copy.ts`) reads "나의 일정은 다른 팀원들에게 공유되지 않아요." after the owner's 2026-12-13 wording revision. Its English remains "Your events are shown to you alone. No account and no questions." The introduction's second message is shared by hosted and unhosted meetings and uses §33's participation guidance; its third message says calendar contents are not shared in the room. The note for a meeting with no host is unchanged. Nothing about who sees the answers changed: a hosted meeting's host still sees what any host of a group meeting sees.
 
 **The organizer is named.** The group conversation had said "회의를 요청한 분이 옵션 번호와 함께 짧게 선택 의사를 보내면 확정할 수 있어요. 예를 들어 2번을 고른다고 말씀해 주세요.", and the owner asked: "회의를 요청한 분 대신 실제로 그 사람 이름을 언급해줘". Since 2.1 the room's lines said "모임을 부른 분" because a binding held no name (§1, §4). Now:
 
@@ -834,3 +834,7 @@ None. The owner's answers of 2026-11-30 settled Q1 to Q3, and the choices they l
 ### 32. One grid hint (owner, 2026-12-13)
 
 The Google answer grid combines its time zone, paint/clear gesture and calendar-event adjustment instructions into one sentence in one paragraph above the legend. There is no second hint below the legend. The calendar clause appears only when calendar events can be adjusted; the phone scrolling hint and screen-reader keyboard instructions remain available.
+
+### 33. Room participation guidance (owner, 2026-12-13; #790)
+
+The second introduction message, for a hosted or unhosted meeting and a replacement alike, reads "아래 링크를 열고 구글 캘린더를 불러오거나 직접 불가능한 시간을 칠해주세요. 단톡방의 모든 멤버가 응답해주시면 일정 후보를 보내드릴게요." followed by the actual shared link alone on the next line. The third message retains its calendar-privacy assurance. This changes the room copy only; the link's manual grid interaction and meeting closing rules are unchanged.
