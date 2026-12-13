@@ -14,11 +14,14 @@ import "./room-grid.css";
 // well as colour: locked (a calendar busy time, a slate tint with a left bar), painted (ink blue)
 // and free.
 //
-// It is a phone first: a tap toggles one slot; pressing and holding a slot,
-// then dragging, paints the block from that slot to the one under the finger
-// (as when2meet does), while a swipe still scrolls; a mouse paints as soon as
-// it is pressed and dragged. A drag that shrinks back gives the slots it
-// leaves their earlier state, and a fast pointer that skips slots still
+// It is a phone first: a tap toggles one slot, and a drag paints the block from
+// the slot it began on to the one under the finger (as when2meet does), with
+// no hold first. So a finger scrolls the page from anywhere else: the hour
+// axis, the day row, a calendar event's block and all around the grid; and a
+// painting finger near the edge of what is in view scrolls it along. A second
+// finger, or the browser taking the touch, undoes the drag. A mouse paints as
+// soon as it is pressed and dragged. A drag that shrinks back gives the slots
+// it leaves their earlier state, and a fast pointer that skips slots still
 // paints the whole block. Nothing depends on hover. The keyboard reaches it as
 // one grid (one tab stop): the arrow keys move, Space or Enter toggles, and
 // Shift with an arrow paints the slot it moves to as the one it leaves. Every
@@ -40,8 +43,11 @@ import "./room-grid.css";
 // room, so painting, scrolling, the keyboard and the slot sizes are as before.
 // Each slot's name says the titles before its state.
 
-const LONG_PRESS_MS = 350;
 const SLOP_PX = 8;
+// A painting finger this close to the edge of the rows in view scrolls them, at
+// this speed: about four hours of the day a second.
+const EDGE_PX = 40;
+const SCROLL_PX_PER_MS = 0.24;
 
 /** A calendar slot's event as the grid names it: up to five titles, and how many of its events they leave unnamed. */
 export type SlotEvent = { readonly key: string; readonly titles: readonly string[]; readonly more: number; /** The event's own start and end, as the block says them under its titles. */ readonly time?: string };
@@ -55,6 +61,8 @@ function moreText(event: SlotEvent) {
 
 type Cell = { readonly row: number; readonly column: number };
 
+const same = (one: Cell, other: Cell) => one.row === other.row && one.column === other.column;
+
 type Drag = {
   readonly id: number;
   readonly anchor: Cell;
@@ -63,10 +71,16 @@ type Drag = {
   readonly value: boolean;
   readonly x: number;
   readonly y: number;
+  // A finger on a slot that takes paint: its moves paint and never scroll.
+  readonly finger: boolean;
+  // Where the pointer is now, and the slot the block reaches.
+  at: { readonly x: number; readonly y: number };
+  to: Cell;
+  // A finger that has left its first slot: no tap any more.
+  left: boolean;
   painting: boolean;
   // The painted slots when the drag began, which the block is drawn over.
-  origin: ReadonlySet<string>;
-  timer?: ReturnType<typeof setTimeout>;
+  readonly origin: ReadonlySet<string>;
 };
 
 function endClock(clock: string) {
@@ -161,10 +175,9 @@ export function RoomGrid({
     cells.current.get(pending.current)?.focus();
     pending.current = null;
   });
-  // The latest painted slots and change handler, for a long press that turns
-  // into painting after this render.
-  const latest = useRef({ onChange, painted });
-  latest.current = { onChange, painted };
+  // The latest render's painting, for the frames that scroll under a still finger.
+  const latest = useRef(reach);
+  latest.current = reach;
   const stateNames = labels.cell[mode];
   // Each calendar block: the slot that starts a run of one event in one state
   // down a day's column, and how many slots the run has. The block is drawn as
@@ -190,18 +203,18 @@ export function RoomGrid({
     return runs;
   }, [clocks.length, days.length, events, freed, locked, painted, slots]);
 
-  // Once a long press has turned into painting, the finger paints instead of
-  // scrolling the page.
+  // A finger that began on a slot that takes paint never scrolls the page. The
+  // slots' touch-action says so too; this covers the gaps between them.
   useEffect(() => {
     const node = table.current;
     if (!node) return;
     const hold = (event: TouchEvent) => {
-      if (drag.current?.painting && event.cancelable) event.preventDefault();
+      if (drag.current?.finger && event.cancelable) event.preventDefault();
     };
     node.addEventListener("touchmove", hold, { passive: false });
     return () => {
       node.removeEventListener("touchmove", hold);
-      clearTimeout(drag.current?.timer);
+      drag.current = null;
     };
   }, []);
 
@@ -234,93 +247,122 @@ export function RoomGrid({
     return { column: Number(element.dataset.column), row: Number(element.dataset.row) };
   }
 
+  // Paints to the slot under a finger. One past the rows in view (over the send
+  // bar, say) reaches the nearest slot still in view, toward where it began.
+  function reach(current: Drag) {
+    const { x, y } = current.at;
+    const back = y > current.y ? -8 : 8;
+    let to = cellAt(x, y);
+    for (let at = y + back; !to && (current.y - at) * back >= 0; at += back) to = cellAt(x, at);
+    if (!to || same(to, current.to)) return;
+    current.painting = true;
+    current.to = to;
+    onChange(block(current, to));
+  }
+
+  // Which way a painting finger scrolls: 1 down, -1 up, 0 not at all. It does
+  // once it has moved that way and the rows just past it are out of view or
+  // covered, by the day row, the site header or the send bar.
+  function pull(current: Drag) {
+    const body = table.current?.tBodies[0]?.getBoundingClientRect();
+    if (!body) return 0;
+    const { x, y } = current.at;
+    const way = Math.abs(y - current.y) > SLOP_PX ? Math.sign(y - current.y) : 0;
+    const past = way > 0 ? Math.min(y + EDGE_PX, body.bottom - 4) : Math.max(y - EDGE_PX, body.top + 4);
+    const seen = document.elementFromPoint(Math.min(Math.max(x, body.left + 4), body.right - 4), past);
+    return seen && table.current!.contains(seen) && !seen.closest("thead") ? 0 : way;
+  }
+
+  function follow(current: Drag, before: number) {
+    requestAnimationFrame((now) => {
+      if (drag.current !== current) return;
+      const way = pull(current);
+      if (way) {
+        const by = way * SCROLL_PX_PER_MS * Math.min(Math.max(now - before, 0), 50);
+        // The grid's own box where it has one (a tablet), then the page.
+        const box = table.current!.parentElement!;
+        const top = box.scrollTop;
+        box.scrollTop += by;
+        if (box.scrollTop === top) window.scrollBy({ behavior: "instant", top: by });
+        latest.current(current);
+      }
+      follow(current, now);
+    });
+  }
+
   function begin(event: PointerEvent<HTMLTableElement>) {
     if (disabled || (event.pointerType === "mouse" && event.button !== 0)) return;
-    const anchor = cellAt(event.clientX, event.clientY);
+    // A second finger is no painting: it undoes the drag, and two fingers zoom.
+    if (drag.current && drag.current.id !== event.pointerId) return undo();
+    const touch = event.pointerType === "touch";
+    const { clientX: x, clientY: y } = event;
+    // A finger in the gap between slots is on the next one.
+    const anchor = cellAt(x, y) ?? (touch ? cellAt(x + 2, y + 2) : null);
     const slot = anchor ? slotOf(anchor) : null;
-    if (anchor && canToggle(slot)) {
-      // The event flips when the press ends where it began; a finger that
-      // moves first is scrolling. On an event marked free the press can also
-      // turn into painting part of it: a long press by touch, or a mouse
-      // dragged to another slot.
-      setFocus(anchor);
-      if (event.pointerType !== "touch") cells.current.get(`${anchor.row}:${anchor.column}`)?.focus({ preventScroll: true });
-      const pressed: Drag = { anchor, event: slot, id: event.pointerId, origin: painted, painting: false, value: true, x: event.clientX, y: event.clientY };
-      if (!locked.has(slot)) {
-        if (event.pointerType === "touch") {
-          pressed.timer = setTimeout(() => {
-            if (drag.current !== pressed) return;
-            pressed.painting = true;
-            pressed.origin = latest.current.painted;
-            latest.current.onChange(block(pressed, anchor));
-          }, LONG_PRESS_MS);
-        } else {
-          event.preventDefault();
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }
-      }
-      drag.current = pressed;
-      return;
-    }
-    if (!anchor || !canPaint(slot)) return;
+    const flips = canToggle(slot);
+    if (!anchor || !(flips || canPaint(slot))) return;
     setFocus(anchor);
-    const base = { anchor, id: event.pointerId, origin: painted, value: !painted.has(slot), x: event.clientX, y: event.clientY };
-    if (event.pointerType === "touch") {
-      const pressed: Drag = { ...base, painting: false };
-      pressed.timer = setTimeout(() => {
-        if (drag.current !== pressed) return;
-        pressed.painting = true;
-        pressed.origin = latest.current.painted;
-        latest.current.onChange(block(pressed, anchor));
-      }, LONG_PRESS_MS);
-      drag.current = pressed;
-      return;
-    }
-    // A mouse or pen paints at once, and keeps painting outside the grid.
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    cells.current.get(`${anchor.row}:${anchor.column}`)?.focus({ preventScroll: true });
-    const pressed: Drag = { ...base, painting: true };
+    // An event flips when the press ends where it began. One marked free also
+    // takes paint, once the press is dragged to another slot.
+    const pressed: Drag = { anchor, at: { x, y }, event: flips ? slot : undefined, finger: touch && canPaint(slot), id: event.pointerId, left: false, origin: painted, painting: false, to: anchor, value: flips || !painted.has(slot!), x, y };
     drag.current = pressed;
+    if (canPaint(slot)) {
+      // It keeps painting outside the grid.
+      if (!touch) event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    if (touch) return;
+    cells.current.get(`${anchor.row}:${anchor.column}`)?.focus({ preventScroll: true });
+    // A mouse or pen paints at once.
+    if (flips) return;
+    pressed.painting = true;
     onChange(block(pressed, anchor));
   }
 
   function move(event: PointerEvent<HTMLTableElement>) {
     const current = drag.current;
     if (!current || current.id !== event.pointerId) return;
-    if (!current.painting) {
-      // A mouse dragged off the slot of a freed event it pressed paints from there.
-      if (current.event && event.pointerType !== "touch" && !locked.has(current.event)) {
-        const to = cellAt(event.clientX, event.clientY);
-        if (to && (to.row !== current.anchor.row || to.column !== current.anchor.column)) {
-          current.painting = true;
-          onChange(block(current, to));
-        }
-        return;
+    current.at = { x: event.clientX, y: event.clientY };
+    const moved = Math.hypot(event.clientX - current.x, event.clientY - current.y) > SLOP_PX;
+    if (current.finger) {
+      if (!current.left) {
+        const on = cellAt(event.clientX, event.clientY);
+        // Still on its first slot, it is a tap so far.
+        if (!moved || (on && same(on, current.anchor))) return;
+        current.left = true;
+        follow(current, performance.now());
       }
-      // A finger that moves before the long press is scrolling.
-      if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > SLOP_PX) {
-        clearTimeout(current.timer);
-        drag.current = null;
-      }
+      reach(current);
+      return;
+    }
+    if (!current.painting && locked.has(current.event!)) {
+      // A press on a busy event that moves is scrolling, or no press at all.
+      if (moved) drag.current = null;
       return;
     }
     const to = cellAt(event.clientX, event.clientY);
-    if (to) onChange(block(current, to));
+    // A mouse dragged off the slot of a freed event it pressed paints from there.
+    if (!to || (!current.painting && same(to, current.anchor))) return;
+    current.painting = true;
+    onChange(block(current, to));
   }
 
   function end(event: PointerEvent<HTMLTableElement>) {
     const current = drag.current;
     if (!current || current.id !== event.pointerId) return;
-    clearTimeout(current.timer);
+    if (event.type !== "pointerup") return undo();
     drag.current = null;
-    if (current.event) {
-      // A press that painted part of a freed event leaves the event as it is.
-      if (event.type === "pointerup" && !current.painting) onToggleEvent?.(current.event);
-      return;
-    }
-    // A quick tap toggles the one slot it touched.
-    if (!current.painting && event.type === "pointerup") onChange(block(current, current.anchor));
+    if (current.painting) return;
+    // A press that ends where it began flips its event, or toggles its one slot.
+    if (current.event) onToggleEvent?.(current.event);
+    else onChange(block(current, current.anchor));
+  }
+
+  // Drops the drag and gives every slot it painted its earlier state.
+  function undo() {
+    const current = drag.current;
+    drag.current = null;
+    if (current?.painting) onChange(current.origin);
   }
 
   function toggle(cell: Cell, value: boolean) {

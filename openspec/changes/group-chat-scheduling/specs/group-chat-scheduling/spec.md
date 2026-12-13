@@ -370,6 +370,11 @@ For a meeting bound to a room, the shared link SHALL also offer to paint availab
 - **WHEN** a member taps **구글 없이 직접 칠하기**, types a name, paints Friday evening and sends
 - **THEN** they are done, and only Friday evening counts as a time they can meet
 
+#### Scenario: Painting with a finger
+- **WHEN** a member on a phone drags a finger across free slots of the grid, with no hold first
+- **THEN** the slots from where the drag began to the finger are painted and the page does not scroll, except along with a finger near the edge of the rows in view
+- **AND** a swipe on the hours beside the grid or on its day row scrolls the page and paints nothing
+
 #### Scenario: Second painted answer from one device
 - **WHEN** a device that already sent a painted answer opens the link and paints again
 - **THEN** its earlier answer is changed, and no second answer is added
