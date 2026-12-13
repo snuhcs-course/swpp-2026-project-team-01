@@ -174,7 +174,8 @@ describe("the Phase 6 join", () => {
 
     // The awaiting-approval summary arrives, asking for words, not commands.
     const [summary] = await summaries(host, request.requestId);
-    expect(summary).toContain("Proposed meeting\nWhen:");
+    expect(summary).toContain("When:");
+    expect(summary).not.toContain("Proposed meeting");
     expect(summary).toContain(`To decide by message, just say "approve" or "decline". If another request is waiting too, add its ref ${ref} or the requester's name.`);
 
     // Select the request and ask a private question; the turn runs in eve.
@@ -195,7 +196,7 @@ describe("the Phase 6 join", () => {
     await runEvaluation(db, { ...evaluationWithKeys(), notices: testNotices }, evaluation!.id);
     const agreed = await asRequester(db, request.requestId, agreeCommand(evaluationWithKeys, () => testNotices), { version: 2 }, { expectedRevision: await revisionOf(db, request.requestId) });
     expect(agreed.ok).toBe(true);
-    expect((await summaries(host, request.requestId))[0]).toContain("Proposed meeting\nWhen:");
+    expect((await summaries(host, request.requestId))[0]).toContain("When:");
 
     // The old version cannot be approved; a plain yes decides nothing.
     expect((await arrive(sender, `approve ${reviewRef(request.requestId, 1)}`)).outcome).toBe("command");

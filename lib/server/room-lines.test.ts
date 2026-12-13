@@ -169,7 +169,7 @@ describe("the room's fixed lines", () => {
     expect(optionsNoHost).not.toMatch(/\d · /);
     // Members with an address get the invitation by email (design 20); the file is for everyone else.
     expect(confirmationNoHost).toBe(
-      `'스터디 모임' 모임이 정해졌어요: 12월 7일(월) 19:00–21:00. 구글로 답했거나 메일을 남긴 분께는 초대장이 메일로 가요. 다른 분은 각자 캘린더에 넣어 주세요: ${LINK}/calendar`,
+      `'스터디 모임' 모임이 정해졌어요: 12월 7일(월) 19:00–21:00. 구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${LINK}/calendar`,
     );
     expect(confirmationNoHost).not.toMatch(/따로 가지 않/);
   });

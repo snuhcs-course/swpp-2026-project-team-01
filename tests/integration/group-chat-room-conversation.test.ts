@@ -1915,7 +1915,7 @@ describe("a meeting with no host (design 12)", () => {
     expect(closed.map((entry) => entry.state)).toEqual(["booked", "booked", "booked", "booked"]);
     const first = options[0]!;
     expect((await texts(room)).at(-1)).toBe(
-      `'스터디' 모임이 정해졌어요: ${roomTimeText(first.start, first.end, "Asia/Seoul")}. 구글로 답했거나 메일을 남긴 분께는 초대장이 메일로 가요. 다른 분은 각자 캘린더에 넣어 주세요: ${ORIGIN}/g/${token}/calendar`,
+      `'스터디' 모임이 정해졌어요: ${roomTimeText(first.start, first.end, "Asia/Seoul")}. 구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${ORIGIN}/g/${token}/calendar`,
     );
 
     // Design 20: one invitation per address among the done members, the

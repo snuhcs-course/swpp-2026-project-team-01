@@ -105,7 +105,7 @@ describe("the host's messenger summary of several times", () => {
 
   it("keeps a proposal of one time as it was", () => {
     const summary = requestSummary(hostView());
-    expect(summary).toMatch(/^Proposed meeting\nWhen: .+\nLength: 30 minutes\nWhere: online\.$/m);
+    expect(summary).toMatch(/^When: .+\nLength: 30 minutes\nWhere: online\.$/m);
     expect(summary).not.toContain("Proposal 2");
     expect(summary).toContain("To approve or decline, name this request or its requester.");
   });

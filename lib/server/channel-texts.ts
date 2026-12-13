@@ -453,7 +453,7 @@ export const CHANNEL_REPLIES = {
       whatsapp: "Stopped. You won't get request updates from Find Me a Time on this channel. To start again, open the booking link from your request email and connect this messenger again.",
     } satisfies Record<StoredChannel, string>,
     request: (ref: string, name: string, purpose: string | null) => `Request ${ref} from ${name}${purpose ? `: ${purpose}` : ""}.`,
-    proposal: (_version: number, time: string, minutes: number, place: string) => `Proposed meeting\nWhen: ${time}\nLength: ${minutes} minutes\nWhere: ${place}.`,
+    proposal: (_version: number, time: string, minutes: number, place: string) => `When: ${time}\nLength: ${minutes} minutes\nWhere: ${place}.`,
     proposalTimes: (_version: number, count: number, minutes: number) => `Times to choose from\n${count} times work for the guest · ${minutes} minutes each. Choose one.`,
     proposalTime: (option: number, time: string, place: string) => `${option}. ${time}\n   ${place}.`,
     online: "online",
@@ -658,7 +658,7 @@ export const CHANNEL_REPLIES = {
       whatsapp: "중단했어요. 이 채널로는 Find Me a Time의 요청 업데이트를 더 이상 보내지 않아요. 다시 받으려면 요청 이메일의 예약 링크를 열어 이 메신저를 다시 연결해 주세요.",
     } satisfies Record<StoredChannel, string>,
     request: (ref: string, name: string, purpose: string | null) => `${name}님의 요청 ${ref}${purpose ? `: ${purpose}` : ""}`,
-    proposal: (_version: number, time: string, minutes: number, place: string) => `예약 제안\n시간: ${time}\n길이: ${minutes}분\n장소: ${place}`,
+    proposal: (_version: number, time: string, minutes: number, place: string) => `시간: ${time}\n길이: ${minutes}분\n장소: ${place}`,
     proposalTimes: (_version: number, count: number, minutes: number) => `고를 수 있는 시간\n게스트는 아래 ${count}개 시간 모두 가능해요 · 각 ${minutes}분. 하나를 골라 주세요.`,
     proposalTime: (option: number, time: string, place: string) => `${option}. ${time}\n   ${place}`,
     online: "온라인",
@@ -689,8 +689,8 @@ export const CHANNEL_REPLIES = {
       hoursQuestion: (hours: HoursSuggestion, pattern?: AnalysisEvidence["preferredTimes"] | null) =>
         withSetupStep("ko", "hours", [meetingHeatmap(pattern, "ko"), hoursQuestionKo(hours)].filter(Boolean).join("\n\n")),
       noteReviewLink: (count: number, url: string) =>
-        `❓ 메모처럼 보이는 일정 ${count}개가 있어요. 비워도 되는 일정을 골라 주세요:\n${url}\n\n${PERMISSION_REASONS.ko.noteReview}`,
-      noteReviewLater: (url: string) => `🔔 메모처럼 보이는 일정은 바쁨으로 두었어요. 나중에 여기서 확인할 수 있어요:\n${url}`,
+        `❓ 메모처럼 보이는 기록 ${count}개가 있어요. 일정이 아닌 단순 메모가 있다면 골라 주세요:\n${url}\n\n${PERMISSION_REASONS.ko.noteReview}`,
+      noteReviewLater: (url: string) => `🔔 메모처럼 보이는 기록도 일정으로 두고, 그 시간에 일정을 잡지 않을게요. 나중에 여기서 확인할 수 있어요:\n${url}`,
       slotSummary: (preview: SlotPreview) =>
         hasOpenTime(preview)
           ? `${preview.saved || preview.informational ? "🔔" : "❓"} ${preview.week === "this_week" ? "이번 주" : "다음 주"} 열어둘 시간 · ${weekText(preview.weekStart, "ko")}\n${preview.fallbackFromThisWeek ? "이번 주엔 미팅 시간 세 개가 남지 않아 다음 주를 살펴봤어요.\n" : ""}${openSummary(preview, "ko")}\n${meetingDetails(preview, "ko")}\n\n캘린더의 빈 시간을 바탕으로 고른 추천이에요:\n${recommendedText(preview, "ko")}\n옅게 표시한 곳은 모두 가능한 시간이고, 번호를 붙인 곳이 추천이에요.\n\n${preview.saved ? "지금 게스트가 가능한 시간으로 예약할 수 있어요." : preview.informational ? "이번 주 미리보기예요." : "이 설정으로 예약을 열까요?"}`
@@ -1132,7 +1132,7 @@ export const ROOM_LINES = {
   // When members finish, at most once every 30 minutes, with no names (D16).
   doneCount: (done: number, participants: number, link: string) => `${done}/${participants}명 완료했어요. 아직이면 링크에서 해 주세요: ${link}`,
   // The organizer's 마감 (design 6), before the options arrive.
-  closing: () => "마감했어요. 후보를 찾는 대로 이 방에 올릴게요.",
+  closing: () => "마감했어요. 모임 시간 후보를 찾아 이 방에 올릴게요.",
   // 마감 with nobody done (group-scheduling: Host closes the group early).
   nobodyDone: () => "아직 답한 사람이 없어서 마감하지 않았어요.",
   // The options, with group-scheduling's numbers (design 6). more: options remain to show.
@@ -1163,7 +1163,7 @@ export const ROOM_LINES = {
   // the service's invitation by email (design 20); the file is for the rest.
   // With the meeting's place, when its call named one (design 24).
   confirmationNoHost: (meeting: { readonly purpose: string; readonly when: string; readonly place?: string | null; readonly calendarUrl: string }) =>
-    `'${roomPurpose(meeting.purpose)}' 모임이 정해졌어요: ${meeting.when}${meeting.place ? ` · ${roomPlace({ online: false, place: meeting.place })}` : ""}. 구글로 답했거나 메일을 남긴 분께는 초대장이 메일로 가요. 다른 분은 각자 캘린더에 넣어 주세요: ${meeting.calendarUrl}`,
+    `'${roomPurpose(meeting.purpose)}' 모임이 정해졌어요: ${meeting.when}${meeting.place ? ` · ${roomPlace({ online: false, place: meeting.place })}` : ""}. 구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${meeting.calendarUrl}`,
   // The one confirmation (design 5 and 6): the time, the place or Meet link, and the calendar file.
   confirmation: (meeting: { readonly purpose: string; readonly when: string; readonly place: string | null; readonly online: boolean; readonly joinUrl: string | null; readonly calendarUrl: string }) => {
     // Only Google's own Meet link, never another one an event could carry.
