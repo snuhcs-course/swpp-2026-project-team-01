@@ -46,6 +46,7 @@ const CARD_FIELD =
   "min-h-11 rounded-md border border-input bg-card px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 export function NumberForm({
+  alignActionsEnd = false,
   cta,
   id: prefix,
   look,
@@ -53,6 +54,7 @@ export function NumberForm({
   onSubmit,
   t,
 }: {
+  readonly alignActionsEnd?: boolean;
   // The funnel step its submit button records (apps/web/lib/analytics.ts).
   readonly cta?: CtaName;
   // Prefixes the field IDs; a per-instance suffix keeps two forms with the same
@@ -144,7 +146,7 @@ export function NumberForm({
           ? "primary-btn"
           : cn(
               "inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover aria-disabled:opacity-50",
-              onCancel ? "w-auto" : "w-full sm:w-auto",
+              onCancel || alignActionsEnd ? "w-auto" : "w-full sm:w-auto",
             )
       }
       type="submit"
@@ -207,7 +209,7 @@ export function NumberForm({
         </span>
       </label>
       {/* After the consent, so a keyboard or screen-reader user meets the checkbox before submitting. */}
-      <div className={onCancel ? "flex items-center justify-end gap-2" : ink ? "field-row" : "flex"}>
+      <div className={onCancel || alignActionsEnd ? "flex items-center justify-end gap-2" : ink ? "field-row" : "flex"}>
         {onCancel ? (
           <Button className="min-h-11" disabled={busy} onClick={onCancel} type="button" variant="primaryOutline">
             Cancel
