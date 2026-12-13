@@ -20,6 +20,7 @@ export function localeOf(_value: string | undefined | null): Locale {
 
 export type ExampleRow = string | { readonly name: string; readonly rest: string };
 export type ExampleThread = {
+  readonly channel?: string;
   readonly tag?: string;
   readonly stamp: string;
   readonly alt: boolean;
@@ -31,7 +32,7 @@ const en = {
   landing: {
     signIn: "Sign in",
     headline: ["The assistant that", "negotiates your meetings."],
-    lede: "Share your link. Thyme settles the time and books it once you say OK.",
+    lede: "Your calendar. Your rules. Thyme handles the rest.",
     google: "Continue with Google",
     noImessage: "No iMessage?",
     kakaoStart: "Connect with KakaoTalk",
@@ -144,10 +145,11 @@ const en = {
         ],
       },
       {
-        tag: "Your booking link", stamp: "Today 9:15 AM", alt: true,
+        channel: "Guest view", tag: "Alex's booking link", stamp: "Today 9:15 AM", alt: true,
         lines: [
-          { who: "me", rows: ["Do my guests need to sign up?"] },
-          { who: "thyme", rows: ["No. They can request a time through your booking link without an account.", "They see times in their own timezone, and can also use email or their own AI agent."] },
+          { who: "thyme", rows: ["Hi! Let's find a time with Alex. No sign-up needed."] },
+          { who: "me", rows: ["A 30-minute video call next week?"] },
+          { who: "thyme", rows: ["Tue 3 PM works, in your timezone. Shall I ask Alex to approve it?"] },
         ],
       },
     ] as readonly ExampleThread[],

@@ -26,20 +26,22 @@ export function Landing({ flow, kakaotalkConfigured, locale }: { readonly flow: 
 
       <Features locale={locale} />
 
-      <section aria-labelledby="steps-h" className="ld-steps">
-        <h2 id="steps-h">{t.stepsTitle}</h2>
-        <ol>
-          {t.steps.map(([title, body], i) => (
-            <li key={title}>
-              <span aria-hidden="true" className="ld-num">
-                {i + 1}
-              </span>
-              <h3>{title}</h3>
-              <p>{body}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <div className="ld-steps-band">
+        <section aria-labelledby="steps-h" className="ld-steps">
+          <h2 id="steps-h">{t.stepsTitle}</h2>
+          <ol>
+            {t.steps.map(([title, body], i) => (
+              <li key={title}>
+                <span aria-hidden="true" className="ld-num">
+                  {i + 1}
+                </span>
+                <h3>{title}</h3>
+                <p>{body}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
 
       <AgentSection locale={locale} />
 
