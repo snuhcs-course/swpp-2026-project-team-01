@@ -177,6 +177,8 @@ test("a member is done in two taps with Google, their busy times already on the 
   await expect(page.getByText("이 창은 닫아도 돼요.")).toBeVisible();
   await expect(page.getByRole("grid")).toHaveCount(0);
   await page.getByRole("button", { name: "답 바꾸기" }).click();
+  await expect(page.getByRole("heading", { name: "일정 수정하기" })).toBeVisible();
+  await expect(page.locator(".room-head .lede")).toHaveCount(0);
   // Once sent, the calendar's times are what was sent, with no title, and no longer change.
   await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-label", /19:00–19:30, 캘린더 일정이 있어요$/);
   await expect(slot(page, 0, "19:00")).toHaveAttribute("aria-disabled", "true");

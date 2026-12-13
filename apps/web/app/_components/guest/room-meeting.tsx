@@ -1093,6 +1093,7 @@ export function RoomAnswer({
   const ready = Boolean(view && view.calendar !== "unavailable");
   const toggles = ready && !done && locked.size + freedSlots.size > 0;
   const unnamed = Boolean(view && !view.done && view.calendar === "read" && !view.named && view.events.length > 0 && groupToken);
+  const lede = done ? words.doneLede(terms.hostName) : words.lede;
 
   return (
     <RoomFrame progress={progress} terms={terms}>
@@ -1102,7 +1103,7 @@ export function RoomAnswer({
           <h2 id={`${id}-title`} ref={gridHeading} tabIndex={-1}>
             {done ? words.doneTitle : words.title}
           </h2>
-          <p className="lede">{done ? words.doneLede(terms.hostName) : words.lede}</p>
+          {lede ? <p className="lede">{lede}</p> : null}
         </div>
         {view && !view.done && view.calendar !== "missing" ? (
           <CalendarChoice calendars={view.calendars} chosen={chosen} copy={copy} disabled={busy} error={listError} onChoose={choose} saving={saving} />

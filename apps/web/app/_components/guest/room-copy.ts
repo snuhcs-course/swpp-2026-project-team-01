@@ -177,9 +177,8 @@ const ko = {
         : room
           ? "답이 마감됐어요. 시간이 정해지면 단톡방에 올라오고, 초대장이 메일로 와요."
           : "답이 마감됐어요. 시간이 정해지면 초대장이 메일로 와요.",
-    doneLede: (host: Host) =>
-      `${host ? `${host}님에게 ` : ""}보냈어요. 마감 전까지 이 링크에서 칠한 시간을 바꿀 수 있어요. 캘린더는 다시 읽지 않아요.`,
-    doneTitle: "보냈어요",
+    doneLede: (_host: Host): string | null => null,
+    doneTitle: "일정 수정하기",
     // After a press on an event's block, naming the event by its first title
     // ("그 일정" with none); undo: another press there turns it back, which is
     // not so when it lies inside a longer event still busy.
