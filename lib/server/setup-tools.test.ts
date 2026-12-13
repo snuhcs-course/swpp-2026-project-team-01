@@ -123,7 +123,9 @@ describe("setup capabilities resolve per audience", () => {
     expect(content).toContain("Calendar, Meeting hours, Where you meet, Open times");
     expect(content).toContain('Put the line\n  "❓ 3/4 · Where you meet" ("❓ 3/4 · 미팅 장소")');
     expect(content).toContain('"by bus" supplies travel');
-    expect(content).toContain('an English "Ok" keeps the English conversation in');
+    expect(content).toContain('"Ok" does not reset their choice');
+    expect(content).toContain("Do not greet or introduce yourself");
+    expect(content).toContain("read_setup_state.conversationLanguage");
     expect(content).toContain('repeat its booking question');
     expect(content).toContain("asks once\n   whether they should count for busy times too");
     expect(content).toContain("Never repeat that question");

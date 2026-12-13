@@ -14,7 +14,7 @@ import {
   type SetupNextAction,
   type ValueSource,
 } from "../contracts/setup";
-import { analysisForModel, analyzeAgainInWordsCommand, lockDraft, writeDraft } from "./analysis";
+import { analysisForModel, analyzeAgainInWordsCommand, lockDraft, queueHoursQuestion, readLatestAnalysis, writeDraft } from "./analysis";
 import { type Actor, assertRevision, canonicalJson, type CommandDefinition, CommandError, runCommand } from "./commands";
 import type { Queryable, Transaction } from "./database";
 import { encodeDisplayName } from "./entry-documents";
@@ -435,7 +435,18 @@ export async function readSetupStateForTool(deps: SetupDependencies, call: Setup
   // onboarding's note step and latest slot image (issue #216), which jobs may
   // have moved on since the assistant's last tool result.
   const linked = Boolean(await channelOfTurn(deps.db, call.sessionId, actor.id));
-  const projection = modelProjection(state, linked);
+  // A scan may have finished while the introduction waited for a language.
+  // Resume its one-time question before projecting chatOnboarding, so the
+  // assistant sees the queued question instead of skipping to place setup.
+  if (linked) {
+    await deps.db.begin(async tx => {
+      const analysis = await readLatestAnalysis(tx, actor.id);
+      if (analysis && analysis.state !== "pending") {
+        await queueHoursQuestion(tx, actor.id, deps.calendar.tokenKeys, analysis.state === "completed" ? analysis.evidence : null, analysis.id);
+      }
+    });
+  }
+  const projection = { ...modelProjection(state, linked), conversationLanguage: linked ? await hostConversationLanguage(deps.db, actor.id) : null };
   const chatOnboarding = await chatOnboardingForModel(deps.db, actor.id, state.proposalHash);
   const nextQuestion = linked && projection.nextAction === "review_suggestions" &&
     !(chatOnboarding?.hoursQuestion?.waitingForAnswer) && !state.fields.meetingMode.draft

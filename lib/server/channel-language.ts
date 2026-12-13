@@ -7,11 +7,12 @@ import type { Queryable } from "./database";
 // language. A message with Hangul is Korean and one with other letters is
 // English. A message that says nothing about its language, such as a command
 // word, a button tap or a link code, follows the conversation: the host's
-// latest message to Thyme in any of their discussions, else English.
+// latest message to Thyme in any of their discussions, else English. An
+// explicit language choice in the first input takes priority for new setup.
 
 const HANGUL = /[가-힣]/;
 const LETTER = /\p{L}/u;
-const CHANNEL_PREFIX = /^\[(?:iMessage|WhatsApp|KakaoTalk)\] /;
+const CHANNEL_PREFIX = /^\[(?:iMessage|WhatsApp|KakaoTalk|SMS)\] /;
 
 export type ChannelLanguage = RequestLanguage;
 
@@ -22,17 +23,18 @@ export function textLanguage(text: string | null | undefined): ChannelLanguage |
   return LETTER.test(body) ? "en" : null;
 }
 
-// The language of the host's conversation, from their latest message to Thyme;
+// The language of the host's conversation: their explicit first choice, else
+// the language of their latest message to Thyme;
 // `fallback` when they have written nothing Thyme can read a language from.
 export async function hostConversationLanguage(q: Queryable, hostAccountId: string, fallback: ChannelLanguage = "en"): Promise<ChannelLanguage> {
-  const [latest] = await q<{ message: string }[]>`
-    select i.message from app.conversation_inputs i
+  const [latest] = await q<{ message: string; first_message?: string }[]>`
+    select i.message, first_value(i.message) over (order by i.accepted_at, i.id) as first_message from app.conversation_inputs i
     join app.discussions d on d.id = i.discussion_id
     where d.principal_type = 'host_account' and d.principal_id = ${hostAccountId}
     order by i.accepted_at desc, i.id desc
     limit 1
   `;
-  return textLanguage(latest?.message) ?? fallback;
+  return languageChoice(latest?.first_message) ?? languageChoice(latest?.message) ?? textLanguage(latest?.message) ?? fallback;
 }
 
 // The language a reply to `text` takes: the text's own when it is not a command,
@@ -41,4 +43,13 @@ export async function replyLanguage(q: Queryable, hostAccountId: string | null, 
   const own = isCommand ? null : textLanguage(text);
   if (own) return own;
   return hostAccountId ? hostConversationLanguage(q, hostAccountId) : (textLanguage(text) ?? "en");
+}
+
+// Explicit first-turn choices, not arbitrary text that happens to contain a
+// language name. The original message remains the durable conversation input.
+export function languageChoice(text: string | null | undefined): ChannelLanguage | null {
+  const body = (text ?? "").replace(CHANNEL_PREFIX, "").normalize("NFKC").trim().toLowerCase().replace(/[.!?。！]+$/u, "").trim();
+  if (/^(?:(?:in|use|speak) )?english(?: please)?$/.test(body) || /^영어(?:로)?(?: 부탁(?:해요|드립니다)?| 해(?:줘|주세요))?$/.test(body)) return "en";
+  if (/^(?:(?:in|use|speak) )?korean(?: please)?$/.test(body) || /^(?:한국어|한글)(?:로)?(?: 부탁(?:해요|드립니다)?| 해(?:줘|주세요))?$/.test(body)) return "ko";
+  return null;
 }
