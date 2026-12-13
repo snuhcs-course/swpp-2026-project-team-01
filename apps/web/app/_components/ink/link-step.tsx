@@ -382,7 +382,7 @@ export function LinkStep({
           <p className="lede small">{c.kt.code.privacy}</p>
           {replaces ? <p className="lede small">{c.kt.code.replaces(channelName(replaces))}</p> : null}
           <p className="sent-to">{c.kt.code.idLabel}</p>
-          <div className="copyrow" style={{ width: "100%" }}>
+          <div className="copyrow kakao-copyrow" style={{ width: "100%" }}>
             <span className="val" data-testid="kakaotalk-id" ref={idRef}>
               {code!.lineNumber}
             </span>
@@ -390,7 +390,7 @@ export function LinkStep({
           </div>
           <KakaoTalkFriendGuide id={code!.lineNumber} t={c.kt.code.guide} />
           <p className="sent-to">{c.kt.code.codeLabel}</p>
-          <div className="copyrow" style={{ width: "100%" }}>
+          <div className="copyrow kakao-copyrow" style={{ width: "100%" }}>
             <span className="val" data-testid="imessage-link-message" ref={codeRef}>
               {code!.message}
             </span>
