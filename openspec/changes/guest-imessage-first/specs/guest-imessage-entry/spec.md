@@ -73,6 +73,11 @@ The public host page SHALL offer one **Start in Messages** action for iMessage a
 - **WHEN** SMS is not configured or the gateway is unhealthy
 - **THEN** the Messages action opens iMessage without an Android · SMS flag
 
+#### Scenario: Direct iMessage number entry
+- **WHEN** an unlinked guest opens the Messages handoff or switches back to its iMessage flag
+- **THEN** the mobile number form is shown without a separate Connect iMessage action, and Cancel and Next appear side by side at the right beneath the consent on phone and desktop widths
+- **AND** a link code is created only after the guest submits a valid number
+
 ### Requirement: Compact entry consent
 The guest SMS start SHALL show a short, unticked consent checkbox, policy links, STOP opt-out and the encryption and carrier-rate notice before the code action. The complete, unchanged versioned consent text SHALL remain available in an initially closed **SMS consent details** disclosure. Creating a code SHALL still require the checkbox.
 

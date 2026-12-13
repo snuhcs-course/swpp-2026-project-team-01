@@ -110,10 +110,9 @@ test("a guest starts from the host link and continues the request in iMessage", 
   const sender = newSender();
 
   await page.goto(`/${host.handle}`);
-  await page.getByRole("button", { name: "Start in iMessage" }).click();
+  await page.getByRole("button", { name: "Start in Messages" }).click();
   await expect(page.getByRole("heading", { name: `Connect iMessage to meet ${host.displayName}` })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Connect iMessage" })).toBeVisible();
-  await page.getByRole("button", { name: "Connect iMessage" }).click();
+  await expect(page.getByRole("button", { name: "Connect iMessage", exact: true })).toHaveCount(0);
   await entersNumber(page);
 
   const card = page.locator('[data-guest-card="imessage-link"]');

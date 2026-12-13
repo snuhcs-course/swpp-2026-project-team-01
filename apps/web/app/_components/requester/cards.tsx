@@ -792,7 +792,7 @@ export function EmailOnlyReceipt({ onSwitch }: { readonly onSwitch?: () => void 
 // then the code to text to the SMS number, opened in Messages on a phone and
 // shown with Copy and a QR code elsewhere. No number is asked for.
 // On the host's shared page (entryMode) the card offers only the channel the
-// guest chose there: iMessage, or SMS starting at its consent
+// guest chose there: iMessage starting at number entry, or SMS at its consent
 // (guest-imessage-first design 5).
 // KakaoTalk starts only here (guest-kakaotalk-start): Thyme's ID with Copy, how
 // to add Thyme as a friend, then the bare code to send in that 1:1 chat.
@@ -801,7 +801,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The channel whose number the card is asking for.
-  const [askNumber, setAskNumber] = useState<GuestChannel | null>(null);
+  const [askNumber, setAskNumber] = useState<GuestChannel | null>(entryMode && entryChannel === "imessage" ? "imessage" : null);
   // Get updates by text shows the SMS consent first.
   const [askConsent, setAskConsent] = useState(entryMode && entryChannel === "sms");
   // An email-only guest asked to see the messenger choices again (#652).
@@ -977,6 +977,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
           id="guest-number"
           key={channel}
           look="card"
+          onCancel={() => setAskNumber(null)}
           onSubmit={async (number) => {
             setBusy(true);
             setError(null);
@@ -1001,11 +1002,6 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
           }}
           t={{ ...channelCopy(COPY.en, channel).number, submit: "Next" }}
         />
-        <GuestCardActions>
-          <Button disabled={busy} onClick={() => setAskNumber(null)} type="button" variant="ghost">
-            Cancel
-          </Button>
-        </GuestCardActions>
         <ErrorLine message={error} />
       </InnerStep>
     );
