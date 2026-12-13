@@ -3,8 +3,10 @@
 -- Photon's identity of the message across retries and webhook URLs; a reuse with
 -- another payload hash is a conflict. The sender and the conversation are kept as
 -- keyed hashes for lookup; the text, the sender and the conversation ID are kept
--- only sealed under the token key (context imessage_receipt:{id}) and only until
--- the job records an outcome. outcome is what the job did with the message.
+-- only sealed under the token key (context imessage_receipt:{id}). A direct
+-- message keeps them until cleanup deletes the receipt 30 days after it arrived
+-- (keep-messenger-receipt-text); a group message's are cleared when the job
+-- records an outcome. outcome is what the job did with the message.
 -- channel is the platform the receiver parsed it from (host-whatsapp-channel
 -- design 4): WhatsApp receipts share this table, their sender and conversation
 -- hashed in their own namespace.
