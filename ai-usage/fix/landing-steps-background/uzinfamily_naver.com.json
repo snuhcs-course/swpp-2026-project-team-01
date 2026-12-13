@@ -2,22 +2,56 @@
   "branch": "fix/landing-steps-background",
   "user": "uzinfamily@naver.com",
   "sessions": {
-    "codex:01a26f1f-d7fb-7061-977b-c901db5d4f21": {
+    "codex:01a26ef9-97f4-7870-ab68-93a445bb0b03": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 132596,
+      "models": {
+        "gpt-6-sol": {
+          "input": 14333,
+          "cache_read": 1382528,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 4109,
+          "reasoning": 869
+        }
+      },
+      "first": "2026-12-13T11:55:59.061Z",
+      "last": "2026-12-13T11:57:59.394Z"
+    },
+    "codex:01a26efb-44e4-7292-82ec-97ea35a83304": {
       "agent": "codex",
       "client": "Codex Desktop",
       "agent_ms": 0,
       "models": {
-        "gpt-6.1-sol": {
-          "input": 16267,
-          "cache_read": 1382528,
+        "codex-auto-review": {
+          "input": 64273,
+          "cache_read": 382848,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 2293,
-          "reasoning": 1271
+          "output": 669,
+          "reasoning": 92
+        }
+      },
+      "first": "2026-12-13T11:55:57.576Z",
+      "last": "2026-12-13T11:57:50.599Z"
+    },
+    "codex:01a26f1f-d7fb-7061-977b-c901db5d4f21": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 140042,
+      "models": {
+        "gpt-6.1-sol": {
+          "input": 31661,
+          "cache_read": 4651136,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 11219,
+          "reasoning": 6155
         }
       },
       "first": "2026-12-13T11:53:42.480Z",
-      "last": "2026-12-13T11:54:22.681Z"
+      "last": "2026-12-13T12:00:11.364Z"
     },
     "codex:01a26f2f-7c5d-7801-9243-fbcc802daa1d": {
       "agent": "codex",
@@ -25,16 +59,16 @@
       "agent_ms": 0,
       "models": {
         "codex-auto-review": {
-          "input": 7934,
-          "cache_read": 337792,
+          "input": 23290,
+          "cache_read": 1089664,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 301,
-          "reasoning": 111
+          "output": 749,
+          "reasoning": 193
         }
       },
       "first": "2026-12-13T11:53:39.833Z",
-      "last": "2026-12-13T11:54:41.249Z"
+      "last": "2026-12-13T12:00:33.036Z"
     }
   }
 }

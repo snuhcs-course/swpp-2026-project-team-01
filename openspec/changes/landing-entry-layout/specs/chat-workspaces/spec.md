@@ -20,7 +20,7 @@ The default public landing SHALL show **Continue with Google** without the Googl
 - **THEN** the Google permission explanation remains beneath the Google button
 
 ### Requirement: Concise illustrated landing overview
-The landing SHALL present three full-size illustrated feature rows: negotiation, travel context and booking approval. Its existing blue conversation demo SHALL also offer selectable examples explaining that guests see offered times rather than private calendar events or host rules, and that guests can request a time through the booking link without an account, see times in their own timezone, and use email or their own AI agent. These examples SHALL share the existing demo area rather than add vertical sections. The full AI/MCP prompt section, copy action and `/SKILL.md` link SHALL remain visible below the setup steps, and the top AI link SHALL continue to scroll to it rather than expand an inline panel.
+The landing SHALL present three full-size illustrated feature rows: negotiation, travel context and booking approval. Its existing blue conversation demo SHALL also offer selectable examples explaining that guests see offered times rather than private calendar events or host rules, and a guest-side scheduling conversation reached from a host's booking link, labeled as the guest view, showing that no sign-up is needed, a time is offered in the guest's timezone, and approval is requested from the host only after the guest agrees. These examples SHALL share the existing demo area rather than add vertical sections. The full AI/MCP prompt section, copy action and `/SKILL.md` link SHALL remain visible below the setup steps, and the top AI link SHALL continue to scroll to it rather than expand an inline panel.
 
 #### Scenario: Core illustrations stay large
 - **WHEN** a visitor reads the feature overview
@@ -33,3 +33,7 @@ The landing SHALL present three full-size illustrated feature rows: negotiation,
 #### Scenario: Prominent AI entry
 - **WHEN** a visitor follows the top **Start with your AI agent** link
 - **THEN** the page scrolls to the full AI/MCP section with its prompt, copy action and `/SKILL.md` link
+
+#### Scenario: Guest uses the booking link without signing up
+- **WHEN** a visitor selects the account-free guest example
+- **THEN** it shows a labeled guest view in which Thyme welcomes the guest without sign-up, the guest asks for a meeting, and Thyme offers a local time and asks whether to seek host approval, rather than a host asking whether their guests need accounts
