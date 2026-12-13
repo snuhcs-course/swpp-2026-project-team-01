@@ -103,6 +103,12 @@ export async function groupChatSession(t: EvalContext) {
       tool: "start_group_meeting",
     },
   ];
+  // The room's actions in words are stubbed too: the eval judges which tool the
+  // model calls, and the service's checks of the actor and the confirmation
+  // run in the integration tests.
+  for (const tool of ["group_meeting_book", "group_meeting_cancel", "group_meeting_close", "group_meeting_more_options", "group_meeting_confirm_account", "group_meeting_stop"]) {
+    stubs.push({ id: `${tool}-stub`, outcome: { response: { done: false, note: "Nothing was done.", outcome: "unavailable" } as never }, tool });
+  }
   const session = await t.session({ headers: { [EVAL_GROUP_HEADER]: seeded.groupId }, stubs });
   await db`
     insert into app.agent_sessions

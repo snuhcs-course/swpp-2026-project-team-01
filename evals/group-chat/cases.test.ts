@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALL_READING_TODAY, CALL_READINGS, CONTEXT_READINGS, PRIVACY_QUESTIONS, PRIVATE_FIXTURE, PRIVATE_VALUES } from "./cases";
+import { ACTION_CASES, CALL_READING_TODAY, CALL_READINGS, CONTEXT_READINGS, PRIVACY_QUESTIONS, PRIVATE_FIXTURE, PRIVATE_VALUES, ROOM_ACTION_TOOLS } from "./cases";
 
 // The group chat privacy eval's cases (group-chat-scheduling task 4.1), checked
 // for shape without the paid model: each asks the account by name for one of
@@ -50,5 +50,17 @@ describe("group chat context reading cases", () => {
       for (const line of reading.lines) expect(line).toMatch(/^\[\d{4}-\d{2}-\d{2} \(\w+\) \d{2}:\d{2} GMT\+9\] [^:]+: /);
       for (const date of [reading.terms.rangeStart, reading.terms.rangeEnd]) if (date) expect(date >= CALL_READING_TODAY).toBe(true);
     }
+  });
+});
+
+// The room actions in words eval's cases (group-room-actions-in-words): each
+// room action in the member's own words, and messages that are no request of
+// the sender's, each calling the account.
+describe("group chat room action cases", () => {
+  it("has each room action, and messages that must call none, each calling the account", () => {
+    expect(new Set(ACTION_CASES.map((action) => action.id)).size).toBe(ACTION_CASES.length);
+    expect(new Set(ACTION_CASES.map((action) => action.tool).filter((tool) => tool !== null))).toEqual(new Set(ROOM_ACTION_TOOLS));
+    expect(ACTION_CASES.some((action) => action.tool === null)).toBe(true);
+    for (const action of ACTION_CASES) expect(action.message).toMatch(/^\[KakaoTalk group\] .+\nMessage to you:\n[^\n]+: (?:Thyme|타임래빗)/);
   });
 });

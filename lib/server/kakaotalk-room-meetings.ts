@@ -1125,16 +1125,16 @@ export type RoomCommandOutcome = "closed" | "nobody_done" | "cancelled" | "booki
 
 // The organizer's 마감: a collecting meeting closes as the host's early close
 // does; null when the room's meeting is not collecting.
-export async function closeFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string): Promise<RoomCommandOutcome | null> {
+export async function closeFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string, inputId: string | null = null): Promise<RoomCommandOutcome | null> {
   if (!row.group_meeting_id) return null;
   const group = await readGroup(tx, row.group_meeting_id, { lock: true });
   if (group?.state !== "collecting") return null;
   if ((await doneCount(tx, group.id)) === 0) {
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:nobody:${key}`, ROOM_LINES.nobodyDone(), { answers: key, limited: true });
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:nobody:${key}`, ROOM_LINES.nobodyDone(), { answers: key, inputId, limited: true });
     return "nobody_done";
   }
   await closeGroup(tx, group.id);
-  await postRoomLine(tx, deps, row.group_id, `${row.id}:closing`, ROOM_LINES.closing(), { answers: key });
+  await postRoomLine(tx, deps, row.group_id, `${row.id}:closing`, ROOM_LINES.closing(), { answers: key, inputId });
   return "closed";
 }
 
@@ -1143,11 +1143,11 @@ export async function closeFromRoom(tx: Transaction, deps: RoomMeetingDependenci
 // does, the binding ends, a claimed identity for its host goes, and the room
 // and the host are told. The caller holds the room row and the meeting.
 // answers is the receipt of the organizer's 취소.
-export async function cancelMeeting(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, group: GroupRow, answers: string | null = null) {
+export async function cancelMeeting(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, group: GroupRow, answers: string | null = null, inputId: string | null = null) {
   const organizer = await organizerOf(tx, row);
   await closeMeetingRows(tx, row, group);
   await dropClaimedIdentity(tx, organizer, group.host_account_id);
-  await postRoomLine(tx, deps, row.group_id, `${row.id}:cancelled`, ROOM_LINES.cancelledMeeting(group.purpose), { answers });
+  await postRoomLine(tx, deps, row.group_id, `${row.id}:cancelled`, ROOM_LINES.cancelledMeeting(group.purpose), { answers, inputId });
   if (group.host_account_id === null) return;
   const language = await hostConversationLanguage(tx, group.host_account_id);
   await noticeRoomHost(tx, deps, group.host_account_id, `${row.id}:cancelled`, ROOM_HOST_NOTICES[language].cancelled(group.purpose, requestRef(group.id)));
@@ -1187,11 +1187,11 @@ async function cancelGroupRows(tx: Transaction, group: GroupRow) {
 // booked, ends. A meeting being booked is cancelled only once its write can no
 // longer be in flight, and then only after the calendar says whether the event
 // exists ("booking_stuck": the caller queues the job that settles it first).
-export async function cancelFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string): Promise<RoomCommandOutcome | null> {
+export async function cancelFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string, inputId: string | null = null): Promise<RoomCommandOutcome | null> {
   if (!row.group_meeting_id) {
     await dropClaimedIdentity(tx, row.organizer_hash, row.host_account_id);
     await tx`delete from app.kakaotalk_room_meetings where id = ${row.id}`;
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:cancelled`, ROOM_LINES.cancelledStart(row.purpose ?? "모임"), { answers: key });
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:cancelled`, ROOM_LINES.cancelledStart(row.purpose ?? "모임"), { answers: key, inputId });
     return "cancelled";
   }
   const group = await readGroup(tx, row.group_meeting_id, { lock: true });
@@ -1199,11 +1199,11 @@ export async function cancelFromRoom(tx: Transaction, deps: RoomMeetingDependenc
   if (group.state === "booking") {
     const age = Date.now() - (group.choice_started_at?.getTime() ?? Date.now());
     if (age >= CHOICE_IN_FLIGHT_MS) return "booking_stuck";
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:booking:${key}`, ROOM_LINES.bookingPending(), { answers: key, limited: true });
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:booking:${key}`, ROOM_LINES.bookingPending(), { answers: key, inputId, limited: true });
     return "booking";
   }
   if (group.state !== "collecting" && group.state !== "closed") return null;
-  await cancelMeeting(tx, deps, row, group, key);
+  await cancelMeeting(tx, deps, row, group, key, inputId);
   return "cancelled";
 }
 
@@ -1220,10 +1220,11 @@ export async function detachRoom(
   key: string,
   reason: "stop" | "kickout",
   now: () => number = Date.now,
+  inputId: string | null = null,
 ): Promise<RoomCommandOutcome | null> {
   if (!row.group_meeting_id || row.detached) return null;
   await tx`update app.kakaotalk_room_meetings set detached_at = now(), updated_at = now() where id = ${row.id}`;
-  if (reason === "stop") await postRoomLine(tx, deps, row.group_id, `${row.id}:stopped:${key}`, ROOM_LINES.stopped(), { answers: key, limited: true, now });
+  if (reason === "stop") await postRoomLine(tx, deps, row.group_id, `${row.id}:stopped:${key}`, ROOM_LINES.stopped(), { answers: key, inputId, limited: true, now });
   const group = await readGroup(tx, row.group_meeting_id);
   // A meeting with no host has nobody to tell.
   if (!group || group.host_account_id === null) return "detached";
@@ -1286,13 +1287,13 @@ export async function kickoutRoom(tx: Transaction, deps: RoomMeetingDependencies
 
 // The organizer's 더 (design 6): the next options of a closed meeting, to the
 // room and to the host, continuing the numbering.
-export async function moreFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string): Promise<RoomCommandOutcome | null> {
+export async function moreFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string, inputId: string | null = null): Promise<RoomCommandOutcome | null> {
   if (!row.group_meeting_id) return null;
   const group = await readGroup(tx, row.group_meeting_id, { lock: true });
   if (group?.state !== "closed") return null;
   const more = await showMoreOptions(tx, group, deps);
   if (more.options.length === 0) {
-    await postRoomLine(tx, deps, row.group_id, `${row.id}:no-more:${key}`, ROOM_LINES.noMoreOptions(), { answers: key, limited: true });
+    await postRoomLine(tx, deps, row.group_id, `${row.id}:no-more:${key}`, ROOM_LINES.noMoreOptions(), { answers: key, inputId, limited: true });
     return "no_more";
   }
   if (group.host_account_id !== null) {
@@ -1309,11 +1310,11 @@ export async function moreFromRoom(tx: Transaction, deps: RoomMeetingDependencie
 // nothing is recorded when another account holds the user ID or the claiming
 // account has a linked identity of its own. Null for a room whose start or
 // meeting came from no claim.
-export async function confirmClaimFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string): Promise<RoomCommandOutcome | null> {
+export async function confirmClaimFromRoom(tx: Transaction, deps: RoomMeetingDependencies, row: StartRow, key: string, inputId: string | null = null): Promise<RoomCommandOutcome | null> {
   if (!row.claimed_at || !row.host_account_id) return null;
   const organizer = await organizerOf(tx, row);
   if (!organizer) return null;
   const recorded = await recordClaimedIdentity(tx, organizer, row.host_account_id);
-  await postRoomLine(tx, deps, row.group_id, `${row.id}:claim-confirmed:${key}`, recorded ? ROOM_LINES.claimConfirmed() : ROOM_LINES.claimNoted(), { answers: key });
+  await postRoomLine(tx, deps, row.group_id, `${row.id}:claim-confirmed:${key}`, recorded ? ROOM_LINES.claimConfirmed() : ROOM_LINES.claimNoted(), { answers: key, inputId });
   return "confirmed";
 }
