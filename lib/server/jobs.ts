@@ -146,8 +146,25 @@ export async function processJob(db: Database, job: ClaimedJob, handler: JobHand
     })) as JobResult;
   } catch (error) {
     if (error instanceof JobDeferredError) return failJob(db, job, error.category, handler.onExhausted, "deferred");
+    if (!(error instanceof CommandError)) console.error("job failed", { jobId: job.id, kind: job.kind, attempts: job.attempts, ...unexpectedFailure(error) });
     return failJob(db, job, error instanceof CommandError ? error.category : "internal", handler.onExhausted);
   }
+}
+
+// What an unexpected job failure may log: the error's class, a Postgres
+// error's code, its message cut short, and the code locations of its stack.
+// Never its detail, a query's parameters or the job's payload, which can carry
+// a person's message or address; a stack holds only file names and lines.
+export function unexpectedFailure(error: unknown) {
+  if (!(error instanceof Error)) return { error: typeof error };
+  const code = (error as { code?: unknown }).code;
+  const frames = (error.stack ?? "").split("\n").slice(1, 6).map((line) => line.trim().replace(/^at /, "")).filter(Boolean);
+  return {
+    error: error.name,
+    ...(typeof code === "string" ? { code } : {}),
+    message: error.message.slice(0, 200),
+    stack: frames,
+  };
 }
 
 // Records a failed attempt under the claim's fence: the job is retried after a
