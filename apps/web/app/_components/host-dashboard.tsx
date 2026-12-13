@@ -9,6 +9,7 @@ import type { WeeklyWindow } from "@lib/contracts/setup";
 import { createDashboardCache, dateAt, fetchDashboardRange, monthStart, openSpans, periodDays, periodRange, shift, shiftPeriod, type View, weekHours, weekStart, zonedDay, zonedMinutes } from "./host-dashboard-data";
 import { blockLabel, detailNote, detailSource, meetingFacts, meetingRequestPath, receivedFacts, sentState, sourceLabel } from "./host-dashboard-labels";
 import { HostHandle } from "./host-handle";
+import { GroupMeetingGuide } from "./group-meeting-guide";
 import { WorkspaceMenu } from "./workspace-menu";
 import { HostWordmark } from "./host-wordmark";
 import "./host-dashboard.css";
@@ -50,7 +51,7 @@ function periodTitle(anchor: Date, view: View) {
 // (#526). Neither is read from the process: the server's is UTC in deployment
 // and the browser's is the visitor's, and a different first render is a
 // hydration error.
-export function HostDashboard({ timeZone, today: firstDay, handle = null, origin = "https://findmeatime.com" }: { readonly timeZone: string; readonly today: string; readonly handle?: string | null; readonly origin?: string }) {
+export function HostDashboard({ timeZone, today: firstDay, handle = null, origin = "https://findmeatime.com", groupGuideAccountId = "" }: { readonly timeZone: string; readonly today: string; readonly handle?: string | null; readonly origin?: string; readonly groupGuideAccountId?: string }) {
   const router = useRouter();
   const [anchor, setAnchor] = useState(() => dateAt(firstDay));
   const [view, setView] = useState<View>("week");
@@ -149,7 +150,7 @@ export function HostDashboard({ timeZone, today: firstDay, handle = null, origin
     </header>
     <div className="hd-layout">
       <main className="hd-main">
-        <div className="hd-intro"><h2>Your week comes <em>together here.</em></h2><p>See your plans and the meetings Thyme booked for you, side by side.</p><HostHandle handle={handle} key={handle ?? ""} origin={origin} /></div>
+        <div className="hd-intro"><h2>Your week comes <em>together here.</em></h2><p>See your plans and the meetings Thyme booked for you, side by side.</p><HostHandle handle={handle} key={handle ?? ""} origin={origin} />{groupGuideAccountId ? <GroupMeetingGuide accountId={groupGuideAccountId} /> : null}</div>
         <section className="hd-calendar" aria-label="Calendar">
           <div className="hd-calendar-head"><div className="hd-toolbar" ref={toolbarRef}><div className="hd-period"><h3 aria-live="polite">{periodTitle(anchor, view)}</h3><button aria-label="Previous period" onClick={() => navigate(-1)} type="button"><ChevronLeftIcon /></button><button aria-label="Next period" onClick={() => navigate(1)} type="button"><ChevronRightIcon /></button><button className="hd-today" onClick={goToday} type="button">Today</button></div><div className="hd-view" role="group" aria-label="Calendar view"><button aria-pressed={view === "week"} onClick={() => setView("week")} type="button">Week</button><button aria-pressed={view === "month"} onClick={() => setView("month")} type="button">Month</button></div></div>
           <div className="hd-filters"><span>Show</span><label><input checked={showGoogle} onChange={(event) => setShowGoogle(event.target.checked)} type="checkbox" /><i className="hd-key hd-google" />Google Calendar</label><label><input checked={showThyme} onChange={(event) => setShowThyme(event.target.checked)} type="checkbox" /><i className="hd-key hd-thyme" />Find Me a Time meetings</label><label><input checked={showSent} onChange={(event) => setShowSent(event.target.checked)} type="checkbox" /><i className="hd-key hd-sent" />Sent requests</label><label><input checked={showReceived} onChange={(event) => setShowReceived(event.target.checked)} type="checkbox" /><i className="hd-key hd-received" />Requests to decide</label><label><input checked={showOpen} onChange={(event) => setShowOpen(event.target.checked)} type="checkbox" /><i className="hd-key hd-open" />Open to guests</label><small>{zone.replaceAll("_", " ")}</small></div>
