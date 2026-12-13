@@ -75,7 +75,7 @@ const ko = {
   sentScreen: {
     edit: "답 바꾸기",
     // The last answer closed the meeting: nothing is left to change.
-    full: "모두 답해서 답이 마감됐어요.",
+    full: "모두 답변하셔서 일정 수합이 마감됐어요.",
     keep: "그대로 두기",
     next: (host: Host, invited: boolean, room: boolean) => {
       const mail = invited
@@ -102,8 +102,10 @@ const ko = {
   cellToggle: "누르면 되는 시간으로 바꿔요",
   cellUndo: "누르면 되돌려요",
   closed: (host: Host, room: boolean) =>
-    host ? `답을 더 받지 않아요. ${host}님이 시간을 고르고 있거나, 모임이 마감됐어요.` : `답을 더 받지 않아요. 모임이 마감됐어요.${room ? " 정해진 시간은 단톡방에 올라와요." : ""}`,
+    host ? `답을 더 받지 않아요. ${host}님이 시간을 고르고 있거나, 모임이 마감됐어요.` : `답변을 더 받지 않아요. 일정 수합이 완료되었어요.${room ? " 정해진 시간은 단톡방에 올라와요." : ""}`,
   closedTitle: "마감된 모임이에요",
+  fullClosed: "모든 멤버의 일정이 등록되어 일정 수합이 완료되었어요. 일정 후보를 골라 단톡방에 올려드릴게요.",
+  fullClosedTitle: "일정 수합이 완료되었어요.",
   count: (progress: RoomProgress) =>
     progress.done > progress.participants ? `${progress.done}명 완료` : `${progress.participants}명 중 ${progress.done}명 완료`,
   day: (day: string) => dateParts(day, "ko"),
@@ -114,7 +116,7 @@ const ko = {
   googleNote: (host: Host): string =>
     host
       ? "일정 내용은 본인에게만 보여요. 계정 만들기도, 다른 질문도 없어요."
-      : "일정 내용은 본인에게만 보이고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요. 시간이 정해지면 초대장이 메일로 와요. 계정 만들기도, 다른 질문도 없어요.",
+      : "일정 내용은 본인에게만 보이고, 모두 되는 시간(없으면 가장 많은 사람이 되는 시간)만 단톡방에 올려요. 시간이 정해지면 초대장이 메일로 와요.",
   grid: "시간표",
   gridHint: "누르거나 끌어서 칠하고, 다시 하면 지워요.",
   // On a touch screen only: a finger on the slots paints, so it scrolls from the hours.
@@ -349,6 +351,8 @@ const en: RoomCopy = {
   closed: (host, room) =>
     host ? `This meeting takes no more answers: ${host} is choosing a time, or it has closed.` : `This meeting takes no more answers.${room ? " The chosen time is posted in the group chat." : ""}`,
   closedTitle: "This meeting is closed",
+  fullClosed: "Everyone has submitted their availability. We'll choose candidate times and post them in the group chat.",
+  fullClosedTitle: "Availability collection is complete.",
   count: (progress) => (progress.done > progress.participants ? `${progress.done} done` : `${progress.done} of ${progress.participants} done`),
   day: (day) => dateParts(day, "en"),
   weekAfter: "Next week",

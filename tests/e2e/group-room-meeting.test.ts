@@ -925,7 +925,7 @@ test("painted answers reaching the number close the meeting, and the last sender
     if (index === 0) await expect(phone.getByRole("button", { name: "답 바꾸기" })).toBeVisible();
     else {
       // The answer that brought the count to the number closed the meeting.
-      await expect(phone.getByText("모두 답해서 답이 마감됐어요.")).toBeVisible();
+      await expect(phone.getByText("모두 답변하셔서 일정 수합이 마감됐어요.")).toBeVisible();
       await expect(phone.getByRole("button", { name: "답 바꾸기" })).toHaveCount(0);
     }
     await context.close();
@@ -934,7 +934,8 @@ test("painted answers reaching the number close the meeting, and the last sender
   expect(group!.state).toBe("closed");
   // The next person finds the link closed.
   await page.goto(`/g/${token}`);
-  await expect(page.getByRole("heading", { name: "마감된 모임이에요" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "일정 수합이 완료되었어요." })).toBeVisible();
+  await expect(page.getByText("모든 멤버의 일정이 등록되어 일정 수합이 완료되었어요. 일정 후보를 골라 단톡방에 올려드릴게요.")).toBeVisible();
   await expect(page.getByRole("button", { name: "구글 없이 직접 칠하기" })).toHaveCount(0);
 });
 
