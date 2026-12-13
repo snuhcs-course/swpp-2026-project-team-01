@@ -82,7 +82,7 @@ for (const width of [390, 1280]) {
     await expect(page.getByRole("heading", { name: "Share these changes?" })).toBeVisible();
     await expect(calendar).toHaveCount(0);
     expect(await db`select state, revision from app.requests where id=${request.requestId}`).toEqual([beforeDraft]);
-    await page.getByRole("button", { name: "Discard draft changes", exact: true }).click();
+    await page.getByRole("button", { name: "Keep current meeting", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Booked", exact: true })).toBeVisible();
     await expect(calendar).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Approve this meeting?" })).toHaveCount(0);

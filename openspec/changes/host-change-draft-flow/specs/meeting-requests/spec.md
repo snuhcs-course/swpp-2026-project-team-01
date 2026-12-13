@@ -8,7 +8,7 @@ Opening or saving a host's web change editor for a confirmed future meeting SHAL
 - **THEN** the request remains booked and the existing receipt appears without the editor or calendar
 
 #### Scenario: Discard a saved draft
-- **WHEN** a host saves a private suggestion and selects Discard draft changes
+- **WHEN** a host saves a private suggestion and selects Keep current meeting, whose explanation says the unshared draft is discarded
 - **THEN** only that pending draft is discarded and the original booking receipt appears without a provider mutation, guest notice or calendar editor
 
 #### Scenario: Share the draft

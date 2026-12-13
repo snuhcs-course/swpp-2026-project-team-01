@@ -9,3 +9,4 @@
 - Typecheck, lint (existing unrelated warnings), strict OpenSpec validation and whitespace checks passed.
 - Five real-SQL integration scenarios were attempted but blocked by ECONNREFUSED at local Postgres 127.0.0.1:54322. The mobile/desktop host-review Playwright scenarios were expanded, but execution stopped because Docker/Podman and the local Supabase stack are unavailable.
 - Node 24 production build stops at the existing missing native binding during eve bundling. No production data, schema, relay or deployment was changed. Keep the change open until full-stack acceptance is verified.
+- Wording follow-up: the booked review uses Keep current meeting with an explicit draft-discard/return explanation; all 8 host request card tests and typecheck/lint/strict validation passed.

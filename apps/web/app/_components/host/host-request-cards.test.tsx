@@ -100,9 +100,10 @@ describe("booked meeting draft navigation", () => {
     expect(nextHostStep({ ...booked(), suggestion: suggestion({ state: "pending" }) }, false)).toBe("suggestion");
     expect(nextHostStep({ ...booked(), suggestion: null }, false)).toBe("booking");
   });
-  it("calls the pending action Discard draft changes", () => {
+  it("names keeping the booked meeting and explains that the private draft is discarded", () => {
     const html = renderToStaticMarkup(<SuggestionCard context={{ view: { ...booked(), suggestion: suggestion({ state: "pending", changes: { durationMinutes: 45 } }) }, run: async () => ({ ok: true }) }} onRequestChanges={() => {}} />);
-    expect(html).toContain("Discard draft changes");
+    expect(html).toContain("Keep current meeting");
+    expect(html).toContain("discards this unshared draft and returns to the booking details");
     expect(html).not.toContain("Dismiss suggestions");
   });
 });

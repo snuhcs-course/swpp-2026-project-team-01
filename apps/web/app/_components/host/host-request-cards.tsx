@@ -488,6 +488,7 @@ export function SuggestionCard({ context, onRequestChanges }: { readonly context
   const suggestion = view.suggestion!;
   const { act, busy, error } = useAction(context);
   const rows = suggestionRows(suggestion, view);
+  const keepingBookedMeeting = view.state === "booked" && view.booking?.state === "confirmed";
 
   if (suggestion.state === "checking") {
     return (
@@ -553,9 +554,10 @@ export function SuggestionCard({ context, onRequestChanges }: { readonly context
           Share revised details
         </Button>
         <Button disabled={busy} onClick={() => void act("request.dismiss_changes", { suggestionId: suggestion.id }, null)} type="button" variant="ghost">
-          Discard draft changes
+          {keepingBookedMeeting ? "Keep current meeting" : "Discard draft changes"}
         </Button>
       </GuestCardActions>
+      {keepingBookedMeeting ? <p className="text-sm text-muted-foreground">Keeping the current meeting discards this unshared draft and returns to the booking details.</p> : null}
       <StatusLine message={error} />
     </GuestCard>
   );
