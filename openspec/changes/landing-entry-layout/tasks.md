@@ -7,3 +7,4 @@
 - [x] Remove the footer tagline and clarify that guests need no account and request a time through the booking link.
 - [x] Move privacy and guest-access explanations into the blue demo, keeping the other three feature illustrations at their original sizes and the full AI/MCP section visible.
 - [x] Update the landing design description and verify demo selection, preserved AI entry and shorter desktop/phone layouts.
+- [x] Give the setup steps a slightly darker full-width gray background and check it on desktop and phone widths.

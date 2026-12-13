@@ -1,0 +1,40 @@
+{
+  "branch": "fix/landing-steps-background",
+  "user": "uzinfamily@naver.com",
+  "sessions": {
+    "codex:01a26f1f-d7fb-7061-977b-c901db5d4f21": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6.1-sol": {
+          "input": 16267,
+          "cache_read": 1382528,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 2293,
+          "reasoning": 1271
+        }
+      },
+      "first": "2026-12-13T11:53:42.480Z",
+      "last": "2026-12-13T11:54:22.681Z"
+    },
+    "codex:01a26f2f-7c5d-7801-9243-fbcc802daa1d": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 7934,
+          "cache_read": 337792,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 301,
+          "reasoning": 111
+        }
+      },
+      "first": "2026-12-13T11:53:39.833Z",
+      "last": "2026-12-13T11:54:41.249Z"
+    }
+  }
+}

@@ -128,6 +128,7 @@ body:has(.ld) { background: var(--canvas); }
 .ink .fx-bubble { align-self: flex-start; max-width: 80%; padding: 10px 14px; border-radius: 18px; border-bottom-left-radius: 6px; background: var(--panel-bubble); color: var(--canvas); }
 
 /* the three steps: the heading beside large italic numerals */
+.ink .ld-steps-band { background: var(--soft-surface); }
 .ink .ld-steps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 48px 64px; box-sizing: border-box; max-width: 1440px; margin-inline: auto;
   padding: clamp(72px, 10cqi, 160px) var(--gutter); }
 .ink .ld-features h2, .ink .ld-steps h2, .ink .ld-agent h2 { font-family: var(--display-face); font-weight: 650; font-size: clamp(32px, 3.2cqi, 48px); line-height: 1.04; letter-spacing: -0.03em; text-wrap: balance; }
