@@ -163,7 +163,7 @@ export function appLinkFor(channel: MessagingChannel, platform: MessagesPlatform
   return deepLinkFor(platform, lineNumber, message);
 }
 
-export function ImessageCard({ onLater, onHide, expandedInitially = false, initialChannel = null }: { readonly onLater?: () => void; readonly onHide?: () => void; readonly expandedInitially?: boolean; readonly initialChannel?: MessagingChannel | null }) {
+export function ImessageCard({ onLater, onHide, expandedInitially = false, initialChannel = null, showChannelSwitchActions = true }: { readonly onLater?: () => void; readonly onHide?: () => void; readonly expandedInitially?: boolean; readonly initialChannel?: MessagingChannel | null; readonly showChannelSwitchActions?: boolean }) {
   const [status, setStatus] = useState<ImessageStatus | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState<ImessageOperation | null>(null);
@@ -319,7 +319,7 @@ export function ImessageCard({ onLater, onHide, expandedInitially = false, initi
   ) : null;
 
   const switchers = (others: readonly MessagingChannel[], onSwitch: (channel: MessagingChannel) => void, disabled = false) =>
-    others.map((other) => (
+    (showChannelSwitchActions ? others : []).map((other) => (
       <QuietButton disabled={disabled} key={other} onClick={() => onSwitch(other)}>{`Use ${channelName(other)} instead`}</QuietButton>
     ));
 
@@ -345,7 +345,7 @@ export function ImessageCard({ onLater, onHide, expandedInitially = false, initi
           setChosen(other);
         })}
         {onLater ? <QuietButton onClick={onLater}>Maybe later</QuietButton> : null}
-        {status.state === "linked" ? <QuietButton onClick={() => setChosen(null)}>Keep {channelName(status.channel)}</QuietButton> : null}
+        {showChannelSwitchActions && status.state === "linked" ? <QuietButton onClick={() => setChosen(null)}>Keep {channelName(status.channel)}</QuietButton> : null}
       </CardActions>
     </CardShell>
   );
@@ -359,7 +359,7 @@ export function ImessageCard({ onLater, onHide, expandedInitially = false, initi
   const startChannel = (channel: MessagingChannel, others: readonly MessagingChannel[], previous: MessagingChannel | null = null) => {
     const name = channelName(channel);
     const switchingNotice = previous ? <p className="text-sm text-muted-foreground">Your {channelName(previous)} stays connected until you send the new link code from {name}.</p> : null;
-    const keepCurrent = previous ? <QuietButton onClick={() => setChosen(null)}>Keep {channelName(previous)}</QuietButton> : null;
+    const keepCurrent = showChannelSwitchActions && previous ? <QuietButton onClick={() => setChosen(null)}>Keep {channelName(previous)}</QuietButton> : null;
     if (needsNumber(channel) && !numbers[channel]) return numberCard(channel, others);
     if (channel === "sms") {
       return (

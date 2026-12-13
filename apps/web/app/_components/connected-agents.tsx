@@ -162,7 +162,7 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
               })}
             </ul>
             <ClaimedIdentity open={open} />
-            {selectedChannel ? <ImessageCard expandedInitially initialChannel={selectedChannel} key={selectedChannel} onHide={() => setSelectedChannel(null)} /> : null}
+            {selectedChannel ? <ImessageCard expandedInitially initialChannel={selectedChannel} key={selectedChannel} onHide={() => setSelectedChannel(null)} showChannelSwitchActions={false} /> : null}
           </section>
         ) : null}
         {appsMode ? <div className="rounded-2xl bg-card p-4 sm:p-5"><ConnectedGoogleCalendar /></div> : null}
