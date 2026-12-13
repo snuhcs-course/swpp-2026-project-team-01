@@ -5,6 +5,7 @@ import { LiveThread } from "@/app/_components/ink/landing-parts";
 import "@/app/_components/ink/landing.css";
 import { cta } from "@/lib/analytics";
 import { SETUP_REVIEW_SIGN_IN } from "@lib/contracts/setup-review";
+import { GROUP_GUIDE_SIGN_IN } from "@lib/contracts/group-guide";
 
 export type SignInNotice = "failed" | "limited" | "deletion_scheduled" | null;
 
@@ -43,10 +44,12 @@ export function SignInCard({
   heading = "h1",
   notice = null,
   setupReview = false,
+  groupGuide = false,
 }: {
   readonly heading?: "h1" | "h2";
   readonly notice?: SignInNotice;
   readonly setupReview?: boolean;
+  readonly groupGuide?: boolean;
 }) {
   const Heading = heading;
 
@@ -61,7 +64,7 @@ export function SignInCard({
             {NOTICES[notice]}
           </p>
         ) : null}
-        <a className="gbtn" href={setupReview ? SETUP_REVIEW_SIGN_IN : "/auth/sign-in"} {...cta("host_sign_in")}>
+        <a className="gbtn" href={setupReview ? SETUP_REVIEW_SIGN_IN : groupGuide ? GROUP_GUIDE_SIGN_IN : "/auth/sign-in"} {...cta("host_sign_in")}>
           <GoogleLogo />
           <span>Continue with Google</span>
         </a>

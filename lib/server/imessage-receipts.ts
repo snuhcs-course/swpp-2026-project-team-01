@@ -1,4 +1,4 @@
-import { awaitingHostLanguage, HOST_LANGUAGE_QUESTION } from "./host-onboarding-language";
+import { awaitingHostLanguage, firstCalendarStepKey, HOST_LANGUAGE_QUESTION } from "./host-onboarding-language";
 import { randomUUID } from "node:crypto";
 import { listSentRequests } from "./host-sent-requests";
 import { getChatMessageLengthError } from "../contracts/chat-message";
@@ -19,12 +19,14 @@ import { findLinkCode, hashLinkCode } from "./email-links";
 import { linkCodeShape } from "./link-code";
 import { linkTextPublicKeyFromEnvironment, sealLinkText } from "./link-text-seal";
 import { readDefaultRoleCalendars } from "./calendar-roles";
+import { queueHoursQuestion, readLatestAnalysis } from "./analysis";
 import { acceptGuestMessage, DraftMessageLimitError } from "./guest-conversations";
 import { HostIneligibleError } from "./host-eligibility";
 import { internalSigningKey } from "./internal-bearer";
 import {
   activeBindingOfSender,
   bindingContext,
+  firstCalendarStepText,
   kakaotalkDisplayName,
   lockActiveBindingOfSender,
   receiveLinkCode,
@@ -172,7 +174,7 @@ async function fixedReply(tx: Transaction, deps: ImessageReceiptDependencies, me
 // Free text becomes an accepted input of the selected discussion (setup, or the
 // selected request's private review), keyed by the receipt so a retried job
 // finds the same input, and a reply waits for the turn that serves it.
-async function forward(tx: Transaction, deps: ImessageReceiptDependencies, message: BoundMessage): Promise<ReceiptOutcome> {
+async function forward(tx: Transaction, deps: ImessageReceiptDependencies, message: BoundMessage, suppressTurn = false): Promise<ReceiptOutcome> {
   const text = `${PREFIXES[message.receipt.channel]}${message.text}`;
   if (getChatMessageLengthError(text)) {
     await fixedReply(tx, deps, message, "command", channelReplies(await hostReplyLanguage(deps, message.hostAccountId, message.text)).tooLong);
@@ -204,6 +206,7 @@ async function forward(tx: Transaction, deps: ImessageReceiptDependencies, messa
     hostAccountId: message.hostAccountId,
     inputId: input.id,
     kind: "turn",
+    suppressedAs: suppressTurn ? "language_choice" : undefined,
     recipient: message.recipient,
     recipientHash: message.receipt.senderHash,
     requestId,
@@ -218,7 +221,29 @@ export const channelProcessor: ChannelProcessor = async (tx, deps, message) => {
   const command = parseCommand(message.text);
   if (command?.name === "stop") return executeCommand(tx, deps, message, command);
   if (await awaitingHostLanguage(tx, message.hostAccountId)) {
-    if (languageChoice(message.text)) return forward(tx, deps, message);
+    const language = languageChoice(message.text);
+    if (language) {
+      // Record step 1 before the input can start a model turn. A concurrent
+      // read_setup_state must not queue step 2 ahead of this message.
+      const liveCalendars = await readDefaultRoleCalendars(deps.db, message.hostAccountId, deps.setup.calendar);
+      await recordOutbound(tx, {
+        bindingId: message.bindingId,
+        dedupeKey: firstCalendarStepKey(message.bindingId),
+        hostAccountId: message.hostAccountId,
+        kind: "command",
+        recipient: message.recipient,
+        recipientHash: message.receipt.senderHash,
+        text: await firstCalendarStepText(tx, message.hostAccountId, deps.origin, language, liveCalendars),
+        tokenKey: deps.tokenKey,
+      });
+      const outcome = await forward(tx, deps, message, true);
+      if (outcome !== "forwarded") throw new Error("The language choice was not accepted.");
+      const analysis = await readLatestAnalysis(tx, message.hostAccountId);
+      if (analysis && analysis.state !== "pending") {
+        await queueHoursQuestion(tx, message.hostAccountId, deps.tokenKeys, analysis.state === "completed" ? analysis.evidence : null, analysis.id);
+      }
+      return outcome;
+    }
     await fixedReply(tx, deps, message, "command", HOST_LANGUAGE_QUESTION);
     return "replied";
   }

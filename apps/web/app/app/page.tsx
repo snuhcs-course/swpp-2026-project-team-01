@@ -24,7 +24,7 @@ import { analyticsConfig } from "@/lib/analytics";
 // account sees why it cannot continue; an active host gets the conversation,
 // whose empty setup session this visit opens on the server, after the iMessage
 // link step when it applies; a visit that shows the dashboard opens none.
-type SearchParams = Promise<{ calendar?: string; sign_in?: string; deletion?: string; view?: string; request?: string }>;
+type SearchParams = Promise<{ calendar?: string; sign_in?: string; deletion?: string; view?: string; request?: string; guide?: string }>;
 
 // Authentication must run before any reusable page shell can be served.
 export const instant = false;
@@ -49,9 +49,9 @@ async function Workspace({ searchParams }: { readonly searchParams: SearchParams
   const standing = await openHostWorkspace(cookie);
 
   if (!standing || standing.nextAction === "sign_in") {
-    const { sign_in: signIn, deletion, view } = await searchParams;
+    const { sign_in: signIn, deletion, view, guide } = await searchParams;
     const notice = signIn === "failed" || signIn === "limited" ? signIn : deletion === "scheduled" ? "deletion_scheduled" : null;
-    return <SignInCard notice={notice} setupReview={view === SETUP_REVIEW_RETURN} />;
+    return <SignInCard groupGuide={view === "dashboard" && guide === "group"} notice={notice} setupReview={view === SETUP_REVIEW_RETURN} />;
   }
 
   if (!standing.eligible) {
@@ -92,7 +92,7 @@ async function Workspace({ searchParams }: { readonly searchParams: SearchParams
     return (
       <>
         {identity}
-        <HostDashboard groupGuideAccountId={dashboardGroupGuideAccountId()} handle={handle} origin={origin} timeZone={timeZone} today={localDate(new Date(), timeZone)} />
+        <HostDashboard groupGuideAccountId={dashboardGroupGuideAccountId()} handle={handle} openGroupGuide={params.guide === "group"} origin={origin} timeZone={timeZone} today={localDate(new Date(), timeZone)} />
       </>
     );
   }

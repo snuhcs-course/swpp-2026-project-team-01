@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { attemptLineNumber } from "./imessage-links";
+import { attemptLineNumber, LINK_TEXTS } from "./imessage-links";
 import type { PhotonRegistrar, PhotonRegistration } from "./photon";
 
 // The number a link attempt keeps (imessage-number-registration design 2,
@@ -46,4 +46,11 @@ describe("attemptLineNumber", () => {
     await expect(attemptLineNumber(r, channel, "")).resolves.toBeNull();
     expect(send).not.toHaveBeenCalled();
   });
+});
+
+it("asks to connect Calendar in Korean after a Korean language choice", () => {
+  const text = LINK_TEXTS.welcomeCalendar("https://findmeatime.com/auth/sign-in", "not_granted", "ko");
+  expect(text).toContain("1/4 · 캘린더");
+  expect(text).toContain("캘린더 권한이 확인되지 않아");
+  expect(text).not.toContain("Connect Google Calendar");
 });

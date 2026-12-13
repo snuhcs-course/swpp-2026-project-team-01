@@ -38,6 +38,14 @@ const context = (request: HostRequestView) => ({ run: async () => ({ ok: true as
 const noop = () => undefined;
 
 describe("the host's request page after a suggestion", () => {
+  it("offers only approval and decline for a sample", () => {
+    const sample = view({ proposal: { ...earlier, agreedAt: "2026-11-24T00:00:00.000Z" }, sample: true, state: "awaiting_host_approval" });
+    const html = renderToStaticMarkup(<ProposalReviewCard context={context(sample)} onRequestChanges={noop} />);
+    expect(html).toContain("Approve this proposal");
+    expect(html).toContain("Decline");
+    expect(html).not.toContain("Request changes");
+    expect(html).not.toContain("End tutorial");
+  });
   it("shows the shared time as the host's suggestion, waiting for the guest", () => {
     const shared = view({ proposal: suggested, suggestion: suggestion({ proposalVersion: 2, state: "shared" }) } as never);
     expect(nextHostStep(shared, false)).toBe("proposal");

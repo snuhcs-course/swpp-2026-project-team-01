@@ -70,7 +70,9 @@ describe("references", () => {
 describe("savedSettingsText", () => {
   it("says setup is done on the first save, then offers the tutorial", () => {
     expect(savedSettingsText("en", "https://findmeatime.com/ada", true)).toBe(`✅ Setup is done.\n\nBooking link: https://findmeatime.com/ada\nShare this link with people you want to meet.\n\n${TUTORIAL_TEXT.en.offer}`);
-    expect(savedSettingsText("ko", "https://findmeatime.com/ada", true)).toBe(`✅ 설정이 끝났어요.\n\n예약 링크: https://findmeatime.com/ada\n이 링크를 미팅할 사람에게 공유하면 예약을 받을 수 있어요.\n\n${TUTORIAL_TEXT.ko.offer}`);
+    expect(savedSettingsText("ko", "https://findmeatime.com/ada", true)).toBe(`✅ 설정이 끝났어요.\n\n예약 링크: https://findmeatime.com/ada\n이 링크를 공유해 미팅 일정을 잡아보세요.\n\n${TUTORIAL_TEXT.ko.offer}`);
+    expect(savedSettingsText("ko", "https://findmeatime.com/ada", true, "https://findmeatime.com/app?view=dashboard&guide=group"))
+      .toContain("단체 미팅을 잡고 싶다면 초대 방법을 확인해 주세요: https://findmeatime.com/app?view=dashboard&guide=group");
   });
 
   it("only says saved for a later save", () => {

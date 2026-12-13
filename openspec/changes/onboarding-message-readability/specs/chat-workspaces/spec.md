@@ -5,13 +5,20 @@ Host setup in a linked iMessage, WhatsApp or Telegram conversation SHALL show it
 
 The first-save reply SHALL label the booking link and tell the host to share it to receive bookings. This reply SHALL include the link regardless of whether the host later starts or skips the optional tutorial.
 
-The optional sample tutorial SHALL use `❓` on the offer and practice request, `🔔` if the host skips it, and `✅` on its completion receipt. The receipt SHALL separate the practiced action from the fact that no real event or guest notification was created.
+The optional sample tutorial SHALL use `❓` on the offer and practice request and `🔔` if the host skips it. The web sample request SHALL offer only approval and decline. Either action SHALL close the sample, display a clear completion receipt on the web, and send the same completion message to the host's linked messenger: in Korean, `튜토리얼이 끝났어요. 이제 예약 링크로 Thyme와 함께 일정을 잡아보세요!`. No real booking or guest notification is created.
+
+The Korean open-times preview SHALL describe the week as times guests can book, separate any recorded-preference summary from the week with a blank line, and identify the image when explaining shaded ranges. When fewer than three feasible starts remain this week, its next-week explanation SHALL say availability is insufficient without claiming that no time remains. A summary of the host's meeting mode, area and travel SHALL state their preferences and usual travel, rather than treating them as requirements of every meeting.
 
 #### Scenario: Progress through setup
 - **WHEN** a host who linked their chat goes through setup
 - **THEN** the first message says what setup covers and how long it takes
 - **AND** the calendar, hours, place and open-times questions begin with `❓` followed by their step number and name
 - **AND** the first save replies with `✅` and the booking link
+
+#### Scenario: Korean open-times preview follows the place answer
+- **WHEN** the host prefers meeting near Gangnam Station in person or online, usually travels by transit, and the preview falls back to next week
+- **THEN** the preference summary describes those choices as preferences, followed by a blank line and a heading for next week's bookable times
+- **AND** the fallback says this week's availability is insufficient and the shading explanation names the image
 
 #### Scenario: Other calendars are offered once
 - **WHEN** the service saves the primary calendar as the default and Google lists a work calendar the host can read
@@ -48,5 +55,6 @@ The optional sample tutorial SHALL use `❓` on the offer and practice request, 
 - **THEN** the earlier setup-completion reply has already shown the labeled booking link and sharing instruction
 
 #### Scenario: Sample tutorial finishes
-- **WHEN** the host approves, declines, changes or ends the sample request
-- **THEN** the completion receipt begins with `✅` and states that no real calendar event or guest notification was created
+- **WHEN** the host approves or declines the sample request in the web workspace
+- **THEN** the sample closes, the web displays a completion receipt, and the linked messenger receives the completion message
+- **AND** the sample card has no request changes or end tutorial button

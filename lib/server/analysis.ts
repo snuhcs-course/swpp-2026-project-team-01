@@ -1,4 +1,4 @@
-import { awaitingHostLanguage } from "./host-onboarding-language";
+import { awaitingHostLanguage, firstCalendarStepPending } from "./host-onboarding-language";
 import type { HoursSuggestion } from "../contracts/slot-preview";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -887,7 +887,8 @@ export function countingZone(
 export async function queueHoursQuestion(tx: Transaction, hostAccountId: string, tokenKeys: readonly TokenKey[], evidence: AnalysisEvidence | null, analysisId: string) {
   if ((await readLatestAnalysis(tx, hostAccountId))?.id !== analysisId) return;
   const binding = await activeBindingOfHost(tx, hostAccountId);
-  if (!binding || (await readReadiness(tx, hostAccountId)).ready || await awaitingHostLanguage(tx, hostAccountId)) return;
+  if (!binding || (await readReadiness(tx, hostAccountId)).ready || await awaitingHostLanguage(tx, hostAccountId)
+    || await firstCalendarStepPending(tx, hostAccountId, binding.id)) return;
   const [marked] = await tx<{ id: string }[]>`
     update app.imessage_bindings set hours_question_sent_at = now()
     where id = ${binding.id} and state = 'active' and hours_question_sent_at is null returning id
@@ -899,6 +900,7 @@ export async function queueHoursQuestion(tx: Transaction, hostAccountId: string,
   const text = (await savedSettingsOnce(tx, hostAccountId)) ? withoutSetupStep(question) : question;
   await recordOutbound(tx, {
     kind: "notice", dedupeKey: `onboarding-hours:${binding.id}`, bindingId: binding.id, hostAccountId,
+    sequence: 1,
     recipient: bindingRecipient(tokenKeys, binding), recipientHash: binding.sender_hash, tokenKey: tokenKeys[0]!,
     text,
   });

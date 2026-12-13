@@ -201,18 +201,15 @@ export function ProposalReviewCard({ context, onRequestChanges }: { readonly con
         <div className="flex flex-col gap-2.5 border-t border-border pt-4">
           <HostRequestActions>
             {times ? null : (
-              <Button disabled={busy || !awaiting} onClick={() => view.sample ? void act("tutorial.finish", { action: "approve", version: proposal.version }) : void act("request.approve", { version: proposal.version })} type="button">
+              <Button disabled={busy || !awaiting} onClick={() => view.sample ? void act("tutorial.finish", { action: "approve", notifyHost: true, version: proposal.version }) : void act("request.approve", { version: proposal.version })} type="button">
                 Approve this proposal
               </Button>
             )}
-            <Button disabled={busy} onClick={view.sample ? () => void act("tutorial.finish", { action: "change" }) : onRequestChanges} type="button" variant="outline">
-              Request changes
-            </Button>
-            <Button disabled={busy} onClick={() => view.sample ? void act("tutorial.finish", { action: "decline" }) : setConfirmDecline(true)} type="button" variant="primaryOutline">
+            {view.sample ? null : <Button disabled={busy} onClick={onRequestChanges} type="button" variant="outline">Request changes</Button>}
+            <Button disabled={busy} onClick={() => view.sample ? void act("tutorial.finish", { action: "decline", notifyHost: true }) : setConfirmDecline(true)} type="button" variant="primaryOutline">
               Decline
             </Button>
           </HostRequestActions>
-          {view.sample ? <Button className="self-start" disabled={busy} onClick={() => void act("tutorial.finish", { action: "end" })} type="button" variant="primaryOutline">End tutorial</Button> : null}
         </div>
       )}
       <StatusLine message={error} />

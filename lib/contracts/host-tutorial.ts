@@ -13,7 +13,7 @@ export const TUTORIAL_FEEDBACK = {
     decline: "You declined the sample request.",
     change: "You requested changes to the sample.",
     end: "You ended the tutorial.",
-    complete: "✅ Tutorial complete.",
+    complete: "Tutorial complete. Share your booking link and schedule with Thyme!",
     practice: "No calendar event or guest notification was created.",
   },
   ko: {
@@ -21,7 +21,7 @@ export const TUTORIAL_FEEDBACK = {
     decline: "샘플 요청을 거절했어요.",
     change: "샘플 요청에 변경을 부탁했어요.",
     end: "튜토리얼을 종료했어요.",
-    complete: "✅ 튜토리얼이 끝났어요.",
+    complete: "튜토리얼이 끝났어요. 이제 예약 링크로 Thyme와 함께 일정을 잡아보세요!",
     practice: "캘린더 일정이나 게스트 알림은 생성되지 않았어요.",
   },
 } as const;
@@ -37,7 +37,7 @@ export const TUTORIAL_TEXT = {
     guide: "You can approve or decline this request. Ask me for more details or if you want to change anything.",
   },
   ko: {
-    offer: "❓ 샘플 요청으로 예약을 연습해요. 가상 게스트의 요청을 승인하거나 바꿀 수 있어요. 실제 게스트에게는 메시지가 가지 않아요. 해볼까요?",
+    offer: "❓ 샘플 요청으로 예약 튜토리얼을 해보실래요? 가상 게스트의 요청을 승인하거나 바꿀 수 있어요. 원하시면 '튜토리얼 해볼래'라고 답변해주세요.",
     sample: "샘플 요청",
     guide: "위 요청에 대해서 승인하거나, 거절하실 수 있어요. 자세한 정보를 원하시거나 조정이 필요하시면 저에게 말해주세요.",
   },

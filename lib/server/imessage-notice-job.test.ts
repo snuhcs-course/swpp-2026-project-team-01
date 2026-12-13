@@ -3,6 +3,10 @@ import { followsText, GUEST_NOTICE_TEXTS, hostQuestionNoticeText, weeklyLimitHol
 import { guestNoticeKey, noticeKey } from "./imessage-notices";
 
 describe("weekly-limit hold notice", () => {
+  it("keys the sample completion separately from its initial request notice", () => {
+    expect(noticeKey("request", { kind: "tutorial_complete" })).toBe("notice:tutorial_complete:request");
+    expect(noticeKey("request", { kind: "tutorial_complete" })).not.toBe(noticeKey("request", { kind: "sample_request", bindingId: "binding" }));
+  });
   it("names the request and offers a one-request waiver in both languages", () => {
     expect(weeklyLimitHoldText("en", "R-ABC123", "Ada", 2)).toContain("Request R-ABC123 · Ada");
     expect(weeklyLimitHoldText("en", "R-ABC123", "Ada", 2)).toContain("Allow this request beyond the weekly limit?");

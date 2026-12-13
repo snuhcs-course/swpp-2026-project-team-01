@@ -3,7 +3,9 @@ import { readSetupStateForTool } from "../../lib/server/setup-tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCalendarAnalysisHandler } from "../../lib/server/analysis";
 import { hostConversationLanguage } from "../../lib/server/channel-language";
-import { HOST_LANGUAGE_QUESTION, HOST_ONBOARDING_WELCOME } from "../../lib/server/host-onboarding-language";
+import { channelReplies } from "../../lib/server/channel-texts";
+import { firstCalendarStepKey, HOST_LANGUAGE_QUESTION, HOST_ONBOARDING_WELCOME } from "../../lib/server/host-onboarding-language";
+import { SETUP_OVERVIEW } from "../../lib/contracts/setup-progress";
 import { resumeImessageOnboarding } from "../../lib/server/imessage-links";
 import { testDatabase } from "./support/database";
 import { startFakeGoogle, type FakeGoogle } from "./support/fake-google";
@@ -47,6 +49,15 @@ describe("language before host onboarding", () => {
     expect(answer.outcome).toBe("forwarded");
     expect(await im.inputsOf(host.hostAccountId)).toHaveLength(1);
     expect(await hostConversationLanguage(db, host.hostAccountId)).toBe("ko");
+    const [calendar] = await db<{ id: string; created_at: Date }[]>`
+      select id, created_at from app.imessage_outbox
+      where host_account_id = ${host.hostAccountId} and dedupe_key = ${firstCalendarStepKey((await im.bindingOf(host.hostAccountId))!.id)}
+    `;
+    expect((await im.send(calendar!.id)).sent[0]?.content).toMatchObject({
+      text: `${SETUP_OVERVIEW.ko}\n${channelReplies("ko").onboarding.rolesDefault("Me", ["Team"])}`,
+    });
+    const [turnReply] = await im.outbox({ hostAccountId: host.hostAccountId, kind: "turn" });
+    expect(turnReply?.state).toBe("suppressed");
     const [input] = await im.inputsOf(host.hostAccountId);
     await db`update app.agent_sessions set current_input_id = ${input!.id} where session_id = ${host.sessionId}`;
     const state = await readSetupStateForTool(deps, {
@@ -54,7 +65,10 @@ describe("language before host onboarding", () => {
       sessionId: host.sessionId, callId: randomUUID(),
     });
     expect(state.conversationLanguage).toBe("ko");
-    const [hours] = await db<{ id: string }[]>`select id from app.imessage_outbox where host_account_id = ${host.hostAccountId} and dedupe_key like 'onboarding-hours:%'`;
+    const hoursRows = await db<{ id: string; created_at: Date }[]>`select id, created_at from app.imessage_outbox where host_account_id = ${host.hostAccountId} and dedupe_key like 'onboarding-hours:%'`;
+    expect(hoursRows).toHaveLength(1);
+    const [hours] = hoursRows;
+    expect(hours!.created_at.getTime()).toBeGreaterThan(calendar!.created_at.getTime());
     expect((await im.send(hours!.id, { ...im.sendDeps(), tokenKeys: deps.calendar.tokenKeys })).sent[0]?.content).toMatchObject({ text: expect.stringContaining("미팅") });
   });
 });

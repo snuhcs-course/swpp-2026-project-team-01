@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { copyGroupAccountId, GroupMeetingGuide } from "./group-meeting-guide";
 
 vi.mock("@/components/ui/dialog", () => ({
-  Dialog: ({ children }: { children: ReactNode }) => <>{children}</>,
+  Dialog: ({ children, open }: { children: ReactNode; open: boolean }) => <div data-guide-open={open}>{children}</div>,
   DialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   DialogDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
   DialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -23,6 +23,12 @@ describe("GroupMeetingGuide", () => {
     expect(html).toContain("Copy ID");
     expect(html).toContain("meeting’s purpose and your preferred date range");
     expect(html).toContain("max-w-[720px]");
+    expect(html).toContain('data-guide-open="false"');
+  });
+
+  it("opens the existing guide when reached from the setup completion link", () => {
+    const html = renderToStaticMarkup(<GroupMeetingGuide accountId="findmeatime" openInitially />);
+    expect(html).toContain('data-guide-open="true"');
   });
 
   it("copies the configured ID and reports a clipboard failure", async () => {
