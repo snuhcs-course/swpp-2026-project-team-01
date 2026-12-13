@@ -1,57 +1,33 @@
+**SNU SWPP 2026 Project Team 01**
+
 # Find Me a Time
 
-Find Me a Time helps people arrange external one-to-one meetings. **Thyme** gathers the meeting details, finds times that fit the host's calendar and preferences, and coordinates the proposal. A calendar booking is created only after the guest agrees and the host approves the current proposal.
+**Just give Thyme your calendar. Thyme handles the rest.**
 
-Domain: [findmeatime.com](https://findmeatime.com) · SNU SWPP Project Team 01
+Find Me a Time is an AI scheduling assistant for one-to-one and group meetings. Connect Google Calendar once, then talk with the AI agent **Thyme** in the apps you already use, including KakaoTalk and iMessage. Thyme uses calendar context, meeting details, and travel time to find workable options and coordinate with everyone. For one-to-one requests, the host approves the booking; for group meetings, participants settle on a time together.
 
-## How to use Find Me a Time
+[Try Find Me a Time](https://findmeatime.com)
 
-### Host a meeting
+## Key Features
 
-1. Open [findmeatime.com](https://findmeatime.com) and sign in with Google.
-2. Link iMessage or SMS, then connect Google Calendar through the setup flow. In that conversation, review Thyme's suggestions for meeting hours and places, confirm your preferences, and get your booking link.
-3. Share the link with someone who wants to meet. Review their request in your conversation or the web workspace, then approve, revise, or decline the proposal. Your calendar dashboard shows Google events, bookings, and requests together.
+### Get started and book one-to-one
 
-### Request a meeting
+A host sets up Thyme in a messenger and gets a booking link. A guest can request a meeting through that link without creating an account. Thyme proposes a time, and the host can approve, revise, or decline it.
 
-1. Open a host's booking link. You do not need a Find Me a Time account.
-2. Describe the meeting and your preferred times. Thyme checks the host's availability and meeting preferences before offering suitable options.
-3. Agree to a proposal, and review any changes the host makes. The request waits for the host's approval; after approval and a successful calendar booking, you receive a confirmation email and invitation.
+![Find Me a Time landing page showing a calendar, scheduling conversation, and meeting proposal](documentations/assets/readme/landing.png)
 
-The [Iteration 4 demo](https://github.com/snuhcs-course/swpp-2026-project-team-01/tree/iteration-4-demo) shows the working service. For product details, read the [one-pager](documentations/01_one_pager.md), [PRD](documentations/02_product_requirements.md), and [documentation index](documentations/README.md).
+| Host setup in chat | Calendar and booking link | Guest booking conversation | Host approval |
+|:---:|:---:|:---:|:---:|
+| ![Thyme helping a host set meeting preferences in chat](documentations/assets/readme/host-onboarding.png) | ![Host calendar dashboard with booking link](documentations/assets/readme/dashboard.png) | ![Guest discussing a booking with Thyme](documentations/assets/readme/guest-booking.png) | ![Host reviewing a meeting request in KakaoTalk](documentations/assets/readme/host-approval.png) |
 
-## Repository layout
+### Find a time together
 
-| Path | Contents |
-|---|---|
-| `agent/` | eve agent definition, instructions and channels |
-| `apps/web/` | Next.js web app: public entry at `/`, conversation at `/app` |
-| `lib/` | Contracts and server code shared by the agent and the web app |
-| `tests/` | Integration and browser tests; unit tests live beside their modules |
-| `documentations/` | Product direction, UX, architecture and provider setup |
-| `DESIGN.md` | Thyme visual direction and brand assets |
-| `openspec/specs/` | Agreed capability behavior; the contract the implementation must satisfy |
-| `openspec/changes/` | Pending change proposals; completed changes are archived here after verification |
-| `supabase/` | Local Supabase configuration, the desired schema, the reviewed migration chain and database tests |
-| `ai-usage/` | Per-branch AI token and agent-time records required by the course |
-| `.agents/skills/` | Shared project workflows and reference material |
+Invite Thyme into a group chat to gather availability and settle on a meeting time where the conversation is already happening. Group scheduling works in KakaoTalk and iMessage.
+
+| KakaoTalk room | iMessage group |
+|:---:|:---:|
+| ![Thyme coordinating a group meeting in a KakaoTalk room](documentations/assets/readme/kakaotalk-room.png) | ![Thyme helping an iMessage group choose a meeting time](documentations/assets/readme/imessage-group.png) |
 
 ## Checks
 
-Use Node.js 24 and OpenSpec CLI **1.14.0**. The link checker runs without installing dependencies:
-
-```sh
-npm run check:docs
-openspec validate --all --strict
-```
-
-Install the application with `npm ci`, then run the checks CI runs:
-
-```sh
-npm run build
-npm run lint
-npm run typecheck
-npm test
-```
-
-`npm run test:integration` runs the integration tests, and `npm run test:e2e` runs the Playwright browser tests (install a browser once with `npx playwright install chromium`); both need the local stack from `supabase start` and never call OpenAI. `npm run dev` runs the web and agent services from the root `.env`, with `.env.local` overrides. Operators suspend, restore and inspect hosts with `npm run admin -- <show|suspend|restore> --host <handle-or-id> --operator <name> (--local | --project <ref>)`, the `fmat-admin` CLI described in the [CLI direction](documentations/technical_specification/05_cli.md#administrator-cli). Supabase CLI **3.2.0** is the team version; schema generation, database reset and deployment follow [agent guidance](AGENTS.md#supabase-schema-changes).
+Run `npm run check`, `npm run build`, `npm run lint`, `npm run typecheck`, and `npm test` after installing dependencies and configuring the local environment.
