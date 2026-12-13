@@ -360,7 +360,7 @@ describe("the room meeting's link", () => {
 
   it("tells a member before Google that their events are shown to them alone", () => {
     const html = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 0, open: true, participants: 6 }} terms={terms} token={TOKEN} />);
-    expect(html).toContain("일정 내용은 본인에게만 보여요. 계정 만들기도, 다른 질문도 없어요.");
+    expect(html).toContain("나의 일정은 다른 팀원들에게 공유되지 않아요.");
     // Since 2026-12-11 (design 27) the line no longer says the answers go to the host alone.
     expect(html).not.toContain("님에게만 가요");
     expect(html).not.toContain("바쁜 시간만");

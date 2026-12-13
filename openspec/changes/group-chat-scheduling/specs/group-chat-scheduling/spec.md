@@ -298,6 +298,10 @@ For a meeting bound to a room, the shared link SHALL let a member be done in two
 - **WHEN** a member opens the link from the room, taps **구글 캘린더에서 일정 불러오기**, approves the consent screen and taps **이대로 보내기**
 - **THEN** they are done, with their calendar's busy times as their unavailable times, and nothing else was asked
 
+#### Scenario: Korean privacy note before importing a hosted meeting calendar
+- **WHEN** a member opens the Korean shared link for a meeting with a host
+- **THEN** the note below **구글 캘린더에서 일정 불러오기** reads "나의 일정은 다른 팀원들에게 공유되지 않아요."
+
 #### Scenario: Korean guidance on the calendar-filled grid
 - **WHEN** a member opens the Korean answer page with calendar busy times filled in
 - **THEN** the introduction reads "구글 캘린더를 토대로 안 되는 시간을 칠했어요. 안 되는 시간이 더 있다면 직접 칠해주세요" and no duplicate calendar-loaded message appears beside **이대로 보내기**
