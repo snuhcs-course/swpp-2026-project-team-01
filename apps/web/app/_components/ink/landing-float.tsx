@@ -13,7 +13,7 @@ import "./landing-float.css";
 // Monday 2 November 2026, the week the example times fall in.
 const MONDAY = Date.UTC(2026, 10, 2);
 
-export function FloatHero({ locale, start }: { readonly locale: Locale; readonly start: ReactNode }) {
+export function FloatHero({ kakaotalkConfigured, locale, start }: { readonly kakaotalkConfigured: boolean; readonly locale: Locale; readonly start: ReactNode }) {
   const copy = COPY[locale];
   const t = copy.landing;
   const f = t.frag;
@@ -76,10 +76,13 @@ export function FloatHero({ locale, start }: { readonly locale: Locale; readonly
             </h1>
             <p className="ld-lede">{t.lede}</p>
             <div className="start ld-start lg-start">{start}</div>
-            <a className="ld-to-agent" href="#agent">
-              {t.agentOr}
-              <span aria-hidden="true"> ↓</span>
-            </a>
+            <div className="ld-entry-options">
+              {kakaotalkConfigured ? <a href="/?flow=kakaotalk">{t.kakaoStart}</a> : null}
+              <a className="ld-to-agent" href="#agent">
+                {t.agentStart}
+                <span aria-hidden="true"> ↓</span>
+              </a>
+            </div>
           </main>
         </div>
       </div>

@@ -11,9 +11,9 @@ import { cta } from "@/lib/analytics";
 // The landing's interactive parts: the Google start, the agent section and the live example conversation.
 
 // Sign-in always returns to /app, and the same Google consent also grants Calendar access (main's default). The
-// iMessage start's handoff screen reuses it. The line under the button says why Google is asked and how far the
-// access reaches, in the same words the linked chats use (issue #203).
-export function GoogleStart({ locale }: { readonly locale: Locale }) {
+// messaging start's handoff screen reuses it with the permission explanation. The default public hero omits
+// that line to keep its entry choices compact (issue #743).
+export function GoogleStart({ locale, showReason = true }: { readonly locale: Locale; readonly showReason?: boolean }) {
   const t = COPY[locale].landing;
   return (
     <>
@@ -21,9 +21,11 @@ export function GoogleStart({ locale }: { readonly locale: Locale }) {
         <GoogleLogo />
         <span>{t.google}</span>
       </a>
-      <p className="fine why" data-reason="googleSignIn">
-        {PERMISSION_REASONS[locale].googleSignIn}
-      </p>
+      {showReason ? (
+        <p className="fine why" data-reason="googleSignIn">
+          {PERMISSION_REASONS[locale].googleSignIn}
+        </p>
+      ) : null}
     </>
   );
 }
