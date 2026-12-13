@@ -67,8 +67,8 @@ export function SentMeetingDetails({ view, busy = false, error = null, onCancel 
   const [confirming, setConfirming] = useState(false);
   const receipt = view.booking?.receipt;
   const canCancel = view.canCancel && receipt && Date.parse(receipt.start) > Date.now();
-  return <GuestCard id="sent-meeting" label="Meeting" title={receipt && view.booking?.state === "confirmed" ? "Booked" : CLOSED_LABELS[view.state] ?? "Request details"}>
-    {receipt ? <Receipt receipt={receipt} timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone} /> : <p>No confirmed meeting details are available.</p>}
+  return <GuestCard id="sent-meeting" title={receipt && view.booking?.state === "confirmed" ? receipt.title?.trim() || "Meeting details" : CLOSED_LABELS[view.state] ?? "Request details"}>
+    {receipt ? <Receipt receipt={receipt} showTitle={false} timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone} /> : <p>No confirmed meeting details are available.</p>}
     {view.state === "cancelled" ? <p>This meeting was cancelled.</p> : null}
     {error && (!confirming || !canCancel) ? <p className="text-destructive" role="alert">{error}</p> : null}
     {canCancel ? <>

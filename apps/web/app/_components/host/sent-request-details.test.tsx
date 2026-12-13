@@ -18,6 +18,10 @@ const render = (data = view) => renderToStaticMarkup(<SentMeetingDetails onCance
 describe("sent meeting details", () => {
   it("shows the confirmed receipt and guest cancellation without chat or change controls", () => {
     const html = render();
+    expect(html).toMatch(/<h3[^>]*>Eat pizza<\/h3>/);
+    expect(html).not.toMatch(/<dt[^>]*>What<\/dt>/);
+    expect(html).not.toMatch(/>Meeting<\/p>/);
+    expect(html).not.toMatch(/<h3[^>]*>Booked<\/h3>/);
     for (const text of ["Eat pizza", "SNU", "60 minutes", "host@example.test", "guest@example.test", "Cancel meeting"]) expect(html).toContain(text);
     for (const text of ["Change meeting", "Open the request page", "read only", "Open in Google Calendar", "Apply these details"]) expect(html).not.toContain(text);
   });
@@ -28,7 +32,7 @@ describe("sent meeting details", () => {
   it("keeps a standing meeting visible during a host change", () => {
     const html = render({ ...view, state: "negotiating" });
     expect(html).toContain("Eat pizza");
-    expect(html).toContain("Booked");
+    expect(html).toMatch(/<h3[^>]*>Eat pizza<\/h3>/);
     expect(html).not.toContain("Change meeting");
   });
   it("does not send booked or standing sent meetings to the old request page", () => {

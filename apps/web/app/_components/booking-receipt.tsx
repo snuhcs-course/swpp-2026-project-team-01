@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 // with the duration and the zone named, Who with the actual Calendar organizer,
 // Where, and **Join meeting** for an online meeting. **Open in Google Calendar**
 // appears only on the host's copy. Built from the confirmed event's evidence,
-// never shown before confirmation.
+// never shown before confirmation. Accordions render the title as their own
+// heading and omit its duplicate What row with showTitle=false.
 
 function Rows({ rows }: { readonly rows: readonly (readonly [string, ReactNode])[] }) {
   return (
@@ -23,7 +24,7 @@ function Rows({ rows }: { readonly rows: readonly (readonly [string, ReactNode])
   );
 }
 
-export function Receipt({ receipt, timeZone }: { readonly receipt: BookingReceipt; readonly timeZone: string }) {
+export function Receipt({ receipt, timeZone, showTitle = true }: { readonly receipt: BookingReceipt; readonly timeZone: string; readonly showTitle?: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       <p>
@@ -31,7 +32,7 @@ export function Receipt({ receipt, timeZone }: { readonly receipt: BookingReceip
       </p>
       <Rows
         rows={[
-          ["What", receipt.title],
+          ...(showTitle ? [["What", receipt.title] as const] : []),
           [
             "When",
             `${displayTime(new Date(receipt.start), timeZone)} to ${displayTime(new Date(receipt.end), timeZone).split(", ")[1]} (${receipt.durationMinutes} minutes, ${timeZone})`,

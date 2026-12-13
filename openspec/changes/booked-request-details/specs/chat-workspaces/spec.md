@@ -18,3 +18,10 @@ A signed-in account that sent a booked request SHALL see its confirmed meeting d
 #### Scenario: Preserve the standing meeting
 - **WHEN** a host-initiated change is open on a sent request with a confirmed booking
 - **THEN** expanding it shows the standing meeting details rather than a webchat or a separate request page
+
+### Requirement: Confirmed accordion headings name the meeting
+Both receiving-host and guest meeting accordions SHALL use the confirmed meeting title as the detail heading instead of Booked. The confirmed detail card SHALL omit the Meeting/Booking eyebrow label and the duplicate What row. The existing confirmation badge and audience-authorized actions SHALL remain available. A missing title SHALL use Meeting details. Receipts outside these accordions SHALL retain their existing title information.
+
+#### Scenario: Read a confirmed meeting in either role
+- **WHEN** a host or guest expands a confirmed meeting titled Eat pizza
+- **THEN** Eat pizza is the detail heading, no Meeting/Booking eyebrow or What row is shown, and time, people, place and authorized actions remain
