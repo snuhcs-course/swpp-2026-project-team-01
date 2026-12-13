@@ -312,7 +312,10 @@ export function HostSettingsDialog() {
                   </Button>
                 ) : null}
               </section> : null}
-              {section === "account" ? <DeleteAccountCard focus={focusDeletion} handle={intake.handle ?? null} /> : null}
+              {section === "account" ? <>
+                <h3 className="px-1 text-lg font-semibold">Account</h3>
+                <DeleteAccountCard focus={focusDeletion} handle={intake.handle ?? null} />
+              </> : null}
               {section === "availability" ? <section className="space-y-2 rounded-2xl bg-card p-5" aria-label="New requests">
                 <label className="intake-toggle flex min-h-11 items-center justify-between gap-4 font-medium">
                   Accept new meeting requests

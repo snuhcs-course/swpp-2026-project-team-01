@@ -40,18 +40,19 @@ export function DeleteAccountCard({ handle, focus = false }: { readonly handle: 
     setBusy(false);
   }
 
-  // Closed, it is a quiet link in the dialog's corner, not a card of its own.
+  // Keep the destructive action in its own section until confirmation opens.
   if (step === "closed") {
     return (
-      <div className="flex justify-end px-1">
+      <section aria-label="Danger zone" className="rounded-2xl bg-card p-4 sm:p-5">
+        <h4 className="font-semibold">Danger zone</h4>
         <button
-          className="min-h-11 cursor-pointer text-xs text-muted-foreground underline underline-offset-2 transition-colors duration-150 hover:text-foreground"
+          className="mt-3 min-h-10 rounded-lg border border-destructive px-3 text-sm font-medium text-destructive transition-colors duration-150 hover:bg-destructive hover:text-white"
           onClick={() => setStep("confirm")}
           type="button"
         >
           Delete account
         </button>
-      </div>
+      </section>
     );
   }
 
