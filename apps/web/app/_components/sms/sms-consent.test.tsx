@@ -28,3 +28,18 @@ describe("SmsConsent", () => {
     expect(markup).not.toMatch(/FMAT-/);
   });
 });
+
+describe("Compact SMS consent", () => {
+  it("keeps opt-out, costs and policy links visible and the full versioned text in a closed disclosure", () => {
+    const html = renderToStaticMarkup(<SmsConsent busy={false} compact onStart={() => undefined} />);
+    expect(html).toContain("I agree to SMS meeting updates and replies from Find Me a Time.");
+    expect(html).toContain("Reply STOP to opt out.");
+    expect(html.replaceAll("&#x27;", "'")).toContain(SMS_PRIVACY_NOTE);
+    expect(html).toContain('href="/privacy-policy"');
+    expect(html).toContain('href="/terms-of-service"');
+    expect(html).toMatch(/<details[^>]*><summary[^>]*>SMS consent details<\/summary><p[^>]*>/);
+    expect(html).toContain(SMS_CONSENT_TEXT);
+    expect(html).not.toMatch(/<details[^>]* open/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Get my code<\/button>/);
+  });
+});

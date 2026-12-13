@@ -11,25 +11,24 @@ describe("GuestStart landing", () => {
     const html = renderToStaticMarkup(<GuestStart host={host} />);
 
     expect(html).toContain("No account needed.");
-    expect(html).toContain("Start in iMessage");
-    expect(html).toContain("Continue with web");
+    expect(html).toContain("Start in Messages");
+    expect(html).not.toContain("Continue with web");
     expect(html).not.toContain("Continue your request");
     expect(html).not.toContain('href="/app"');
   });
 
-  it("offers Start by text only while SMS is available (guest-imessage-first design 5)", () => {
-    expect(renderToStaticMarkup(<GuestStart host={host} />)).not.toContain("Start by text");
+  it("keeps iMessage and SMS behind one Messages start", () => {
     const html = renderToStaticMarkup(<GuestStart host={host} sms />);
-    expect(html).toContain("Start by text");
-    expect(html).toContain("Start in iMessage, by text, on the web");
-    expect(html.indexOf("Start in iMessage")).toBeLessThan(html.indexOf("Start by text"));
+    expect(html).toContain("Start in Messages");
+    expect(html).not.toContain("Start by text");
+    expect(html).not.toContain("Continue with web");
   });
 
   it("offers Start in KakaoTalk only where KakaoTalk is configured (guest-kakaotalk-start)", () => {
     expect(renderToStaticMarkup(<GuestStart host={host} />)).not.toContain("Start in KakaoTalk");
     const html = renderToStaticMarkup(<GuestStart host={host} kakaotalk sms />);
     expect(html).toContain("Start in KakaoTalk");
-    expect(html).toContain("Start in iMessage, KakaoTalk, by text, on the web");
+    expect(html).not.toContain("Start by text");
   });
 
   it("recognizes a signed-in account and offers its open request first", () => {
@@ -39,14 +38,14 @@ describe("GuestStart landing", () => {
 
     expect(html).toContain("You&#x27;re signed in as Ada Lovelace");
     expect(html.indexOf('href="/booking/1234"')).toBeGreaterThan(-1);
-    expect(html.indexOf("Continue your request")).toBeLessThan(html.indexOf("Start in iMessage"));
+    expect(html.indexOf("Continue your request")).toBeLessThan(html.indexOf("Start in Messages"));
     expect(html).not.toContain("You need no account.");
   });
 
   it("keeps the usual start for a signed-in account without an open request", () => {
     const html = renderToStaticMarkup(<GuestStart host={host} visitor={{ name: "Ada Lovelace", openRequestPath: null, ownLink: false }} />);
 
-    expect(html).toContain("Continue with web");
+    expect(html).not.toContain("Continue with web");
     expect(html).not.toContain("Continue your request");
   });
 
