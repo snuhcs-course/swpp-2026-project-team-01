@@ -191,6 +191,34 @@ describe("linking a guest's iMessage", () => {
     expect((await im.deliver({ sender, text: "Project kickoff next week" })).outcome).toBe("forwarded");
   });
 
+  it.each(["suspended", "missing_identity"] as const)("continues guest intake with an old host binding (%s)", async (oldState) => {
+    const oldHost = (await createTestRequest(db)).hostAccountId;
+    const { sender } = await im.link(oldHost);
+    if (oldState === "suspended") await db`update app.host_accounts set status = 'suspended' where id = ${oldHost}`;
+    else await db`delete from app.google_identities where host_account_id = ${oldHost}`;
+
+    const request = await createTestRequest(db, { language: "ko" });
+    await makeHostReady(db, request.hostAccountId, { displayName: "Ada Lovelace" });
+    await db`update app.requests set state = 'draft', requester_name = null, contact_email = null where id = ${request.requestId}`;
+    const pending = await pendingCode(request.requestId);
+    expect((await im.deliver({ sender, text: pending.message })).outcome).toBe("link_received");
+    const recipientHash = imessageHash(testTokenKey, "sender", sender);
+    const [opening] = await db<{ id: string }[]>`select id from app.imessage_outbox where request_id = ${request.requestId} and kind = 'linked'`;
+    expect(textOf((await im.send(opening!.id)).sent)).toEqual([REQUESTER_LINK_TEXTS.askName("Ada Lovelace", "ko")]);
+
+    const name = await im.deliver({ sender, text: "조유진" });
+    expect(name.outcome).toBe("replied");
+    const [reply] = await db<{ id: string }[]>`select id from app.imessage_outbox where dedupe_key = ${`receipt:${name.receiptId}`}`;
+    expect(textOf((await im.send(reply!.id)).sent)).toEqual(["이메일 주소를 알려주세요. 예약 전용 링크를 그 주소로 보내드릴게요."]);
+    expect((await im.deliver({ sender, text: request.contactEmail })).outcome).toBe("replied");
+    const [identity] = await db`select state, requester_name, contact_email from app.requests where id = ${request.requestId}`;
+    expect(identity).toEqual({ state: "gathering", requester_name: "조유진", contact_email: request.contactEmail });
+    expect((await im.deliver({ sender, text: "건너뛰기" })).outcome).toBe("replied");
+    expect((await im.deliver({ sender, text: "다음 주에 프로젝트 상담을 하고 싶어요" })).outcome).toBe("forwarded");
+    expect(await im.inputsOf(oldHost)).toHaveLength(0);
+    expect(await im.outbox({ kind: "unlinked_sender", recipientHash })).toHaveLength(0);
+  });
+
   it("binds nothing for a code that ran out, or that arrives once the request closed", async () => {
     const request = await createTestRequest(db);
     const expired = await pendingCode(request.requestId);

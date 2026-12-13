@@ -463,13 +463,29 @@ export function namedSentRequest<Binding extends { readonly request_id: string; 
   return matches.length === 1 ? matches[0]! : null;
 }
 
+// A leftover link is not enough to route to the account assistant. Use the
+// same account eligibility for guest precedence and host message processing.
+async function receivingHost(tx: Transaction, binding: { readonly host_account_id: string } | null) {
+  const [host] = binding
+    ? await tx<{ status: string; auth_user_id: string | null }[]>`
+        select a.status, i.auth_user_id from app.host_accounts a
+        left join app.google_identities i on i.host_account_id = a.id
+        where a.id = ${binding.host_account_id}
+      `
+    : [];
+  return host?.status === "active" && host.auth_user_id ? { auth_user_id: host.auth_user_id } : null;
+}
+
 async function guestRoute(tx: Transaction, receipt: OpenedReceipt, _origin: string): Promise<GuestRoute | "ambiguous" | "guest_stop" | "host" | "host_link" | null> {
   const command = receipt.text ? parseCommand(receipt.text) : null;
   const stopText = receipt.text?.trim() ?? "";
   const isGuestStop = stopText.toLowerCase() === "stop";
   const all = await activeGuestBindings(tx, receipt.senderHash);
-  const host = await activeBindingOfSender(tx, receipt.senderHash);
-  const here = host ? all.filter((binding) => binding.link_id === null && binding.channel === host.channel) : [];
+  const found = await activeBindingOfSender(tx, receipt.senderHash);
+  const host = found?.channel === receipt.channel && await receivingHost(tx, found) ? found : null;
+  // Account-bound sent requests still require that account's authority. Only
+  // standalone code-proven guest links survive an ineligible host account.
+  const here = found ? all.filter((binding) => binding.link_id === null && binding.channel === found.channel) : [];
   const guests = all.filter((binding) => !here.includes(binding));
 
   // An authenticated account holder always uses the account assistant,
@@ -913,10 +929,12 @@ export async function processReceipt(
     guest = null;
   }
   if (guest === "ambiguous") {
-    const host = await activeBindingOfSender(tx, receipt.senderHash);
-    // Conversations bound to the host conversation are never in the picker.
+    const found = await activeBindingOfSender(tx, receipt.senderHash);
+    const host = found?.channel === receipt.channel && await receivingHost(tx, found) ? found : null;
+    // Conversations bound to the host conversation are never in the picker,
+    // including when that account can no longer receive messages.
     const guests = (await activeGuestBindings(tx, receipt.senderHash)).filter(
-      (binding) => !(host && binding.link_id === null && binding.channel === host.channel),
+      (binding) => !(found && binding.link_id === null && binding.channel === found.channel),
     );
     const named = receipt.text && !parseCommand(receipt.text) ? namedConversation(receipt.text, guests, Boolean(host)) : null;
     if (named === "host") {
@@ -952,15 +970,9 @@ export async function processReceipt(
   if (binding && receipt.channel === "kakaotalk" && receipt.kakaotalk?.userHash) {
     await recordLinkedIdentity(tx, { bindingId: binding.id, hostAccountId: binding.host_account_id, userHash: receipt.kakaotalk.userHash });
   }
-  const [host] = binding
-    ? await tx<{ status: string; auth_user_id: string | null }[]>`
-        select a.status, i.auth_user_id from app.host_accounts a
-        left join app.google_identities i on i.host_account_id = a.id
-        where a.id = ${binding.host_account_id}
-      `
-    : [];
+  const host = await receivingHost(tx, binding);
 
-  if (!binding || host?.status !== "active" || !host.auth_user_id) {
+  if (!binding || !host) {
     const shape = receipt.text ? linkCodeShape(receipt.text) : "none";
     const tried = shape === "unparsed" || shape === "prefix_only";
     // A repeat within the day is not answered, but its text is kept too (design 7).
