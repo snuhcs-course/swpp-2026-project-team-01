@@ -795,7 +795,8 @@ export function EmailOnlyReceipt({ onSwitch }: { readonly onSwitch?: () => void 
 // guest chose there: iMessage starting at number entry, or SMS at its consent
 // (guest-imessage-first design 5).
 // KakaoTalk starts only here (guest-kakaotalk-start): Thyme's ID with Copy, how
-// to add Thyme as a friend, then the bare code to send in that 1:1 chat.
+// to add Thyme as a friend, then the bare code to send in that 1:1 chat. The
+// guest's KakaoTalk entry creates its code as soon as the draft is ready.
 export function ImessageUpdates({ context, onlyLinked = false, entryMode = false, entryChannel = "imessage", onLinked, onBusyChange }: { readonly context: Pick<RequesterCardContext, "bookingId" | "timezone" | "run">; readonly onlyLinked?: boolean; readonly entryMode?: boolean; readonly entryChannel?: "imessage" | "sms" | "kakaotalk"; readonly onLinked?: (linked: boolean) => void; readonly onBusyChange?: (busy: boolean) => void }) {
   const [status, setStatus] = useState<RequesterImessageStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -806,6 +807,7 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
   const [askConsent, setAskConsent] = useState(entryMode && entryChannel === "sms");
   // An email-only guest asked to see the messenger choices again (#652).
   const [switching, setSwitching] = useState(false);
+  const initialKakaotalkCodeStarted = useRef(false);
   const platform = useMessagesPlatform();
   const { bookingId, run } = context;
 
@@ -843,14 +845,21 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
     return () => window.clearInterval(timer);
   }, [check, status?.state, status?.state === "linked" ? status.contactCard?.state : null]);
 
-  async function command(operation: string, input: Record<string, unknown> = {}) {
+  const command = useCallback(async (operation: string, input: Record<string, unknown> = {}) => {
     setBusy(true);
     setError(null);
     const outcome = await run(operation, input);
-    setBusy(false);
     if (!outcome.ok) setError(outcome.error.category === "rate_limited" ? "Too many codes this hour. Try again later." : outcome.error.message);
-    return check();
-  }
+    const next = await check();
+    setBusy(false);
+    return next;
+  }, [check, run]);
+
+  useEffect(() => {
+    if (!entryMode || entryChannel !== "kakaotalk" || status?.state !== "none" || !status.kakaotalkId || status.emailOnly || initialKakaotalkCodeStarted.current) return;
+    initialKakaotalkCodeStarted.current = true;
+    void command(REQUESTER_IMESSAGE_OPERATIONS.create, { channel: "kakaotalk" });
+  }, [command, entryChannel, entryMode, status]);
 
   const phone = platform === "ios" || platform === "android";
   const pending = status?.state === "pending" && status.channel !== "kakaotalk" ? status : null;
@@ -900,11 +909,12 @@ export function ImessageUpdates({ context, onlyLinked = false, entryMode = false
 
   if (status.state === "none" && entryMode && entryChannel === "kakaotalk") {
     if (!status.kakaotalkId) return <p className="text-sm text-muted-foreground" role="status">KakaoTalk is not available right now. Continue on the web instead.</p>;
+    if (busy || !initialKakaotalkCodeStarted.current) return <p className="text-sm text-muted-foreground" role="status">Getting your KakaoTalk code…</p>;
     return (
       <div className="flex flex-col gap-1" data-imessage-link="none">
         <GuestCardActions>
           <Button className="min-h-11" disabled={busy} onClick={() => void command(REQUESTER_IMESSAGE_OPERATIONS.create, { channel: "kakaotalk" })} type="button">
-            Get my KakaoTalk code
+            Try getting a new KakaoTalk code
           </Button>
         </GuestCardActions>
         <ErrorLine message={error} />
