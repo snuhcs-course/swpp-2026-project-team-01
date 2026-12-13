@@ -1,3 +1,4 @@
+import { awaitingHostLanguage } from "./host-onboarding-language";
 import type { HoursSuggestion } from "../contracts/slot-preview";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -886,7 +887,7 @@ export function countingZone(
 export async function queueHoursQuestion(tx: Transaction, hostAccountId: string, tokenKeys: readonly TokenKey[], evidence: AnalysisEvidence | null, analysisId: string) {
   if ((await readLatestAnalysis(tx, hostAccountId))?.id !== analysisId) return;
   const binding = await activeBindingOfHost(tx, hostAccountId);
-  if (!binding || (await readReadiness(tx, hostAccountId)).ready) return;
+  if (!binding || (await readReadiness(tx, hostAccountId)).ready || await awaitingHostLanguage(tx, hostAccountId)) return;
   const [marked] = await tx<{ id: string }[]>`
     update app.imessage_bindings set hours_question_sent_at = now()
     where id = ${binding.id} and state = 'active' and hours_question_sent_at is null returning id

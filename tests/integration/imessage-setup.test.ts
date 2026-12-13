@@ -79,7 +79,7 @@ describe("setup over iMessage", () => {
     expect(await reply(host.hostAccountId, entered.receiptId)).toContain("We're now talking about your setup.");
 
     await im.deliver({ sender, text: "Thirty-minute meetings, please" });
-    const [input] = await im.inputsOf(host.hostAccountId);
+    const input = (await im.inputsOf(host.hostAccountId)).at(-1);
     const [setupDiscussion] = await db<{ id: string }[]>`
       select id from app.discussions where principal_type = 'host_account' and principal_id = ${host.hostAccountId} and audience = 'host_setup'
     `;

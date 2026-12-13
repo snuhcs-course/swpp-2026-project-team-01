@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { GOOGLE_CALENDAR_SCOPES } from "../../../lib/contracts/google-scopes";
 import { readCalendarRoles, saveCalendarRolesCommand } from "../../../lib/server/calendar-roles";
 import { runCommand } from "../../../lib/server/commands";
@@ -43,7 +43,7 @@ export async function seedHost(
   db: Database,
   deps: ReturnType<typeof setupDependencies>,
   google: FakeGoogle,
-  options: { calendar?: boolean; calendars?: FakeCalendar[]; displayName?: string | null } = {},
+  options: { calendar?: boolean; calendars?: FakeCalendar[]; displayName?: string | null; newConversation?: boolean } = {},
 ) {
   const local = `host${randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const user = await createGoogleUser(db, `${local}@example.test`);
@@ -65,6 +65,16 @@ export async function seedHost(
       (session_id, session_id_hash, discussion_id, principal_type, principal_id, generation, agent_version)
     values (${sessionId}, ${sessionIdHash(sessionId)}, ${discussion!.id}, 'host_account', ${hostAccountId}, 1, 'test')
   `;
+
+  // These suites exercise an existing setup session by default. Only the
+  // language-entry regressions request a genuinely new conversation.
+  if (!options.newConversation) {
+    const message = "[iMessage] Hello";
+    await db`
+      insert into app.conversation_inputs (discussion_id, client_input_id, fingerprint, message, state, session_id, completed_at)
+      values (${discussion!.id}, ${randomUUID()}, ${createHash("sha256").update(message).digest("hex")}, ${message}, 'completed', ${sessionId}, now())
+    `;
+  }
 
   const refreshToken = `refresh-${randomUUID()}`;
   const primaryId = `${local}@example.test`;
