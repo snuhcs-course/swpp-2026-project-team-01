@@ -1,7 +1,8 @@
 name: Deploy shared Supabase
 
 # Only this workflow changes the shared project. Deploy production calls it on every
-# push to main, before the Vercel deployment, and it can be started by hand. It
+# push to release, before the Vercel deployment, and it can be started by hand on
+# release; a run on any other ref is refused, so main's migrations wait for release. It
 # applies the reviewed migration chain, the worker's Vault entries and the hosted
 # configuration declared in supabase/config.toml; each step is a no-op when nothing
 # is pending.
@@ -25,6 +26,11 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      - name: Refuse any ref but release
+        if: github.ref != 'refs/heads/release'
+        run: |
+          echo "The shared project takes migrations only from release; this run is on $GITHUB_REF." >&2
+          exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
         with:
