@@ -8,7 +8,7 @@
 
 구현은 [`application-foundation`](openspec/changes/archive/2026-11-24-application-foundation/proposal.md) 변경으로 시작되었으며, 그 [설계](openspec/changes/archive/2026-11-24-application-foundation/design.md)가 런타임 스택을 기록합니다. Phase 1(로그인, `/app` 작업 공간, Supabase 스키마 기준선, 플랫폼 메커니즘)과 Phase 2([`host-onboarding`](openspec/changes/archive/2026-11-24-host-onboarding/proposal.md): 호스트 설정, 공개 호스트 페이지와 스킬 문서, 핸들과 가입 한도, 관리자 CLI)는 구현과 배포를 마쳤고 [인수 기록](documentations/technical_specification/07_acceptance_record.md)에 기록되어 있습니다. 요청자 및 예약 기능은 이후 변경과 함께 들어옵니다. 열린 OpenSpec 변경 안에서만 구현하십시오.
 
-공유 Supabase 프로젝트는 `anelszynxtvxoxqvzgqt`이며, `main`의 마이그레이션 체인을 담고 있습니다. `findmeatime-release`의 Vercel Production 배포는 `main`에서 배포됩니다. `Deploy production` 워크플로가 `main`에 푸시될 때마다 마이그레이션을 푸시한 뒤 배포합니다(절차와 기록된 수동 예외는 [공유 환경에 배포하기](documentations/technical_specification/03_provider_setup.md#deploying-to-the-shared-environment) 참고). 네임스페이스, 기본 권한, RLS는 스키마 기준선이 선언한 대로 유지하며, [제공자 설정](documentations/technical_specification/03_provider_setup.md#supabase-project)의 설명을 따르십시오. 상태를 확인하지 않은 프로젝트에 마이그레이션 체인을 푸시하지 마십시오.
+공유 Supabase 프로젝트는 `anelszynxtvxoxqvzgqt`이며, `release`의 마이그레이션 체인을 담고 있습니다. `findmeatime-release`의 Vercel Production 배포는 `release`에서 배포됩니다. `Deploy production` 워크플로가 `release`에 푸시될 때마다 마이그레이션을 푸시한 뒤 배포하며, `main`에 병합될 때는 배포하지 않습니다(절차와 기록된 수동 예외는 [공유 환경에 배포하기](documentations/technical_specification/03_provider_setup.md#deploying-to-the-shared-environment) 참고). 네임스페이스, 기본 권한, RLS는 스키마 기준선이 선언한 대로 유지하며, [제공자 설정](documentations/technical_specification/03_provider_setup.md#supabase-project)의 설명을 따르십시오. 상태를 확인하지 않은 프로젝트에 마이그레이션 체인을 푸시하지 마십시오.
 
 ## 저장소 구조
 
@@ -119,6 +119,7 @@ OpenSpec 검증은 산출물 구조와 명세 일관성을 확인하며, 구현�
 ## Git 브랜치 규칙
 
 - `main`은 통합 브랜치입니다. 변경에는 토픽 브랜치와 풀 리퀘스트를 사용합니다. `main`에 직접 커밋하지 않습니다.
+- `release`는 배포되는 브랜치입니다. 운영 환경과 공유 Supabase 프로젝트가 이 브랜치를 따르며, 저장소 소유자만 이 브랜치를 옮깁니다. `release`는 `main`을 빨리 감기(fast-forward)로 받으므로(`git push origin <main revision>:release`), `main`에 없는 커밋을 가지는 일이 없습니다. 운영 환경의 긴급 수정은 먼저 `main`에 넣고 빨리 감기로 `release`에 반영합니다. 아직 배포하면 안 되는 작업이 `main`에 있다면 그 수정은 `release`를 기반으로 한 풀 리퀘스트로 `release`에 넣을 수 있으며, 이때는 곧바로 `release`를 `main`에 병합해 다음 빨리 감기가 계속 가능하게 합니다. `main`에 있는 앞선 마이그레이션보다 먼저 마이그레이션을 `release`에 체리픽하지 마십시오.
 - 새 브랜치 이름은 `<type>/<short-description>` 형식을 따르며, 아래 커밋 타입을 사용합니다. 각 부분은 소문자, 숫자, 하이픈으로 구성합니다. 예: `fix/booking-timezone`, `docs/branch-conventions`. `codex/` 접두사를 쓰지 않습니다. 사용자가 명시적으로 브랜치 이름을 주면 그 이름을 따릅니다.
 - 각 브랜치는 하나의 기능, 수정, 또는 문서 작업에 집중합니다. OpenSpec 변경을 구현할 때는 가능하면 변경 이름을 설명으로 재사용합니다. 예: `feat/connect-google-calendars`.
 - 새로운 독립 작업은 fetch 후 최신 `origin/main`에서 시작합니다. 기존 작업은 기존 브랜치에서 이어 갑니다. 작업이 명시적으로 다른 기반에 의존할 때만 다른 기반을 사용합니다.
@@ -145,7 +146,7 @@ OpenSpec 검증은 산출물 구조와 명세 일관성을 확인하며, 구현�
 - 풀 리퀘스트의 개별 커밋이 이미 의미가 있고, 독립적으로 검토할 수 있으며, 보존할 가치가 있을 때만 예외로 **Rebase and merge**를 사용합니다. 일반 풀 리퀘스트에는 병합 커밋이 필요하지 않습니다.
 - 풀 리퀘스트가 병합되면 GitHub가 원격 브랜치를 삭제합니다. 로컬 브랜치를 삭제하고, 다음 작업은 최신 `main`에서 시작합니다. 특히 스쿼시 병합 후에는 그렇게 합니다. 공유 브랜치의 이력을 다시 쓰기 전에는 팀원과 조율합니다.
 
-영구적인 `develop` 브랜치 없이 이 워크플로를 사용합니다. 프로젝트가 동시에 지원해야 하는 버전이나 별도의 릴리스 안정화 기간이 필요해지면 Git Flow나 릴리스 브랜치를 다시 검토합니다.
+영구적인 `develop` 브랜치 없이 이 워크플로를 사용합니다. 장기 브랜치는 `release` 하나뿐이며, 이 브랜치는 무엇이 배포되었는지만 기록합니다([Git 브랜치 규칙](#git-branch-conventions) 참고). 작업은 계속 `main`에 반영됩니다. 프로젝트가 동시에 지원해야 하는 버전이 필요해지면 Git Flow를 다시 검토합니다.
 
 참고: [GitHub Flow](https://docs.github.com/en/get-started/using-github/github-flow), [PR 병합 방식](https://docs.github.com/en/pull-requests/reference/pull-request-merges).
 
@@ -216,6 +217,6 @@ Not-tested: <known gaps in verification>
 
 팀이 대상 환경을 연결하고 식별한 뒤에만 원격 Supabase 프로젝트에 마이그레이션을 배포합니다. `supabase db push --remote`를 실행하기 전에 `supabase db push --remote --dry-run`으로 대기 중인 마이그레이션을 검토합니다(Supabase CLI 3은 `--remote`가 없으면 로컬 데이터베이스에 푸시합니다).
 
-팀 환경: 각 팀원은 자신의 개인 Supabase 프로젝트와 로컬 `eve dev`에서 개발합니다. 공유 프로젝트 `anelszynxtvxoxqvzgqt`는 `main` 병합 시 CI에서만 마이그레이션을 받으며, Studio를 통해 직접 편집하지 않습니다. 마이그레이션을 생성하려면 Docker가 필요하므로, Docker가 있는 팀원은 같은 풀 리퀘스트 안에서 마이그레이션을 생성합니다. 전체 구조와 릴리스 환경을 추가하는 기준은 [환경과 협업](documentations/technical_specification/03_provider_setup.md#environments-and-collaboration)을 참고하십시오.
+팀 환경: 각 팀원은 자신의 개인 Supabase 프로젝트와 로컬 `eve dev`에서 개발합니다. 공유 프로젝트 `anelszynxtvxoxqvzgqt`는 `release`에 푸시될 때 CI에서만 마이그레이션을 받으며, Studio를 통해 직접 편집하지 않습니다. 마이그레이션을 생성하려면 Docker가 필요하므로, Docker가 있는 팀원은 같은 풀 리퀘스트 안에서 마이그레이션을 생성합니다. 전체 구조와 릴리스 환경을 추가하는 기준은 [환경과 협업](documentations/technical_specification/03_provider_setup.md#environments-and-collaboration)을 참고하십시오.
 
 참고: [Diff engines](https://supabase.com/docs/guides/local-development/diff-engines), [Declarative database schemas](https://supabase.com/docs/guides/local-development/declarative-database-schemas).

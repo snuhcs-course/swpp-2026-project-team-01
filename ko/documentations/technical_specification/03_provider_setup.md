@@ -28,12 +28,12 @@ Supabase 프로젝트 **`anelszynxtvxoxqvzgqt`**(**FindMeATime**, 리전 **`us-e
 
 ## 환경과 협업
 
-2026-10-19에 결정되었습니다. 팀은 **하나의 공유 환경과 개인 샌드박스**로 시작하며, 별도의 릴리스 환경은 아래의 트리거 조건에 따라 나중에 추가합니다. 브랜치 운영은 [GitHub Flow](../../AGENTS.md#git-workflow-and-pull-requests)를 따르며, `main`이 유일한 장기 브랜치입니다.
+2026-10-19에 결정되었습니다. 팀은 **하나의 공유 환경과 개인 샌드박스**로 시작하며, 별도의 릴리스 환경은 아래의 트리거 조건에 따라 나중에 추가합니다. 브랜치 운영은 [GitHub Flow](../../AGENTS.md#git-workflow-and-pull-requests)를 따르며, 작업은 `main`에 반영됩니다. 2026-12-14부터 배포되는 리비전은 `release` 브랜치이며, 저장소 소유자가 이 브랜치를 `main`의 한 리비전으로 빨리 감기하므로 `main`은 운영 환경을 바꾸지 않고 새 작업을 받거나 동결될 수 있습니다([브랜치 규칙](../../AGENTS.md#git-branch-conventions)).
 
 | 계층 | Supabase | 애플리케이션 런타임 | 변경 주체 |
 |---|---|---|---|
 | 개인 샌드박스 | 각 팀원이 개인 Supabase 조직에 만든 본인의 무료 프로젝트 | 팀원 컴퓨터의 `eve dev`와 `next dev`. eve는 대화 상태를 로컬 `.eve/.workflow-data` 디렉터리에 보관하며 Docker는 필요하지 않음 | 팀원이 자유롭게 |
-| 공유 | **FindMeATime** `anelszynxtvxoxqvzgqt` | `findmeatime.com`과 `release.findmeatime.com`에서 제공되는 `findmeatime-release`의 Vercel **Production** 배포이며, `main`에 푸시될 때마다 [`Deploy production`](../../.github/workflows/deploy-production.yml) 워크플로가 배포함. Vercel 프로젝트에는 Git 연결이 없으므로 풀 리퀘스트는 자동 **Preview** 배포를 받지 않으며, `--prod` 없이 `vercel deploy`를 실행하면 직접 만들 수 있음 | `main`에 머지될 때 CI가 수행. 사람이 직접 변경하지 않음(아래에 기록된 예외들) |
+| 공유 | **FindMeATime** `anelszynxtvxoxqvzgqt` | `findmeatime.com`과 `release.findmeatime.com`에서 제공되는 `findmeatime-release`의 Vercel **Production** 배포이며, `release`에 푸시될 때마다 [`Deploy production`](../../.github/workflows/deploy-production.yml) 워크플로가 배포함. Vercel 프로젝트에는 Git 연결이 없으므로 풀 리퀘스트는 자동 **Preview** 배포를 받지 않으며, `--prod` 없이 `vercel deploy`를 실행하면 직접 만들 수 있음 | `release`에 푸시될 때 CI가 수행. 사람이 직접 변경하지 않음(아래에 기록된 예외들) |
 | 릴리스 | 비운 뒤의 **FindMeATime2** `mriseqztcwmezvtawnbo` | 분리가 이루어진 뒤 `findmeatime.com`과 `release.findmeatime.com`을 서비스하는 `findmeatime-release`의 Vercel **Production**. 그러면 위의 공유 행은 스테이징으로서 `dev.findmeatime.com`의 `findmeatime-dev`로 옮겨집니다(D13) | GitHub 환경 승인 뒤의 `Deploy release Supabase` 워크플로; 병합된 `main` 리비전에서 저장소 소유자가 실행하는 `vercel deploy --prod`. 아직 사용하지 않음 |
 
 스키마 변경은 한 방향으로 흐릅니다.
@@ -41,7 +41,7 @@ Supabase 프로젝트 **`anelszynxtvxoxqvzgqt`**(**FindMeATime**, 리전 **`us-e
 1. 팀원이 토픽 브랜치에서 `supabase/schemas/` 아래의 원하는 SQL을 편집합니다.
 2. pg-delta로 마이그레이션을 생성하려면 섀도 데이터베이스를 위해 Docker가 필요합니다. Docker가 있는 팀원이 같은 풀 리퀘스트에서 마이그레이션을 생성하고 커밋하며, 생성에는 전체 `supabase start` 스택이 필요하지 않습니다.
 3. 팀원은 `supabase db push --remote`로 브랜치의 마이그레이션을 자신의 샌드박스에 적용하고, 브랜치를 바꾸거나 이력이 어긋날 때는 `supabase db reset --linked`로 샌드박스를 초기화합니다. 공유 픽스처는 `supabase/seed.sql`에 두어 초기화 시 복원되도록 합니다.
-4. 리뷰와 머지 뒤에는 `main`에 푸시될 때마다 [`Deploy production`](../../.github/workflows/deploy-production.yml) 워크플로가 실행됩니다. 이 워크플로는 마이그레이션, 워커의 Vault 항목, 호스팅 설정을 공유 프로젝트에 푸시한 다음 Vercel Production을 배포합니다. 단계, 순서, 읽는 모든 시크릿과 변수는 아래 [공유 환경에 배포하기](#deploying-to-the-shared-environment)에 있습니다. 푸시는 `supabase/config.toml`이 선언하는 모든 설정을 적용하므로, 이 파일의 변경은 호스팅 프로젝트의 변경으로 검토하십시오. 사이트 URL과 리디렉션 허용 목록은 `SUPABASE_AUTH_SITE_URL`과 쉼표로 구분한 `SUPABASE_AUTH_ADDITIONAL_REDIRECT_URLS` 변수에서 가져옵니다. CI에서는 GitHub 저장소 변수, 로컬 `supabase start`에서는 루트 `.env`입니다. insert 트리거와 매분 실행되는 `pg_cron` 스윕은 `WORKER_SECRET`과 함께 `WORKER_URL`로 요청을 보내며, 두 Vault 항목 중 하나라도 없으면 모든 샌드박스에서처럼 아무 일도 하지 않습니다. 릴리스 분리로 이 행이 `findmeatime-dev`로 옮겨지면(D13), `VERCEL_PROJECT_ID`와 워크플로가 확인하는 origin을 변경하십시오.
+4. 리뷰와 머지 뒤, 저장소 소유자가 `release`를 머지를 포함하도록 앞으로 옮겨 `release`에 푸시될 때마다 [`Deploy production`](../../.github/workflows/deploy-production.yml) 워크플로가 실행됩니다. 이 워크플로는 마이그레이션, 워커의 Vault 항목, 호스팅 설정을 공유 프로젝트에 푸시한 다음 Vercel Production을 배포합니다. 단계, 순서, 읽는 모든 시크릿과 변수는 아래 [공유 환경에 배포하기](#deploying-to-the-shared-environment)에 있습니다. 푸시는 `supabase/config.toml`이 선언하는 모든 설정을 적용하므로, 이 파일의 변경은 호스팅 프로젝트의 변경으로 검토하십시오. 사이트 URL과 리디렉션 허용 목록은 `SUPABASE_AUTH_SITE_URL`과 쉼표로 구분한 `SUPABASE_AUTH_ADDITIONAL_REDIRECT_URLS` 변수에서 가져옵니다. CI에서는 GitHub 저장소 변수, 로컬 `supabase start`에서는 루트 `.env`입니다. insert 트리거와 매분 실행되는 `pg_cron` 스윕은 `WORKER_SECRET`과 함께 `WORKER_URL`로 요청을 보내며, 두 Vault 항목 중 하나라도 없으면 모든 샌드박스에서처럼 아무 일도 하지 않습니다. 릴리스 분리로 이 행이 `findmeatime-dev`로 옮겨지면(D13), `VERCEL_PROJECT_ID`와 워크플로가 확인하는 origin을 변경하십시오.
 
 **첫 푸시, 2026-10-19.** Phase 1 마이그레이션은 풀 리퀘스트가 머지되기 전에 사용자의 명시적 요청에 따라 Supabase CLI로 한 번 수동으로 공유 프로젝트에 반영되었습니다. 운영 배포가 스키마를 갖추도록 위의 CI 전용 규칙에서 예외로 취한 조치입니다. 상태를 읽은 뒤(애플리케이션 스키마 없음, 원격 마이그레이션 없음) `supabase db push --linked --dry-run`이 14개 마이그레이션을 나열했고 `supabase db push --linked`가 이를 적용했습니다. `supabase migration list --linked`에는 14개가 모두 표시되며, `supabase db diff --linked`는 애플리케이션 드리프트가 없음을 보여 줍니다(체인이 선언하지 않는 플랫폼 사전 설치 `pgmq` 확장만 보입니다). `supabase config push`는 사이트 URL `https://findmeatime.com`과 리디렉션 허용 목록 `https://findmeatime.com/auth/callback`, `https://release.findmeatime.com/auth/callback`, `http://localhost:3000/auth/callback`을 적용했고, 이후 `supabase config diff`는 업데이트 없음을 보고했습니다. Google 공급자는 변경하지 않았습니다. Vault의 워커 URL은 Production `WORKER_SECRET`과 함께 `https://findmeatime.com/api/internal/jobs`이며, `app-jobs-sweep` cron 작업은 매분 성공합니다. 공유 데이터베이스 비밀번호는 2026-10-19에 Management API로 재설정되었고 Production과 Preview의 `DATABASE_URL`에만 보관됩니다. Phase 2의 두 마이그레이션도 2026-10-20에 같은 방식으로, 역시 사용자의 승인을 받아 푸시했습니다. 당시에는 `Deploy shared Supabase` 워크플로의 저장소 시크릿과 변수가 설정되어 있지 않았기 때문입니다.
 
@@ -60,18 +60,18 @@ Supabase 프로젝트 **`anelszynxtvxoxqvzgqt`**(**FindMeATime**, 리전 **`us-e
 
 ### 공유 환경에 배포하기
 
-공유 테스트 환경은 공유 Supabase 프로젝트 `anelszynxtvxoxqvzgqt`와 `https://findmeatime.com`, `https://release.findmeatime.com`에서 제공되는 `findmeatime-release`의 Vercel **Production** 배포를 합친 것입니다. 브랜치는 `main`에 머지될 때만 이 환경에 도달합니다. [`Deploy production`](../../.github/workflows/deploy-production.yml) 워크플로가 `main`에 푸시될 때마다 **모두** 배포하므로, 머지가 곧 배포입니다. 모든 브랜치에 아래 단계를 따르십시오. 환경을 처음 구성한 사람에게 따로 물어볼 필요는 없습니다. 작성자가 아닌 팀원이 이 단계를 처음부터 끝까지 따라 해 본 적은 아직 없습니다([#141](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/141)).
+공유 테스트 환경은 공유 Supabase 프로젝트 `anelszynxtvxoxqvzgqt`와 `https://findmeatime.com`, `https://release.findmeatime.com`에서 제공되는 `findmeatime-release`의 Vercel **Production** 배포를 합친 것입니다. 브랜치는 `main`에 머지된 뒤 `release`에 도달해야 이 환경에 닿습니다. [`Deploy production`](../../.github/workflows/deploy-production.yml) 워크플로가 `release`에 푸시될 때마다 **모두** 배포하며, 이 워크플로와 `Deploy shared Supabase`는 다른 ref에서의 실행을 거부합니다. `main`에 머지하는 것은 배포가 아닙니다. 저장소 소유자가 `git fetch origin && git push origin <main revision>:release`로 배포하며, 이 명령이 `release`를 빨리 감기하고 배포합니다. 그때까지 `main`에는 공유 프로젝트에 없는 마이그레이션이 있을 수 있습니다. 모든 브랜치에 아래 단계를 따르십시오. 환경을 처음 구성한 사람에게 따로 물어볼 필요는 없습니다. 작성자가 아닌 팀원이 이 단계를 처음부터 끝까지 따라 해 본 적은 아직 없습니다([#141](https://github.com/snuhcs-course/swpp-2026-project-team-01/issues/141)).
 
 **일회성 접근 권한.** 일반 경로에는 저장소 Actions 실행에 대한 읽기 권한(`gh run list`)이면 충분합니다. 아래의 수동 대체 절차에는 `justdodos-projects` 팀에 접근할 수 있는 Vercel 로그인도 필요합니다(`vercel whoami`, `vercel teams ls`). 저장소 소유자에게 요청하십시오.
 
 **1. 풀 리퀘스트를 열기 전.**
 
-- *마이그레이션.* [pg-delta 워크플로](../../AGENTS.md#supabase-schema-changes)로 생성하고 검토한 뒤 `supabase db push --remote`로 본인의 샌드박스에 적용합니다(위 스키마 흐름의 3단계). 브랜치의 마이그레이션을 공유 프로젝트에 푸시하지 마십시오. 마이그레이션 푸시와 Vercel 배포 사이의 몇 분 동안 **현재** 앱이 **새** 스키마 위에서 실행되므로, 마이그레이션은 이미 `main`에 있는 앱과 계속 동작해야 합니다. 열, 테이블, 함수는 한 풀 리퀘스트에서 추가하고, 이전 앱이 읽는 것을 삭제하거나 이름을 바꾸는 일은 그것을 읽지 않게 된 앱이 배포된 뒤의 별도 풀 리퀘스트에서만 합니다.
+- *마이그레이션.* [pg-delta 워크플로](../../AGENTS.md#supabase-schema-changes)로 생성하고 검토한 뒤 `supabase db push --remote`로 본인의 샌드박스에 적용합니다(위 스키마 흐름의 3단계). 브랜치의 마이그레이션을 공유 프로젝트에 푸시하지 마십시오. 마이그레이션 푸시와 Vercel 배포 사이의 몇 분 동안 **현재** 앱이 **새** 스키마 위에서 실행되므로, 마이그레이션은 이미 `release`에 있는 앱과 계속 동작해야 합니다. 열, 테이블, 함수는 한 풀 리퀘스트에서 추가하고, 이전 앱이 읽는 것을 삭제하거나 이름을 바꾸는 일은 그것을 읽지 않게 된 앱이 배포된 뒤의 별도 풀 리퀘스트에서만 합니다.
 - *호스팅 Auth 구성.* `supabase config push`는 머지 시 `supabase/config.toml`이 선언한 모든 설정을 공유 프로젝트에 적용하므로, 이 파일의 변경은 운영 변경으로 취급하십시오.
 - *환경 변수.* 웹과 에이전트 서비스는 하나의 Vercel 프로젝트에 속한 두 서비스이며 [`vercel.ts`](../../vercel.ts)가 `withEve`로 구성합니다. 별도의 eve 배포는 없고, 둘 다 프로젝트의 변수를 읽습니다. 새 이름마다 [`.env.example`](../../.env.example)에 추가한 다음, 저장소 소유자가 `findmeatime-release`의 Production에, Preview에도 필요하면 Preview에 설정하도록 요청합니다(`vercel env add <NAME> production`, `vercel env ls production`은 이름을 나열). 배포는 빌드 시점에 존재하는 값을 읽으므로 변수는 머지 **전에** 설정하십시오. 이후에 설정하면 재배포가 필요합니다(3단계).
-- *필요하다면 Preview.* Vercel 프로젝트에는 Git 연결이 없어서 풀 리퀘스트가 Preview를 받지 못합니다. 브랜치에서 `--prod` 없이 `vercel deploy`를 실행하면 직접 만들 수 있습니다. Preview는 Preview 변수를 사용하며, 그 `DATABASE_URL`은 공유 프로젝트를 가리키고, 이메일이나 iMessage를 보내지 않으며, 작업 워커를 실행하지 않습니다. 마이그레이션이 아직 `main`에 없는 브랜치는 미리보기하지 마십시오. 공유 스키마에 그 마이그레이션이 없습니다. 대신 샌드박스를 사용하십시오.
+- *필요하다면 Preview.* Vercel 프로젝트에는 Git 연결이 없어서 풀 리퀘스트가 Preview를 받지 못합니다. 브랜치에서 `--prod` 없이 `vercel deploy`를 실행하면 직접 만들 수 있습니다. Preview는 Preview 변수를 사용하며, 그 `DATABASE_URL`은 공유 프로젝트를 가리키고, 이메일이나 iMessage를 보내지 않으며, 작업 워커를 실행하지 않습니다. 마이그레이션이 아직 `release`에 없는 브랜치는 미리보기하지 마십시오. 공유 스키마에 그 마이그레이션이 없습니다. 대신 샌드박스를 사용하십시오.
 
-**2. 머지.** 리뷰와 검사를 통과한 뒤 풀 리퀘스트를 `main`에 머지합니다. 그러면 `Deploy production`이 다음 순서로 실행되며, 한 단계가 실패하면 그 뒤의 모든 단계가 멈춥니다.
+**2. 머지와 릴리스.** 리뷰와 검사를 통과한 뒤 풀 리퀘스트를 `main`에 머지합니다. 저장소 소유자가 `release`를 그 머지를 포함하는 리비전으로 빨리 감기하면 `Deploy production`이 다음 순서로 실행되며, 한 단계가 실패하면 그 뒤의 모든 단계가 멈춥니다.
 
 1. **Supabase**, 재사용 가능한 [`Deploy shared Supabase`](../../.github/workflows/deploy-shared.yml) 워크플로: `supabase link`, `supabase db push --remote --dry-run`(보류 중인 마이그레이션), `supabase db push --remote --yes`, 워커 URL과 시크릿을 Vault에 반영(`supabase db query --remote --yes`), 이어서 `supabase config diff --remote`와 `supabase config push --remote --yes`. Supabase CLI 3은 `--remote`를 주지 않으면 로컬 스택을 대상으로 하고, CI에서 `--yes` 없이 호스팅 프로젝트에 쓰는 것을 거부하므로 모든 호스팅 단계에 둘 다 붙습니다.
 2. **Vercel**, Supabase 작업이 성공한 뒤에만: `npm ci`, 그다음 깨끗한 체크아웃에서 `vercel deploy --prod`(Vercel이 원격으로 빌드하며, [`.vercelignore`](../../.vercelignore)가 env 파일을 제외함), 이어서 `https://findmeatime.com/eve/v1/health`가 응답하는지 확인.
@@ -80,10 +80,10 @@ Supabase 프로젝트 **`anelszynxtvxoxqvzgqt`**(**FindMeATime**, 리전 **`us-e
 
 **3. 반영되었는지 확인.**
 
-- `gh run list --workflow deploy-production.yml --limit 5`가 머지 커밋의 실행을 보여 주며, `gh run watch <run-id>`로 따라가고, `gh run view <run-id> --log-failed`로 실패 이유를 확인합니다.
+- `gh run list --workflow deploy-production.yml --limit 5`가 릴리스된 리비전의 실행을 보여 주며, `gh run watch <run-id>`로 따라가고, `gh run view <run-id> --log-failed`로 실패 이유를 확인합니다.
 - **Vercel** 작업의 요약에 커밋과 배포 URL이 나옵니다. **Supabase** 작업의 **Show pending migrations** 단계는 푸시된 항목을 나열하며, 이후 실행은 원격 데이터베이스가 최신이라고 보고합니다.
 - `curl -fsS https://findmeatime.com/eve/v1/health`가 성공하고, 변경이 닿는 페이지가 두 origin 모두에서 응답합니다.
-- 새 커밋 없이 재배포하려면(예: 변수를 바꾼 뒤) `main`에서 워크플로를 시작합니다: `gh workflow run deploy-production.yml --ref main`.
+- 새 커밋 없이 재배포하려면(예: 변수를 바꾼 뒤) `release`에서 워크플로를 시작합니다: `gh workflow run deploy-production.yml --ref release`.
 - 인수 증거를 만드는 배포는 [인수 기록](07_acceptance_record.md)에 리비전, 실행 또는 배포 ID, 명령, 결과와 함께 기록합니다.
 
 **워크플로가 읽는 시크릿과 변수.** 이름만 적으며, 값은 팀의 비밀번호 관리자에 있습니다. `gh secret list`와 `gh variable list`로 확인합니다.
@@ -103,13 +103,13 @@ Supabase 프로젝트 **`anelszynxtvxoxqvzgqt`**(**FindMeATime**, 리전 **`us-e
 
 애플리케이션 자체의 런타임 변수(`DATABASE_URL`, `APP_ORIGIN`, `EVE_INTERNAL_SIGNING_KEY`와 `.env.example`의 나머지)는 GitHub가 아니라 Vercel 프로젝트에 있습니다. [연결되지 않은 발신자의 보관 텍스트](#daily-diagnostics)용 운영자 공개 키 `LINK_TEXT_PUBLIC_KEY`도 그중 하나이며 Production에만 설정합니다. 그 개인 키는 Vercel, GitHub, 배포용 공유 비밀번호 관리자 항목 어디에도 두지 않습니다.
 
-**수동 대체 절차.** 이는 아무도 직접 배포하지 않는다고 헤더가 밝히는 워크플로에 대한 예외이며, 매번 저장소 소유자의 승인이 필요하고, 위의 예외들처럼 각 사용을 기록합니다. 워크플로가 이미 `main`에 있는 리비전을 배포하지 못할 때, 예를 들어 러너가 밀려 있을 때만 사용하십시오. 2026-11-23에 소유자가 CI 러너가 밀려 있는 동안 이 방식으로 `ae322b0e`를 배포했으며(소유자의 보고에 따름), 그 커밋에 대한 워크플로 실행은 취소됨으로 표시됩니다.
+**수동 대체 절차.** 이는 아무도 직접 배포하지 않는다고 헤더가 밝히는 워크플로에 대한 예외이며, 매번 저장소 소유자의 승인이 필요하고, 위의 예외들처럼 각 사용을 기록합니다. 워크플로가 이미 `release`에 있는 리비전을 배포하지 못할 때, 예를 들어 러너가 밀려 있을 때만 사용하십시오. 2026-11-23에 소유자가 CI 러너가 밀려 있는 동안 이 방식으로 `ae322b0e`를 배포했으며(소유자의 보고에 따름), 그 커밋에 대한 워크플로 실행은 취소됨으로 표시됩니다.
 
 1. 더 오래된 리비전에 대해 진행 중이거나 대기 중인 `Deploy production` 실행이 없는지 확인합니다(`gh run list --workflow deploy-production.yml --status in_progress`, 그리고 `--status queued`로도 동일하게). 그런 실행은 취소하거나(`gh run cancel <run-id>`) 기다리십시오. 그렇지 않으면 내 배포 이후에 끝나 운영을 되돌릴 수 있습니다.
-2. 공유 프로젝트에 해당 리비전의 마이그레이션이 이미 있는지 확인합니다. 같은 `supabase/` 트리를 가진 리비전에서 앞서 성공한 `Deploy production` 또는 `Deploy shared Supabase` 실행이 있어야 합니다. `gh workflow run deploy-shared.yml --ref main`을 시작해도 되지만 같은 러너를 기다리므로 러너가 밀려 있을 때는 도움이 되지 않습니다. 앱을 스키마보다 먼저 배포하지 마십시오. `supabase db push --remote`로 직접 푸시하는 마이그레이션에는 이전의 모든 예외가 그랬듯 소유자의 명시적 승인과 검토된 `--dry-run`이 필요합니다.
+2. 공유 프로젝트에 해당 리비전의 마이그레이션이 이미 있는지 확인합니다. 같은 `supabase/` 트리를 가진 리비전에서 앞서 성공한 `Deploy production` 또는 `Deploy shared Supabase` 실행이 있어야 합니다. `gh workflow run deploy-shared.yml --ref release`를 시작해도 되지만 같은 러너를 기다리므로 러너가 밀려 있을 때는 도움이 되지 않습니다. 앱을 스키마보다 먼저 배포하지 마십시오. `supabase db push --remote`로 직접 푸시하는 마이그레이션에는 이전의 모든 예외가 그랬듯 소유자의 명시적 승인과 검토된 `--dry-run`이 필요합니다.
 3. 작업 사본이 아니라 정확한 리비전의 깨끗한 체크아웃을 만듭니다. `git fetch origin`을 실행한 다음 `git worktree add --detach ../fmat-deploy <revision>`을 실행하고, 그 안에서 `npm ci`를 실행합니다.
 4. 프로젝트에 연결(`npx vercel@65.7.0 link --scope justdodos-projects`, `findmeatime-release` 선택)하거나 `VERCEL_ORG_ID`와 `VERCEL_PROJECT_ID`를 export한 다음, 워크플로가 고정한 CLI 버전인 `npx vercel@65.7.0 deploy --prod --yes`를 실행합니다.
-5. `https://findmeatime.com/eve/v1/health`와 변경이 닿는 페이지를 확인하고, 워크트리를 제거(`git worktree remove ../fmat-deploy`)하며, 배포를 인수 기록에 기록합니다. `main`에 다음으로 푸시하면 다시 워크플로를 통해 배포됩니다.
+5. `https://findmeatime.com/eve/v1/health`와 변경이 닿는 페이지를 확인하고, 워크트리를 제거(`git worktree remove ../fmat-deploy`)하며, 배포를 인수 기록에 기록합니다. `release`에 다음으로 푸시하면 다시 워크플로를 통해 배포됩니다.
 
 ## Google 신원과 캘린더
 

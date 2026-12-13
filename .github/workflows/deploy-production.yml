@@ -1,14 +1,16 @@
 name: Deploy production
 
-# Every push to main deploys the shared environment: first the shared Supabase
+# Every push to release deploys the shared environment: first the shared Supabase
 # project, then the web and agent services of the Vercel project to Production.
+# main is where work lands; it reaches production only when release is moved
+# forward to a main revision, so merging into main no longer deploys.
 # The Vercel project has no Git connection, so this workflow is the only path that
 # should deploy it; nobody runs `vercel deploy --prod` by hand. The migrations run
 # on every push rather than only when supabase/** changes, so a queued run that
 # GitHub cancels in favour of a newer one cannot leave a migration behind.
 on:
   push:
-    branches: [main]
+    branches: [release]
   workflow_dispatch:
 
 concurrency:
@@ -19,7 +21,18 @@ permissions:
   contents: read
 
 jobs:
+  ref:
+    # A dispatch from any other branch would ship code that has not been released.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse any ref but release
+        if: github.ref != 'refs/heads/release'
+        run: |
+          echo "Production deploys come only from release; this run is on $GITHUB_REF." >&2
+          exit 1
+
   supabase:
+    needs: ref
     uses: ./.github/workflows/deploy-shared.yml
     secrets: inherit
 
@@ -54,7 +67,7 @@ jobs:
         run: npm install --global vercel@65.7.0
       - name: Deploy to Production
         # Vercel builds remotely from the uploaded checkout, as `vercel deploy --prod`
-        # from a clean checkout of main always has; .vercelignore keeps env files out.
+        # from a clean checkout of release always has; .vercelignore keeps env files out.
         # The CLI writes the deployment URL alone to stdout and its progress to stderr
         # (`vercel deploy --help`: "vercel > deployment-url.txt"). Its `--json` output
         # has no `deployment.url`, which failed this step after a successful deploy.
