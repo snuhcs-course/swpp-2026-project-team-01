@@ -1,0 +1,91 @@
+{
+  "branch": "fix/host-onboarding-language-first",
+  "user": "uzinfamily@naver.com",
+  "sessions": {
+    "codex:01a26ac1-2595-7cb2-a710-8f4f92286637": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6.1-sol": {
+          "input": 58386,
+          "cache_read": 5664768,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 23723,
+          "reasoning": 9408
+        }
+      },
+      "first": "2026-12-13T03:54:54.925Z",
+      "last": "2026-12-13T04:02:43.026Z"
+    },
+    "codex:01a26ac1-6c59-7b31-8afe-9433a953220b": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 34920,
+          "cache_read": 664448,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 687,
+          "reasoning": 256
+        }
+      },
+      "first": "2026-12-13T03:54:54.324Z",
+      "last": "2026-12-13T04:02:59.224Z"
+    },
+    "codex:01a26d8e-1e90-70e0-b324-6a817da10671": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6.1-sol": {
+          "input": 95055,
+          "cache_read": 988288,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 8053,
+          "reasoning": 1679
+        }
+      },
+      "first": "2026-12-13T03:59:26.500Z",
+      "last": "2026-12-13T04:02:44.201Z"
+    },
+    "codex:01a26d8e-7079-7301-a42b-2a76ce33d503": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 39009,
+          "cache_read": 440448,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 1560,
+          "reasoning": 652
+        }
+      },
+      "first": "2026-12-13T03:59:45.969Z",
+      "last": "2026-12-13T04:02:39.746Z"
+    },
+    "codex:01a26d90-9e9d-7311-83d9-57e70bf09716": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 3202,
+      "models": {
+        "gpt-6-luna": {
+          "input": 21911,
+          "cache_read": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 63,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-13T04:02:27.271Z",
+      "last": "2026-12-13T04:02:27.276Z"
+    }
+  }
+}

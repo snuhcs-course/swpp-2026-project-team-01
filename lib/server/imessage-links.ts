@@ -16,6 +16,7 @@ import { defaultCalendarRoles, readDefaultRoleCalendars } from "./calendar-roles
 import { SETUP_OVERVIEW, withoutSetupStep, withSetupStep } from "../contracts/setup-progress";
 import { type ChannelLanguage, hostConversationLanguage } from "./channel-language";
 import { roomMeetingsEnabled } from "./kakaotalk-room-switch";
+import { awaitingHostLanguage, HOST_ONBOARDING_WELCOME } from "./host-onboarding-language";
 import { channelReplies } from "./channel-texts";
 import { googleCalendarConfigFromEnvironment, type GoogleCalendarDependencies, type CalendarListEntry } from "./google-calendar";
 import { lockActiveHost, queueHoursQuestion, readLatestAnalysis } from "./analysis";
@@ -484,6 +485,10 @@ async function linkedText(tx: Transaction, hostAccountId: string, options: BindO
       end as cause
     from app.provider_grants g where g.host_account_id = ${hostAccountId}
   `;
+  if (await awaitingHostLanguage(tx, hostAccountId)) {
+    if (grant?.usable) await defaultCalendarRoles(tx, hostAccountId, options.liveCalendars ?? null);
+    return HOST_ONBOARDING_WELCOME;
+  }
   if (!grant?.usable) return LINK_TEXTS.welcomeCalendar(calendarConnectUrl(options.origin), grant?.cause ?? null);
   const roles = await defaultCalendarRoles(tx, hostAccountId, options.liveCalendars ?? null);
   const language = await hostConversationLanguage(tx, hostAccountId);
@@ -1204,7 +1209,7 @@ export async function resumeImessageOnboarding(db: Database, key: TokenKey, host
   await db.begin(async (tx) => {
     await lockHostLinking(tx, hostAccountId);
     const binding = await activeBindingOfHost(tx, hostAccountId);
-    if (!binding) return;
+    if (!binding || await awaitingHostLanguage(tx, hostAccountId)) return;
     const dedupeKey = `google-return:${createHmac("sha256", key.key).update(`imessage-google-return:${authCode}`).digest("hex")}`;
     const [already] = await tx`select id from app.imessage_outbox where kind = 'command' and dedupe_key = ${dedupeKey}`;
     if (already) return;

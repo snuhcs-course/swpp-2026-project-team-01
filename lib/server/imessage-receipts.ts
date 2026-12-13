@@ -1,3 +1,4 @@
+import { awaitingHostLanguage, HOST_LANGUAGE_QUESTION } from "./host-onboarding-language";
 import { randomUUID } from "node:crypto";
 import { listSentRequests } from "./host-sent-requests";
 import { getChatMessageLengthError } from "../contracts/chat-message";
@@ -33,7 +34,7 @@ import { type ImessageSignal, recordOutbound, signalText } from "./imessage-outb
 import { reopenWeeklyNoteList } from "./note-weekly-store";
 import { type JobHandler, publishJob } from "./jobs";
 import { assertMessagingAdmitted } from "./messaging";
-import { type ChannelLanguage, hostConversationLanguage, textLanguage } from "./channel-language";
+import { type ChannelLanguage, hostConversationLanguage, languageChoice, textLanguage } from "./channel-language";
 import { channelReplies } from "./channel-texts";
 import { executeCommand, parseCommand, requestRef } from "./imessage-commands";
 import { photonConfig, type PhotonConfig, photonTransport, SPECTRUM_ENDPOINT } from "./photon";
@@ -215,6 +216,12 @@ async function forward(tx: Transaction, deps: ImessageReceiptDependencies, messa
 // else is forwarded.
 export const channelProcessor: ChannelProcessor = async (tx, deps, message) => {
   const command = parseCommand(message.text);
+  if (command?.name === "stop") return executeCommand(tx, deps, message, command);
+  if (await awaitingHostLanguage(tx, message.hostAccountId)) {
+    if (languageChoice(message.text)) return forward(tx, deps, message);
+    await fixedReply(tx, deps, message, "command", HOST_LANGUAGE_QUESTION);
+    return "replied";
+  }
   if (command?.name === "request" && (await listSentRequests(deps.db, message.hostAccountId)).some(item => requestRef(item.requestId) === command.ref)) {
     return forward(tx, deps, message);
   }
