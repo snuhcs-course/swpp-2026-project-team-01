@@ -48,7 +48,6 @@ export function Landing({ flow, kakaotalkConfigured, locale }: { readonly flow: 
           Find Me a Time
         </p>
         <div className="ld-foot-row">
-          <p>{t.tagline}</p>
           <p>© 2026 Find Me a Time. {t.rights}</p>
           <p>
             {t.operator} <a href={`mailto:${t.contact}`}>{t.contact}</a>

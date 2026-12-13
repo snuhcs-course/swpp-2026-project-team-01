@@ -8,16 +8,16 @@
       "agent_ms": 195336,
       "models": {
         "gpt-6.1-sol": {
-          "input": 18132,
-          "cache_read": 5879552,
+          "input": 30884,
+          "cache_read": 9518976,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 6534,
-          "reasoning": 2847
+          "output": 13675,
+          "reasoning": 6599
         }
       },
       "first": "2026-12-13T11:22:29.048Z",
-      "last": "2026-12-13T11:25:43.545Z"
+      "last": "2026-12-13T11:29:25.280Z"
     },
     "codex:01a26dd7-c18f-7fa1-8998-e97ce2e5505a": {
       "agent": "codex",
@@ -25,16 +25,16 @@
       "agent_ms": 0,
       "models": {
         "codex-auto-review": {
-          "input": 20175,
-          "cache_read": 1524480,
+          "input": 30957,
+          "cache_read": 2015872,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 864,
-          "reasoning": 274
+          "output": 1143,
+          "reasoning": 362
         }
       },
       "first": "2026-12-13T11:22:39.363Z",
-      "last": "2026-12-13T11:25:39.626Z"
+      "last": "2026-12-13T11:28:32.200Z"
     },
     "codex:01a26eee-cec0-7f43-a3ca-7b7bc86a0fb6": {
       "agent": "codex",
@@ -73,19 +73,19 @@
     "codex:01a26f1f-d7fb-7061-977b-c901db5d4f21": {
       "agent": "codex",
       "client": "Codex Desktop",
-      "agent_ms": 0,
+      "agent_ms": 489055,
       "models": {
         "gpt-6.1-sol": {
-          "input": 56272,
-          "cache_read": 3574400,
+          "input": 65485,
+          "cache_read": 5368448,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 16529,
-          "reasoning": 6455
+          "output": 20186,
+          "reasoning": 7764
         }
       },
       "first": "2026-12-13T11:19:09.526Z",
-      "last": "2026-12-13T11:25:36.093Z"
+      "last": "2026-12-13T11:29:46.149Z"
     },
     "codex:01a26f20-260f-7b42-8f73-3f63b9f44aff": {
       "agent": "codex",
@@ -93,16 +93,16 @@
       "agent_ms": 0,
       "models": {
         "codex-auto-review": {
-          "input": 45306,
-          "cache_read": 553856,
+          "input": 57932,
+          "cache_read": 957824,
           "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "output": 1510,
-          "reasoning": 700
+          "output": 2095,
+          "reasoning": 902
         }
       },
       "first": "2026-12-13T11:19:09.414Z",
-      "last": "2026-12-13T11:25:48.571Z"
+      "last": "2026-12-13T11:29:59.091Z"
     }
   }
 }

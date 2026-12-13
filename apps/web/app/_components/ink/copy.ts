@@ -46,7 +46,7 @@ const en = {
     steps: [
       ["Sign in with Google", "Connect your account and give Thyme access to your calendar."],
       ["Choose your messenger", "Link your messaging app, then finish setup with Thyme in that conversation."],
-      ["Share your booking link", "Thyme sends it when setup is done. Guests can request a time without an account."],
+      ["Share your booking link", "Thyme sends it when setup is done. Guests can request a time through the link without an account."],
     ],
     // What the service does, each beside a made-up example of it (product requirements: core rules 1 to 4,
     // FR-09, FR-10, FR-12 and FR-14).
@@ -55,7 +55,7 @@ const en = {
       ["It negotiates for you.", "Thyme talks it through with the other person. It asks for what's missing, offers other times when theirs don't work, and asks you privately when nothing fits."],
       ["It knows where you'll be.", "Thyme reads where each meeting is, how you get around and the slack you want, and checks the trip there and the trip after. It never offers a time you can't make."],
       ["Your calendar stays yours.", "People see only the times Thyme offers. Your events, your rules and what you tell Thyme stay private."],
-      ["No account for your guests.", "They answer on your booking page, by email or through their own AI agent, and see every time in their own timezone."],
+      ["No account needed for your guests.", "They answer on your booking page, by email or through their own AI agent, and see every time in their own timezone."],
       ["You approve every booking.", "Thyme shows you the exact proposal. Your OK puts it on your Google Calendar, and any change asks you again."],
     ],
     frag: {
@@ -85,7 +85,6 @@ const en = {
       approve: "Approve",
       decline: "Decline",
     },
-    tagline: "Thoughtful scheduling. One meeting at a time.",
     rights: "All rights reserved.",
     // Who runs the service and how to reach them, which Photon's 10DLC brand-website check looks for (#488).
     operator: "Run by Stockdale Labs. Contact",

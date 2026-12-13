@@ -11,6 +11,7 @@ The main landing's Google explanation and two separate “Or” lines make the e
 - Remove the Google permission explanation from the default landing hero only, superseding that placement in the [onboarding flow](../../../documentations/user_experience/05_host_onboarding_flow.md#why-each-ask).
 - Group KakaoTalk and AI-agent links on one row where space permits, with short labels and a tidy stacked layout on phones.
 - Preserve Google and KakaoTalk destinations, the AI instructions anchor and permission explanations on messaging handoffs.
+- Remove the footer tagline and clarify the existing account-free guest path: **No account needed for your guests.** and **Guests can request a time through the link without an account.** These are copy changes only; guest behavior is unchanged.
 
 ## Capabilities
 
