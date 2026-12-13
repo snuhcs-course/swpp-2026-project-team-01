@@ -237,7 +237,7 @@ async function readyHost(displayName = "박주최") {
 // A ready host linked from iMessage, who is told in that conversation.
 const toldHost = async () => (await linkedHost()).hostAccountId;
 
-const GOODBYE = "이제 이 방에서 나갈게요. 다시 부르려면 Thyme을 초대한 뒤 이름을 불러 주세요.";
+const GOODBYE = "네! 이제 이 방에서 나갈게요. 저의 도움이 다시 필요하시면 초대한 뒤 이름을 불러 주세요.";
 
 // ---------------------------------------------------------------------------
 
@@ -578,6 +578,7 @@ describe("the room check (design 10)", () => {
 // membership events on, as on the Mac mini.
 
 const GREETING = ROOM_LINES.greeting();
+const HELP = ROOM_LINES.help();
 
 // KakaoTalk's feed line for an invitation, as recorded (fixtures/db): who
 // invited, and whom; by default the account.
@@ -645,9 +646,10 @@ describe("the greeting when the account is invited (design 14)", () => {
     expect(await greetings(roomId)).toHaveLength(1);
 
     const done = await drain();
-    expect(done).toEqual([{ detail: "landed", id: rows[0]!.id, outcome: "accepted" }]);
-    expect(current.ui.scanned).toEqual(["김민지, 이서연"]);
-    expect(posted(roomId)).toEqual([GREETING]);
+    expect(done.map((entry) => entry.outcome)).toEqual(["accepted", "accepted"]);
+    expect(done[0]!.id).toBe(rows[0]!.id);
+    expect(current.ui.scanned).toEqual(["김민지, 이서연", "김민지, 이서연"]);
+    expect(posted(roomId)).toEqual([GREETING, HELP]);
     expect(current.messenger.sent).toEqual([]);
 
     // Another member invited later is no greeting, and a member's message is kept as context.
@@ -656,7 +658,7 @@ describe("the greeting when the account is invited (design 14)", () => {
     expect(await greetings(roomId)).toHaveLength(1);
     expect((await say(roomId, lee, "안녕하세요")).outcome).toBe("ignored");
     expect(await drain()).toEqual([]);
-    expect(posted(roomId)).toEqual([GREETING]);
+    expect(posted(roomId)).toEqual([GREETING, HELP]);
   });
 
   it("a titled group: the greeting goes by its title, opened by the helper", async () => {
@@ -664,9 +666,9 @@ describe("the greeting when the account is invited (design 14)", () => {
     const roomId = group("새 동아리방", [kim, member("이서연")]);
     invite(roomId, kim);
     await current.relay.watchOnce();
-    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
-    expect(current.ui.scanned).toEqual(["새 동아리방"]);
-    expect(posted(roomId)).toEqual([GREETING]);
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted", "accepted"]);
+    expect(current.ui.scanned).toEqual(["새 동아리방", "새 동아리방"]);
+    expect(posted(roomId)).toEqual([GREETING, HELP]);
     expect(current.messenger.sent).toEqual([]);
   });
 
@@ -676,7 +678,7 @@ describe("the greeting when the account is invited (design 14)", () => {
     const roomId = group("", [kim, lee]);
     invite(roomId, kim);
     await current.relay.watchOnce();
-    expect(await drain()).toHaveLength(1);
+    expect(await drain()).toHaveLength(2);
     expect((await say(roomId, lee, "/kickout")).outcome).toBe("command");
     expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted", "accepted"]);
     expect(stillIn(roomId)).toBe(false);
@@ -692,8 +694,8 @@ describe("the greeting when the account is invited (design 14)", () => {
     const rows = await greetings(roomId);
     expect(rows).toHaveLength(2);
     expect(rows[1]!.dedupe_key).toContain(back.logId);
-    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
-    expect(posted(roomId)).toEqual([GREETING, GOODBYE, GREETING]);
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted", "accepted"]);
+    expect(posted(roomId)).toEqual([GREETING, HELP, GOODBYE, GREETING, HELP]);
   });
 
   it("another member's invitation, an open chat, the switch off or the phone active: no greeting", async () => {
@@ -809,8 +811,8 @@ describe("the greeting when the account is invited (design 14)", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.dedupe_key).toContain(first.logId);
     expect(await groupRow(roomId)).toEqual({ left: false, open_chat: false });
-    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted"]);
-    expect(posted(roomId)).toEqual([GREETING]);
+    expect((await drain()).map((entry) => entry.outcome)).toEqual(["accepted", "accepted"]);
+    expect(posted(roomId)).toEqual([GREETING, HELP]);
 
     // The same event again greets nobody: the group is known.
     const room = current.kakao.rooms_.find((candidate) => candidate.chatId === roomId)!;

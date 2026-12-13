@@ -423,7 +423,7 @@ all at its start.
   "2/4 · Meeting hours".
 - If the host asked to review notes first or already got a note review link
   during setup ("… look like just a
-  note", or in Korean "메모처럼 보이는 일정이 …") is answered on that page,
+  note", or in Korean "메모처럼 보이는 기록이 …") is answered on that page,
   and the service sends the slot image by itself after the host confirms it
   there. Never ask
   about those entries in words; "later" or "skip it" after the link skips

@@ -35,7 +35,7 @@ describe("host review assistant texts", () => {
     expect(korean.map((line) => line.trim())).toEqual([
       '"이번 주 확인할 일정이 …"); read_setup_state\'s weeklyNoteList names it.',
       '"캘린더를 보니 …"), is a setup answer.',
-      'note", or in Korean "메모처럼 보이는 일정이 …") is answered on that page,',
+      'note", or in Korean "메모처럼 보이는 기록이 …") is answered on that page,',
       '"이번 주 확인할 일정이 …"); read_setup_state\'s weeklyNoteList names it.',
     ]);
 
