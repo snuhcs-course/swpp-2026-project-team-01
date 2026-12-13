@@ -7,7 +7,8 @@ import { helpText, requestRef } from "../../lib/server/imessage-commands";
 import { createImessageNoticeHandler, GUEST_NOTICE_TEXTS } from "../../lib/server/imessage-notice-job";
 import { enqueueHostNotice, guestNoticeKey, IMESSAGE_NOTICE_JOB } from "../../lib/server/imessage-notices";
 import { GUEST_TEXTS } from "../../lib/server/imessage-receipts";
-import { imessageHash } from "../../lib/server/photon-receiver";
+import { imessageHash, receiptSealContext } from "../../lib/server/photon-receiver";
+import { openToken } from "../../lib/server/token-encryption";
 import {
   createRequesterImessageLinkCommand,
   readRequesterImessageStatus,
@@ -295,6 +296,14 @@ describe("routing a guest's message", () => {
     expect(inputs).toHaveLength(1);
     const input = inputs[0];
     expect(input!.message).toBe("[iMessage] Can we do Tuesday instead?");
+    // The processed direct message keeps its sealed text for replay (keep-messenger-receipt-text).
+    const [kept] = await db<{ text_ciphertext: string | null; sender_ciphertext: string | null; space_ciphertext: string | null; sealed_key_id: string | null; outcome: string | null }[]>`
+      select text_ciphertext, sender_ciphertext, space_ciphertext, sealed_key_id, outcome from app.imessage_receipts where id = ${receiptId}
+    `;
+    expect(kept).toMatchObject({ outcome: "forwarded" });
+    expect(kept!.sender_ciphertext).not.toBeNull();
+    expect(kept!.space_ciphertext).not.toBeNull();
+    expect(openToken([testTokenKey], { ciphertext: kept!.text_ciphertext!, keyId: kept!.sealed_key_id! }, receiptSealContext(receiptId))).toBe("Can we do Tuesday instead?");
 
     const [reply] = await db<{ id: string; requester_binding_id: string | null; state: string }[]>`
       select id, requester_binding_id, state from app.imessage_outbox where kind = 'turn' and input_id = ${input!.id}

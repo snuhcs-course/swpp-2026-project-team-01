@@ -45,7 +45,7 @@ const EN: LegalDocument = {
         "If you upload a weekly schedule image, it is sent to OpenAI to suggest visible free hours. We do not keep the image or extracted private text. Suggested hours are held in your setup draft; only hours you review and confirm become booking settings. Google Calendar remains connected so confirmed bookings can be added to your chosen calendar.",
         "The settings you confirm, your public handle, the requests made to you and your conversations with the assistant.",
         "Private assistant memory from your own words, such as conversational preferences and dated life context, and unresolved questions. Every memory save is acknowledged; you can ask what is remembered or ask to forget it. Memory never changes booking rules and is never shared with requesters.",
-        "If you link them: the iMessage address you link, or for SMS the mobile number you text us from, or for KakaoTalk the chat's room ID and the profile name KakaoTalk shows and, once you write through our relay computer, a keyed hash of your KakaoTalk user ID (never the ID itself), kept with your account until the link ends and, encrypted, with each message you send until our service has handled it (at most 30 days), and the personal agents you connect.",
+        "If you link them: the iMessage address you link, or for SMS the mobile number you text us from, or for KakaoTalk the chat's room ID and the profile name KakaoTalk shows and, once you write through our relay computer, a keyed hash of your KakaoTalk user ID (never the ID itself), kept with your account until the link ends and, encrypted, with each message you send for 30 days, and the personal agents you connect.",
       ],
       paragraphs: ["When you become a host we collect:"],
       title: "Hosts",
@@ -149,7 +149,7 @@ const EN: LegalDocument = {
         "A closed request (booked, declined, withdrawn or expired) and everything under it, including the conversation: deleted 90 days after it closed.",
         "A request you sent while signed in to your account, with its conversation: kept while the account exists, so your Requests list shows it. When the account is deleted, the request follows the 90-day rule above.",
         "A draft started on a host's page and never completed: deleted after 24 hours.",
-        "Email threads, and iMessage, SMS and KakaoTalk records: deleted after 30 days. SMS consent records: deleted four years after the link ends.",
+        "Email threads, and iMessage, SMS and KakaoTalk records: deleted after 30 days. This includes, encrypted, the text of each message you send us one-to-one on iMessage, WhatsApp, SMS or KakaoTalk, which we keep for those 30 days so we can look into and process again a message we handled wrongly; group chat messages are kept only as described above. SMS consent records: deleted four years after the link ends.",
         "A message sent to us on iMessage, WhatsApp, SMS or KakaoTalk by someone whose messenger is not linked to a Find Me a Time account: its text is kept, encrypted, for up to 7 days so our team can fix linking problems, without the sender's number, name or conversation. Only our operator can read it, with a key kept outside the service, and it is then deleted. Group chats and messages from linked accounts are not kept this way.",
         "Records that prevent duplicate actions and enforce limits: deleted after 30 days; spending records of the assistant after 90 days.",
         "An account and its settings: kept until you delete the account, 7 days after you ask for it in Settings.",
@@ -175,7 +175,7 @@ const EN: LegalDocument = {
     },
   ],
   title: "Privacy and your data",
-  updated: "Last updated 2026-12-11",
+  updated: "Last updated 2026-12-13",
 };
 
 const KO: LegalDocument = {
@@ -196,7 +196,7 @@ const KO: LegalDocument = {
         "선택한 Google 캘린더에 대한 접근 권한. 일정 규칙을 제안하고, 빈 시간을 찾고, 확정된 일정을 캘린더에 만드는 데 씁니다. 선택한 캘린더의 일정 시간, 바쁨 여부, 장소를 읽으며, 제안에 쓴 분석은 24시간 뒤 삭제합니다.",
         "주간 시간표 이미지를 올리면 OpenAI로 전송하여 화면에 보이는 빈 시간을 제안합니다. 이미지와 추출된 비공개 내용은 저장하지 않습니다. 제안된 시간은 설정 초안에 보관되며, 직접 검토·확인한 시간만 예약 설정이 됩니다. Google 캘린더 연결은 유지하며, 확정된 예약은 선택한 캘린더에 추가됩니다.",
         "확인한 설정, 공개 핸들, 받은 요청, 어시스턴트와의 대화.",
-        "연결한 경우: 연결한 iMessage 주소, SMS라면 저희에게 문자를 보낸 휴대폰 번호, KakaoTalk이라면 대화방 ID와 KakaoTalk에 표시되는 프로필 이름, 저희 중계 컴퓨터를 통해 메시지를 보낸 뒤로는 KakaoTalk 사용자 ID를 키로 해시한 값(ID 자체는 저장하지 않습니다. 연결이 끝날 때까지 계정과 함께 보관하고, 보내신 각 메시지와 함께 암호화해 저희 서비스가 그 메시지를 처리할 때까지, 길어도 30일 동안 보관합니다), 그리고 연결한 개인 에이전트.",
+        "연결한 경우: 연결한 iMessage 주소, SMS라면 저희에게 문자를 보낸 휴대폰 번호, KakaoTalk이라면 대화방 ID와 KakaoTalk에 표시되는 프로필 이름, 저희 중계 컴퓨터를 통해 메시지를 보낸 뒤로는 KakaoTalk 사용자 ID를 키로 해시한 값(ID 자체는 저장하지 않습니다. 연결이 끝날 때까지 계정과 함께 보관하고, 보내신 각 메시지와 함께 암호화해 30일 동안 보관합니다), 그리고 연결한 개인 에이전트.",
         "본인의 말에서 저장한 대화 선호·기한이 있는 생활 맥락 등의 비공개 기억과 미해결 질문. 기억을 저장할 때마다 알리며, 무엇을 기억하는지 묻거나 잊어 달라고 할 수 있습니다. 기억은 예약 규칙을 바꾸지 않고 요청자에게 공유되지 않습니다.",
       ],
       paragraphs: ["호스트가 되면 다음을 수집합니다."],
@@ -299,7 +299,7 @@ const KO: LegalDocument = {
         "닫힌 요청(확정, 거절, 철회, 만료)과 대화를 포함한 그 아래 모든 기록: 닫힌 뒤 90일이 지나면 삭제합니다.",
         "본인 계정에 로그인한 채 보낸 요청과 그 대화: 요청 목록에 보이도록 계정이 있는 동안 보관합니다. 계정을 삭제하면 그 요청은 위의 90일 규칙을 따릅니다.",
         "호스트 페이지에서 시작했지만 완성하지 않은 초안: 24시간 뒤 삭제합니다.",
-        "이메일 스레드, iMessage, SMS, KakaoTalk 기록: 30일 뒤 삭제합니다. SMS 동의 기록: 연결이 끝나고 4년 뒤 삭제합니다.",
+        "이메일 스레드, iMessage, SMS, KakaoTalk 기록: 30일 뒤 삭제합니다. 여기에는 iMessage, WhatsApp, SMS, KakaoTalk 1:1 대화로 저희에게 보내신 각 메시지의 내용도 암호화해 포함되며, 저희가 잘못 처리한 메시지를 확인하고 다시 처리할 수 있도록 이 30일 동안 보관합니다. 단체방 메시지는 위에 적은 대로만 보관합니다. SMS 동의 기록: 연결이 끝나고 4년 뒤 삭제합니다.",
         "메신저가 Find Me a Time 계정에 연결되지 않은 분이 iMessage, WhatsApp, SMS, KakaoTalk으로 보낸 메시지: 연결 문제를 고칠 수 있도록 그 내용을 암호화해 최대 7일 동안 보관하며, 보낸 분의 번호, 이름, 대화방은 함께 보관하지 않습니다. 서비스 밖에 보관하는 키로 저희 운영자만 읽을 수 있고, 기간이 지나면 삭제합니다. 단체방 메시지와 연결된 계정의 메시지는 이렇게 보관하지 않습니다.",
         "중복 동작을 막고 한도를 지키기 위한 기록: 30일 뒤, 어시스턴트 비용 기록은 90일 뒤 삭제합니다.",
         "계정과 설정: 설정에서 삭제를 요청하면 7일 뒤 삭제합니다.",
@@ -325,7 +325,7 @@ const KO: LegalDocument = {
     },
   ],
   title: "개인정보와 데이터",
-  updated: "최종 수정 2026-12-11",
+  updated: "최종 수정 2026-12-13",
 };
 
 export default function Page({ searchParams }: { readonly searchParams: LegalSearchParams }) {

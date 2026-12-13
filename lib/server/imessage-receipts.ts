@@ -1135,12 +1135,19 @@ function keyFor(deps: ImessageReceiptDependencies, keyId: string) {
   return key.key;
 }
 
-// Records the outcome with the sealed values cleared, and brings forward the
-// jobs of the conversation's later receipts that wait behind this one.
+// Records the outcome, and brings forward the jobs of the conversation's later
+// receipts that wait behind this one. A direct message keeps its sealed text,
+// sender and conversation until cleanup deletes the receipt, 30 days after it
+// arrived, so a message handled wrongly can be read and processed again
+// (keep-messenger-receipt-text). A group message's are cleared here: its
+// members' text is kept only as kakaotalk-group-conversations allows.
 async function record(q: Transaction | Database, receiptId: string, outcome: ReceiptOutcome) {
   const [row] = await q<{ space_hash: string }[]>`
     update app.imessage_receipts
-    set outcome = ${outcome}, processed_at = now(), text_ciphertext = null, sender_ciphertext = null, space_ciphertext = null
+    set outcome = ${outcome}, processed_at = now(),
+        text_ciphertext = case when space_type = 'group' then null else text_ciphertext end,
+        sender_ciphertext = case when space_type = 'group' then null else sender_ciphertext end,
+        space_ciphertext = case when space_type = 'group' then null else space_ciphertext end
     where id = ${receiptId} and outcome is null
     returning space_hash
   `;
