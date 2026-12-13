@@ -1182,7 +1182,7 @@ export const ROOM_LINES = {
   // stop or 그만 (design 8): the last line about the meeting in this room.
   stopped: () => "알겠어요. 이 방에서는 더 말하지 않을게요.",
   // /kickout (design 9).
-  goodbye: () => "이제 이 방에서 나갈게요. 다시 부르려면 Thyme을 초대한 뒤 이름을 불러 주세요.",
+  goodbye: () => "네! 이제 이 방에서 나갈게요. 저의 도움이 다시 필요하시면 초대한 뒤 이름을 불러 주세요.",
   // At the claim, while the host is not ready yet (design 3a, "What the room is told" 2).
   claimed: (claimer: string | null, caller: string | null) =>
     `${claimedBy(claimer)} 준비가 끝나면 모두가 답할 링크를 올릴게요. ${notYou(caller)}`,

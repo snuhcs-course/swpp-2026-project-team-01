@@ -978,7 +978,7 @@ describe("the room's fixed commands (task 3.1)", () => {
     expect((await say(room, member("누구든"), "/kickout")).outcome).toBe("command");
     expect((await roomRow(room))!).toMatchObject({ detached: true, ended: false });
     expect((await readGroup(db, groupId))!.state).toBe("collecting");
-    expect((await texts(room)).at(-1)).toBe("이제 이 방에서 나갈게요. 다시 부르려면 Thyme을 초대한 뒤 이름을 불러 주세요.");
+    expect((await texts(room)).at(-1)).toBe("네! 이제 이 방에서 나갈게요. 저의 도움이 다시 필요하시면 초대한 뒤 이름을 불러 주세요.");
     // The leave comes strictly after the goodbye in the room's queue.
     const [goodbye] = await db<{ created_at: Date }[]>`
       select created_at from app.imessage_outbox where recipient_hash = ${channelSpace(room.roomId)} and kind = 'notice' and dedupe_key like 'group-room:kickout:%'
@@ -2089,7 +2089,7 @@ describe("a meeting with no host (design 12)", () => {
     expect((await say(room, organizer, "Thyme 다시")).outcome).toBe("command");
     expect((await say(room, member("내보냄"), "/kickout")).outcome).toBe("command");
     expect((await roomRow(room))!).toMatchObject({ detached: true, ended: false, id: binding.id });
-    expect((await texts(room)).at(-1)).toBe("이제 이 방에서 나갈게요. 다시 부르려면 Thyme을 초대한 뒤 이름을 불러 주세요.");
+    expect((await texts(room)).at(-1)).toBe("네! 이제 이 방에서 나갈게요. 저의 도움이 다시 필요하시면 초대한 뒤 이름을 불러 주세요.");
     expect(await db`select 1 from app.imessage_outbox where kind = 'leave_room' and recipient_hash = ${channelSpace(room.roomId)}`).toHaveLength(1);
     expect((await say(room, organizer, "Thyme 취소")).outcome).toBe("command");
     expect((await texts(room)).at(-1)).toBe("'모임' 모임을 취소했어요. 링크는 닫혔고 아무것도 예약하지 않았어요.");

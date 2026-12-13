@@ -171,9 +171,8 @@ export const GREETING_MAX_AGE_MINUTES = 30;
 export const GREETING_CLOCK_SKEW_MINUTES = 1;
 const GREETING_KEY = "greeting:";
 
-// The greetings posted in the last 24 hours across every group: the rows the
-// greeting writes, less those recorded or left suppressed, which never reach
-// the relay.
+// The greetings posted in the last 24 hours across every group: the first
+// row of each greeting-and-help pair is limited, so this counts each pair once.
 export async function greetingsToday(q: Queryable) {
   const [row] = await q<{ count: number }[]>`
     select count(*)::int as count from app.imessage_outbox
@@ -226,7 +225,7 @@ async function greetInvitedRoom(
     // lower log ID and is read later, or the other way round, post nothing more.
     // An invitation back after a leave is greeted again: the leave ends this.
     if (await greetedSinceJoining(tx, group.id)) return;
-    await postRoomLine(tx, deps, group.id, `${GREETING_KEY}${group.id}:${invitation.logId}`, ROOM_LINES.greeting(), { limited: true });
+    await postRoomLine(tx, deps, group.id, `${GREETING_KEY}${group.id}:${invitation.logId}`, [ROOM_LINES.greeting(), ROOM_LINES.help()], { limited: true });
   });
 }
 
