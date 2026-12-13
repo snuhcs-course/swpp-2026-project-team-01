@@ -12,7 +12,7 @@ import { unreachableSetup } from "../integration/support/imessage";
 import { kakaotalkRelay, newKakaoTalkRoom, RELAY_INBOUND_SECRET, TEST_KAKAOTALK_ID } from "../integration/support/kakaotalk-relay";
 import { newSender } from "../integration/support/photon";
 import { runJob } from "../integration/support/requests";
-import { openMessagingCard } from "./support/connected-apps";
+import { openConnectedApps, openMessagingCard } from "./support/connected-apps";
 import { readyRequestHost } from "./support/requester";
 import { expect, signedInHost, test } from "./support/session";
 import { E2E_TOKEN_ENCRYPTION_KEY } from "./support/token-key";
@@ -240,23 +240,30 @@ test.describe("on a Windows computer", () => {
       values (${bindingId}, 'imessage', ${host.hostAccountId}, ${channelHash(tokenKey, "imessage", "sender", sender)},
               ${sealToken(tokenKey, sender, bindingContext(bindingId)).ciphertext}, ${tokenKey.id})
     `;
-    // A KakaoTalk attempt made from this browser, as Connect KakaoTalk makes one; it takes no number.
-    const created = await page.request.post("/api/host/imessage/commands", {
-      data: { input: { channel: "kakaotalk" }, operation: "imessage.link.create", retryKey: randomUUID() },
-      headers: { origin: new URL(baseURL!).origin },
-    });
-    expect(created.status()).toBe(201);
-
-    const card = await openMessagingCard(page);
+    await page.goto("/app");
+    await expect(page.getByRole("main", { name: "Workspace" })).toBeVisible({ timeout: 45_000 });
+    const dialog = await openConnectedApps(page);
+    const connections = dialog.getByRole("list", { name: "Messaging app connections" });
+    await connections.getByRole("button", { name: "KakaoTalk Available to switch" }).click();
+    const card = dialog.locator("[data-imessage-card]");
+    await expect(card.getByRole("heading", { name: "Use Find Me a Time from KakaoTalk" })).toBeVisible({ timeout: 45_000 });
+    await expect(card).toContainText("Your iMessage stays connected until you send the new link code from KakaoTalk.");
+    expect(await activeChannel(db, host.hostAccountId)).toEqual([{ channel: "imessage" }]);
+    await card.getByRole("button", { name: "Connect KakaoTalk" }).click();
     await expect(card.getByRole("heading", { name: "Send Thyme your code on KakaoTalk" })).toBeVisible({ timeout: 45_000 });
     await expect(card.getByText(PRIVACY)).toBeVisible();
     await expect(card.getByText("Linking KakaoTalk ends your iMessage link.")).toBeVisible();
     const code = (await card.getByTestId("imessage-link-message").textContent())!.trim();
     expect(code).toMatch(CODE);
+    expect(await activeChannel(db, host.hostAccountId)).toEqual([{ channel: "imessage" }]);
 
     await hostSendsCode(db, code, "Test Host");
     await expect(card.getByRole("heading", { name: "KakaoTalk is linked" })).toBeVisible({ timeout: 10_000 });
     await expect(card).toContainText("Test Host");
+    expect(await activeChannel(db, host.hostAccountId)).toEqual([{ channel: "kakaotalk" }]);
+    await connections.getByRole("button", { name: "iMessage Available to switch" }).click();
+    await expect(dialog.getByRole("heading", { name: "Use Find Me a Time from iMessage" })).toBeVisible();
+    await expect(dialog).toContainText("Your KakaoTalk stays connected until you send the new link code from iMessage.");
     expect(await activeChannel(db, host.hostAccountId)).toEqual([{ channel: "kakaotalk" }]);
   });
 });

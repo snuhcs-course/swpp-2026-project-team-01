@@ -84,6 +84,7 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
   const [messagingStatus, setMessagingStatus] = useState<ImessageStatus | null>(null);
   const [messagingFailed, setMessagingFailed] = useState(false);
   const [manageMessaging, setManageMessaging] = useState(false);
+  const [selectedChannel, setSelectedChannel] = useState<MessagingChannel | null>(null);
   const listedChannels = listedMessagingChannels(messagingStatus);
   const { load, revoke } = source;
   // The dialog renders only on the client once opened, so the origin is known here.
@@ -100,6 +101,7 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
     else {
       setConfirming(null);
       setManageMessaging(false);
+      setSelectedChannel(null);
       setMessagingStatus(null);
       setMessagingFailed(false);
     }
@@ -142,24 +144,30 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
             {messagingFailed ? <p className="text-destructive text-sm" role="alert">Messaging status could not be loaded.</p> : null}
             {messagingStatus ? null : <p className="text-muted-foreground text-sm">Loading status…</p>}
             {messagingStatus?.state === "unavailable" ? <p className="text-muted-foreground text-sm">Messaging is unavailable right now.</p> : null}
+            {messagingStatus?.state === "linked" ? <p className="text-muted-foreground text-sm">Choose another app to start linking it. Your current app stays connected until you send the new app’s code.</p> : null}
             <ul aria-label="Messaging app connections" className={`grid gap-2 ${listedChannels.length >= 3 ? "sm:grid-cols-3" : listedChannels.length === 2 ? "sm:grid-cols-2" : ""}`}>
               {listedChannels.map((channel) => {
                 const result = messagingChannelState(messagingStatus!, channel);
                 return (
-                  <li className="min-w-0 rounded-xl border p-3" key={channel}>
-                    <p className="font-medium">{channelName(channel)}</p>
-                    <p className={result.connected ? "mt-1 truncate text-sm text-emerald-700" : "text-muted-foreground mt-1 text-sm"}>
-                      {result.label}
-                    </p>
+                  <li className="min-w-0" key={channel}>
+                    <button
+                      aria-expanded={manageMessaging && selectedChannel === channel}
+                      className="w-full min-h-20 rounded-xl border p-3 text-left hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={() => { setSelectedChannel(channel); setManageMessaging(true); }}
+                      type="button"
+                    >
+                      <span className="block font-medium">{channelName(channel)}</span>
+                      <span className={result.connected ? "mt-1 block truncate text-sm text-emerald-700" : "mt-1 block text-sm text-muted-foreground"}>{result.label}</span>
+                    </button>
                   </li>
                 );
               })}
             </ul>
             <ClaimedIdentity open={open} />
-            <Button className="min-h-11" onClick={() => setManageMessaging((value) => !value)} type="button" variant="outline">
+            <Button className="min-h-11" onClick={() => { setSelectedChannel(null); setManageMessaging((value) => !value); }} type="button" variant="outline">
               {manageMessaging ? "Hide messaging options" : messagingStatus?.state === "linked" ? "Manage messaging app" : "Connect a messaging app"}
             </Button>
-            {manageMessaging ? <ImessageCard expandedInitially /> : null}
+            {manageMessaging ? <ImessageCard expandedInitially initialChannel={selectedChannel} key={selectedChannel ?? "manage"} /> : null}
           </section>
         ) : null}
         {appsMode ? <div className="rounded-2xl bg-card p-4 sm:p-5"><ConnectedGoogleCalendar /></div> : null}
