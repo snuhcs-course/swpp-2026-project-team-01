@@ -170,7 +170,7 @@ describe("linking a guest's iMessage", () => {
     const [opening] = await im.outbox({ kind: "linked", recipientHash });
     expect(textOf((await im.send(opening!.id)).sent)).toEqual([REQUESTER_LINK_TEXTS.askName("Ada Lovelace", "en")]);
 
-    expect((await im.deliver({ sender, text: "Grace Hopper" })).outcome).toBe("replied");
+    expect((await im.deliver({ sender, text: "Hi, my name is Grace Hopper." })).outcome).toBe("replied");
     let [identity] = await db<{ state: string; requester_name: string | null; contact_email: string | null }[]>`
       select state, requester_name, contact_email from app.requests where id = ${request.requestId}
     `;
@@ -180,7 +180,7 @@ describe("linking a guest's iMessage", () => {
     const [invalid] = await db<{ state: string; contact_email: string | null }[]>`select state, contact_email from app.requests where id = ${request.requestId}`;
     expect(invalid).toEqual({ state: "draft", contact_email: null });
 
-    expect((await im.deliver({ sender, text: request.contactEmail })).outcome).toBe("replied");
+    expect((await im.deliver({ sender, text: `My email is ${request.contactEmail}, thanks!` })).outcome).toBe("replied");
     [identity] = await db`select state, requester_name, contact_email from app.requests where id = ${request.requestId}`;
     expect(identity).toEqual({ state: "gathering", requester_name: "Grace Hopper", contact_email: request.contactEmail });
     expect((await im.deliver({ sender, text: "skip" })).outcome).toBe("replied");
@@ -206,13 +206,17 @@ describe("linking a guest's iMessage", () => {
     const [opening] = await db<{ id: string }[]>`select id from app.imessage_outbox where request_id = ${request.requestId} and kind = 'linked'`;
     expect(textOf((await im.send(opening!.id)).sent)).toEqual([REQUESTER_LINK_TEXTS.askName("Ada Lovelace", "ko")]);
 
-    const name = await im.deliver({ sender, text: "조유진" });
+    const name = await im.deliver({ sender, text: "내 이름은 조유진이에요" });
     expect(name.outcome).toBe("replied");
     const [reply] = await db<{ id: string }[]>`select id from app.imessage_outbox where dedupe_key = ${`receipt:${name.receiptId}`}`;
     expect(textOf((await im.send(reply!.id)).sent)).toEqual(["이메일 주소를 알려주세요. 예약 전용 링크를 그 주소로 보내드릴게요."]);
-    expect((await im.deliver({ sender, text: request.contactEmail })).outcome).toBe("replied");
+    expect((await im.deliver({ sender, text: `제 이메일은 ${request.contactEmail} 이에요` })).outcome).toBe("replied");
     const [identity] = await db`select state, requester_name, contact_email from app.requests where id = ${request.requestId}`;
     expect(identity).toEqual({ state: "gathering", requester_name: "조유진", contact_email: request.contactEmail });
+    // Free words at the Calendar step go to the conversation, which settles the step with its tool (guest-intake-in-words).
+    expect((await im.deliver({ sender, text: "어떻게 연결해요?" })).outcome).toBe("forwarded");
+    const [open] = await db<{ settled: boolean }[]>`select calendar_settled_at is not null as settled from app.requests where id = ${request.requestId}`;
+    expect(open?.settled).toBe(false);
     expect((await im.deliver({ sender, text: "건너뛰기" })).outcome).toBe("replied");
     expect((await im.deliver({ sender, text: "다음 주에 프로젝트 상담을 하고 싶어요" })).outcome).toBe("forwarded");
     expect(await im.inputsOf(oldHost)).toHaveLength(0);

@@ -43,7 +43,7 @@ import { appOriginFromEnvironment } from "./same-origin";
 import { TIMES_FIELD_NOTE } from "./time-rules";
 import { tokenKeyFromEnvironment } from "./token-encryption";
 import { resendLinkCommand } from "./link-resend";
-import { markIdentityRequested } from "./request-start";
+import { markIdentityRequested, settleCalendarStep } from "./request-start";
 import { CHANGE_NOTE, localNow, meetingPhase, nextSteps, statusText } from "./request-status-texts";
 import {
   applyReviewCommand,
@@ -333,6 +333,15 @@ function zoneOf(details: Partial<RequestDetails>) {
   return details.timezone && isValidTimeZone(details.timezone) ? details.timezone : "UTC";
 }
 
+async function readCalendarStep(q: Queryable, id: string) {
+  const [row] = await q<{ settled: boolean; connected: boolean; grouped: boolean }[]>`
+    select r.calendar_settled_at is not null as settled, r.group_meeting_id is not null as grouped,
+           exists (select 1 from app.requester_grants g where g.request_id = r.id and g.kind = 'calendar' and g.revoked_at is null) as connected
+    from app.requests r where r.id = ${id}
+  `;
+  return { connected: row?.connected ?? false, settled: row?.settled ?? false, grouped: row?.grouped ?? false };
+}
+
 export async function readRequestForTool(db: Database, call: RequestToolCall) {
   const id = await authorizeRequestTool(db, call, { booked: true });
   const row = await requestRow(db, id);
@@ -352,8 +361,11 @@ export async function readRequestForTool(db: Database, call: RequestToolCall) {
   const booking = row.state === "booked" || changing ? await minimizedBooking(db, id, timezone, now) : null;
   const phase = booking?.phase ?? null;
   const hostCalendars = await readHostCalendarsView(db, id);
+  const calendarStep = await readCalendarStep(db, id);
 
   return {
+    // Where the Calendar step of the messenger intake stands (guest-intake-in-words).
+    calendarStep,
     // A fixed reply for a question about either calendar (#311): an
     // instruction alone still let the model offer only the listed times.
     calendarReply: CALENDAR_PRIVACY_REPLY[language],
@@ -989,6 +1001,26 @@ export async function changeBookingForTool(db: Database, call: RequestToolCall):
       "Open for a change. The booked meeting stays as it is until the host approves a new one. Draft what the guest wants changed with draft_request_review (new times as availability, with relative days such as next week or a weekday worked out from today as for a new request, or a new place or meeting type as details), find times, and have the guest choose and agree as usual. If the guest drops the change, withdraw_request keeps the booked meeting.",
     recorded: true,
     state: outcome.result.state,
+  };
+}
+
+// Settling the Calendar step without Google when the guest says in their own
+// words that they want to go on without connecting (guest-intake-in-words):
+// the step's own skip, as the fixed 'skip' reply and the web start do. It
+// only ever sets a missing time, so a replayed call changes nothing.
+export async function skipCalendarForTool(db: Database, call: RequestToolCall): Promise<{ readonly recorded: boolean; readonly message: string }> {
+  const id = await authorizeRequestTool(db, call);
+  const [row] = await db<{ state: string; purpose: string | null }[]>`select state, details ->> 'purpose' as purpose from app.requests where id = ${id}`;
+  const step = await readCalendarStep(db, id);
+  if (step.grouped) return { message: "A group meeting's participant connects Calendar on their page; it cannot be skipped here.", recorded: false };
+  if (step.connected) return { message: "Calendar is already connected. The guest chooses which calendars count on their private booking page, which the email they received links to.", recorded: false };
+  if (step.settled || row?.state !== "gathering") return { message: "The Calendar step is already settled; go on with the meeting's purpose and times.", recorded: false };
+  await settleCalendarStep(db, id);
+  return {
+    message: row.purpose
+      ? "Calendar skipped. The guest can still connect it later from their private booking page. Go on with what the meeting still needs."
+      : "Calendar skipped. The guest can still connect it later from their private booking page. Now ask what the meeting is for and when suits them.",
+    recorded: true,
   };
 }
 
