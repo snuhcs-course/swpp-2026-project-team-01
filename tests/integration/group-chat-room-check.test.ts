@@ -309,7 +309,7 @@ describe("/kickout through the Mac relay (design 9)", () => {
     expect((await readGroup(db, meeting.id))!.state).toBe("booked");
 
     await drain();
-    expect(posted(roomId).at(-1)).toMatch(/^'스터디' 모임이 정해졌어요: /);
+    expect(posted(roomId).at(-1)).toMatch(/^🔔'스터디' 모임이 /);
     expect((await outboxRows(roomId)).filter((entry) => entry.kind === "leave_room")).toEqual([]);
     expect(current.ui.left).toEqual([]);
     expect(current.ui.roomLeaves).toEqual([]);

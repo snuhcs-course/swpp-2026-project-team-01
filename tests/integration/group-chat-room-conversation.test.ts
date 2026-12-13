@@ -609,7 +609,7 @@ describe("starting a meeting from a call (task 3.2)", () => {
     expect(called.tool).toMatchObject({ outcome: "not_asked", started: false });
     expect(extracted.at(-1)).toBe("Thyme, 안녕");
     expect(called.replyState).toBe("replaced");
-    expect((await texts(room)).at(-1)).toBe("모임을 잡으려면 Thyme을 부르는 메시지 하나에 무엇을, 언제, 얼마나 할지 적어 주세요. 예: Thyme, 다음 주 금요일 저녁 2시간 잡아줘");
+    expect((await texts(room)).at(-1)).toBe("모임을 잡으려면 Thyme을 부르는 메시지 하나에 원하는 날짜나 기간을 알려 주세요. 모임 목적이나 소요 시간도 함께 알려 주시면 반영할게요. 예: Thyme, 다음 주 금요일 저녁에 잡아줘");
     // A bare @Thyme after "3시간 하자" replaces nothing either.
     await say(room, member("다른이"), "3시간 하자");
     expect((await callAccount(room, organizer, "@Thyme", start({ durationMinutes: 180 }))).tool).toMatchObject({ outcome: "not_asked" });
@@ -1115,7 +1115,7 @@ describe("posts to the room (task 4.1)", () => {
     expect(options.length).toBeGreaterThan(0);
     const posted = (await texts(room)).at(-1)!;
     expect(posted).toMatch(/^'스터디' 일정 후보예요\.\n1\) /);
-    expect(posted.split("\n").at(-1)).toMatch(/^모임을 부른 칠함주최님이 '1번으로 확정'처럼 보내면 정해져요\./);
+    expect(posted.split("\n").at(-1)).toMatch(/^모임을 주선한 칠함주최님이 저를 멘션하고 '1번으로 확정'처럼 원하시는 일정을 알려주시면 그 일정으로 최종 결정할게요\./);
     for (const name of ["하나", "둘", "셋"]) expect(posted).not.toContain(`${name}님`);
     // 'Thyme 마감' after the close closes nothing again.
     await say(room, organizer, "Thyme 마감");
@@ -1148,7 +1148,7 @@ describe("posts to the room (task 4.1)", () => {
     // The host's own notice names who cannot make each, the room's never does.
     expect(posted).not.toMatch(/불가|can't/);
     // Who confirms is named by the organizer's KakaoTalk name (design 27).
-    expect(posted.split("\n").at(-1)).toMatch(/^모임을 부른 옵션님이 '1번으로 확정'처럼 보내면 정해져요\./);
+    expect(posted.split("\n").at(-1)).toMatch(/^모임을 주선한 옵션님이 저를 멘션하고 '1번으로 확정'처럼 원하시는 일정을 알려주시면 그 일정으로 최종 결정할게요\./);
 
     // A binding from before the name was kept: the next options keep the earlier wording.
     await db`update app.kakaotalk_room_meetings set organizer_name_ciphertext = null where id = ${(await roomRow(room))!.id}`;
@@ -1156,7 +1156,7 @@ describe("posts to the room (task 4.1)", () => {
     const more = await moreGroupOptionsForTool(harness.toolDeps(), await harness.hostSays(host, "다른 시간 더 보여줘"), {});
     expect(more.options[0]).toMatch(/^4\. /);
     expect((await texts(room)).at(-1)).toMatch(/^'스터디' 일정 후보예요\.\n4\) /);
-    expect((await texts(room)).at(-1)!.split("\n").at(-1)).toMatch(/^모임을 부른 분이 '4번으로 확정'처럼 보내면 정해져요\./);
+    expect((await texts(room)).at(-1)!.split("\n").at(-1)).toMatch(/^모임을 주선한 분이 저를 멘션하고 '4번으로 확정'처럼 원하시는 일정을 알려주시면 그 일정으로 최종 결정할게요\./);
     // The organizer asks in the room: the next ones go to the room and to the host.
     expect((await say(room, organizer, "Thyme 더")).outcome).toBe("command");
     if (options.length > 6) {
@@ -1269,7 +1269,7 @@ describe("booking from the room (task 4.2)", () => {
     expect(harness.google.createdEvents(host.email)).toHaveLength(1);
     expect((await roomRow(room))!.ended).toBe(true);
     const line = (await texts(room)).at(-1)!;
-    expect(line).toMatch(/^'스터디' 모임이 정해졌어요: \d+월 \d+일\(.\) \d\d:\d\d–\d\d:\d\d · .+\. 구글로 답했거나 메일을 남긴 분께는 초대장이 가요\. 캘린더에 넣기: /);
+    expect(line).toMatch(/^🔔'스터디' 모임이 \d+월 \d+일\(.\) \d\d:\d\d–\d\d:\d\d로 정해졌어요\.(?: 장소: .+\.)?\n\n구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요\. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: /);
     expect(line.endsWith(`${ORIGIN}/g/${token}/calendar`)).toBe(true);
     expect((await hostNotices(host.hostAccountId)).at(-1)).toMatch(/^The organizer confirmed "스터디" \([A-Z0-9]+\) in its KakaoTalk group: 2\. /);
 
@@ -1341,7 +1341,7 @@ describe("booking from the room (task 4.2)", () => {
     const confirmed = await say(room, organizer, "1번으로 확정");
     expect(await runChoice(confirmed.receiptId)).toBe("completed");
     expect((await readGroup(db, groupId))!.state).toBe("booked");
-    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 모임이 정해졌어요: /);
+    expect((await texts(room)).at(-1)).toMatch(/^🔔'스터디' 모임이 /);
     expect(await hostNotices(host.hostAccountId)).toEqual([]);
   });
 
@@ -1351,7 +1351,7 @@ describe("booking from the room (task 4.2)", () => {
     expect(choice).toMatchObject({ booked: true });
     expect((await readGroup(db, groupId))!.state).toBe("booked");
     expect((await roomRow(room))!.ended).toBe(true);
-    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 모임이 정해졌어요: /);
+    expect((await texts(room)).at(-1)).toMatch(/^🔔'스터디' 모임이 /);
   });
 });
 
@@ -1645,7 +1645,7 @@ describe("rooms that could stay blocked (review M2)", () => {
     expect(confirmed.outcome).toBe("command");
     expect(await runChoice(confirmed.receiptId)).toBe("completed");
     expect((await readGroup(db, groupId))!.state).toBe("booked");
-    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 모임이 정해졌어요: /);
+    expect((await texts(room)).at(-1)).toMatch(/^🔔'스터디' 모임이 /);
   });
 
   it("lets the organizer cancel a choice stuck past its write once the calendar shows no event", async () => {
@@ -2862,7 +2862,7 @@ describe("reposting a room meeting's options for the operator (design 29)", () =
     // The same line as the one that failed, from the stored options and the done count.
     expect(line!.text).toBe(original);
     expect(line!.text).toMatch(/^'스터디' 일정 후보예요\.\n1\) /);
-    expect(line!.text!.split("\n").at(-1)).toMatch(/^모임을 부른 검토주최님이 '1번으로 확정'처럼 보내면 정해져요\./);
+    expect(line!.text!.split("\n").at(-1)).toMatch(/^모임을 주선한 검토주최님이 저를 멘션하고 '1번으로 확정'처럼 원하시는 일정을 알려주시면 그 일정으로 최종 결정할게요\./);
     expect((await readGroup(db, groupId))!.state).toBe("closed");
     // While the repost is on its way, nothing more is queued.
     const onItsWay = admin();
@@ -3003,7 +3003,7 @@ describe("the room's actions in words (group-room-actions-in-words)", () => {
     expect(await runChoice(confirmed.receiptId)).toBe("completed");
     expect((await readGroup(db, groupId))!).toMatchObject({ chosen_position: 2, state: "booked" });
     expect(harness.google.createdEvents(host.email)).toHaveLength(1);
-    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 모임이 정해졌어요/);
+    expect((await texts(room)).at(-1)).toMatch(/^🔔'스터디' 모임이 /);
   });
 
   it("refuses a member who is not the organizer, a copied name included, and records no confirmation for them", async () => {
