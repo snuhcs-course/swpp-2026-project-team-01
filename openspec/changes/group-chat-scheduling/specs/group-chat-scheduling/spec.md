@@ -395,7 +395,7 @@ For a meeting bound to a room, the shared link SHALL also offer to paint availab
 
 #### Scenario: Answer after painted answers closed the meeting
 - **WHEN** a member opens the link after painted answers brought the done count to the number
-- **THEN** the link shows that the meeting is closed and takes no answer, and the organizer can cancel and call again for a new meeting
+- **THEN** the link says that everyone's availability has been collected and candidate times will be posted in the group chat, takes no answer, and the organizer can cancel and call again for a new meeting
 
 #### Scenario: Email for the invitation
 - **WHEN** a member paints their times, types a name and "minji@example.com" in the optional email field, and sends

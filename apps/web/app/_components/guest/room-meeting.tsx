@@ -199,12 +199,13 @@ function EarlierTimes({ copy, hours }: { readonly copy: RoomCopy; readonly hours
   ) : null;
 }
 
-function Closed({ copy, terms, text }: { readonly copy: RoomCopy; readonly terms: RoomMeetingTerms; readonly text?: string }) {
+function Closed({ copy, progress, terms, text }: { readonly copy: RoomCopy; readonly progress?: RoomProgress; readonly terms: RoomMeetingTerms; readonly text?: string }) {
+  const fullRoom = !text && !terms.hostName && terms.roomPosts && !!progress && progress.participants > 0 && progress.done >= progress.participants;
   return (
     <section aria-labelledby="room-closed" className="room-card">
-      <h2 id="room-closed">{copy.closedTitle}</h2>
+      <h2 id="room-closed">{fullRoom ? copy.fullClosedTitle : copy.closedTitle}</h2>
       <p className="lede" role="status">
-        {text ?? copy.closed(terms.hostName, terms.roomPosts)}
+        {text ?? (fullRoom ? copy.fullClosed : copy.closed(terms.hostName, terms.roomPosts))}
       </p>
     </section>
   );
@@ -242,7 +243,7 @@ export function RoomMeeting({
   }, [copy]);
 
   let body: ReactNode;
-  if (!initialProgress.open) body = <Closed copy={copy} terms={terms} text={mine ? copy.closed(terms.hostName, terms.roomPosts) : undefined} />;
+  if (!initialProgress.open) body = <Closed copy={copy} progress={initialProgress} terms={terms} text={mine ? copy.closed(terms.hostName, terms.roomPosts) : undefined} />;
   else if (painting) body = <PaintAnswer copy={copy} mine={mine} onBack={mine ? null : () => setPainting(false)} onProgress={setProgress} terms={terms} token={token} />;
   else body = <Landing answeredWithGoogle={answeredWithGoogle} copy={copy} notice={notice} onPaint={() => setPainting(true)} terms={terms} token={token} />;
 
@@ -1050,7 +1051,7 @@ export function RoomAnswer({
           // The answer that filled the meeting: it went, and nothing is left to change.
           <SentScreen copy={copy} focus invited note={copy.sentScreen.full} onEdit={null} terms={terms} />
         ) : (
-          <Closed copy={copy} terms={terms} text={view.done ? words.closed(terms.hostName, terms.roomPosts) : undefined} />
+          <Closed copy={copy} progress={view.progress} terms={terms} text={view.done ? words.closed(terms.hostName, terms.roomPosts) : undefined} />
         )}
       </RoomFrame>
     );

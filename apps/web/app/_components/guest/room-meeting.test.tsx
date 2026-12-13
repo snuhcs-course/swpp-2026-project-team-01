@@ -41,11 +41,15 @@ describe("the room meeting's link", () => {
     expect(html).not.toContain("누가 언제 되는지는");
     expect(html).not.toMatch(/님이|님에게|null/);
     const closed = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 7, open: false, participants: 7 }} terms={{ ...terms, hostName: null }} token={TOKEN} />);
-    expect(closed).toContain("정해진 시간은 단톡방에 올라와요");
+    expect(closed).toContain("일정 수합이 완료되었어요.");
+    expect(closed).toContain("모든 멤버의 일정이 등록되어 일정 수합이 완료되었어요. 일정 후보를 골라 단톡방에 올려드릴게요.");
     expect(closed).not.toContain("null");
+    const early = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 4, open: false, participants: 7 }} terms={{ ...terms, hostName: null }} token={TOKEN} />);
+    expect(early).toContain("마감된 모임이에요");
+    expect(early).not.toContain("모든 멤버의 일정이 등록되어");
     // A room the account was stopped in gets no posts, and none is promised (design 20 review).
     const stopped = renderToStaticMarkup(<RoomMeeting mine={null} progress={{ done: 7, open: false, participants: 7 }} terms={{ ...terms, hostName: null, roomPosts: false }} token={TOKEN} />);
-    expect(stopped).toContain("모임이 마감됐어요.");
+    expect(stopped).toContain("답변을 더 받지 않아요. 일정 수합이 완료되었어요.");
     expect(stopped).not.toContain("단톡방");
     expect(ROOM_COPY.ko.answer.closed(null, false)).toBe("답이 마감됐어요. 시간이 정해지면 초대장이 메일로 와요.");
     expect(ROOM_COPY.ko.answer.closed(null, true)).toContain("단톡방에 올라오고");

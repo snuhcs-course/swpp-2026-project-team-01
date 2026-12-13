@@ -1,0 +1,244 @@
+{
+  "branch": "fix/room-collection-copy",
+  "user": "uzinfamily@naver.com",
+  "sessions": {
+    "codex:01a26dad-4915-7120-992d-3d03e1fe060b": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 1292081,
+      "models": {
+        "gpt-6.1-sol": {
+          "input": 68448,
+          "cache_read": 5870976,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 31035,
+          "reasoning": 9362
+        }
+      },
+      "first": "2026-12-13T12:22:38.128Z",
+      "last": "2026-12-13T12:32:47.571Z"
+    },
+    "codex:01a26f55-a33a-75a3-b741-18f423c34767": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 53650,
+      "models": {
+        "gpt-6.1-sol": {
+          "input": 2947,
+          "cache_read": 282368,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 1254,
+          "reasoning": 99
+        }
+      },
+      "first": "2026-12-13T12:22:08.814Z",
+      "last": "2026-12-13T12:22:28.329Z"
+    },
+    "codex:01a26f57-67e1-7b91-81a9-f5c23577fa10": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 73658,
+          "cache_read": 2297984,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 2736,
+          "reasoning": 858
+        }
+      },
+      "first": "2026-12-13T12:22:36.966Z",
+      "last": "2026-12-13T12:32:38.317Z"
+    },
+    "codex:01a26f5f-2076-7701-ac85-7caeb9872962": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 602306,
+      "models": {
+        "gpt-6-sol": {
+          "input": 110662,
+          "cache_read": 6908288,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 21472,
+          "reasoning": 9001
+        }
+      },
+      "first": "2026-12-13T12:27:23.998Z",
+      "last": "2026-12-13T12:40:28.142Z"
+    },
+    "codex:01a26f5f-ffeb-7ca0-ae66-50f42a3d5f3f": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 47126,
+          "cache_read": 368256,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 1157,
+          "reasoning": 445
+        }
+      },
+      "first": "2026-12-13T12:28:18.625Z",
+      "last": "2026-12-13T12:35:53.441Z"
+    },
+    "codex:01a26f68-18e9-7591-b01c-2d02e5f4a908": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 41606,
+          "cache_read": 1064064,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 1558,
+          "reasoning": 589
+        }
+      },
+      "first": "2026-12-13T12:37:02.875Z",
+      "last": "2026-12-13T12:40:06.210Z"
+    },
+    "codex:01a26f69-0c1d-7c23-962d-ce1b823ad3b7": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6-sol": {
+          "input": 230388,
+          "cache_read": 28772608,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 70607,
+          "reasoning": 31008
+        }
+      },
+      "first": "2026-12-13T12:38:18.181Z",
+      "last": "2026-12-13T13:07:34.919Z"
+    },
+    "codex:01a26f69-866b-7ea3-ab9b-5b2f5057cab6": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 162488,
+          "cache_read": 7462912,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 3405,
+          "reasoning": 1243
+        }
+      },
+      "first": "2026-12-13T12:38:40.509Z",
+      "last": "2026-12-13T13:04:45.512Z"
+    },
+    "codex:01a26f6e-86ad-7e51-b582-97debbc9e100": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 610485,
+      "models": {
+        "gpt-6.1-sol": {
+          "input": 144629,
+          "cache_read": 5715584,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 26080,
+          "reasoning": 10308
+        }
+      },
+      "first": "2026-12-13T12:44:09.682Z",
+      "last": "2026-12-13T12:55:11.576Z"
+    },
+    "codex:01a26f6f-98c4-7652-b3ec-1da4ceb7c61d": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 81325,
+          "cache_read": 1634688,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 3572,
+          "reasoning": 1537
+        }
+      },
+      "first": "2026-12-13T12:45:22.164Z",
+      "last": "2026-12-13T12:55:08.831Z"
+    },
+    "codex:01a26f7d-c0ae-76b3-bd07-615eb9f6caf7": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 206480,
+      "models": {
+        "gpt-6-sol": {
+          "input": 59014,
+          "cache_read": 2353664,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 14734,
+          "reasoning": 5732
+        }
+      },
+      "first": "2026-12-13T13:00:52.107Z",
+      "last": "2026-12-13T13:07:37.738Z"
+    },
+    "codex:01a26f81-77d2-7e52-bfa3-14dfe50b99e5": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 3996,
+          "cache_read": 302720,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 54,
+          "reasoning": 18
+        }
+      },
+      "first": "2026-12-13T13:04:45.585Z",
+      "last": "2026-12-13T13:04:48.616Z"
+    },
+    "codex:01a26f82-2328-7650-9550-6e3a8518ce6b": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 35444,
+          "cache_read": 212480,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 776,
+          "reasoning": 317
+        }
+      },
+      "first": "2026-12-13T13:05:34.440Z",
+      "last": "2026-12-13T13:07:43.101Z"
+    },
+    "codex:01a26f83-1666-7980-826e-b5bcbdf58e60": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 34044,
+          "cache_read": 179840,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 633,
+          "reasoning": 177
+        }
+      },
+      "first": "2026-12-13T13:06:36.216Z",
+      "last": "2026-12-13T13:07:34.895Z"
+    }
+  }
+}
