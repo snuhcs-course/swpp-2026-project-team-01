@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { contextInstructions, contradicts, extractionInstructions, givesTerms, parseContextExtraction, parseExtraction, withoutStrayPlace } from "./kakaotalk-room-terms";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { contextInstructions, contradicts, defaultExtractionModel, extractionInstructions, givesTerms, parseContextExtraction, parseExtraction, withoutStrayPlace } from "./kakaotalk-room-terms";
 
 // The calling message read again on its own (group-chat-scheduling design 3).
 describe("parseExtraction", () => {
@@ -147,3 +147,17 @@ describe("the meeting's name in the readings", () => {
   });
 });
 
+
+describe("defaultExtractionModel", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["openai/gpt-5.6-terra", "openai", "gpt-5.6-terra"],
+    ["anthropic/claude-sonnet-5.5", "anthropic", "claude-sonnet-5.5"],
+    ["openrouter/anthropic/claude-sonnet-5.5", "openrouter", "anthropic/claude-sonnet-5.5"],
+  ])("sends %s to %s", async (value, provider, modelId) => {
+    vi.stubEnv("FMAT_RANKING_MODEL", value);
+    const model = await defaultExtractionModel();
+    expect(typeof model === "string" ? model : `${model.provider} ${model.modelId}`).toMatch(new RegExp(`^${provider}\\S* ${modelId}$`));
+  });
+});

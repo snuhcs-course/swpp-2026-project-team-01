@@ -222,5 +222,7 @@ export function modelCallExtractor(principal: Principal, inputId: string, load: 
 
 export async function defaultExtractionModel(): Promise<LanguageModel> {
   const choice = rankingModelChoice();
-  return choice.provider === "openai" ? (await import("eve/models/openai")).openai(choice.modelId) : (await import("eve/models/anthropic")).anthropic(choice.modelId);
+  if (choice.provider === "openai") return (await import("eve/models/openai")).openai(choice.modelId);
+  if (choice.provider === "anthropic") return (await import("eve/models/anthropic")).anthropic(choice.modelId);
+  return (await import("./openrouter-model")).openrouterModel(choice.modelId);
 }
