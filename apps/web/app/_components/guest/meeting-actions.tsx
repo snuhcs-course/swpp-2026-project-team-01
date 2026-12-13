@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { cta } from "@/lib/analytics";
 
-// The same two visible tabs follow a sent request into its booked meeting.
+// Guests withdraw or cancel before making a new request.
 // The requester command changes with the request state; navigation never
 // silently withdraws a request or cancels a meeting.
 export type MeetingActionMode = "pending" | "booking" | "booked" | "changing";
@@ -30,17 +30,16 @@ export function MeetingActions({
   readonly revision: number;
   readonly standingBooking?: boolean;
 }) {
-  const [busy, setBusy] = useState<"change" | "cancel" | null>(null);
+  const [busy, setBusy] = useState<"cancel" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const retryKeys = useRef(new Map<string, string>());
 
   const cancellingMeeting = mode === "booked" || standingBooking;
-  const changeOperation = mode === "booked" ? "booking.change" : "request.change_agreement";
   const cancelOperation = cancellingMeeting ? "booking.cancel" : "request.withdraw";
 
-  async function run(operation: "booking.change" | "booking.cancel" | "request.change_agreement" | "request.withdraw") {
+  async function run(operation: "booking.cancel" | "request.withdraw") {
     const retryKey = retryKeys.current.get(operation) ?? crypto.randomUUID();
     retryKeys.current.set(operation, retryKey);
     try {
@@ -77,24 +76,6 @@ export function MeetingActions({
     <>
       <div className="flex items-end gap-1" data-guest-meeting-actions>
         <Button
-          className="meeting-action-tab meeting-action-tab-change"
-          disabled={busy !== null || mode === "booking"}
-          onClick={() => {
-            setError(null);
-            if (mode === "changing") {
-              document.querySelector<HTMLTextAreaElement>("[data-chat-composer-input]")?.focus();
-              return;
-            }
-            setBusy("change");
-            void run(changeOperation);
-          }}
-          type="button"
-          {...cta("guest_change_meeting")}
-          variant="ghost"
-        >
-          <span>{busy === "change" ? "Opening…" : "Change meeting"}</span>
-        </Button>
-        <Button
           className="meeting-action-tab meeting-action-tab-cancel"
           disabled={busy !== null || mode === "booking"}
           onClick={() => { setError(null); setConfirming(true); }}
@@ -111,8 +92,8 @@ export function MeetingActions({
           <DialogHeader>
             <DialogTitle>{cancellingMeeting ? "Cancel this booked meeting?" : "Withdraw this meeting request?"}</DialogTitle>
             <DialogDescription>{cancellingMeeting
-              ? "The meeting will be cancelled and the host will be notified. You can’t undo this."
-              : "The request will be withdrawn before booking. You can’t undo this."}</DialogDescription>
+              ? "The meeting will be cancelled and the host will be notified. You can’t undo this. To choose another time, make a new booking request."
+              : "The request will be withdrawn before booking. You can’t undo this. To choose another time, make a new booking request."}</DialogDescription>
           </DialogHeader>
           {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
           <DialogFooter>

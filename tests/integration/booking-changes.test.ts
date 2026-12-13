@@ -41,7 +41,7 @@ async function booked(): Promise<Booked> {
   return { ...request, bookingId: approved.result.bookingId };
 }
 
-async function reopen(request: Booked, as: "host" | "requester" = "requester") {
+async function reopen(request: Booked, as: "host" | "requester" = "host") {
   const options = { expectedRevision: await revisionOf(db, request.requestId) };
   const outcome =
     as === "host"
@@ -69,6 +69,19 @@ async function agreeToAnotherTime(request: Booked) {
 }
 
 describe("booking.change", () => {
+  it("refuses a guest reopening without changing the booked meeting or event", async () => {
+    const request = await booked();
+    const before = await requestState(db, request.requestId);
+    const events = google.createdEvents(request.calendarId);
+    const outcome = await asRequester(db, request.requestId, changeBookingCommand, {}, {
+      expectedRevision: await revisionOf(db, request.requestId),
+    });
+    expect(outcome).toMatchObject({ ok: false, error: { category: "forbidden" } });
+    expect(await requestState(db, request.requestId)).toEqual(before);
+    expect((await bookingOf(db, request.bookingId)).state).toBe("confirmed");
+    expect(google.createdEvents(request.calendarId)).toEqual(events);
+  });
+
   it("reopens a booked meeting that keeps standing, and offers its own time again", async () => {
     const request = await booked();
     const reopened = await reopen(request);
@@ -148,23 +161,20 @@ describe("booking.change", () => {
     const byHost = await booked();
     await reopen(byHost, "host");
     expect(await readRequesterView(db, byHost.requestId)).toMatchObject({ reopenedBy: "host" });
-    // The guest's Change while it is already open changes nothing, nor who reopened it.
-    await reopen(byHost);
+    const refused = await asRequester(db, byHost.requestId, changeBookingCommand, {}, { expectedRevision: await revisionOf(db, byHost.requestId) });
+    expect(refused).toMatchObject({ ok: false, error: { category: "forbidden" } });
     expect(await readRequesterView(db, byHost.requestId)).toMatchObject({ reopenedBy: "host" });
 
-    const byGuest = await booked();
-    await reopen(byGuest);
-    expect(await readRequesterView(db, byGuest.requestId)).toMatchObject({ reopenedBy: "requester" });
   });
 
   it("refuses a request that is not booked, and a meeting that has started", async () => {
     const open = await agreedRequest(db, google);
-    const notBooked = await asRequester(db, open.requestId, changeBookingCommand, {}, { expectedRevision: await revisionOf(db, open.requestId) });
+    const notBooked = await asHost(db, open.hostAccountId, open.requestId, changeBookingCommand, {}, { expectedRevision: await revisionOf(db, open.requestId) });
     expect(!notBooked.ok && notBooked.error).toMatchObject({ category: "invalid_input", reason: "not_booked" });
 
     const request = await booked();
     await db`update app.bookings set start_at = now() - interval '1 minute', reserved_start = now() - interval '1 minute' where id = ${request.bookingId}`;
-    const started = await asRequester(db, request.requestId, changeBookingCommand, {}, { expectedRevision: await revisionOf(db, request.requestId) });
+    const started = await asHost(db, request.hostAccountId, request.requestId, changeBookingCommand, {}, { expectedRevision: await revisionOf(db, request.requestId) });
     expect(!started.ok && started.error).toMatchObject({ category: "invalid_input", reason: "start_passed" });
   });
 });

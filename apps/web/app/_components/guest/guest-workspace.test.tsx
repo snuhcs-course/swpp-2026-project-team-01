@@ -61,7 +61,7 @@ describe("meeting action tabs", () => {
 
   it("uses the same visible actions while awaiting approval", () => {
     const html = renderToStaticMarkup(<MeetingActions bookingId="booking" mode="pending" revision={3} />);
-    expect(html).toContain("Change meeting");
+    expect(html).not.toContain("Change meeting");
     expect(html).toContain("Cancel meeting");
   });
 });

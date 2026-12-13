@@ -32,7 +32,7 @@ describe("BookedWorkspace", () => {
     expect(html).not.toContain("Finish the step above");
     expect(html).not.toContain("Withdraw request");
     expect(html).toContain('data-guest-meeting-actions="true"');
-    expect(html).toContain("Change meeting");
+    expect(html).not.toContain("Change meeting");
     expect(html).toContain("Cancel meeting");
     expect(html).not.toContain('aria-label="Request actions"');
   });

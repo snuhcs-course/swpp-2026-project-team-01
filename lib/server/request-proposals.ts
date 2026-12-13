@@ -26,7 +26,7 @@ import { enqueueAgreementNotice, enqueueHostNotice } from "./imessage-notices";
 import { agreementEmailDependenciesFromEnvironment, enqueueAgreementEmail, type AgreementEmailDependencies } from "./agreement-notice";
 import { assertIdentified, lockOpenRequest } from "./request-guard";
 import { detailsComplete } from "./request-lifecycle";
-import { captureChangeBaseline, type ChangeBaseline } from "./request-change-baseline";
+import { type ChangeBaseline } from "./request-change-baseline";
 
 // Candidates, proposals and agreement (design decisions 8, 10, 11 and 12).
 //
@@ -443,27 +443,11 @@ export function agreeCommand(
 
 export type ChangeAgreementResult = { readonly revision: number; readonly state: RequestState; readonly restore?: ChangeBaseline };
 
-// **Change** on the agreed time's receipt (guest-flow-completion design 10, D10):
-// until the host approves, the requester can reopen the request. It returns to
-// negotiating at a new revision, so the earlier times and the agreed version
-// are no longer current, and a new agreement needs a new proposal version; the
-// agreement stays as history. The host's approval takes the same request lock,
-// so whichever commits first wins: after an approval the request is booking and
-// this is stale, and after a change the approval is stale. No host notice is
-// sent; the host's view shows the request negotiating again.
+// Legacy operation retained so old clients receive a refusal without reopening.
 export const changeAgreementCommand: CommandDefinition<Record<string, never>, ChangeAgreementResult> = {
   input: z.object({}).strict() as unknown as z.ZodType<Record<string, never>>,
   operation: CHANGE_AGREEMENT_OPERATION,
-  async run(tx, context) {
-    const request = await lockOpenRequest(tx, requester(context));
-    assertRevision(request.revision, context.expectedRevision);
-    if (request.state !== "awaiting_host_approval") throw new CommandError("stale_revision");
-    const restore = await captureChangeBaseline(tx, request.id, "awaiting_host_approval");
-
-    await tx`
-      update app.requests set state = 'negotiating', revision = revision + 1, updated_at = now()
-      where id = ${request.id}
-    `;
-    return { revision: request.revision + 1, state: "negotiating", ...(restore ? { restore } : {}) };
+  async run() {
+    throw new CommandError("forbidden");
   },
 };

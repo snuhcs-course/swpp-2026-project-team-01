@@ -226,7 +226,7 @@ describe("decisions in words (U15)", () => {
     return { ...r, candidateId: result.candidates[0]!.id };
   }
 
-  it("chooses a named time, agrees to its proposal, reopens it, and withdraws", async () => {
+  it("chooses a named time, agrees, refuses guest reopening, and withdraws", async () => {
     const r = await withTimes();
 
     expect(await agreeToProposalForTool(db, r.call(), { version: 1 })).toMatchObject({ recorded: false });
@@ -234,7 +234,7 @@ describe("decisions in words (U15)", () => {
     expect(await agreeToProposalForTool(db, r.call(), { version: 1 })).toMatchObject({ recorded: true, state: "awaiting_host_approval" });
     expect(await readBookingStatusForTool(db, r.call())).toMatchObject({ agreedVersion: 1, state: "awaiting_host_approval" });
 
-    expect(await changeAgreementForTool(db, r.call())).toMatchObject({ recorded: true, state: "negotiating" });
+    expect(await changeAgreementForTool(db, r.call())).toMatchObject({ recorded: false });
     expect(await changeAgreementForTool(db, r.call())).toMatchObject({ recorded: false });
 
     expect(await withdrawRequestForTool(db, r.call())).toMatchObject({ recorded: true, state: "withdrawn" });

@@ -229,7 +229,7 @@ for (const viewport of [
     await expect(composerButtons).toHaveCount(1);
     await expect(composerButtons).toHaveAttribute("aria-label", "Send message");
     const tabs = page.locator("[data-guest-meeting-actions]");
-    await expect(tabs.getByRole("button", { name: "Change meeting" })).toBeEnabled();
+    await expect(tabs.getByRole("button", { name: "Change meeting" })).toHaveCount(0);
     // Withdrawing stays available by keyboard and asks once before it runs.
     await press(page, /^Cancel meeting$/);
     await expect(page.getByRole("dialog", { name: "Withdraw this meeting request?" })).toBeVisible();

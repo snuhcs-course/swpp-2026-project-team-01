@@ -7,7 +7,6 @@ import {
   agreeToolInput,
   agreeToProposalForTool,
   applyRequestReviewForTool,
-  changeAgreementForTool,
   chooseTimeForTool,
   chooseTimeToolInput,
   draftRequestReviewForTool,
@@ -20,7 +19,6 @@ import {
   recordGroupAnswersToolInput,
   withdrawRequestForTool,
   cancelBookingForTool,
-  changeBookingForTool,
   resendBookingLinkForTool,
   useHostCalendarsForTool,
   useHostCalendarsToolInput,
@@ -129,12 +127,6 @@ function requesterTools() {
       inputSchema: agreeToolInput,
       execute: (input, toolCtx) => agreeToProposalForTool(database(), call(toolCtx), input),
     }),
-    change_agreement: defineTool({
-      description:
-        "Reopen an agreed request, as Change does, while it waits for the host's approval (status awaiting_host_approval), when the guest wants another time or detail. Never call it once the host approved (status booking or booked): while booking nothing changes here, and a booked meeting is changed with change_booking.",
-      inputSchema: z.object({}),
-      execute: (_input, toolCtx) => changeAgreementForTool(database(), call(toolCtx)),
-    }),
     withdraw_request: defineTool({
       description:
         "Withdraw the request, as Withdraw request does, only after the guest confirmed they want to withdraw. They can write again later to ask for a new request with the same host.",
@@ -146,12 +138,6 @@ function requesterTools() {
         "Cancel the booked meeting, only after the guest asked to cancel it and confirmed once, and only before it starts. The host is told, the calendar event is removed, and Google sends the guest its cancellation. It cannot change the time or place.",
       inputSchema: z.object({}),
       execute: (_input, toolCtx) => cancelBookingForTool(database(), call(toolCtx)),
-    }),
-    change_booking: defineTool({
-      description:
-        "Reopen the booked meeting for a change of time, place or meeting type, when the guest asks to move or change it, before it starts. The meeting stays booked until the host approves the new version; then the same calendar event is updated. After it, draft the change and find times as usual.",
-      inputSchema: z.object({}),
-      execute: (_input, toolCtx) => changeBookingForTool(database(), call(toolCtx)),
     }),
     use_host_calendars: defineTool({
       description:

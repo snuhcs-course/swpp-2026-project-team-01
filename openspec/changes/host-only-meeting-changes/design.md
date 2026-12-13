@@ -1,0 +1,4 @@
+# Design
+Enforce the restriction in shared commands, before reads or writes. Keep legacy command identities registered so stale clients receive a safe refusal. Remove them from guest tool discovery and web actions. The receiving host retains the existing reopening and suggestion flow. Guests retain ordinary scheduling before agreement and after a host reopens a request. Existing changes are not migrated or cancelled. Guests must explicitly confirm withdrawal or cancellation before making a new request; never cancel automatically on a request to move a meeting.
+
+This policy explicitly supersedes PRD FR-43 and AC-35 guest reopening, the post-booking-changes guest reopening scenarios, and the main meeting-requests guest reopening contract. The new authority requirement controls; cancellation and existing-open-change recovery are retained. The technical authority note records this discrepancy resolution until archival updates the main specifications.

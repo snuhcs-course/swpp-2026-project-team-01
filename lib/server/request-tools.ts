@@ -498,7 +498,7 @@ export type DraftRequestReviewToolInput = z.infer<typeof draftRequestReviewToolI
 
 const PROBLEM_MESSAGES: Readonly<Record<PatchProblem, string>> = {
   awaiting_host_approval:
-    "The requester already agreed to a proposal that waits for the host; details cannot change here now. Until the host approves, the requester can press Change on the agreed time to reopen the request, then change details or choose another time.",
+    "The requester already agreed to a proposal that waits for the host; details cannot change here now. Only the host can reopen it. To change details, the requester must confirm withdrawal and make a fresh request.",
   empty_patch: "A details or availability draft needs at least one field the requester stated.",
   excluded_window:
     "That time no longer works for the host. Say so without giving or guessing a reason, and ask for another time; any other times the guest named can be drafted without it.",
@@ -889,10 +889,11 @@ export async function agreeToProposalForTool(db: Database, call: RequestToolCall
 export async function changeAgreementForTool(db: Database, call: RequestToolCall): Promise<DecisionResult> {
   const { outcome } = await decide(db, call, changeAgreementCommand, {} as Record<string, never>);
   if (!outcome.ok) {
+    if (outcome.error.category === "forbidden") return { message: "Only the host can initiate changes. Confirm withdrawal and make a fresh request for different details.", recorded: false };
     return outcome.error.category === "stale_revision"
       ? {
           message:
-            "Nothing to reopen: the request is not waiting for the host's approval. Read the request again and tell the guest what is current: while the host's approval is being booked nothing changes here, and once the meeting is booked, change_booking changes its time or place.",
+            "Only the host can reopen a request. The guest must confirm withdrawal or cancellation and make a fresh request for different details.",
           recorded: false,
         }
       : refused(outcome.error.category);
@@ -973,6 +974,7 @@ export async function changeBookingForTool(db: Database, call: RequestToolCall):
   });
 
   if (!outcome.ok) {
+    if (outcome.error.category === "forbidden") return { message: "Only the host can initiate changes. Confirm cancellation and make a fresh request for another time.", recorded: false };
     if (outcome.error.category === "request_closed") return { message: "The meeting was cancelled, so there is nothing to change.", recorded: false };
     if (outcome.error.reason === "start_passed") return { message: "The meeting has already started, so it cannot be changed.", recorded: false };
     if (outcome.error.reason === "not_booked") return { message: "Nothing is booked yet: change the details as usual.", recorded: false };

@@ -9,7 +9,7 @@ import { listHostRequests } from "../../lib/server/host-requests";
 import { enqueueHostNotice } from "../../lib/server/imessage-notices";
 import { readChangeBaseline } from "../../lib/server/request-change-baseline";
 import { cancelChangesCommand } from "../../lib/server/request-changes";
-import { changeAgreementCommand } from "../../lib/server/request-proposals";
+import { legacyChangeBooking, legacyChangeAgreement as changeAgreementCommand } from "./support/legacy-request-change";
 import { LOCAL_DATABASE_URL, testDatabase } from "./support/database";
 
 // Exercise real SQL, constraints, transactions, lifecycle cleanup and host list
@@ -173,7 +173,7 @@ describe("cancel meeting changes", () => {
 
   it("keeps the standing booking and restores Booked without changing its event", async () => {
     const request = await seed(true);
-    await command(request.id, changeBookingCommand, 2);
+    await command(request.id, legacyChangeBooking, 2);
     await edit(request.id);
     expect(await command(request.id, cancelChangesCommand, 4)).toMatchObject({ ok: true, result: { state: "booked", revision: 5 } });
     expect(await db`select state, id from app.bookings where request_id = ${request.id}`).toEqual([{ state: "confirmed", id: request.bookingId }]);
@@ -194,7 +194,7 @@ describe("cancel meeting changes", () => {
 
   it("keeps cancellation available when the host only repeats an already open guest change", async () => {
     const request = await seed(true);
-    await command(request.id, changeBookingCommand, 2);
+    await command(request.id, legacyChangeBooking, 2);
     await runCommand({ db, authenticate: async () => ({ id: request.hostId, kind: "host_account" as const }) }, changeBookingCommand, {
       expectedRevision: 3, input: {}, resourceId: request.id, retryKey: randomUUID(),
     });

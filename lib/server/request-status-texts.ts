@@ -19,9 +19,9 @@ export const STATUS_TEXT: Readonly<Record<RequestState, string>> = {
   draft: "Not yet a request: the guest has not given a name and email. The host cannot see it.",
   awaiting_host_approval: "The requester agreed to the proposal; it waits for the host's approval. Nothing is booked.",
   booked:
-    "Booked: the meeting is confirmed. Answer questions about it from booking. Until it starts, the guest can cancel it with cancel_booking after confirming once, or change its time or place: change_booking reopens it, and the meeting stays booked until the host approves the change.",
+    "Booked: the meeting is confirmed. Answer questions about it from booking. Until it starts, the guest can cancel it with cancel_booking after confirming once, and make a fresh request for another time. Only the receiving host can initiate changes.",
   booking:
-    "The host approved and the meeting is being booked. Nothing can change here until it is booked: no time, place or detail changes, and no tool reopens it. Once it is booked, the guest can change its time or place or cancel it here, until it starts.",
+    "The host approved and the meeting is being booked. Nothing can change here until it is booked: no time, place or detail changes, and no tool reopens it. Once it is booked, the guest can cancel it here until it starts and make a fresh request for another time.",
   cancelled: "The booked meeting was cancelled and the request is closed. The calendar event is removed. The guest can write again later to ask for a new meeting.",
   declined: "The host declined. The request is closed.",
   expired: "The request expired and is closed.",
@@ -66,7 +66,7 @@ export function nextSteps(state: RequestState, phase: MeetingPhase | null = null
     case "negotiating":
       return OPEN_STEPS;
     case "awaiting_host_approval":
-      return `The request waits for the host's approval. change_agreement reopens it if the guest wants to change its details or time (a new time then needs a new agreement), and withdraw_request withdraws it. ${DECIDE_ONLY_WHEN_CLEAR}`;
+      return `The request waits for the host's approval. Only the host can reopen it. withdraw_request withdraws it after explicit confirmation; the guest can then make a fresh request for another time. ${DECIDE_ONLY_WHEN_CLEAR}`;
     case "booking":
       if (changing) {
         const cancel =
@@ -79,7 +79,7 @@ export function nextSteps(state: RequestState, phase: MeetingPhase | null = null
     case "booked":
       return phase && phase !== "upcoming"
         ? `The meeting has started, so it can no longer be cancelled or changed: do not call cancel_booking or change_booking. ${NO_STEPS}`
-        : `cancel_booking cancels the meeting after the guest confirms once; change_booking reopens it for another time or place while it stays booked. ${DECIDE_ONLY_WHEN_CLEAR}`;
+        : `cancel_booking cancels the meeting after the guest confirms once. To choose another time, make a fresh request after cancellation. Only the host can initiate changes. ${DECIDE_ONLY_WHEN_CLEAR}`;
     default:
       return `The request is closed. ${NO_STEPS}`;
   }
