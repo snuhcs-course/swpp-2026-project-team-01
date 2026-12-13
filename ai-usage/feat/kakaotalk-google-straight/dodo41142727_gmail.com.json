@@ -1,0 +1,23 @@
+{
+  "branch": "feat/kakaotalk-google-straight",
+  "user": "dodo41142727@gmail.com",
+  "sessions": {
+    "claude:6ec2ed47-bc73-49b6-9402-4e881173f722": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 58,
+          "cache_read": 5900587,
+          "cache_write_5m": 0,
+          "cache_write_1h": 47412,
+          "output": 17142,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-13T08:47:43.250Z",
+      "last": "2026-12-13T09:00:38.450Z"
+    }
+  }
+}

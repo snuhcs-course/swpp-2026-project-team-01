@@ -304,7 +304,11 @@ For a meeting bound to a room, the shared link SHALL let a member be done in two
 
 #### Scenario: Member opens the link in KakaoTalk's browser
 - **WHEN** a member opens the link in a phone's KakaoTalk browser and taps **구글 캘린더에서 일정 불러오기**
-- **THEN** the link opens in the phone's own browser through KakaoTalk's `openExternal` scheme, before any draft is made or Google is asked, and the member taps it again there
+- **THEN** the link opens in the phone's own browser through KakaoTalk's `openExternal` scheme, before any draft is made or Google is asked, and there it goes straight on to Google's consent screen with no second tap
+
+#### Scenario: The link that starts Google is opened in KakaoTalk's browser
+- **WHEN** the link that starts Google at once is opened in KakaoTalk's own browser, or reloaded after it started
+- **THEN** it shows the link as it is and starts nothing, and its address no longer asks for Google
 
 #### Scenario: Member returns
 - **WHEN** a done member opens the link again before the meeting closes
