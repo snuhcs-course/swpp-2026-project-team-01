@@ -1,3 +1,6 @@
+import type { Transaction } from "./database";
+import { CHANGE_LIFETIME_DAYS } from "./booking-cancellation";
+import { dropChange } from "./request-lifecycle";
 import { z } from "zod";
 import { LINK_PLAN_KINDS } from "../contracts/request";
 import { MEETING_MODES } from "../contracts/setup";
@@ -68,12 +71,14 @@ export function suggestChangesCommand(source: "assistant" | "host"): CommandDefi
     input: suggestInput,
     operation: SUGGEST_CHANGES_OPERATION,
     async run(tx, context) {
-      const request = await lockHostRequest(tx, context.actor, context.resourceId);
-      if (!request.open) throw new CommandError("request_closed");
+      const request = await lockHostRequest(tx, context.actor, context.resourceId, { allowBooked: true });
+      if (!request.open && request.state !== "booked") throw new CommandError("request_closed");
       if (request.state === "booking") throw new CommandError("booking_pending");
-      if (!["gathering", "negotiating", "awaiting_host_approval"].includes(request.state)) throw new CommandError("invalid_input");
+      if (!["gathering", "negotiating", "awaiting_host_approval", "booked"].includes(request.state)) throw new CommandError("invalid_input");
 
-      const base = await latestProposalOf(tx, request.id);
+      if (context.expectedRevision !== null) assertRevision(request.revision, context.expectedRevision);
+      if (request.state === "booked") await futureStandingMeeting(tx, request.id);
+      const base = await latestProposalOf(tx, request.id, request.state === "booked");
       const superseded = await tx<{ changes: SharedChanges }[]>`
         update app.shared_change_drafts set state = 'superseded', resolved_at = now()
         where request_id = ${request.id} and state = 'pending'
@@ -100,20 +105,24 @@ export const shareChangesCommand: CommandDefinition<z.infer<typeof suggestionInp
   input: suggestionInput,
   operation: SHARE_CHANGES_OPERATION,
   async run(tx, context) {
-    const request = await lockHostRequest(tx, context.actor, context.resourceId);
-    if (!request.open) throw new CommandError("request_closed");
+    const request = await lockHostRequest(tx, context.actor, context.resourceId, { allowBooked: true });
+    if (!request.open && request.state !== "booked") throw new CommandError("request_closed");
     if (request.state === "booking") throw new CommandError("booking_pending");
     assertRevision(request.revision, context.expectedRevision);
-    if (request.state !== "negotiating" && request.state !== "awaiting_host_approval") throw new CommandError("invalid_input");
+    if (request.state !== "negotiating" && request.state !== "awaiting_host_approval" && request.state !== "booked") throw new CommandError("invalid_input");
 
-    const [suggestion] = await tx<{ changes: SharedChanges; id: string }[]>`
-      select id, changes from app.shared_change_drafts
+    const [suggestion] = await tx<{ changes: SharedChanges; id: string; base_revision: number; base_proposal_version: number | null }[]>`
+      select id, changes, base_revision, base_proposal_version from app.shared_change_drafts
       where id = ${context.input.suggestionId} and request_id = ${request.id} and state = 'pending'
       for update
     `;
     if (!suggestion) throw new CommandError("stale_revision");
 
-    const base = await latestProposalOf(tx, request.id);
+    const base = await latestProposalOf(tx, request.id, request.state === "booked");
+    if (suggestion.base_revision !== request.revision || suggestion.base_proposal_version !== (base?.version ?? null)) {
+      throw new CommandError("stale_revision");
+    }
+    const standing = request.state === "booked" ? await futureStandingMeeting(tx, request.id) : null;
     const changes = suggestion.changes;
     const duration = changes.durationMinutes ?? base?.details.durationMinutes ?? request.details.durationMinutes ?? null;
     const startAt = changes.start ? new Date(changes.start) : (base?.start_at ?? null);
@@ -136,10 +145,13 @@ export const shareChangesCommand: CommandDefinition<z.infer<typeof suggestionInp
         : { linkPlan: changes.linkPlan ?? base?.details.linkPlan ?? request.details.linkPlan ?? null, location: null }),
     };
 
+    const expiresAt = standing
+      ? new Date(Math.min(standing.now.getTime() + CHANGE_LIFETIME_DAYS * 86_400_000, standing.start_at.getTime()))
+      : request.expires_at;
     await tx`
       update app.requests
       set details = ${tx.json(details as Parameters<typeof tx.json>[0])}, state = 'negotiating',
-          revision = revision + 1, updated_at = now()
+          closed_at = null, expires_at = ${expiresAt}, revision = revision + 1, updated_at = now()
       where id = ${request.id}
     `;
     await invalidateExceptions(tx, request.id);
@@ -163,12 +175,41 @@ export const dismissChangesCommand: CommandDefinition<z.infer<typeof suggestionI
   input: suggestionInput,
   operation: DISMISS_CHANGES_OPERATION,
   async run(tx, context) {
-    const request = await lockHostRequest(tx, context.actor, context.resourceId);
-    const dismissed = await tx`
+    const request = await lockHostRequest(tx, context.actor, context.resourceId, { allowBooked: true });
+    const [suggestion] = await tx<{ base_revision: number; base_proposal_version: number | null }[]>`
       update app.shared_change_drafts set state = 'dismissed', resolved_at = now()
       where id = ${context.input.suggestionId} and request_id = ${request.id} and state = 'pending'
+      returning base_revision, base_proposal_version
     `;
-    if (dismissed.count === 0) throw new CommandError("stale_revision");
+    if (!suggestion) throw new CommandError("stale_revision");
+    // Old web clients reopened before drafting. Restore only an untouched
+    // opening whose current proposal still names the standing booking.
+    if (request.state === "negotiating" && suggestion.base_revision === request.revision) {
+      const [untouched] = await tx`
+        select 1 from app.bookings b join app.proposals p on p.id = b.proposal_id
+        where b.request_id = ${request.id} and b.state = 'confirmed'
+          and p.version = ${suggestion.base_proposal_version}
+          and p.version = (select max(version) from app.proposals where request_id = ${request.id})
+          and exists (
+            select 1 from app.command_outcomes c
+            where c.resource_id = ${request.id} and c.actor = ${`host_account:${context.actor.id}`}
+              and c.operation = 'booking.change' and c.result->>'revision' = ${String(request.revision)}
+              and c.created_at >= b.confirmed_at
+          )
+      `;
+      if (untouched) await dropChange(tx, request.id, "withdrawn");
+    }
     return { dismissed: true };
   },
 };
+
+// A private draft may be saved on a closed booked request, but only while the
+// actual confirmed meeting is still ahead, regardless of the proposed time.
+async function futureStandingMeeting(tx: Transaction, requestId: string) {
+  const [meeting] = await tx<{ start_at: Date; now: Date }[]>`
+    select start_at, clock_timestamp() as now from app.bookings where request_id = ${requestId} and state = 'confirmed'
+  `;
+  if (!meeting) throw new CommandError("invalid_input", { reason: "not_booked" });
+  if (meeting.start_at.getTime() <= meeting.now.getTime()) throw new CommandError("invalid_input", { reason: "start_passed" });
+  return meeting;
+}

@@ -91,3 +91,19 @@ describe("the host's request page after a suggestion", () => {
     expect(nextHostStep(view({ suggestion: suggestion({ state: "pending" }) }), false)).toBe("suggestion");
   });
 });
+
+describe("booked meeting draft navigation", () => {
+  const booked = () => view({ state: "booked", booking: { state: "confirmed", failure: null, receipt: { start: "2099-12-01T01:00:00Z" } } } as never);
+  it("keeps the original receipt when the editor closes, and reviews a private draft without reopening", () => {
+    expect(nextHostStep(booked(), true)).toBe("editor");
+    expect(nextHostStep(booked(), false)).toBe("booking");
+    expect(nextHostStep({ ...booked(), suggestion: suggestion({ state: "pending" }) }, false)).toBe("suggestion");
+    expect(nextHostStep({ ...booked(), suggestion: null }, false)).toBe("booking");
+  });
+  it("names keeping the booked meeting and explains that the private draft is discarded", () => {
+    const html = renderToStaticMarkup(<SuggestionCard context={{ view: { ...booked(), suggestion: suggestion({ state: "pending", changes: { durationMinutes: 45 } }) }, run: async () => ({ ok: true }) }} onRequestChanges={() => {}} />);
+    expect(html).toContain("Keep current meeting");
+    expect(html).toContain("discards this unshared draft and returns to the booking details");
+    expect(html).not.toContain("Dismiss suggestions");
+  });
+});

@@ -32,6 +32,13 @@ describe("the host's calendar beside a decision", () => {
     expect(showsDecisionCalendar(view({ proposal: null, suggestion: { changes: { start: "2026-12-01T05:00:00.000Z" }, state: "rejected" } } as never), false)).toBe(false);
   });
 
+  it("shows a future booked meeting's calendar only while privately editing", () => {
+    const booked = view({ state: "booked", booking: { state: "confirmed", receipt: { start: "2099-12-01T01:00:00Z" } } } as never);
+    expect(showsDecisionCalendar(booked, false)).toBe(false);
+    expect(showsDecisionCalendar(booked, true)).toBe(true);
+    expect(showsDecisionCalendar({ ...booked, booking: { ...booked.booking!, receipt: { ...booked.booking!.receipt!, start: "2000-01-01T00:00:00Z" } } }, true)).toBe(false);
+  });
+
   it("marks the proposal, a suggestion, the draft and open times, without repeats", () => {
     const marks = decisionMarks(
       view({

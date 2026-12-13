@@ -168,6 +168,7 @@ export async function readHostRequest(db: Database | Transaction, hostAccountId:
     select p.version, p.start_at, p.end_at, p.details, a.agreed_at
     from app.proposals p left join app.agreements a on a.proposal_id = p.id
     where p.request_id = ${request.id}
+      and (${request.state !== "booked"} or exists (select 1 from app.bookings b where b.request_id = p.request_id and b.proposal_id = p.id and b.state = 'confirmed'))
     order by p.version desc limit 1
   `;
   const [waiver] = await db<{ found: boolean }[]>`

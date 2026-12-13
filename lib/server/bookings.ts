@@ -87,7 +87,7 @@ export type HostLockedRequest = {
 // Locks a request for its own host's command. Another host's request, a draft or
 // a missing one is forbidden (the same answer, so nothing reveals it exists); a
 // suspended host is forbidden; a closed or expired request is request_closed.
-export async function lockHostRequest(tx: Transaction, actor: Actor, requestId: string): Promise<HostLockedRequest> {
+export async function lockHostRequest(tx: Transaction, actor: Actor, requestId: string, options: { readonly allowBooked?: boolean } = {}): Promise<HostLockedRequest> {
   if (actor.kind !== "host_account") throw new CommandError("forbidden");
 
   const [row] = await tx<(HostLockedRequest & { host_status: string })[]>`
@@ -101,7 +101,7 @@ export async function lockHostRequest(tx: Transaction, actor: Actor, requestId: 
   `;
 
   if (!row || row.host_status !== "active") throw new CommandError("forbidden");
-  if (!row.open && row.state !== "booking") throw new CommandError("request_closed");
+  if (!row.open && row.state !== "booking" && !(options.allowBooked && row.state === "booked")) throw new CommandError("request_closed");
 
   const { host_status: _status, ...request } = row;
   return request;
@@ -125,12 +125,13 @@ type LatestProposal = {
   readonly agreed: boolean;
 };
 
-export async function latestProposalOf(tx: Transaction | Database, requestId: string) {
+export async function latestProposalOf(tx: Transaction | Database, requestId: string, standingOnly = false) {
   const [row] = await tx<LatestProposal[]>`
     select p.id, p.version, p.evaluation_id, p.candidate_id, p.start_at, p.end_at, p.details,
            exists (select 1 from app.agreements a where a.proposal_id = p.id) as agreed
     from app.proposals p
     where p.request_id = ${requestId}
+      and (${!standingOnly} or exists (select 1 from app.bookings b where b.request_id = p.request_id and b.proposal_id = p.id and b.state = 'confirmed'))
     order by p.version desc
     limit 1
   `;
