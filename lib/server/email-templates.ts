@@ -109,7 +109,7 @@ type Copy = {
   readonly preheader: string;
   readonly eyebrow: string;
   readonly title: string;
-  readonly greeting: string;
+  readonly greeting?: string;
   readonly paragraphs: readonly string[];
   readonly bookingAction: string;
   readonly confirm?: { readonly title: string; readonly lead: string; readonly action: string };
@@ -213,23 +213,21 @@ function groupInvitationCopy(parameters: GroupInvitationParameters, language: Re
       : null;
   if (language === "ko") {
     return {
-      bookingAction: "캘린더에 넣기",
+      bookingAction: "캘린더에 추가하기",
       details: [
         { label: "무엇", value: purpose },
         { label: "언제", value: when },
         ...(where ? [{ label: "어디", value: where }] : []),
       ],
       detailsTitle: "모임 정보",
-      eyebrow: "모임 초대",
-      footer: "이 메일은 답장을 받지 않는 주소에서 보냈어요.",
-      greeting: "안녕하세요.",
+      eyebrow: "카카오톡 단체 모임",
+      footer: "모임에 답할 때 제공된 주소로 보냈으니, 본인이 제공하지 않았다면 이 메일은 무시해 주세요. 이 발신 주소는 답장을 받지 않습니다.",
       paragraphs: [
-        `카카오톡 단체방에서 잡은 '${purpose}' 모임 시간이 정해졌어요. 첨부한 초대 파일이나 아래 링크로 캘린더에 넣을 수 있어요.`,
-        "이 주소는 이 모임에 답할 때 남긴 주소예요. 본인이 남긴 게 아니라면 이 메일은 무시해 주세요.",
+        "카카오톡 단체방에서 정한 일정입니다. 캘린더 초대 파일을 첨부했으며, 아래 버튼에서도 일정을 확인하고 추가할 수 있습니다.",
       ],
-      preheader: `'${purpose}' 모임: ${when}`,
-      subject: `'${purpose}' 모임 시간이 정해졌어요`,
-      title: "모임 시간이 정해졌어요",
+      preheader: `일정 확정: ${purpose} · ${when}`,
+      subject: `일정 확정: ${purpose}`,
+      title: "모임 일정이 확정되었습니다",
     };
   }
   return {
@@ -239,16 +237,14 @@ function groupInvitationCopy(parameters: GroupInvitationParameters, language: Re
       { label: "When", value: when },
       ...(where ? [{ label: "Where", value: where }] : []),
     ],
-    eyebrow: "MEETING INVITATION",
-    footer: "This email comes from an address that takes no replies.",
-    greeting: "Hi,",
+    eyebrow: "KAKAOTALK GROUP MEETING",
+    footer: "We sent this to the address provided when answering the meeting. If you did not provide it, you can ignore this email. This sending address does not accept replies.",
     paragraphs: [
-      `The time for "${purpose}", arranged in your KakaoTalk group, is set. Add it to your calendar with the attached invitation or the link below.`,
-      "This address was given when answering this meeting. If that was not you, you can ignore this email.",
+      "Your KakaoTalk group has settled on a time. A calendar invitation is attached, and you can review and add the meeting with the button below.",
     ],
-    preheader: `"${purpose}": ${when}`,
-    subject: `"${purpose}" is set`,
-    title: "Your meeting time is set",
+    preheader: `Meeting confirmed: ${purpose} · ${when}`,
+    subject: `Meeting confirmed: ${purpose}`,
+    title: "Your meeting is confirmed",
   };
 }
 
@@ -278,7 +274,7 @@ function render(language: RequestLanguage, copy: Copy, secrets: EmailSecrets & {
     `<h1 style="margin:0 0 18px;color:#1E2430;font-family:${EMAIL_FONT_FAMILY};font-size:25px;font-weight:600;letter-spacing:-0.5px;line-height:1.25">${escapeHtml(copy.title)}</h1>`,
     // Thyme signs in above the greeting, as the sender of the card.
     emailSignatureHtml("0 0 18px"),
-    `<p style="margin:0 0 14px;color:#1E2430;font-size:${copy.compactGreeting ? 14 : 15}px;line-height:22px">${escapeHtml(copy.greeting)}</p>`,
+    ...(copy.greeting ? [`<p style="margin:0 0 14px;color:#1E2430;font-size:${copy.compactGreeting ? 14 : 15}px;line-height:22px">${escapeHtml(copy.greeting)}</p>`] : []),
     ...copy.paragraphs.map((paragraph) => `<p style="margin:0 0 18px;color:#3E444E;font-size:14px;line-height:22px">${escapeHtml(paragraph)}</p>`),
     ...(copy.details ? [
       `<h2 style="margin:4px 0 10px;color:#1E2430;font-family:${EMAIL_FONT_FAMILY};font-size:17px;font-weight:600;line-height:24px">${escapeHtml(copy.detailsTitle ?? "Meeting details")}</h2>`,
@@ -302,8 +298,7 @@ function render(language: RequestLanguage, copy: Copy, secrets: EmailSecrets & {
     `</body></html>`,
   ].join("");
   const text = [
-    copy.greeting,
-    "",
+    ...(copy.greeting ? [copy.greeting, ""] : []),
     copy.title,
     "",
     ...copy.paragraphs.flatMap((paragraph) => [paragraph, ""]),
