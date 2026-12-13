@@ -5,3 +5,9 @@ Keep the existing landing composition and routing. Make the reason on the shared
 Use the current ink palette and typography. The existing components at `f7f6d9d1` supply this layout; no new module, dependency or upstream implementation is introduced.
 
 The requested landing exception replaces the earlier requirement to explain Google directly on the public hero. Permission copy stays in the messaging handoff, Calendar connection card and linked conversation.
+
+## Consolidated feature overview
+
+Append privacy and guest-access conversations to the existing rotating blue demo, so they use its current height and existing selection, keyboard and reduced-motion behavior. Keep its first four examples in order: the illustrated hero and feature rows reference the fourth example's people and proposal. Remove the duplicate privacy and guest-access feature rows and their unused illustrations/styles. Keep the remaining negotiation, travel and approval boards at their existing sizes.
+
+The AI/MCP entry remains a full, visible section with its prompt, copy action and `/SKILL.md` link. The top link continues to scroll to `#agent`; inline expansion was considered and declined by the user to preserve MCP's prominence. The three setup steps and footer layout stay as they are.

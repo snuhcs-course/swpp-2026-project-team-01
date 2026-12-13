@@ -10,6 +10,28 @@ test("home offers Google sign-in with Calendar and no Calendar box", async ({ pa
   await expect(page.getByRole("checkbox")).toHaveCount(0);
 });
 
+test("home explains privacy and guest access in the demo while retaining the illustrated core features", async ({ page }) => {
+  await page.goto("/");
+
+  const features = page.getByRole("region", { name: "Thyme handles the back-and-forth." });
+  await expect(features.getByRole("heading", { level: 3 })).toHaveText([
+    "It negotiates for you.",
+    "It knows where you'll be.",
+    "You approve every booking.",
+  ]);
+  await expect(features.locator(".ld-board")).toHaveCount(3);
+
+  const demo = page.getByRole("figure", { name: "Example conversations with Thyme" });
+  await demo.getByRole("button", { name: "Example 5 of 6", exact: true }).click();
+  await expect(demo).toContainText("Your calendar stays yours.");
+  await expect(demo.getByText("No. They only see the times I offer. Your events, your rules and what you tell me stay private.")).toBeVisible();
+
+  await demo.getByRole("button", { name: "Example 6 of 6", exact: true }).click();
+  await expect(demo).toContainText("No account needed for your guests.");
+  await expect(demo.getByText("No. They can request a time through your booking link without an account.")).toBeVisible();
+  await expect(demo.getByText("They see times in their own timezone, and can also use email or their own AI agent.")).toBeVisible();
+});
+
 test("the iMessage start offers Messages instead of Google first", async ({ page }) => {
   await page.goto("/?flow=imessage");
 

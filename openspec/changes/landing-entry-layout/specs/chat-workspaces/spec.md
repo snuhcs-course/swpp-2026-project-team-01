@@ -18,3 +18,18 @@ The default public landing SHALL show **Continue with Google** without the Googl
 #### Scenario: Messaging handoff to Google
 - **WHEN** a messaging-first visitor reaches the Google handoff
 - **THEN** the Google permission explanation remains beneath the Google button
+
+### Requirement: Concise illustrated landing overview
+The landing SHALL present three full-size illustrated feature rows: negotiation, travel context and booking approval. Its existing blue conversation demo SHALL also offer selectable examples explaining that guests see offered times rather than private calendar events or host rules, and that guests can request a time through the booking link without an account, see times in their own timezone, and use email or their own AI agent. These examples SHALL share the existing demo area rather than add vertical sections. The full AI/MCP prompt section, copy action and `/SKILL.md` link SHALL remain visible below the setup steps, and the top AI link SHALL continue to scroll to it rather than expand an inline panel.
+
+#### Scenario: Core illustrations stay large
+- **WHEN** a visitor reads the feature overview
+- **THEN** negotiation, travel context and booking approval each retain their existing large illustration, with no separate privacy or guest-access feature rows
+
+#### Scenario: Privacy and guest access in the demo
+- **WHEN** a visitor selects either new example in the blue demo
+- **THEN** the corresponding conversation explains privacy or guest access within the existing demo area
+
+#### Scenario: Prominent AI entry
+- **WHEN** a visitor follows the top **Start with your AI agent** link
+- **THEN** the page scrolls to the full AI/MCP section with its prompt, copy action and `/SKILL.md` link
