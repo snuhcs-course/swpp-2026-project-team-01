@@ -683,6 +683,7 @@ const RETRYABLE: readonly BookingFailure[] = ["calendar_access_revoked", "calend
 export function BookingCard({ context, onRequestChanges }: { readonly context: HostCardContext; readonly onRequestChanges?: () => void }) {
   const { view } = context;
   const booking = view.booking!;
+  const confirmedReceipt = booking.state === "confirmed" ? booking.receipt : null;
   const { act, busy, error } = useAction(context);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
@@ -693,20 +694,22 @@ export function BookingCard({ context, onRequestChanges }: { readonly context: H
 
   return (
     <GuestCard
-      description={(booking.state === "failed" || booking.state === "cancelled") && booking.failure ? FAILURE_TEXT[booking.failure] : BOOKING_STATUS_TEXT[booking.state].en}
+      description={confirmedReceipt ? undefined : (booking.state === "failed" || booking.state === "cancelled") && booking.failure ? FAILURE_TEXT[booking.failure] : BOOKING_STATUS_TEXT[booking.state].en}
       id="booking"
-      label="Booking"
+      label={confirmedReceipt ? undefined : "Booking"}
       title={
-        booking.state === "confirmed"
-          ? "Booked"
-          : view.state === "cancelled"
+        confirmedReceipt
+          ? confirmedReceipt.title?.trim() || "Meeting details"
+          : booking.state === "confirmed"
+            ? "Booked"
+            : view.state === "cancelled"
             ? "Cancelled"
             : booking.state === "failed" || booking.state === "cancelled"
               ? "Not booked"
               : "Booking in progress"
       }
     >
-      {booking.receipt ? <Receipt receipt={booking.receipt} timeZone={view.hostTimezone} /> : null}
+      {booking.receipt ? <Receipt receipt={booking.receipt} showTitle={false} timeZone={view.hostTimezone} /> : null}
       {confirmCancel ? (
         <div aria-label="Confirm cancellation" className="flex flex-col gap-2" role="group">
           <p>Cancel this meeting? {view.requester.name} is told, and the event is removed from your calendar. This cannot be undone.</p>

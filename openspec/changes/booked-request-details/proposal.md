@@ -5,6 +5,7 @@ Requests expands a booked sent request into obsolete webchat instructions rather
 
 ## What Changes
 - Show confirmed meeting details for booked sent requests, including while a host-initiated change is open.
+- Use the confirmed meeting title as the detail heading for both receiving hosts and guests; omit redundant Meeting/Booking labels and the What row.
 - Replace archived chat and the request-page link with a receipt and explicit guest cancellation.
 - Authorize sent receipt reads and cancellation by the signed-in requester account, including after the private link expires.
 

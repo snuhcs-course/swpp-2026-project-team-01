@@ -48,7 +48,7 @@ for (const width of [390, 1280]) {
     expect(await runBookings(db, request.requestId, baseURL!)).toBe(1);
     // While booking settles the card also reads the request every 3 seconds,
     // so it can turn to Booked on its own before Check booking status is pressed.
-    const booked = page.getByRole("heading", { name: "Booked" });
+    const booked = page.getByRole("heading", { name: "Talk about compilers" });
     await expect(async () => {
       if (!(await booked.isVisible())) await page.getByRole("button", { name: "Check booking status" }).click({ timeout: 1_000 });
       await expect(booked).toBeVisible({ timeout: 1_000 });
@@ -74,7 +74,7 @@ for (const width of [390, 1280]) {
     await expect(calendar).toBeVisible();
     expect(await db`select state, revision from app.requests where id=${request.requestId}`).toEqual([beforeDraft]);
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Booked", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Talk about compilers", exact: true })).toBeVisible();
     await expect(calendar).toHaveCount(0);
     await page.getByRole("button", { name: "Change meeting", exact: true }).click();
     await page.getByLabel("Length", { exact: true }).selectOption("45");
@@ -83,7 +83,7 @@ for (const width of [390, 1280]) {
     await expect(calendar).toHaveCount(0);
     expect(await db`select state, revision from app.requests where id=${request.requestId}`).toEqual([beforeDraft]);
     await page.getByRole("button", { name: "Keep current meeting", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Booked", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Talk about compilers", exact: true })).toBeVisible();
     await expect(calendar).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Approve this meeting?" })).toHaveCount(0);
     expect(await db`select state, revision from app.requests where id=${request.requestId}`).toEqual([beforeDraft]);

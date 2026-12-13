@@ -4,3 +4,5 @@ Use the existing requester booking receipt projection, which removes the host-on
 Booked sent rows and sent rows with a standing confirmed booking always expand into details, even while the request is active for a host change. Other inactive sent rows show current status without archived chat or a request-page link. Active unbooked routing is outside this bounded change. Existing conversation API retention is unaffected; Requests no longer calls it. Received requests keep the existing host receipt and change/cancel actions.
 
 Follow the existing command and requester-projection architecture derived from vercel/eve eve-chat-template at 8c55ea7c132f; reuse the existing receipt presentation derived from cal.diy (design reference only, as documented in the frontend architecture). No upstream code is copied.
+
+Confirmed host and guest accordion cards use the meeting title as their heading and omit the Meeting/Booking eyebrow and What row. Confirmation remains a badge. The shared receipt keeps its default title row outside these accordions to preserve existing public receipt information. Missing meeting titles fall back to Meeting details.

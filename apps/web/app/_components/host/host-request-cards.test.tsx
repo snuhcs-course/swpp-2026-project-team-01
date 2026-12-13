@@ -1,7 +1,7 @@
 import type { HostRequestView, HostSuggestion } from "@lib/contracts/host-request";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { nextHostStep, ProposalReviewCard, SuggestionCard } from "./host-request-cards";
+import { BookingCard, nextHostStep, ProposalReviewCard, SuggestionCard } from "./host-request-cards";
 
 // After the host shares a new time, the request page shows that time as what
 // the guest is now asked about, not the earlier proposal (#386).
@@ -93,10 +93,15 @@ describe("the host's request page after a suggestion", () => {
 });
 
 describe("booked meeting draft navigation", () => {
-  const booked = () => view({ state: "booked", booking: { state: "confirmed", failure: null, receipt: { start: "2099-12-01T01:00:00Z" } } } as never);
+  const booked = () => view({ state: "booked", booking: { state: "confirmed", failure: null, receipt: { title: "Coffee chat", start: "2099-12-01T01:00:00Z", end: "2099-12-01T01:30:00Z", durationMinutes: 30, mode: "online", location: null, linkPlan: null, joinUrl: null, calendarUrl: null, organizer: { name: "Host", email: "host@example.test" }, requester: { name: "Guest", email: "guest@example.test" } } } } as never);
   it("keeps the original receipt when the editor closes, and reviews a private draft without reopening", () => {
     expect(nextHostStep(booked(), true)).toBe("editor");
     expect(nextHostStep(booked(), false)).toBe("booking");
+    const html = renderToStaticMarkup(<BookingCard context={{ view: booked(), run: async () => ({ ok: true }) }} onRequestChanges={() => {}} />);
+    expect(html).toMatch(/<h3[^>]*>Coffee chat<\/h3>/);
+    expect(html).not.toMatch(/<dt[^>]*>What<\/dt>/);
+    expect(html).not.toMatch(/>Booking<\/p>/);
+    expect(html).not.toMatch(/<h3[^>]*>Booked<\/h3>/);
     expect(nextHostStep({ ...booked(), suggestion: suggestion({ state: "pending" }) }, false)).toBe("suggestion");
     expect(nextHostStep({ ...booked(), suggestion: null }, false)).toBe("booking");
   });
