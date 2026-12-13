@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { promisify } from "node:util";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { createJobWorkerHandler, type JobRouteDependencies, runWorkerBatch } from "../../lib/server/job-worker";
 import { claimJobs, type JobHandler, publishJob } from "../../lib/server/jobs";
 import { devWorkerRefusal } from "../../scripts/jobs-dev";
@@ -297,5 +297,40 @@ describe("jobs:dev", () => {
       code: 1,
       stderr: expect.stringContaining("refuses a shared or reserved Supabase project"),
     });
+  });
+});
+
+describe("ops alerts", () => {
+  it("tells the team's Slack channel when a job spends every attempt", async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", async (target: string, init: RequestInit) => {
+      posts.push({ body: JSON.parse(init.body as string), target });
+      return new Response("ok");
+    });
+    try {
+      const jobKind = kind();
+      const id = (await db.begin((tx) => publishJob(tx, { kind: jobKind, maxAttempts: 1 }, "production"))) as string;
+      const webhook = "https://hooks.slack.com/services/T000/B000/test";
+
+      const batch = await runWorkerBatch({
+        db,
+        env: { ...production, SLACK_OPS_WEBHOOK_URL: webhook },
+        environment: "production",
+        handlers: {
+          [jobKind]: async () => {
+            throw new Error("provider said no");
+          },
+        },
+      });
+
+      expect(batch.results).toEqual({ exhausted: 1 });
+      await vi.waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toEqual({
+        body: { text: `:rotating_light: *작업이 재시도를 모두 소진했어요* · \`${jobKind}\` · 1회 시도 · job \`${id.slice(0, 8)}\`` },
+        target: webhook,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

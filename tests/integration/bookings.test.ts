@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   approveCommand,
   BOOKING_PENDING_JOB,
@@ -136,6 +136,32 @@ describe("the booking job", () => {
     expect(status?.receipt?.joinUrl).toMatch(/^https:\/\/meet\.google\.com\//);
     expect(status?.receipt?.calendarUrl).toBeNull();
     expect((await readBookingStatus(db, request.requestId, "host"))?.receipt?.calendarUrl).toMatch(/^https:\/\/www\.google\.com\//);
+  });
+
+  it("tells the team's Slack channel once the booking commits, with no names or addresses", async () => {
+    const request = await agreedRequest(db, google);
+    const bookingId = await approved(request);
+    const webhook = "https://hooks.slack.com/services/T000/B000/test";
+    const posts: { text: string }[] = [];
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (target: RequestInfo | URL, init?: RequestInit) => {
+      if (String(target) !== webhook) return realFetch(target, init);
+      posts.push(JSON.parse(init!.body as string));
+      return Promise.resolve(new Response("ok"));
+    });
+    vi.stubEnv("SLACK_OPS_WEBHOOK_URL", webhook);
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("VERCEL_ENV", "production");
+    try {
+      expect(await runBooking(db, bookingDeps(db, google), bookingId)).toBe("completed");
+      await vi.waitFor(() => expect(posts).toHaveLength(1));
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+    expect(posts[0]!.text).toMatch(new RegExp(`^:white_check_mark: 1:1 일정이 확정됐어요 · .+ · 온라인 · \`${bookingId.slice(0, 8)}\`$`));
+    expect(posts[0]!.text).not.toContain(request.contactEmail);
+    expect(posts[0]!.text).not.toContain("Grace");
   });
 
   it("stops at revalidation when a busy event appeared, returning the request to negotiating", async () => {

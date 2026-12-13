@@ -4,6 +4,7 @@ import { outboxSealContext } from "../../lib/server/imessage-outbox";
 import { KAKAOTALK_RETRY_DELAYS_SECONDS, KAKAOTALK_REQUEUE_DELAYS_SECONDS } from "../../lib/server/kakaotalk";
 import { claimKakaoTalkMessage, kakaotalkWorkWaiting, recordKakaoTalkHeartbeat, reportKakaoTalkResult } from "../../lib/server/kakaotalk-outbox";
 import { sealToken } from "../../lib/server/token-encryption";
+import { createOpsAlertHandler, OPS_ALERT_JOB } from "../../lib/server/ops-alerts";
 import { testDatabase } from "./support/database";
 import { kakaotalkRelay, newKakaoTalkRoom } from "./support/kakaotalk-relay";
 import { testTokenKey } from "./support/requests";
@@ -356,5 +357,101 @@ describe("alerts", () => {
     const landed = (await relay.claim({ rooms: [room] }))!;
     await relay.report(landed.id, landed.leaseToken, "accepted");
     expect((await category("kakaotalk_chat_failing")).count).toBe(before);
+  });
+
+  describe("in the team's Slack channel", () => {
+    const webhook = "https://hooks.slack.com/services/T000/B000/test";
+    let posts: string[];
+
+    beforeEach(() => {
+      posts = [];
+      const realFetch = globalThis.fetch;
+      vi.stubGlobal("fetch", (target: RequestInfo | URL, init?: RequestInit) => {
+        if (String(target) !== webhook) return realFetch(target, init);
+        posts.push((JSON.parse(init!.body as string) as { text: string }).text);
+        return Promise.resolve(new Response("ok"));
+      });
+      vi.stubEnv("SLACK_OPS_WEBHOOK_URL", webhook);
+      vi.stubEnv("VERCEL", "1");
+      vi.stubEnv("VERCEL_ENV", "production");
+      vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    });
+
+    it("posts once when a message moves to the long retry", async () => {
+      const room = newKakaoTalkRoom();
+      const id = await queued(room);
+      for (const delay of KAKAOTALK_REQUEUE_DELAYS_SECONDS) {
+        expect(await notStarted(room, id)).toEqual({ state: "queued" });
+        await waited(id, delay + 1);
+      }
+      expect(await notStarted(room, id)).toEqual({ state: "queued" });
+      await vi.waitFor(() => expect(posts).toHaveLength(1));
+      expect(posts[0]).toBe(`:warning: *KakaoTalk 메시지가 긴 재시도로 넘어갔어요* · 릴레이가 ${KAKAOTALK_REQUEUE_DELAYS_SECONDS.length + 1}번 시작하지 못했어요 · outbox \`${id}\``);
+    });
+
+    it("posts when a message reported not started is given up past its retry window", async () => {
+      const room = newKakaoTalkRoom();
+      const id = await queued(room);
+      const claim = (await relay.claim({ rooms: [room] }))!;
+      await db`update app.imessage_outbox set created_at = now() - interval '25 hours' where id = ${id}`;
+      expect((await relay.report(claim.id, claim.leaseToken, "not_started")).body).toEqual({ state: "failed" });
+      await vi.waitFor(() => expect(posts).toEqual([`:warning: *KakaoTalk 메시지를 재시도 끝에 포기했어요* · retry_expired · outbox \`${id}\``]));
+    });
+
+    it("publishes one alert job for a message the every-minute check gives up", async () => {
+      const room = newKakaoTalkRoom();
+      const id = await queued(room);
+      expect(await notStarted(room, id)).toEqual({ state: "queued" });
+      await db`update app.imessage_outbox set created_at = now() - interval '25 hours' where id = ${id}`;
+      await db`select app.check_kakaotalk_relay()`;
+      await db`select app.check_kakaotalk_relay()`;
+      const jobs = await db<{ id: string; payload: Record<string, unknown> }[]>`
+        select id, payload from app.jobs where kind = ${OPS_ALERT_JOB} and dedupe_key = ${`kakaotalk_given_up:${id}`}
+      `;
+      expect(jobs.map((job) => job.payload)).toEqual([{ event: "kakaotalk_given_up", id }]);
+      await db`delete from app.jobs where id = ${jobs[0]!.id}`;
+      expect(await createOpsAlertHandler()(null, { payload: jobs[0]!.payload })).toEqual({ sent: true });
+      expect(posts).toEqual([`:warning: *KakaoTalk 메시지를 재시도 끝에 포기했어요* · retry_expired · outbox \`${id}\``]);
+    });
+
+    it("posts at once when the relay typed into the wrong room", async () => {
+      const room = newKakaoTalkRoom();
+      const id = await queued(room);
+      const claim = (await relay.claim({ rooms: [room] }))!;
+      expect((await reportKakaoTalkResult(db, claim.id, claim.leaseToken, "uncertain", "wrong_room")).state).toBe("uncertain");
+      await vi.waitFor(() => expect(posts).toEqual([`:rotating_light: *KakaoTalk 릴레이가 다른 방에 입력했어요* · 바로 확인해 주세요 · outbox \`${id}\``]));
+    });
+
+    it("posts once when a chat's last three messages failed, with nothing of the chat", async () => {
+      const room = newKakaoTalkRoom();
+      const ids: string[] = [];
+      for (let index = 0; index < 3; index += 1) {
+        ids.push(await queued(room));
+        const claim = (await relay.claim({ rooms: [room] }))!;
+        await relay.report(claim.id, claim.leaseToken, "failed");
+      }
+      await vi.waitFor(() => expect(posts).toEqual([`:warning: *KakaoTalk 채팅방에 연속 3번 보내지 못했어요* · outbox \`${ids[2]}\``]));
+      expect(posts.join()).not.toContain(room);
+    });
+
+    it("publishes one alert job when the relay goes down, which posts its cause", async () => {
+      await db`update app.kakaotalk_relay_heartbeats set received_at = now() - interval '10 minutes', down_since = null, down_alerted_at = null`;
+      expect((await db<{ cause: string }[]>`select app.check_kakaotalk_relay() as cause`)[0]!.cause).toBe("silent");
+      // Still down within the hour: no second alert.
+      await db`select app.check_kakaotalk_relay()`;
+      const jobs = await db<{ id: string; payload: Record<string, unknown> }[]>`
+        select id, payload from app.jobs where kind = ${OPS_ALERT_JOB} and payload ->> 'event' = 'kakaotalk_relay_down' and created_at > now() - interval '1 minute'
+      `;
+      expect(jobs.map((job) => job.payload)).toEqual([{ cause: "silent", event: "kakaotalk_relay_down" }]);
+      await db`delete from app.jobs where id = ${jobs[0]!.id}`;
+
+      expect(await createOpsAlertHandler()(null, { payload: jobs[0]!.payload })).toEqual({ sent: true });
+      expect(posts).toEqual([":rotating_light: *KakaoTalk 릴레이가 멈췄어요* · silent"]);
+    });
   });
 });

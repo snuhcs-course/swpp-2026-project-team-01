@@ -20,6 +20,7 @@ import {
 } from "./google-calendar";
 import { enqueueHostNotice } from "./imessage-notices";
 import { type ClaimedJob, type JobHandler, publishJob } from "./jobs";
+import { alertScheduleConfirmed } from "./ops-alerts";
 import { cancelReservedBooking, closeRequest, dropChange, standingBookingOf } from "./request-lifecycle";
 import { endpointHasher } from "./routes-client";
 import { type TokenKey, tokenKeyFromEnvironment } from "./token-encryption";
@@ -857,6 +858,15 @@ async function confirm(tx: Transaction, deps: BookingDependencies, booking: JobB
     organizerEmail: event.organizerEmail,
     organizerName: event.organizerName,
     start: booking.start_at.toISOString(),
+  });
+  // The team's channel hears of it once this transaction commits (#702).
+  alertScheduleConfirmed(tx, {
+    changed: booking.replaces_booking_id !== null,
+    end: booking.end_at,
+    id: booking.id,
+    kind: "booking",
+    mode: proposal?.details.mode ?? "online",
+    start: booking.start_at,
   });
   return true;
 }
