@@ -13,6 +13,11 @@ Where KakaoTalk is configured, a ready host's public page SHALL offer **Start in
 - **WHEN** a guest adds Thyme and sends the displayed code in a 1:1 chat
 - **THEN** the draft is linked to that chat, the page names the chat by its profile name, and Thyme asks for their name there
 
+#### Scenario: Direct code screen
+- **WHEN** a guest chooses **Start in KakaoTalk** and the private draft is ready
+- **THEN** the page creates the KakaoTalk code and shows Thyme's ID, friend guide and code without a second button press
+- **AND** if code creation fails or the guest cancels a pending code, the page offers a way to try again
+
 #### Scenario: Group chat
 - **WHEN** the code arrives in a group chat
 - **THEN** no guest binding starts

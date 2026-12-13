@@ -302,7 +302,7 @@ test("a guest starts in KakaoTalk from the host's page and links by the code", a
   await page.goto(`/${host.handle}`);
   await page.getByRole("button", { name: "Start in KakaoTalk" }).click();
   await expect(page.getByRole("heading", { name: `Connect KakaoTalk to meet ${host.displayName}` })).toBeVisible();
-  await page.getByRole("button", { name: "Get my KakaoTalk code" }).click();
+  await expect(page.getByRole("button", { name: "Get my KakaoTalk code" })).toHaveCount(0);
   await expect(page.getByTestId("kakaotalk-id")).toHaveText(TEST_KAKAOTALK_ID, { timeout: 45_000 });
   await expect(page.getByTestId("kakaotalk-friend-guide")).toBeVisible();
   const shown = page.locator("[data-imessage-link-message]");

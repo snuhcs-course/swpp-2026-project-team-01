@@ -15,3 +15,10 @@
 
 - [ ] 3.1 Try Start in KakaoTalk on a real phone against the production relay.
 - [ ] 3.2 Watch the relay's held rows for name collisions between guests and hosts.
+
+## 4. Direct KakaoTalk code screen (2026-12-13)
+
+- [x] 4.1 Create the code automatically after **Start in KakaoTalk** opens its draft, and show a retry action only after a failed or cancelled attempt.
+- [x] 4.2 Verify the direct start, retry and one-attempt behavior; update the browser test and validate the change.
+
+Direct-code validation: local Chromium checks at 390px and 1440px created one KakaoTalk code from the landing action with no intermediate button. A failed first request showed a retry action, and cancelling a pending code did not create another attempt. Lint passed with existing warnings; typecheck, documentation-link checks and strict OpenSpec 1.14.0 validation passed. The database-backed Playwright test was updated but could not run locally because Docker and Podman are unavailable; the browser checks used mocked request APIs.
