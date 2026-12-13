@@ -23,14 +23,14 @@ describe("sent receipt authority", () => {
     expect(readStandingBookingStatus).not.toHaveBeenCalled();
   });
   it("prefers the standing meeting over a replacement in progress", async () => {
-    const query = vi.fn().mockResolvedValue([{ state: "booking", revision: 8 }]);
+    const query = Object.assign(vi.fn().mockResolvedValueOnce([{ state: "booking", revision: 8 }]).mockResolvedValue([]), { unsafe: (value: string) => value });
     const booking = { state: "confirmed", failure: null, receipt: { start: "2099-12-15T10:00:00Z" } } as Awaited<ReturnType<typeof readStandingBookingStatus>>;
     vi.mocked(readStandingBookingStatus).mockResolvedValueOnce(booking);
     expect(await readSentRequestDetails(query as unknown as Database, "guest-account", "request")).toMatchObject({ revision: 8, state: "booking", booking, canCancel: true });
     expect(readBookingStatus).not.toHaveBeenCalled();
   });
   it("never offers cancellation for a started meeting", async () => {
-    const query = vi.fn().mockResolvedValue([{ state: "booked", revision: 8 }]);
+    const query = Object.assign(vi.fn().mockResolvedValueOnce([{ state: "booked", revision: 8 }]).mockResolvedValue([]), { unsafe: (value: string) => value });
     vi.mocked(readStandingBookingStatus).mockResolvedValueOnce({ state: "confirmed", failure: null, receipt: { start: "2000-01-01T00:00:00Z" } } as Awaited<ReturnType<typeof readStandingBookingStatus>>);
     expect(await readSentRequestDetails(query as unknown as Database, "guest-account", "request")).toMatchObject({ canCancel: false });
   });

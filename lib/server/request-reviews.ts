@@ -1,3 +1,4 @@
+import { assertNoPendingHostBookingChange } from "./host-booking-change";
 import { z } from "zod";
 import { clarificationQuestion, parseClarifications } from "../contracts/clarifications";
 import {
@@ -317,7 +318,9 @@ function draftContactProblem(request: LockedRequest, patch: ReviewPatch): PatchP
 
 async function lockRequester(tx: Transaction, context: { readonly actor: { kind: string; id: string }; readonly resourceId: string }) {
   if (context.actor.kind !== "requester_request" || context.actor.id !== context.resourceId) throw new CommandError("forbidden");
-  return lockOpenRequest(tx, context.actor.id);
+  const request = await lockOpenRequest(tx, context.actor.id);
+  await assertNoPendingHostBookingChange(tx, request.id);
+  return request;
 }
 
 // ---------------------------------------------------------------------------

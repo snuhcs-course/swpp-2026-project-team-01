@@ -1,3 +1,5 @@
+import { authorizedHostShare, pendingHostBookingChange, assertNoPendingHostBookingChange } from "./host-booking-change";
+import { approveCommandWith } from "./bookings";
 import { z } from "zod";
 import type { RequesterEvaluationView } from "../contracts/feasibility";
 import {
@@ -11,7 +13,7 @@ import {
   type RequesterProposal,
   type RequestState,
 } from "../contracts/request";
-import { assertRevision, type CommandDefinition, CommandError } from "./commands";
+import { assertRevision, type CommandContext, type CommandDefinition, CommandError } from "./commands";
 import { refuseGroupRequest } from "./group-participants";
 import type { Queryable, Transaction } from "./database";
 import {
@@ -24,8 +26,8 @@ import {
 } from "./evaluation";
 import { enqueueAgreementNotice, enqueueHostNotice } from "./imessage-notices";
 import { agreementEmailDependenciesFromEnvironment, enqueueAgreementEmail, type AgreementEmailDependencies } from "./agreement-notice";
-import { assertIdentified, lockOpenRequest } from "./request-guard";
-import { detailsComplete } from "./request-lifecycle";
+import { assertIdentified, lockOpenRequest, type LockedRequest } from "./request-guard";
+import { detailsComplete, dropChange } from "./request-lifecycle";
 import { type ChangeBaseline } from "./request-change-baseline";
 
 // Candidates, proposals and agreement (design decisions 8, 10, 11 and 12).
@@ -146,6 +148,7 @@ export const evaluateCommand: CommandDefinition<Record<string, never>, EvaluateR
   operation: EVALUATE_OPERATION,
   async run(tx, context) {
     const request = await lockOpenRequest(tx, requester(context));
+    await assertNoPendingHostBookingChange(tx, request.id);
     await refuseGroupRequest(tx, request.id);
 
     assertIdentified(request);
@@ -200,6 +203,7 @@ export const allowTripCommand: CommandDefinition<z.infer<typeof allowTripInput>,
   operation: ALLOW_TRIP_OPERATION,
   async run(tx, context) {
     const request = await lockOpenRequest(tx, requester(context));
+    await assertNoPendingHostBookingChange(tx, request.id);
     assertIdentified(request);
     const { shown, stored } = await currentCandidate(tx, request.id, context.input.evaluationId, context.input.candidateId);
     const leg =
@@ -268,6 +272,7 @@ export const chooseCandidateCommand: CommandDefinition<ChooseInput, ChooseResult
   operation: CHOOSE_CANDIDATE_OPERATION,
   async run(tx, context) {
     const request = await lockOpenRequest(tx, requester(context));
+    await assertNoPendingHostBookingChange(tx, request.id);
     await refuseGroupRequest(tx, request.id);
     assertIdentified(request);
     assertRevision(request.revision, context.expectedRevision);
@@ -348,10 +353,10 @@ export const chooseCandidateCommand: CommandDefinition<ChooseInput, ChooseResult
 const agreeInput = z.object({ version: z.number().int().min(1) }).strict();
 
 export type AgreeResult =
-  | { readonly outcome: "agreed"; readonly version: number; readonly revision: number; readonly state: RequestState }
+  | { readonly outcome: "agreed"; readonly version: number; readonly revision: number; readonly state: RequestState; readonly bookingId?: string }
   // The host's calendars no longer fit the proposed interval: nothing was
   // agreed, and a new evaluation (null when rate-limited) finds other times.
-  | { readonly outcome: "time_unavailable"; readonly version: number; readonly evaluationId: string | null };
+  | { readonly outcome: "time_unavailable"; readonly version: number; readonly evaluationId: string | null; readonly originalBookingRetained?: boolean };
 
 // The proposal's evaluation may be hours old, so agreement reads the host's
 // calendars again for its interval before the host is asked to approve
@@ -368,72 +373,7 @@ export function agreeCommand(
     operation: AGREE_OPERATION,
     async run(tx, context) {
       const request = await lockOpenRequest(tx, requester(context));
-      await refuseGroupRequest(tx, request.id);
-      assertIdentified(request);
-      assertRevision(request.revision, context.expectedRevision);
-
-      const latest = await latestProposal(tx, request.id);
-
-      // Only the current version, made from an evaluation at the current details.
-      if (!latest || latest.version !== context.input.version || latest.evaluation_revision !== request.revision) {
-        throw new CommandError("stale_revision", { reason: "proposal_superseded" });
-      }
-      if (request.state !== "negotiating" || latest.agreed_at) throw new CommandError("stale_revision");
-      const times = proposalTimes(latest.details);
-      const now = (await clock(tx)).getTime();
-      if (times.some((time) => Date.parse(time.start) <= now)) throw new CommandError("invalid_input", { reason: "start_passed" });
-
-      // Every offered time is read again, since the host may book any of
-      // them (multiple-candidate-times); one that stopped fitting records no
-      // agreement, and the guest chooses again from fresh times.
-      let busy = false;
-      const dependencies = loadEvaluation();
-      for (const time of times) {
-        const check = await checkInterval(
-          tx,
-          dependencies,
-          request.id,
-          { end: new Date(time.end), start: new Date(time.start) },
-          // The chosen pair's own place (guest-time-place-pairs design 7).
-          { place: time.mode === "in_person" ? (time.location ?? null) : null, requesterCalendar: false },
-        );
-        if (!check.ok && check.problem !== "unavailable") {
-          busy = true;
-          break;
-        }
-      }
-
-      if (busy) {
-        // A new evaluation at the same revision replaces the stale one as the
-        // current times, so the busy candidate cannot be chosen again.
-        const evaluationId = await publishEvaluation(tx, {
-          audience: "requester",
-          requestId: request.id,
-          retryKey: `agree:${context.retryKey}`,
-          reusePending: false,
-        }).then(
-          (published) => published.evaluationId,
-          (error: unknown) => {
-            if (error instanceof CommandError && error.category === "rate_limited") return null;
-            throw error;
-          },
-        );
-        return { evaluationId, outcome: "time_unavailable", version: latest.version };
-      }
-
-      await tx`
-        insert into app.agreements (proposal_id, request_revision, retry_key)
-        values (${latest.id}, ${request.revision}, ${context.retryKey})
-      `;
-      await tx`
-        update app.requests set state = 'awaiting_host_approval', revision = revision + 1, updated_at = now()
-        where id = ${request.id}
-      `;
-      await enqueueHostNotice(tx, request.id, { kind: "awaiting_approval", version: latest.version });
-      await enqueueAgreementEmail(tx, request.id, latest.version, loadAgreementEmail());
-      await enqueueAgreementNotice(tx, request.id, latest.version);
-
-      return { outcome: "agreed", revision: request.revision + 1, state: "awaiting_host_approval", version: latest.version };
+      return agreeLockedRequest(tx, context, request, loadEvaluation, loadAgreementEmail);
     },
   };
 }
@@ -451,3 +391,96 @@ export const changeAgreementCommand: CommandDefinition<Record<string, never>, Ch
     throw new CommandError("forbidden");
   },
 };
+
+// Callers must authorize and lock the requester first. Account decisions use
+// verified account association instead of an expired private-link credential.
+export async function agreeLockedRequest(
+  tx: Transaction, context: CommandContext<{ version: number }>, request: LockedRequest,
+  loadEvaluation: () => EvaluationDependencies = evaluationDependenciesFromEnvironment,
+  loadAgreementEmail: () => AgreementEmailDependencies = agreementEmailDependenciesFromEnvironment,
+): Promise<AgreeResult> {
+  await refuseGroupRequest(tx, request.id);
+  assertIdentified(request);
+  assertRevision(request.revision, context.expectedRevision);
+
+  const latest = await latestProposal(tx, request.id);
+
+  // Only the current version, made from an evaluation at the current details.
+  if (!latest || latest.version !== context.input.version || latest.evaluation_revision !== request.revision) {
+    throw new CommandError("stale_revision", { reason: "proposal_superseded" });
+  }
+  if (request.state !== "negotiating" || latest.agreed_at) throw new CommandError("stale_revision");
+  const pendingChange = await pendingHostBookingChange(tx, request.id);
+  const sharedByHost = pendingChange?.phase === "awaiting_guest" && pendingChange.proposalVersion === latest.version
+    ? await authorizedHostShare(tx, request.id, latest.version) : null;
+  if (pendingChange && !sharedByHost) throw new CommandError("forbidden");
+  const times = proposalTimes(latest.details);
+  const now = (await clock(tx)).getTime();
+  if (times.some((time) => Date.parse(time.start) <= now)) throw new CommandError("invalid_input", { reason: "start_passed" });
+
+  // Every offered time is read again, since the host may book any of
+  // them (multiple-candidate-times); one that stopped fitting records no
+  // agreement, and the guest chooses again from fresh times.
+  let busy = false;
+  const dependencies = loadEvaluation();
+  for (const time of times) {
+    const check = await checkInterval(
+      tx,
+      dependencies,
+      request.id,
+      { end: new Date(time.end), start: new Date(time.start) },
+      // The chosen pair's own place (guest-time-place-pairs design 7).
+      { place: time.mode === "in_person" ? (time.location ?? null) : null, requesterCalendar: false },
+    );
+    if (!check.ok && check.problem !== "unavailable") {
+      busy = true;
+      break;
+    }
+  }
+
+  if (busy && sharedByHost) {
+    await dropChange(tx, request.id, "withdrawn");
+    return { evaluationId: null, outcome: "time_unavailable", version: latest.version, originalBookingRetained: true };
+  }
+  if (busy) {
+    // A new evaluation at the same revision replaces the stale one as the
+    // current times, so the busy candidate cannot be chosen again.
+    const evaluationId = await publishEvaluation(tx, {
+      audience: "requester",
+      requestId: request.id,
+      retryKey: `agree:${context.retryKey}`,
+      reusePending: false,
+    }).then(
+      (published) => published.evaluationId,
+      (error: unknown) => {
+        if (error instanceof CommandError && error.category === "rate_limited") return null;
+        throw error;
+      },
+    );
+    return { evaluationId, outcome: "time_unavailable", version: latest.version };
+  }
+
+  await tx`
+    insert into app.agreements (proposal_id, request_revision, retry_key)
+    values (${latest.id}, ${request.revision}, ${context.retryKey})
+  `;
+  await tx`
+    update app.requests set state = 'awaiting_host_approval', revision = revision + 1, updated_at = now()
+    where id = ${request.id}
+  `;
+  if (sharedByHost) {
+    // The exact verified share is the host's persisted authorization. This
+    // is not authority taken from the guest or a fresh host decision.
+    const reserved = await approveCommandWith(loadEvaluation).run(tx, {
+      ...context, actor: { kind: "host_account", id: sharedByHost },
+      expectedRevision: request.revision + 1, input: { version: latest.version },
+      retryKey: `shared:${context.retryKey}`.slice(0, 200),
+    });
+    return { outcome: "agreed", state: "booking", revision: reserved.revision, bookingId: reserved.bookingId, version: latest.version };
+  }
+  await enqueueHostNotice(tx, request.id, { kind: "awaiting_approval", version: latest.version });
+  await enqueueAgreementEmail(tx, request.id, latest.version, loadAgreementEmail());
+  await enqueueAgreementNotice(tx, request.id, latest.version);
+
+  return { outcome: "agreed", revision: request.revision + 1, state: "awaiting_host_approval", version: latest.version };
+}

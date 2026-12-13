@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCOUNT_REQUESTER_TOOLS } from "./agent-account-requester-tools";
-import { AGREED_NEXT, REQUESTER_TOOLS } from "./agent-requester-tools";
+import { AGREED_NEXT, agreeNext, REQUESTER_TOOLS } from "./agent-requester-tools";
 import { runAsGrant, type AgentToolContext } from "./agent-tools";
 import { createDatabase } from "./database";
 import { readRequesterView } from "./requester-routes";
@@ -111,4 +111,10 @@ describe("choose and agree outcomes", () => {
     const sent = ACCOUNT_REQUESTER_TOOLS.find((candidate) => candidate.name === "choose_time")!;
     expect(sent.description).toContain("choosing is not agreeing");
   });
+});
+
+it("reports booking progress after accepting a host change, without asking for host approval", () => {
+  expect(agreeNext({ outcome: "agreed", state: "booking" })).toContain("no further host approval is needed");
+  expect(agreeNext({ outcome: "time_unavailable", originalBookingRetained: true })).toContain("original meeting stays booked");
+  expect(agreeNext({ outcome: "agreed", state: "awaiting_host_approval" })).toBe(AGREED_NEXT);
 });

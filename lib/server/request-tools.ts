@@ -1,3 +1,4 @@
+import { pendingHostBookingChange } from "./host-booking-change";
 import { readAccountSentAccess } from "./account-requests";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -338,6 +339,7 @@ export async function readRequestForTool(db: Database, call: RequestToolCall) {
   const timezone = zoneOf(row.details);
   const language = requestLanguage(row.details);
   const changing = row.state !== "booked" && (await standingBookingOf(db, id)) !== null;
+  const pendingChange = (await pendingHostBookingChange(db, id))?.phase === "awaiting_guest";
   const [review] = await db<{ base_revision: number; clarifications: string[]; id: string; intent: string; patch: ReviewPatch | null }[]>`
     select id, base_revision, intent, patch, clarifications from app.request_reviews where request_id = ${id} and state = 'pending'
   `;
@@ -378,14 +380,14 @@ export async function readRequestForTool(db: Database, call: RequestToolCall) {
     // use_host_calendars changes whether they count for this request.
     ...(hostCalendars ? { yourHostCalendars: hostCalendars } : {}),
     missing: missingFields(details, hostListsPlaces(row.offer)),
-    next: nextSteps(row.state, phase, changing),
+    next: nextSteps(row.state, phase, changing, pendingChange),
     pendingReview: review ? minimizedReview(storedReview(review, language)) : null,
     readyForTimes: identified && detailsComplete(details),
     status: {
       expiresAt: displayTime(row.expires_at, timezone),
       state: row.state,
-      text: statusText(row.state, phase, changing),
-      ...(changing ? { change: CHANGE_NOTE } : {}),
+      text: statusText(row.state, phase, changing, pendingChange),
+      ...(changing && !pendingChange ? { change: CHANGE_NOTE } : {}),
     },
     booking,
     today: today(timezone),
@@ -710,10 +712,11 @@ export async function readBookingStatusForTool(db: Database, call: RequestToolCa
   const row = await requestRow(db, id);
   const current = await readCurrentProposal(db, id);
   const changing = row.state !== "booked" && (await standingBookingOf(db, id)) !== null;
+  const pendingChange = (await pendingHostBookingChange(db, id))?.phase === "awaiting_guest";
   const timezone = zoneOf(row.details);
   const now = new Date();
   const booking = row.state === "booked" || changing ? await minimizedBooking(db, id, timezone, now) : null;
-  const text = statusText(row.state, booking?.phase ?? null, changing);
+  const text = statusText(row.state, booking?.phase ?? null, changing, pendingChange);
 
   return {
     agreedVersion: current?.agreement?.proposalVersion ?? null,
@@ -721,7 +724,7 @@ export async function readBookingStatusForTool(db: Database, call: RequestToolCa
     now: localNow(timezone, now),
     proposalVersion: current?.proposal.version ?? null,
     state: row.state,
-    text: changing ? `${text} ${CHANGE_NOTE}` : text,
+    text: changing && !pendingChange ? `${text} ${CHANGE_NOTE}` : text,
   };
 }
 
@@ -872,6 +875,7 @@ export const agreeToolInput = z.object({ version: z.number().int().min(1) });
 export async function agreeToProposalForTool(db: Database, call: RequestToolCall, input: z.infer<typeof agreeToolInput>): Promise<DecisionResult> {
   const { outcome } = await decide(db, call, agreeCommand(), { version: input.version });
   if (!outcome.ok) return refused(outcome.error.category);
+  if (outcome.result.outcome === "time_unavailable" && outcome.result.originalBookingRetained) return { recorded: false, message: "The change is no longer available. The original meeting stays booked; no change was applied." };
   if (outcome.result.outcome === "time_unavailable") {
     return {
       message:
@@ -880,7 +884,7 @@ export async function agreeToProposalForTool(db: Database, call: RequestToolCall
     };
   }
   return {
-    message: "Agreed. The request now waits for the host's approval; nothing is booked yet.",
+    message: outcome.result.state === "booking" ? "Accepted. The meeting is being updated; no further host approval is needed. The original meeting stands until the update succeeds." : "Agreed. The request now waits for the host's approval; nothing is booked yet.",
     recorded: true,
     state: outcome.result.state,
   };

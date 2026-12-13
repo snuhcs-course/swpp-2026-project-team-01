@@ -42,3 +42,12 @@ describe("sent meeting details", () => {
     expect(opensSentRequestPage({ ...item, active: true, state: "negotiating", hasBooking: false })).toBe(true);
   });
 });
+
+it("shows proposed terms and only accept/decline choices while preserving the current receipt", () => {
+  const html = render({ ...view, state: "negotiating", pendingChange: {
+    version: 2, start: "2099-12-16T10:00:00Z", end: "2099-12-16T10:30:00Z", durationMinutes: 30,
+    mode: "in_person", location: "New cafe", linkPlan: null, displayTimezones: ["Asia/Seoul"], participants: [],
+  } });
+  for (const text of ["Accept changes", "Decline changes", "New cafe", "30 minutes", "Current meeting", "SNU", "60 minutes"]) expect(html).toContain(text);
+  for (const text of ["Cancel meeting", "Choose another time", "Approve this proposal"]) expect(html).not.toContain(text);
+});

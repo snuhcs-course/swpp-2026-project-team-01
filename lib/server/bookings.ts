@@ -1,3 +1,4 @@
+import { assertNoPendingHostBookingChange } from "./host-booking-change";
 import { HOST_VISIBLE_REQUEST_SQL } from "./host-request-visibility";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -368,6 +369,7 @@ export function declineCommand(loadNotices: () => NoticeDependencies = noticeDep
     async run(tx, context) {
       const input = context.input;
       const request = await lockHostRequest(tx, context.actor, context.resourceId);
+      await assertNoPendingHostBookingChange(tx, request.id);
       if (!request.open) throw new CommandError("request_closed");
       assertRevision(request.revision, context.expectedRevision);
 

@@ -22,7 +22,7 @@ const DECIDING = ["gathering", "negotiating", "awaiting_host_approval", "booked"
 
 /** The calendar opens only when the host explicitly suggests a time. */
 export function showsDecisionCalendar(view: HostRequestView, editing: boolean) {
-  if (view.sample || !DECIDING.includes(view.state)) return false;
+  if (view.waitingForGuestChange || view.suggestion?.state === "checking" || view.sample || !DECIDING.includes(view.state)) return false;
   if (view.booking && ["reserved", "dispatching"].includes(view.booking.state)) return false;
   if (view.state === "booked" && (view.booking?.state !== "confirmed" || !view.booking.receipt || Date.parse(view.booking.receipt.start) <= Date.now())) return false;
   return editing;

@@ -225,7 +225,7 @@ export function proposalTerms(row: ProposalTermsRow): MeetingTerms {
 }
 
 export type StatusNotice =
-  | { readonly kind: "status_new_version"; readonly version: number; readonly meeting: Meeting; readonly previous?: MeetingTerms }
+  | { readonly kind: "status_new_version"; readonly changed?: boolean; readonly version: number; readonly meeting: Meeting; readonly previous?: MeetingTerms }
   | { readonly kind: "status_declined" }
   | { readonly kind: "status_expired" }
   | { readonly kind: "status_pending"; readonly bookingId: string; readonly meeting: Meeting }
@@ -246,7 +246,7 @@ function dedupeKeyOf(requestId: string, notice: StatusNotice) {
 function guestNoticeOf(notice: StatusNotice): GuestNotice {
   switch (notice.kind) {
     case "status_new_version":
-      return { kind: notice.kind, version: notice.version };
+      return { kind: notice.kind, version: notice.version, ...(notice.changed ? { changed: true } : {}) };
     case "status_pending":
     case "status_cancelled":
       return { bookingId: notice.bookingId, kind: notice.kind };
@@ -268,7 +268,7 @@ export async function enqueueStatusNotice(tx: Transaction, deps: NoticeDependenc
   const parameters: BookingEmailParameters = {
     ...meeting,
     audience: "requester",
-    ...(notice.kind === "status_new_version" ? { version: notice.version, ...(notice.previous ? { previous: notice.previous } : {}) } : {}),
+    ...(notice.kind === "status_new_version" ? { version: notice.version, ...(notice.changed ? { changed: true } : {}), ...(notice.previous ? { previous: notice.previous } : {}) } : {}),
     ...(notice.kind === "status_pending" || notice.kind === "status_cancelled" ? { bookingId: notice.bookingId } : {}),
   };
 

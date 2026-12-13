@@ -189,9 +189,10 @@ export function hostModelProjection(view: HostRequestView, now: Date = new Date(
       : null,
     hostTimezone: zone,
     needsDecision: view.needsDecision,
+    waitingForGuestChange: view.waitingForGuestChange ?? false,
     next: view.sample
       ? "Answer about the fictional proposal or example times. Finish the tutorial if the host approves, declines, requests a change, or asks to end it."
-      : NEXT_STEPS,
+      : view.waitingForGuestChange ? "Wait for the guest to accept or decline this exact change. Acceptance starts the update without another host approval. No further scheduling changes can be sent while waiting." : NEXT_STEPS,
     proposal: view.proposal
       ? {
           agreedByRequester: view.proposal.agreedAt !== null,
@@ -304,6 +305,7 @@ export function hostRequestsForModel(
     requests: items.map((item) => ({
       booked: item.bookedStart ? slot(item.bookedStart) : null,
       needsDecision: item.needsDecision,
+      waitingForGuestChange: item.waitingForGuestChange ?? false,
       proposed: item.proposalStart && item.proposalStart !== item.bookedStart && ACTIVE_STATES.has(item.state) ? slot(item.proposalStart) : null,
       // The current proposal's version, which approve_proposal and
       // decline_request take with this ref when the host decides this request
@@ -830,7 +832,7 @@ export async function changeBookingForHostTool(db: Database, call: HostReviewToo
   });
   if (outcome.ok) {
     return {
-      message: "Open for a change; the meeting stays booked until the requester agrees to a new version and the host approves it. Draft the new time or place with propose_shared_changes.",
+      message: "Open for a change; the current meeting stays booked. Share the exact revised terms to authorize them; the guest then accepts or declines, with no second host approval. Draft the new time or place with propose_shared_changes.",
       opened: true as const,
     };
   }
@@ -852,7 +854,7 @@ export const suggestionToolInput = z
 // time; the requester gets a new version only if the check passes
 // (shared-change-settle.ts), so nothing here may say it was sent (#274).
 export const SHARE_SUBMITTED_TEXT =
-  "Submitted for checking, not sent yet. The new time is being checked against the host's calendar and rules; only if it passes does the requester get the new version to agree to, and if it fails the host is told why and the requester gets nothing. Say exactly that: never say the changes were sent or shared with the requester. Nothing is booked until the requester agrees and the host approves.";
+  "Submitted for checking, not sent yet. The new time is being checked against the host's calendar and rules; only if it passes does the requester get the new version to agree to, and if it fails the host is told why and the requester gets nothing. Say exactly that: never say the changes were sent or shared with the requester. For a change to a confirmed booking, sharing authorizes these exact terms: after checking, wait for the guest to accept or decline; acceptance starts the update without another host approval. Do not send further scheduling changes while waiting. Initial requests still require host approval.";
 export const SHARE_REPEATED_TEXT =
   "Those changes were already submitted for checking. read_request's suggestion state says whether the check is still running (checking), passed and the requester got the new version (shared), or failed (rejected).";
 

@@ -1,3 +1,5 @@
+import { sentChangeDecisionCommand } from "./sent-change-decisions";
+import type { CommandDefinition } from "./commands";
 import { cancelSentBookingCommand } from "./booking-cancellation";
 import { z } from "zod";
 import { COMMAND_ERROR_MESSAGES, type CommandErrorCategory } from "../contracts/command-errors";
@@ -174,7 +176,7 @@ export function createSentRequestDetailsHandler(load: () => ChatRouteDependencie
   };
 }
 
-const sentCommandBody = commandBody.extend({ operation: z.literal("booking.cancel") });
+const sentCommandBody = commandBody.extend({ operation: z.enum(["booking.cancel", "request.agree", "request.withdraw"]) });
 export function createSentRequestCommandHandler(load: () => ChatRouteDependencies = chatDependenciesFromEnvironment) {
   return async (request: Request, context: Context) => {
     const deps = load();
@@ -188,7 +190,7 @@ export function createSentRequestCommandHandler(load: () => ChatRouteDependencie
     if (!body.success) return json({ error: { category: "invalid_input", message: COMMAND_ERROR_MESSAGES.invalid_input } }, 400);
     const outcome = await runCommand(
       { authenticate: async () => ({ id: host.hostAccountId!, kind: "host_account" }), db: deps.db },
-      cancelSentBookingCommand(),
+      (body.data.operation === "booking.cancel" ? cancelSentBookingCommand() : sentChangeDecisionCommand(body.data.operation === "request.agree")) as CommandDefinition<unknown, unknown>,
       { expectedRevision: body.data.expectedRevision ?? null, input: body.data.input ?? {}, resourceId: id.data, retryKey: body.data.retryKey },
     );
     const view = await readSentRequestDetails(deps.db, host.hostAccountId, id.data);

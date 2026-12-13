@@ -66,7 +66,7 @@ export async function enqueueHostNotice(tx: Transaction, requestId: string, noti
 export type GuestNotice =
   // #327 host-question: remove this variant with the provisional question tool.
   | { readonly kind: "host_question"; readonly inputId: string }
-  | { readonly kind: "status_new_version"; readonly version: number }
+  | { readonly kind: "status_new_version"; readonly changed?: boolean; readonly version: number }
   | { readonly kind: "status_declined" }
   | { readonly kind: "status_expired" }
   | { readonly kind: "status_pending"; readonly bookingId: string }

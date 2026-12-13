@@ -1,3 +1,4 @@
+import { assertNoPendingHostBookingChange } from "./host-booking-change";
 import { z } from "zod";
 import { lockHostRequest } from "./bookings";
 import { type CommandDefinition, CommandError } from "./commands";
@@ -57,6 +58,7 @@ export function hostEvaluateCommand(): CommandDefinition<Record<string, never>, 
     operation: HOST_EVALUATE_OPERATION,
     async run(tx, context) {
       const request = await lockHostRequest(tx, context.actor, context.resourceId);
+      await assertNoPendingHostBookingChange(tx, request.id);
       assertReviewable(request);
       return publish(tx, request.id, context.retryKey, true);
     },
@@ -70,6 +72,7 @@ export function waiveWeeklyLimitCommand(): CommandDefinition<Record<string, neve
     operation: WAIVE_WEEKLY_LIMIT_OPERATION,
     async run(tx, context) {
       const request = await lockHostRequest(tx, context.actor, context.resourceId);
+      await assertNoPendingHostBookingChange(tx, request.id);
       assertReviewable(request);
 
       await tx`
@@ -104,6 +107,7 @@ export function allowHostTripCommand(): CommandDefinition<z.infer<typeof allowHo
     operation: ALLOW_HOST_TRIP_OPERATION,
     async run(tx, context) {
       const request = await lockHostRequest(tx, context.actor, context.resourceId);
+      await assertNoPendingHostBookingChange(tx, request.id);
       assertReviewable(request);
 
       const [evaluation] = await tx<{ candidates: StoredCandidate[] | null; latest: boolean }[]>`

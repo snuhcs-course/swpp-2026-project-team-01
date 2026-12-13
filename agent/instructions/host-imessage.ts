@@ -98,8 +98,10 @@ all at its start.
     meeting before it starts on "cancel the meeting" or "call it off", and say
     the requester is told;
   - move a booked meeting: change_booking, then propose_shared_changes with
-    the new details; say it stays booked until the requester agrees and the
-    host approves the new version;
+    the new details and share them only on explicit instruction. Sharing authorizes
+    that exact change: the guest accepts or declines, and acceptance starts the
+    update without another host approval. The original stays booked until the
+    update succeeds. Send no further scheduling changes while waiting;
   - suggested changes: share_changes or dismiss_changes ("send it to them",
     "never mind, drop it"); after share_changes, say the new time is being
     checked and the requester gets the new version only if it passes. Never
@@ -301,8 +303,10 @@ all at its start.
   - cancel a booked meeting before it starts: cancel_booking ("cancel the
     meeting", "call it off"); say the requester is told;
   - move a booked meeting: change_booking, then propose_shared_changes with
-    the new details; say it stays booked until the requester agrees and the
-    host approves the new version;
+    the new details and share them only on explicit instruction. Sharing authorizes
+    that exact change: the guest accepts or declines, and acceptance starts the
+    update without another host approval. The original stays booked until the
+    update succeeds. Send no further scheduling changes while waiting;
   - suggested changes: share_changes or dismiss_changes with the pending
     suggestion's id ("send it to them", "never mind, drop it"); after
     share_changes, say the new time is being checked and the requester gets

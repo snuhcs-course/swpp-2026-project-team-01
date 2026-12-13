@@ -1,0 +1,10 @@
+# Design
+A pending host booking change requires a standing confirmed booking and a current checking/shared draft. A shared draft's proposal version must still be latest and unagreed. Block new host suggestions/shares and guest scheduling edits until a response; allow accept, decline, status reads and whole-meeting cancellation.
+
+Before accepting, prove that the exact shared draft/evaluation was shared by the receiving host's verified request.share_changes command outcome. Record guest agreement, then reuse approveCommandWith inside the same transaction with that persisted host authority and the exact proposal. This reserves a replacement booking and reports booking, without a second host action. Idempotency remains the guest decision command's. A calendar conflict at acceptance drops the change and keeps the original meeting instead of offering arbitrary alternative times under the host's authorization. Unverified, superseded or unrelated proposals cannot use this authorization. Normal initial agreement still waits for the host.
+
+A separate account requester lock verifies requester_host_profiles and request ownership while ignoring private-link expiry; use it only for version-bound host-change decisions on the matched account. Decline uses existing dropChange cleanup. Guest receipts expose the pending shared terms and accept/decline controls without host-private data. Existing link/messenger/MCP agreement and withdrawal use the same lifecycle.
+
+Host lists and cards distinguish Waiting for guest approval of changes from ordinary time selection. Remove the outer changing-booking banner in this pending state and replace the generic action footer with one waiting explanation. No repeat approval or new-change action is offered. Existing provider revalidation and failure recovery still retain the old event until replacement succeeds.
+
+This supersedes the second host approval for verified host-initiated confirmed-meeting changes in post-booking-changes. Reuse the repository's command/audience projection architecture based on vercel/eve eve-chat-template at 8c55ea7c132f; no upstream code is copied.

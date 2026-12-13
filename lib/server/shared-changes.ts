@@ -1,3 +1,4 @@
+import { assertNoPendingHostBookingChange } from "./host-booking-change";
 import type { Transaction } from "./database";
 import { CHANGE_LIFETIME_DAYS } from "./booking-cancellation";
 import { dropChange } from "./request-lifecycle";
@@ -72,6 +73,7 @@ export function suggestChangesCommand(source: "assistant" | "host"): CommandDefi
     operation: SUGGEST_CHANGES_OPERATION,
     async run(tx, context) {
       const request = await lockHostRequest(tx, context.actor, context.resourceId, { allowBooked: true });
+      await assertNoPendingHostBookingChange(tx, request.id);
       if (!request.open && request.state !== "booked") throw new CommandError("request_closed");
       if (request.state === "booking") throw new CommandError("booking_pending");
       if (!["gathering", "negotiating", "awaiting_host_approval", "booked"].includes(request.state)) throw new CommandError("invalid_input");
@@ -106,6 +108,7 @@ export const shareChangesCommand: CommandDefinition<z.infer<typeof suggestionInp
   operation: SHARE_CHANGES_OPERATION,
   async run(tx, context) {
     const request = await lockHostRequest(tx, context.actor, context.resourceId, { allowBooked: true });
+    await assertNoPendingHostBookingChange(tx, request.id);
     if (!request.open && request.state !== "booked") throw new CommandError("request_closed");
     if (request.state === "booking") throw new CommandError("booking_pending");
     assertRevision(request.revision, context.expectedRevision);
