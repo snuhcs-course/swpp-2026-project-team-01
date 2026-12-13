@@ -1,10 +1,12 @@
+**SNU SWPP 2026 Project Team 01**
+
 # Find Me a Time
 
 **Just give Thyme your calendar. Thyme handles the rest.**
 
-Find Me a Time is an AI scheduling assistant for one-to-one and group meetings. Connect Google Calendar once, then talk with **Thyme** in the apps you already use, including KakaoTalk and iMessage. Thyme uses calendar context, meeting details, and travel time to find workable options and coordinate with everyone. For one-to-one requests, the host approves the booking; for group meetings, participants settle on a time together.
+Find Me a Time is an AI scheduling assistant for one-to-one and group meetings. Connect Google Calendar once, then talk with the AI agent **Thyme** in the apps you already use, including KakaoTalk and iMessage. Thyme uses calendar context, meeting details, and travel time to find workable options and coordinate with everyone. For one-to-one requests, the host approves the booking; for group meetings, participants settle on a time together.
 
-[Try Find Me a Time](https://findmeatime.com) · SNU SWPP 2026 Project Team 01
+[Try Find Me a Time](https://findmeatime.com)
 
 ## Product screens
 
