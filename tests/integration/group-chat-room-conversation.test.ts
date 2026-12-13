@@ -939,7 +939,7 @@ describe("the room's fixed commands (task 3.1)", () => {
     expect((await roomRow(room))!.detached).toBe(false);
     const lines = await texts(room);
     expect(lines).toHaveLength(quiet + 1);
-    expect(lines.at(-1)).toMatch(/^'스터디' 후보예요\.\n1\) /);
+    expect(lines.at(-1)).toMatch(/^'스터디' 일정 후보예요\.\n1\) /);
   });
 
   it("closes at the organizer's 마감, and says so when nobody is done", async () => {
@@ -1051,7 +1051,7 @@ describe("posts to the room (task 4.1)", () => {
     expect(await jobFor(db, ROOM_PROGRESS_JOB, `everyone:${(await roomRow(room))!.id}`)).toBeNull();
     const options = await runClose(groupId);
     expect(options.length).toBeGreaterThan(0);
-    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 후보예요\.\n1\) /);
+    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 일정 후보예요\.\n1\) /);
     // A member who answers late is refused: the link stopped taking answers at the close.
     const late = await call(paintRoute, { token }, `/g/${token}/answer`, { body: { available: EVENINGS, name: "늦은사람" } });
     expect(late.status).not.toBe(200);
@@ -1080,7 +1080,7 @@ describe("posts to the room (task 4.1)", () => {
     expect(await joinGroupForTool(harness.toolDeps(), await harness.hostSays(joiner, "응"), { commitments: [], confirm: first.fingerprint, link, usualPlace: "잠실 롯데월드타워" })).toMatchObject({ joined: true });
     expect((await readGroup(db, groupId))!.state).toBe("closed");
     expect((await runClose(groupId)).length).toBeGreaterThan(0);
-    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 후보예요\./);
+    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 일정 후보예요\./);
   });
 
   it("closes, and posts nothing, at an \"everyone\" job queued before design 28", async () => {
@@ -1114,7 +1114,7 @@ describe("posts to the room (task 4.1)", () => {
     const options = await runClose(group.id);
     expect(options.length).toBeGreaterThan(0);
     const posted = (await texts(room)).at(-1)!;
-    expect(posted).toMatch(/^'스터디' 후보예요\.\n1\) /);
+    expect(posted).toMatch(/^'스터디' 일정 후보예요\.\n1\) /);
     expect(posted.split("\n").at(-1)).toMatch(/^모임을 부른 칠함주최님이 '1번으로 확정'처럼 보내면 정해져요\./);
     for (const name of ["하나", "둘", "셋"]) expect(posted).not.toContain(`${name}님`);
     // 'Thyme 마감' after the close closes nothing again.
@@ -1155,12 +1155,12 @@ describe("posts to the room (task 4.1)", () => {
     // The host asks in their chat: the room gets the same new options, numbered on.
     const more = await moreGroupOptionsForTool(harness.toolDeps(), await harness.hostSays(host, "다른 시간 더 보여줘"), {});
     expect(more.options[0]).toMatch(/^4\. /);
-    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 후보예요\.\n4\) /);
+    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 일정 후보예요\.\n4\) /);
     expect((await texts(room)).at(-1)!.split("\n").at(-1)).toMatch(/^모임을 부른 분이 '4번으로 확정'처럼 보내면 정해져요\./);
     // The organizer asks in the room: the next ones go to the room and to the host.
     expect((await say(room, organizer, "Thyme 더")).outcome).toBe("command");
     if (options.length > 6) {
-      expect((await texts(room)).at(-1)).toMatch(/^'스터디' 후보예요\.\n7\) /);
+      expect((await texts(room)).at(-1)).toMatch(/^'스터디' 일정 후보예요\.\n7\) /);
       expect((await hostNotices(host.hostAccountId)).at(-1)).toMatch(/^7\. /);
     } else {
       expect((await texts(room)).at(-1)).toBe("더 보여 드릴 후보가 없어요.");
@@ -1337,7 +1337,7 @@ describe("booking from the room (task 4.2)", () => {
     `;
     const { groupId, room, organizer } = await closedMeeting(host);
     expect(await db`select 1 from app.imessage_outbox where host_account_id = ${host.hostAccountId} and dedupe_key = ${`group-close:${groupId}`}`).toHaveLength(0);
-    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 후보예요\./);
+    expect((await texts(room)).at(-1)).toMatch(/^'스터디' 일정 후보예요\./);
     const confirmed = await say(room, organizer, "1번으로 확정");
     expect(await runChoice(confirmed.receiptId)).toBe("completed");
     expect((await readGroup(db, groupId))!.state).toBe("booked");
@@ -1898,7 +1898,7 @@ describe("a meeting with no host (design 12)", () => {
       expect(local.getUTCMinutes() % 30).toBe(0);
     }
     const posted = (await texts(room)).at(-1)!;
-    expect(posted).toMatch(/^'스터디' 후보예요\.\n1\) \d+월 \d+일\(.\) \d\d:\d\d–\d\d:\d\d/);
+    expect(posted).toMatch(/^'스터디' 일정 후보예요\.\n1\) \d+월 \d+일\(.\) \d\d:\d\d–\d\d:\d\d/);
     // No place after the time: the " · " parts are the reason's (design 24).
     expect(posted).not.toMatch(/\d · /);
     expect(posted).not.toContain("칠한사람");
@@ -1915,7 +1915,7 @@ describe("a meeting with no host (design 12)", () => {
     expect(closed.map((entry) => entry.state)).toEqual(["booked", "booked", "booked", "booked"]);
     const first = options[0]!;
     expect((await texts(room)).at(-1)).toBe(
-      `'스터디' 모임이 정해졌어요: ${roomTimeText(first.start, first.end, "Asia/Seoul")}. 구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${ORIGIN}/g/${token}/calendar`,
+      `🔔'스터디' 모임이 ${roomTimeText(first.start, first.end, "Asia/Seoul")}로 정해졌어요.\n\n구글 캘린더로 답변하셨거나 이메일을 남긴 분께는 초대장을 보내드렸어요. 초대장을 받지 않은 분은 아래 일정 파일을 열어 캘린더에 추가해 주세요: ${ORIGIN}/g/${token}/calendar`,
     );
 
     // Design 20: one invitation per address among the done members, the
@@ -2148,7 +2148,7 @@ describe("a meeting with no host and a place (design 24)", () => {
 
     const confirmed = await say(room, organizer, "1번으로 확정");
     expect(await runChoice(confirmed.receiptId)).toBe("completed");
-    expect((await texts(room)).at(-1)).toMatch(new RegExp(`^'스터디' 모임이 정해졌어요: .+ · ${PLACE}\\. `));
+    expect((await texts(room)).at(-1)).toMatch(new RegExp(`^🔔'스터디' 모임이 .+로 정해졌어요\\. 장소: ${PLACE}\\.\\n\\n`));
     const file = await createGroupCalendarHandler(() => ({ db }))(new Request(`${ORIGIN}/g/${token}/calendar`), { params: Promise.resolve({ token }) });
     expect(await file.text()).toContain(`LOCATION:${PLACE}`);
     const [invitation] = await invitationsOf(group.id);
@@ -2268,7 +2268,7 @@ describe("starting with no host, after review (design 12)", () => {
     expect(options.length).toBeGreaterThan(3);
     expect((await say(room, organizer, "Thyme 더")).outcome).toBe("command");
     const posted = (await texts(room)).at(-1)!;
-    expect(posted).toMatch(/^'스터디' 후보예요\.\n4\) /);
+    expect(posted).toMatch(/^'스터디' 일정 후보예요\.\n4\) /);
     expect(posted).not.toMatch(/\d · /);
     expect(await db`select 1 from app.imessage_outbox where kind = 'notice' and dedupe_key like ${`room-host:${(await roomRow(room))!.id}:%`}`).toHaveLength(0);
     expect((await readGroup(db, group.id))!.notice_shown).toBe(Math.min(6, options.length));
@@ -2861,7 +2861,7 @@ describe("reposting a room meeting's options for the operator (design 29)", () =
     expect(line).toMatchObject({ key: repostKey, state: "queued" });
     // The same line as the one that failed, from the stored options and the done count.
     expect(line!.text).toBe(original);
-    expect(line!.text).toMatch(/^'스터디' 후보예요\.\n1\) /);
+    expect(line!.text).toMatch(/^'스터디' 일정 후보예요\.\n1\) /);
     expect(line!.text!.split("\n").at(-1)).toMatch(/^모임을 부른 검토주최님이 '1번으로 확정'처럼 보내면 정해져요\./);
     expect((await readGroup(db, groupId))!.state).toBe("closed");
     // While the repost is on its way, nothing more is queued.

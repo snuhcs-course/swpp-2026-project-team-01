@@ -201,3 +201,10 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 
 - [x] 24.1 A plain drag on the slots paints on a phone, the hours and the day row scroll the page, and a painting finger at the edge scrolls along (design 30). Browser tests with real touch input at 390px.
 - [x] 24.2 See it on a real phone, in KakaoTalk's browser. Confirmed by the owner on 2026-12-13, after the deployment of #721: a drag paints at once, the hours scroll the page, and a painting finger at the bottom edge scrolls on to the evening.
+
+## 25. Room guidance and confirmation wording (owner, 2026-12-13)
+
+- [x] 25.1 Update the greeting, help, options and confirmation templates to the owner-approved wording, with the purpose, organizer, date, place and link still supplied from the meeting.
+- [x] 25.2 Align the spec and design, update affected test expectations and run relevant checks.
+
+Validation: 27 fixed-line and room-command unit tests passed; lint passed with existing warnings, typecheck, documentation links, strict OpenSpec validation and `git diff --check` passed. Integration expectations were updated but the local Supabase stack could not start because Docker and Podman are unavailable here. The Mac relay needs no update.
