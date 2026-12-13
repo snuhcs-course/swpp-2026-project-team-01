@@ -1000,15 +1000,15 @@ async function evaluate(
 
 const NO_NEAREST: Nearest = { after: null, before: null };
 
-// The nearest open times before and after the requested windows, when none of
-// them fits (nearest-open-times design 1): the same deterministic checks over
+// The nearest feasible starts around the requested start range, when none
+// fits (nearest-open-start-times design): the same deterministic checks over
 // one day at a time, moving outward from the windows for up to
 // NEAREST_SEARCH_DAYS, with the requester's preferences left out. Only an
 // offered time counts, and below the host's weekly limit when one is set, so
 // the guest is never offered a time the host would have to waive a rule for.
 // It stops early, keeping what it found, when the deadline nears or a route
 // estimate fails; nothing it returns says why the windows did not work.
-async function nearestOpenTimes(
+export async function nearestOpenTimes(
   input: FeasibilityInput,
   requested: readonly { start: Date; end: Date }[],
   routes: {
@@ -1017,14 +1017,13 @@ async function nearestOpenTimes(
     readonly remainingMs: () => number;
   },
 ): Promise<Nearest> {
+  const duration = input.request.durationMinutes * 60_000;
   const first = Math.min(...requested.map((window) => window.start.getTime()));
-  const last = Math.max(...requested.map((window) => window.end.getTime()));
+  const last = Math.max(...requested.map((window) => Math.max(window.start.getTime(), window.end.getTime() - duration)));
   const now = input.now.getTime();
   const lookup = (query: LegQuery) => routes.known.get(legQueryKey(query));
-  const inRequested = (candidate: EvaluatedCandidate) =>
-    requested.some((window) => Date.parse(candidate.start) < window.end.getTime() && Date.parse(candidate.end) > window.start.getTime());
   const open = (candidate: EvaluatedCandidate) =>
-    candidate.status === "offered" && (input.host.weeklyLimit === null || candidate.belowWeeklyLimit) && !inRequested(candidate);
+    candidate.status === "offered" && (input.host.weeklyLimit === null || candidate.belowWeeklyLimit);
 
   const search = async (window: { start: Date; end: Date }): Promise<FeasibilityResult | null> => {
     const day: FeasibilityInput = {
@@ -1051,19 +1050,26 @@ async function nearestOpenTimes(
     if (!beforeDone) {
       if (routes.remainingMs() < NEAREST_RESERVE_MS) break;
       const end = first - (day - 1) * DAY_MS;
-      const result = await search({ end: new Date(end), start: new Date(Math.max(now, end - DAY_MS)) });
+      // Search by starts, while giving the engine room for the whole meeting.
+      // A 12:00–13:00 alternative may overlap a rejected 12:30–13:30 request.
+      // The millisecond makes this boundary strict even off the quarter-hour grid.
+      const result = await search({ end: new Date(end + duration - 1), start: new Date(Math.max(now, end - DAY_MS)) });
       if (!result) beforeDone = true;
       else {
-        before = result.candidates.filter(open).sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0] ?? null;
+        before = result.candidates
+          .filter((candidate) => open(candidate) && Date.parse(candidate.start) < first)
+          .sort((a, b) => Date.parse(b.start) - Date.parse(a.start))[0] ?? null;
         beforeDone = before !== null || end - DAY_MS <= now;
       }
     }
     if (!afterDone) {
       if (routes.remainingMs() < NEAREST_RESERVE_MS) break;
-      const result = await search({ end: new Date(last + day * DAY_MS), start: new Date(last + (day - 1) * DAY_MS) });
+      const result = await search({ end: new Date(last + day * DAY_MS + duration), start: new Date(last + (day - 1) * DAY_MS + 1) });
       if (!result) afterDone = true;
       else {
-        after = result.candidates.filter(open).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))[0] ?? null;
+        after = result.candidates
+          .filter((candidate) => open(candidate) && Date.parse(candidate.start) > last)
+          .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))[0] ?? null;
         afterDone = after !== null;
       }
     }

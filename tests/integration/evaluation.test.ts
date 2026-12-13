@@ -551,6 +551,30 @@ describe("evaluation job", () => {
     expect(JSON.stringify(view)).not.toMatch(/Initech|Offsite|basis|legs|buffer/i);
   });
 
+  it("publishes 13:00 after a rejected 12:30 hour, and accepts 12:30 for a free host (#718)", async () => {
+    const settings = { bufferAfterMinutes: 0, bufferBeforeMinutes: 0 };
+    const blocked = await seedHost({ settings, events: [busyEvent("12:00", "13:00", { summary: "Private lunch" })] });
+    const free = await seedHost({ settings });
+    const details = {
+      durationMinutes: 60,
+      times: [{ effect: "only", from: MONDAY, to: MONDAY, start: "12:30", end: "13:30" }],
+    };
+    const blockedRequest = await seedRequest(blocked.hostAccountId, details);
+    const { evaluationId } = await evaluate(blockedRequest);
+    const view = await awaitEvaluation(db, evaluationId, 1_000);
+    expect(view).toMatchObject({ candidates: [], failure: null, state: "completed" });
+    expect(view!.nearest?.before?.start).toBe(iso("11:00"));
+    expect(view!.nearest?.after?.start).toBe(iso("13:00"));
+    expect(view!.nearest?.after?.end).toBe(iso("14:00"));
+    expect(JSON.stringify(view)).not.toMatch(/Private lunch|basis|legs|buffer/i);
+
+    const freeRequest = await seedRequest(free.hostAccountId, details);
+    const { evaluationId: freeEvaluation } = await evaluate(freeRequest);
+    const freeView = await awaitEvaluation(db, freeEvaluation, 1_000);
+    expect(freeView!.candidates[0]?.start).toBe(iso("12:30"));
+    expect(freeView).not.toHaveProperty("nearest");
+  });
+
   it("stores no nearest open times when a time fits the windows", async () => {
     const host = await seedHost();
     const requestId = await seedRequest(host.hostAccountId);

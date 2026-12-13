@@ -1,7 +1,8 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EvaluationDeadlineError, guestHostPreferences, hostPlaces, rankCandidates, rankingPrompt, startDeadline, usualPlace, validateRanking } from "./evaluation";
-import type { BusyInterval, EvaluatedCandidate } from "./feasibility";
+import { EvaluationDeadlineError, guestHostPreferences, hostPlaces, nearestOpenTimes, rankCandidates, rankingPrompt, startDeadline, usualPlace, validateRanking } from "./evaluation";
+import type { BusyInterval, EvaluatedCandidate, FeasibilityInput } from "./feasibility";
+import { evaluateFeasibility } from "./feasibility";
 import { requesterCalendarConfigFromEnvironment } from "./requester-calendar";
 
 afterEach(() => {
@@ -246,5 +247,93 @@ describe("a guest-host's preferences (#60)", () => {
   it("carries the guest-host's usual place, keyed", () => {
     const places = { ...settings, location: { areas: ["Gwanak-gu"], kind: "places" as const, venue: null }, weeklyLimit: null, weeklyLimitCounts: "bookings" as const };
     expect(guestHostPreferences(places as never, [], [], (text) => `h:${text}`)!.usualPlace).toEqual({ key: "h:Gwanak-gu", text: "Gwanak-gu" });
+  });
+});
+
+describe("nearest feasible starts (#718)", () => {
+  const at = (clock: string) => new Date(`2026-12-14T${clock}:00+09:00`);
+  const busy = (start: string, end: string): BusyInterval => ({
+    allDay: false, start: at(start).getTime(), end: at(end).getTime(), meeting: false,
+    endpoint: { kind: "unknown", reason: "no_location" },
+  });
+  const window = (start: string, end: string) => ({ start: at(start), end: at(end) });
+  const input = (): FeasibilityInput => ({
+    now: at("09:00"),
+    host: {
+      timezone: "Asia/Seoul", weeklyWindows: [{ weekday: "monday", start: "10:00", end: "17:00" }],
+      bufferBeforeMinutes: 0, bufferAfterMinutes: 0, weeklyLimit: null, weeklyLimitCounts: "bookings",
+      meetingMode: "online", travelMode: null, travelBufferMinutes: null,
+    },
+    hostBusy: [busy("12:00", "13:00")], requesterBusy: null, meetAvailable: true,
+    request: {
+      durationMinutes: 60, mode: "online", location: null, linkPlan: { kind: "google_meet" },
+      timezone: "Asia/Seoul", travelMode: null, windows: [window("12:30", "13:30")],
+    },
+  });
+  const routes = () => ({ estimate: vi.fn(async () => new Map()), known: new Map(), remainingMs: () => 18_000 });
+  const nearest = (value: FeasibilityInput) => nearestOpenTimes(value, value.request.windows, routes());
+
+  it("replaces the reported 11:00/13:30 pair with 11:00/13:00 around lunch", async () => {
+    const value = input();
+    expect(evaluateFeasibility(value).candidates).toEqual([]);
+    const result = await nearest(value);
+    expect(result.before?.start).toBe(at("11:00").toISOString());
+    expect(result.after?.start).toBe(at("13:00").toISOString());
+    expect(result.after?.end).toBe(at("14:00").toISOString());
+    // Directly asking for the suggested time passes the same full-interval check.
+    expect(evaluateFeasibility({ ...value, request: { ...value.request, windows: [window("13:00", "14:00")] } }).candidates[0]?.start)
+      .toBe(result.after?.start);
+  });
+
+  it("also finds an earlier meeting overlapping the unsuccessful interval", async () => {
+    const result = await nearest({ ...input(), hostBusy: [busy("13:00", "14:00")] });
+    expect(result.before?.start).toBe(at("12:00").toISOString());
+    expect(result.after?.start).toBe(at("14:00").toISOString());
+  });
+
+  it("applies lunch boundaries expressed as confirmed working hours", async () => {
+    const value = input();
+    const result = await nearest({ ...value, hostBusy: [], host: { ...value.host, weeklyWindows: [
+      { weekday: "monday", start: "10:00", end: "12:00" },
+      { weekday: "monday", start: "13:00", end: "17:00" },
+    ] } });
+    expect(result.before?.start).toBe(at("11:00").toISOString());
+    expect(result.after?.start).toBe(at("13:00").toISOString());
+  });
+
+  it("continues to respect host buffers and the requester's calendar", async () => {
+    const value = input();
+    const buffered = await nearest({ ...value, host: { ...value.host, bufferBeforeMinutes: 15 } });
+    expect(buffered.after?.start).toBe(at("13:15").toISOString());
+    const conflict = await nearest({ ...value, requesterBusy: [busy("13:00", "14:00")] });
+    expect(conflict.after?.start).toBe(at("14:00").toISOString());
+  });
+
+  it("uses the outer start boundaries for multiple unsorted requested windows", async () => {
+    const value = input();
+    const result = await nearest({ ...value, hostBusy: [busy("10:00", "13:00")], request: { ...value.request,
+      windows: [window("12:30", "13:30"), window("10:30", "11:30")],
+    } });
+    expect(result.before).toBeNull();
+    expect(result.after?.start).toBe(at("13:00").toISOString());
+  });
+
+  it("finds a shift when the requested window is shorter than the duration", async () => {
+    const value = input();
+    const result = await nearest({ ...value, request: { ...value.request, windows: [window("12:30", "12:45")] } });
+    expect(result.before?.start).toBe(at("11:00").toISOString());
+    expect(result.after?.start).toBe(at("13:00").toISOString());
+  });
+
+  it("keeps the existing deadline reserve", async () => {
+    const value = input();
+    const lookup = { ...routes(), remainingMs: () => 3_999 };
+    expect(await nearestOpenTimes(value, value.request.windows, lookup)).toEqual({ before: null, after: null });
+    expect(lookup.estimate).not.toHaveBeenCalled();
+  });
+
+  it("accepts 12:30 for a host with no conflicting hours or busy time", () => {
+    const result = evaluateFeasibility({ ...input(), hostBusy: [] });
+    expect(result.candidates[0]?.start).toBe(at("12:30").toISOString());
   });
 });
