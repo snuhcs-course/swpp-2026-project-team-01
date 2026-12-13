@@ -1,4 +1,4 @@
-**SNU SWPP 2026 Project Team 01**
+**2026-2 SNU SWPP Team 01**
 
 # Find Me a Time
 
