@@ -33,6 +33,23 @@ describe("HostDashboard", () => {
     expect(firstRender("Asia/Seoul")).toBe(server);
     expect(firstRender("America/Los_Angeles")).toBe(server);
   });
+  it("shows five compact source filters with one visible control each", () => {
+    const markup = renderToStaticMarkup(<HostDashboard timeZone="Asia/Seoul" today="2026-11-30" />);
+    const filters = markup.match(/<div class="hd-filters">([\s\S]*?)<\/div>/)?.[1];
+    expect(filters).toBeDefined();
+    expect(filters?.match(/<label>/g)).toHaveLength(5);
+    expect(filters?.match(/<input[^>]*type="checkbox"/g)).toHaveLength(5);
+    expect(filters?.match(/<i aria-hidden="true"[^>]*hd-filter-key/g)).toHaveLength(5);
+    expect(filters).toContain("Google Calendar");
+    expect(filters).toContain("Bookings");
+    expect(filters).toContain("Sent requests");
+    expect(filters).toContain("To decide");
+    expect(filters).toContain("Open times");
+    expect(filters).not.toContain("Show");
+    expect(filters).not.toContain("Find Me a Time meetings");
+    expect(filters).not.toContain("Requests to decide");
+  });
+
   it("shows the host's handle as their public link with an icon button that edits it", () => {
     const markup = renderToStaticMarkup(<HostDashboard handle="dohyeon" origin="https://findmeatime.com" timeZone="Asia/Seoul" today="2026-11-30" />);
     expect(markup).toContain("YOUR BOOKING LINK");
