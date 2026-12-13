@@ -65,6 +65,29 @@ for (const width of [390, 1280]) {
     await expect(guest.getByRole("link", { name: "Open in Google Calendar" })).toHaveCount(0);
     await guest.close();
 
+    // Editing, cancelling an editor, saving and discarding a draft never reopen
+    // the booked request or leave a surprise calendar behind.
+    const [beforeDraft] = await db<{ state: string; revision: number }[]>`select state, revision from app.requests where id=${request.requestId}`;
+    const calendar = page.getByRole("region", { name: "Your calendar with this request's times" });
+    await page.getByRole("button", { name: "Change meeting", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "What should change?" })).toBeVisible();
+    await expect(calendar).toBeVisible();
+    expect(await db`select state, revision from app.requests where id=${request.requestId}`).toEqual([beforeDraft]);
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Booked", exact: true })).toBeVisible();
+    await expect(calendar).toHaveCount(0);
+    await page.getByRole("button", { name: "Change meeting", exact: true }).click();
+    await page.getByLabel("Length", { exact: true }).selectOption("45");
+    await page.getByRole("button", { name: "Save suggestion", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Share these changes?" })).toBeVisible();
+    await expect(calendar).toHaveCount(0);
+    expect(await db`select state, revision from app.requests where id=${request.requestId}`).toEqual([beforeDraft]);
+    await page.getByRole("button", { name: "Discard draft changes", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Booked", exact: true })).toBeVisible();
+    await expect(calendar).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Approve this meeting?" })).toHaveCount(0);
+    expect(await db`select state, revision from app.requests where id=${request.requestId}`).toEqual([beforeDraft]);
+
     // The host cancels the booked meeting after confirming once (post-booking-changes).
     await page.getByRole("button", { name: "Cancel meeting" }).click();
     await expect(page.getByRole("group", { name: "Confirm cancellation" })).toBeVisible();
@@ -92,6 +115,9 @@ for (const width of [390, 1280]) {
     await page.goto(`/app?request=${request.requestId}`);
     await expect(page.getByRole("heading", { name: "Approve this meeting?" })).toBeVisible();
 
+    // The calendar appears only after explicitly opening the suggestion editor.
+    await expect(page.getByRole("region", { name: "Your calendar with this request's times" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Request changes", exact: true }).click();
     // The week (one day on a phone) opens at the proposal, marked over the host's events.
     const calendar = page.getByRole("region", { name: "Your calendar with this request's times" });
     await expect(calendar).toBeVisible();

@@ -1,0 +1,11 @@
+# Host change drafts
+
+The [host-change-draft-flow change](../../openspec/changes/host-change-draft-flow/specs/meeting-requests/spec.md) separates a private edit from a shared change to a booked meeting. It supersedes the web step in the earlier post-booking design that reopened the request as soon as Change meeting was pressed.
+
+Change meeting opens the editor locally. Saving stores a pending private suggestion while the request remains booked. Cancel closes an unsaved editor; **Discard draft changes** removes a saved pending draft. Both return to the confirmed booking view without a calendar editor. The comparison uses the confirmed booking's proposal even if newer abandoned proposal versions exist. The guest sees the original meeting throughout this private editing.
+
+Share revised details checks the request revision, the draft's original request/proposal versions and whether the original confirmed meeting has started. In one transaction it reopens the request, applies the draft and publishes the existing fixed-time evaluation. The original event remains until normal guest agreement, host approval and replacement booking complete. The change deadline is seven days or the original meeting's start, whichever is earlier.
+
+For old clients that already reopened before drafting, discarding restores booked only when the host opening's recorded result still matches the current revision and the latest proposal remains the confirmed booking's proposal. Intervening guest edits or proposal changes prevent restoration; only the pending draft is discarded. This is conservative compatibility handling, not a live data rewrite. Existing messenger/MCP explicit reopening remains supported.
+
+The shared host lock permits closed booked access only when a suggestion command explicitly opts in. Other closed-request authority checks stay in place. Saving/sharing refuses a started original meeting, and stale sharing cannot silently rebase a draft onto new details. Existing provider patching, cancellation and notifications retain their established lifecycle. The architecture follows the existing shared command and audience projections described in the [frontend architecture](02_frontend_architecture.md#reference-repositories).

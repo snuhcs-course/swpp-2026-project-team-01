@@ -170,7 +170,9 @@ export async function cancelLockedMeeting(
     update app.requests set state = 'cancelled', closed_at = now(), revision = revision + 1, updated_at = now()
     where id = ${request.id} and state in ('booked', 'gathering', 'negotiating', 'awaiting_host_approval', 'booking')
   `;
-  if (changing) await closeOpenParts(tx, request.id);
+  // A booked request can also hold a private, unshared host draft. Retire it
+  // on cancellation so a stale review cannot outlive the meeting.
+  await closeOpenParts(tx, request.id);
   await publishJob(tx, {
     dedupeKey: `cancel:${booking.id}`,
     kind: BOOKING_CANCEL_JOB,

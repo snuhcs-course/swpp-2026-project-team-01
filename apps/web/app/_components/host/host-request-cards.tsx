@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 // 4, 8 and 10; DESIGN.md: conversation card and proposal card): the proposal
 // review with **Approve this proposal**, **Request changes** and **Decline**;
 // **Review proposed shared changes** with **Share revised details** and
-// **Dismiss suggestions**; the private rule and travel review; and the booking
+// **Discard draft changes**; the private rule and travel review; and the booking
 // status with its receipt and **Check booking status**. Each posts one command
 // with the expected revision and keeps its retry key until the service answers.
 // The web has no chat about a request (remove-host-web-chat); the host's linked
@@ -366,7 +366,7 @@ export function SuggestionEditor({
       return;
     }
 
-    const outcome = await act("request.suggest_changes", { changes }, null);
+    const outcome = await act("request.suggest_changes", { changes });
     if (outcome.ok) onClose();
   }
 
@@ -553,7 +553,7 @@ export function SuggestionCard({ context, onRequestChanges }: { readonly context
           Share revised details
         </Button>
         <Button disabled={busy} onClick={() => void act("request.dismiss_changes", { suggestionId: suggestion.id }, null)} type="button" variant="ghost">
-          Dismiss suggestions
+          Discard draft changes
         </Button>
       </GuestCardActions>
       <StatusLine message={error} />
@@ -684,11 +684,7 @@ export function BookingCard({ context, onRequestChanges }: { readonly context: H
   const { act, busy, error } = useAction(context);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
-  // Reopens the booked meeting for a change and opens the editor for the new details.
-  async function change() {
-    const outcome = await act("booking.change", {});
-    if (outcome.ok) onRequestChanges?.();
-  }
+  // Editing a booked meeting is local until the host explicitly shares a draft.
   const retry = booking.state === "failed" && booking.failure && RETRYABLE.includes(booking.failure) && view.state === "awaiting_host_approval" && view.proposal;
   // A booked meeting can be cancelled until it starts (post-booking-changes).
   const cancellable = view.state === "booked" && booking.state === "confirmed" && booking.receipt !== null && Date.parse(booking.receipt.start) > Date.now();
@@ -739,7 +735,7 @@ export function BookingCard({ context, onRequestChanges }: { readonly context: H
       </GuestCardActions> : null}
       {cancellable && !confirmCancel ? (
         <HostRequestActions className="[&>button]:text-[clamp(0.625rem,5cqw,0.875rem)]">
-          <Button disabled={busy} onClick={() => void change()} type="button">
+          <Button disabled={busy} onClick={onRequestChanges} type="button">
             Change meeting
           </Button>
           <Button className="border border-primary! bg-card text-primary hover:bg-secondary" disabled={busy} onClick={() => setConfirmCancel(true)} type="button" variant="ghost">

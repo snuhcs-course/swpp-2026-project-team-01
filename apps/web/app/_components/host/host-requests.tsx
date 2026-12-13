@@ -303,6 +303,11 @@ function RequestPanel({ onChanged, onUnavailable, requestId }: { readonly onChan
       const outcome = await postHostCommand(requestId, operation, input, expectedRevision, retryKey);
       retryKeys.current.delete(identity);
       if (outcome.request) setView(outcome.request);
+      if (outcome.ok && ["request.share_changes", "request.dismiss_changes"].includes(operation)) {
+        setEditing(false);
+        setPicked(null);
+        setDraft(null);
+      }
       const completion = outcome.ok && operation === "tutorial.finish" ? tutorialFinishResult.safeParse(outcome.result) : null;
       onChanged(completion?.success ? completion.data.action ?? "complete" : undefined);
       return outcome.ok ? { ok: true as const } : { error: outcome.error, ok: false as const };
