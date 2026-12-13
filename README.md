@@ -8,7 +8,7 @@ Find Me a Time is an AI scheduling assistant for one-to-one and group meetings. 
 
 [Try Find Me a Time](https://findmeatime.com)
 
-## Product screens
+## Key Features
 
 ### Get started and book one-to-one
 
