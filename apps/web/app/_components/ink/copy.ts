@@ -35,6 +35,7 @@ const en = {
     google: "Continue with Google",
     noImessage: "No iMessage?",
     kakaoStart: "Connect with KakaoTalk",
+    agentStart: "Start with your AI agent",
     agentOr: "Or start from the AI agent you already use",
     agentPrompt: "Help me schedule with Find Me a Time. Read https://findmeatime.com/SKILL.md first. If you can't open it, run `curl -fsSL --max-time 20 https://findmeatime.com/SKILL.md`. Follow the instructions in the document.",
     agentLabel: "Prompt for your agent",

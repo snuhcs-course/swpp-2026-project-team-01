@@ -32,7 +32,13 @@ body:has(.ld) { background: var(--canvas); }
 .ink .ld-lede { max-width: 40ch; font-size: 19px; line-height: 1.6; color: var(--ld-body); text-wrap: pretty; }
 .ink .ld-start { gap: 14px; }
 .ink .ld-start .why { text-align: center; }
-.ink .ld-to-agent { font-size: 15px; font-weight: 500; color: var(--primary); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.ink .ld-entry-options { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 28px; }
+.ink .ld-entry-options a { position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-size: 15px; font-weight: 500; color: var(--primary); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.ink .ld-entry-options a + a::before { content: ""; position: absolute; left: -15px; width: 2px; height: 2px; border-radius: 50%; background: var(--muted-ink); }
+@container (max-width: 600px) {
+  .ink .ld-entry-options { flex-direction: column; align-items: flex-start; }
+  .ink .ld-entry-options a + a::before { content: none; }
+}
 
 /* the sign-in screen (sign-in-card.tsx) on the same spread: one heading, one line and the Google start */
 .ink .ld-sign { display: flex; flex-direction: column; align-items: flex-start; gap: 22px; }
