@@ -34,7 +34,7 @@ export function GroupMeetingGuide({ accountId }: { readonly accountId: string })
       </div>
       <DialogContent className="gap-0 bg-card p-5 text-card-foreground sm:max-w-xl sm:p-6">
         <DialogHeader className="mb-5 flex-row items-center gap-4 pr-7 text-left">
-          <Image alt="" className="size-16 shrink-0 rounded-2xl bg-black object-contain p-1" height={64} src="/thyme/blue-128.png" unoptimized width={64} />
+          <Image alt="" className="h-auto w-20 shrink-0 object-contain" height={2144} src="/thyme/group-guide-original.png" unoptimized width={1949} />
           <div className="min-w-0">
             <p className="mb-1 text-xs text-muted-foreground">Plan a group meeting</p>
             <DialogTitle className="text-xl leading-tight sm:whitespace-nowrap">Invite Thyme to your group</DialogTitle>
