@@ -199,4 +199,4 @@ After pressing send it was unclear whether anything was left to do ([design 19](
 ## 24. A finger paints with no hold (owner, 2026-12-13)
 
 - [x] 24.1 A plain drag on the slots paints on a phone, the hours and the day row scroll the page, and a painting finger at the edge scrolls along (design 30). Browser tests with real touch input at 390px.
-- [ ] 24.2 See it on a real phone, in KakaoTalk's browser.
+- [x] 24.2 See it on a real phone, in KakaoTalk's browser. Confirmed by the owner on 2026-12-13, after the deployment of #721: a drag paints at once, the hours scroll the page, and a painting finger at the bottom edge scrolls on to the evening.

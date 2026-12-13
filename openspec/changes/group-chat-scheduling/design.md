@@ -761,7 +761,7 @@ A beta tester set their times on a phone by tapping slots one by one. Dragging w
 
 Rejected: telling a swipe from a paint by its direction, since painting down a day is the commonest drag; a switch between painting and scrolling, one more thing to find.
 
-Seen in the browser tests at 390px with real touch input; not on a real phone.
+Seen in the browser tests at 390px with real touch input, and by the owner on a real phone on 2026-12-13.
 
 ## Risks / Trade-offs
 
