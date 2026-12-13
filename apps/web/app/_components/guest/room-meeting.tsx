@@ -12,8 +12,9 @@ import { startDraft } from "./guest-start";
 import { noticeOf } from "./notices";
 import { ROOM_COPY, type RoomCopy } from "./room-copy";
 import { gridSlots, RoomGrid, type SlotEvent } from "./room-grid";
-import { browserLanguage, useGuestTimezone } from "./timezone";
+import { browserLanguage, guestTimeZone, useGuestTimezone } from "./timezone";
 import { cta } from "@/lib/analytics";
+import { asksGoogleStart, isKakaoTalkBrowser, withGoogleStart, withoutGoogleStart } from "@/lib/in-app-browser";
 
 // A room meeting's link (group-chat-scheduling design 4, D4, D15): a group
 // meeting started from a KakaoTalk group. One thing at a time: the shared
@@ -278,14 +279,28 @@ function Landing({
     if (bookingId) google.current?.submit();
   }, [bookingId]);
 
-  async function continueWithGoogle() {
+  async function continueWithGoogle(zone = timezone.zone) {
     setBusy(true);
     setError(null);
-    const started = await startDraft({ kind: "group", token }, timezone.zone);
+    const started = await startDraft({ kind: "group", token }, zone);
     if (started.ok) return setBookingId(started.bookingId);
     setBusy(false);
     setError(started.message);
   }
+
+  // KakaoTalk's browser sent this link to the phone's own browser with
+  // GOOGLE_START (lib/in-app-browser): the member already pressed the Google
+  // button there, so it is pressed again for them, once. The query leaves the
+  // address first, so a reload or Back shows the page as it is.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (autoStarted.current || !asksGoogleStart(window.location.search)) return;
+    autoStarted.current = true;
+    window.history.replaceState(null, "", withoutGoogleStart(window.location.href));
+    if (isKakaoTalkBrowser(navigator.userAgent)) return;
+    void continueWithGoogle(guestTimeZone());
+    // continueWithGoogle reads only the token, which this page keeps.
+  }, []);
 
   return (
     <section aria-label={copy.kicker} className="room-start">
@@ -295,7 +310,7 @@ function Landing({
         <input name="timezone" type="hidden" value={timezone.zone} />
         <input name="language" type="hidden" value={browserLanguage()} />
       </form>
-      <button className="gbtn" data-google-start disabled={busy} onClick={() => void continueWithGoogle()} type="button">
+      <button className="gbtn" data-google-start={withGoogleStart(`/g/${encodeURIComponent(token)}`)} disabled={busy} onClick={() => void continueWithGoogle()} type="button">
         <GoogleLogo />
         {copy.google}
       </button>

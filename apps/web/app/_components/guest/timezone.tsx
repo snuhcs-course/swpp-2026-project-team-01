@@ -15,12 +15,17 @@ function storedChoice() {
   }
 }
 
+// The zone a guest page uses, read at once (useGuestTimezone settles on it
+// after the first render).
+export function guestTimeZone() {
+  return storedChoice() ?? detectedTimeZone();
+}
+
 export function useGuestTimezone() {
   const [zone, setZone] = useState("UTC");
 
   useEffect(() => {
-    const chosen = storedChoice();
-    setZone(chosen ?? detectedTimeZone());
+    setZone(guestTimeZone());
   }, []);
 
   return { zone };

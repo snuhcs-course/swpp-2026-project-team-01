@@ -185,6 +185,42 @@ test("a member is done in two taps with Google, their busy times already on the 
   expect(await stated(db, done!.id, "calendar")).toEqual([[seoulAt(0, "19:00"), seoulAt(0, "20:00")]]);
 });
 
+test("KakaoTalk's browser hands the Google button to the phone's own browser, which goes straight to Google (2026-12-13)", async ({ browser, db, page }) => {
+  test.setTimeout(120_000);
+  const { groupId, token } = await roomMeeting(db, 3);
+  const member = await googleAccount("정하늘", []);
+  await consentAs(member);
+
+  // In KakaoTalk the button names its link with ?start=google, and a link
+  // opened there with it does not start Google, which refuses that browser.
+  const kakaotalk = await browser.newContext({
+    locale: "ko-KR",
+    timezoneId: "Asia/Seoul",
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KAKAOTALK 10.9.0",
+  });
+  try {
+    const inKakaoTalk = await kakaotalk.newPage();
+    await inKakaoTalk.goto(`/g/${token}`);
+    await expect(inKakaoTalk.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" })).toHaveAttribute("data-google-start", `/g/${token}?start=google`);
+    await inKakaoTalk.goto(`/g/${token}?start=google`);
+    await expect(inKakaoTalk).toHaveURL(new RegExp(`/g/${token}$`));
+    await expect(inKakaoTalk.getByRole("button", { name: "구글 캘린더에서 일정 불러오기" })).toBeEnabled();
+  } finally {
+    await kakaotalk.close();
+  }
+
+  // The phone's own browser opens the link with it and lands on the
+  // member's grid through Google with no tap.
+  await page.goto(`/g/${token}?start=google`);
+  await expect(page).toHaveURL(/\/booking\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("button", { name: "이대로 보내기" })).toBeEnabled();
+  await page.getByRole("button", { name: "이대로 보내기" }).click();
+  await expect(page.getByRole("heading", { name: "잘 보냈어요" })).toBeVisible();
+  const answers = await participants(db, groupId);
+  expect(answers).toHaveLength(1);
+  expect(answers[0]).toMatchObject({ contact_email: member.email, done: true, requester_name: "정하늘" });
+});
+
 test("a member who comes back skips Google, sees their own answer and the count, and changes it without their calendar being read", async ({ browser, db, page }) => {
   test.setTimeout(150_000);
   const { groupId, token } = await roomMeeting(db, 3);

@@ -26,6 +26,8 @@ describe("the room meeting's link", () => {
     expect(html).toContain("6명 중 4명 완료");
     expect(html).toContain("구글 캘린더에서 일정 불러오기");
     expect(html).toContain("구글 없이 직접 칠하기");
+    // In KakaoTalk's browser the Google button opens this link, starting Google, in the phone's own browser.
+    expect(html).toContain(`data-google-start="/g/${TOKEN}?start=google"`);
     expect(html).toContain("김주최님이 12월 7일(월)–12월 11일(금) 중 2시간 모일 시간을 정하려고 해요.");
     // One thing at a time: no grid before the member chooses how to answer.
     expect(html).not.toContain('role="grid"');

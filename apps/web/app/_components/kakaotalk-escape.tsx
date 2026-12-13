@@ -32,6 +32,7 @@ function tapOf(element: Element): Tap | null {
   if (link) return { link: link.getAttribute("href") ?? "" };
   const button = element.closest("button");
   if (!button) return null;
-  if (button.closest("[data-google-start]")) return { marked: true };
+  const marked = button.closest("[data-google-start]");
+  if (marked) return { marked: marked.getAttribute("data-google-start") ?? "" };
   return button.type === "submit" && button.form ? { form: button.form.getAttribute("action") ?? "" } : null;
 }
