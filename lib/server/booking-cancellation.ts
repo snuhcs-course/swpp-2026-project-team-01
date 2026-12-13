@@ -1,3 +1,4 @@
+import { assertNoPendingHostBookingChange } from "./host-booking-change";
 import { HOST_VISIBLE_REQUEST_SQL } from "./host-request-visibility";
 import { z } from "zod";
 import type { RequestState } from "../contracts/request";
@@ -264,6 +265,7 @@ export const changeBookingCommand: CommandDefinition<Record<string, never>, Chan
   async run(tx, context) {
     if (context.actor.kind !== "host_account") throw new CommandError("forbidden");
     const request = await lockForActor(tx, context.actor, context.resourceId);
+    await assertNoPendingHostBookingChange(tx, request.id);
     if (request.state === "cancelled") throw new CommandError("request_closed");
     if (request.state !== "booked") {
       // Already open for a change: nothing to do.

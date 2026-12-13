@@ -18,6 +18,7 @@ export type HostRequestItem = {
   // The start of the confirmed booking, which stands while a change is negotiated.
   readonly bookedStart: string | null;
   readonly needsDecision: boolean;
+  readonly waitingForGuestChange?: boolean;
   readonly updatedAt: string;
 };
 
@@ -123,6 +124,7 @@ export type HostRequestView = {
   readonly weeklyLimitWaived: boolean;
   readonly weeklyLimit: number | null;
   readonly needsDecision: boolean;
+  readonly waitingForGuestChange?: boolean;
   // The earlier request a revised request follows (guest-flow-completion
   // design 5), by its reference, and how that one ended.
   readonly revisedFrom: { readonly ref: string; readonly outcome: RevisedFromOutcome } | null;

@@ -5,7 +5,7 @@ import { BookingCard, nextHostStep, ProposalReviewCard, SuggestionCard } from ".
 
 // After the host shares a new time, the request page shows that time as what
 // the guest is now asked about, not the earlier proposal (#386).
-const earlier = { agreedAt: null, durationMinutes: 30, end: "2026-11-27T04:30:00.000Z", linkPlan: null, location: "강남역", mode: "in_person", start: "2026-11-27T04:00:00.000Z", version: 1 };
+const earlier = { agreedAt: null, durationMinutes: 30, end: "2026-11-27T04:30:00.000Z", linkPlan: null, location: "강남역", mode: "in_person" as const, start: "2026-11-27T04:00:00.000Z", version: 1 };
 const suggested = { ...earlier, end: "2026-11-27T12:30:00.000Z", start: "2026-11-27T12:00:00.000Z", version: 2 };
 
 const suggestion = (overrides: Partial<HostSuggestion>): HostSuggestion => ({
@@ -111,4 +111,14 @@ describe("booked meeting draft navigation", () => {
     expect(html).toContain("discards this unshared draft and returns to the booking details");
     expect(html).not.toContain("Dismiss suggestions");
   });
+});
+
+it("waits for the guest's decision on a booked change without host approval or more changes", () => {
+  const pending = view({ waitingForGuestChange: true, proposal: suggested, suggestion: suggestion({ proposalVersion: 2, state: "shared" }) });
+  expect(nextHostStep(pending, true)).toBe("proposal");
+  expect(nextHostStep(view({ suggestion: suggestion({ state: "checking" }) }), true)).toBe("suggestion");
+  const html = renderToStaticMarkup(<ProposalReviewCard context={context(pending)} onRequestChanges={noop} />);
+  expect(html).toContain("can accept or decline this change");
+  expect(html).toContain("Acceptance updates the meeting");
+  for (const text of ["Approve this proposal", "Request changes", ">Decline<", "before you can approve"]) expect(html).not.toContain(text);
 });

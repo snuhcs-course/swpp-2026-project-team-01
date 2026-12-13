@@ -42,6 +42,7 @@ function failureText(error: CommandFailure) {
   if (error.reason === "time_unavailable") return "That time is no longer free on your calendar, so nothing was approved. Book another of the times, or decline.";
   if (error.reason === "time_choice_required") return "Choose which of the times to book.";
   if (error.reason === "proposal_superseded") return "A newer proposal replaced this one. The current one is shown.";
+  if (error.reason === "awaiting_guest_change_decision") return "Wait for the guest to accept or decline your changes.";
   if (error.category === "stale_revision") return "This request changed since you last saw it. Check it and try again.";
   if (error.category === "invalid_input") return "This cannot be done with the current details.";
   return error.message;
@@ -123,7 +124,9 @@ export function ProposalReviewCard({ context, onRequestChanges }: { readonly con
   const weekday = new Intl.DateTimeFormat("en", { timeZone: view.hostTimezone, weekday: "long" }).format(start);
   const time = (instant: string) => new Intl.DateTimeFormat("en", { hour: "2-digit", hourCycle: "h23", minute: "2-digit", timeZone: view.hostTimezone }).format(new Date(instant));
   // A suggestion that kept the time names what it changed in general terms.
-  const waiting = !suggested
+  const waiting = view.waitingForGuestChange
+    ? `${view.requester.name} can accept or decline this change. Acceptance updates the meeting; declining keeps the current meeting. The current meeting stays booked until the update succeeds.`
+    : !suggested
     ? "We’re waiting for the requester to confirm the proposed details."
     : view.suggestion?.changes.start
       ? `You suggested ${displayTime(start, view.hostTimezone).split(", ")[0]}, ${time(proposal.start)}–${time(proposal.end)}. We’re waiting for ${view.requester.name} to agree before you can approve.`
@@ -176,7 +179,7 @@ export function ProposalReviewCard({ context, onRequestChanges }: { readonly con
       <dl className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
         {facts.map(([label, value]) => <div className={label === "With" ? "col-span-2 min-w-0" : "min-w-0"} key={label}><dt className="text-xs font-semibold text-muted-foreground">{label}</dt><dd className="mt-1 break-words text-sm">{value}</dd></div>)}
       </dl>
-      {closed ? null : confirmDecline ? (
+      {closed || view.waitingForGuestChange ? null : confirmDecline ? (
         <div className="flex flex-col gap-3" role="group" aria-label="Confirm decline">
           <p>Decline this request? {view.requester.name} is told by email, and the request closes.</p>
           {view.booking?.state === "confirmed" ? null : <DeclinedDatesField dates={declinedDates} onChange={setDeclinedDates} requester={view.requester.name} timeZone={view.hostTimezone} />}
@@ -517,7 +520,7 @@ export function SuggestionCard({ context, onRequestChanges }: { readonly context
 
   return (
     <GuestCard
-      description={`${suggestion.source === "assistant" ? "Thyme drafted these from your conversation." : "Your suggestion."} Sharing replaces the current proposal, so ${view.requester.name} agrees again and you approve again.`}
+      description={`${suggestion.source === "assistant" ? "Thyme drafted these from your conversation." : "Your suggestion."} ${view.booking?.state === "confirmed" ? `${view.requester.name} can accept or decline. Acceptance updates the meeting without another approval from you. Until then, the current meeting stays booked and no further changes can be sent.` : `Sharing replaces the current proposal, so ${view.requester.name} agrees again and you approve again.`}`}
       id="suggestion"
       label="Review proposed shared changes"
       title="Share these changes?"
@@ -769,6 +772,8 @@ export type HostStep = "suggestion" | "editor" | "rules" | "proposal" | "booking
 // a shared time that failed its check, then the proposal (which says when the
 // host suggested it), then the booking.
 export function nextHostStep(view: HostRequestView, editing: boolean): HostStep {
+  if (view.waitingForGuestChange) return "proposal";
+  if (view.suggestion?.state === "checking") return "suggestion";
   if (editing) return "editor";
   if (view.suggestion && ["pending", "checking"].includes(view.suggestion.state)) return "suggestion";
 

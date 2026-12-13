@@ -1,3 +1,4 @@
+import { assertNoPendingHostBookingChange } from "./host-booking-change";
 import { z } from "zod";
 import { REQUESTER_TRAVEL_MODES, type ReviewPatch } from "../contracts/request";
 import { HOST_PROFILE_ITEMS, type HostProfileItem, type RequesterHostProfileView } from "../contracts/requester-view";
@@ -149,6 +150,7 @@ export function decideHostProfileCommand(
     async run(tx, context) {
       if (context.actor.kind !== "requester_request" || context.actor.id !== context.resourceId) throw new CommandError("forbidden");
       const request = await lockOpenRequest(tx, context.actor.id);
+      await assertNoPendingHostBookingChange(tx, request.id);
       assertIdentified(request);
       const profile = await profileOf(tx, request.id, true);
       if (!profile) throw new CommandError("invalid_input");
@@ -255,6 +257,7 @@ export const hostCalendarsCommand: CommandDefinition<z.infer<typeof hostCalendar
   async run(tx, context) {
     if (context.actor.kind !== "requester_request" || context.actor.id !== context.resourceId) throw new CommandError("forbidden");
     const request = await lockOpenRequest(tx, context.actor.id);
+    await assertNoPendingHostBookingChange(tx, request.id);
     assertIdentified(request);
     const profile = await profileOf(tx, request.id, true);
     if (!profile) return { outcome: "not_linked" };

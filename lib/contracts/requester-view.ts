@@ -134,6 +134,7 @@ export type OpenRequesterView = {
   // Who moved an agreed request back to choosing a time (#321): the host by
   // sharing a change after the latest agreement, or the requester with Change
   // (guest-flow-completion D10). Null while nothing reopened it.
+  readonly waitingForGuestChange?: boolean;
   readonly reopenedBy?: "host" | "requester" | null;
   // Restoring an edit requires a saved baseline or an unchanged legacy opening.
   readonly canCancelChanges?: boolean;

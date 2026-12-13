@@ -58,6 +58,7 @@ function settling(view: HostRequestView | null) {
     view &&
       (view.booking?.state === "reserved" ||
         view.booking?.state === "dispatching" ||
+        view.waitingForGuestChange ||
         view.suggestion?.state === "checking" ||
         view.evaluation?.state === "pending"),
   );
@@ -143,6 +144,13 @@ function Inbox({ initialRequest, onNotice }: { readonly initialRequest: string |
       if (initialRequest !== tutorialCompletion?.requestId) onNotice("That request is not available.");
     }
   }, [initialRequest, items, onNotice, tutorialCompletion]);
+
+  const pendingRequest = items?.some((item) => item.waitingForGuestChange || item.state === "booking");
+  useEffect(() => {
+    if (!pendingRequest) return;
+    const timer = window.setInterval(() => void refresh(), SETTLING_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [pendingRequest, refresh]);
 
   const received = (items?.filter((item) => item.direction === "received").length ?? 0) + meetings.length;
   const sent = items?.filter((item) => item.direction === "sent").length ?? 0;
@@ -236,7 +244,7 @@ function RequestListCard({ item, onChanged, onNotice, onToggle, open }: { readon
   // Confirmed sent meetings expand to details, including during host changes.
   // Only an active unbooked request continues on its request page.
   const opensPage = opensSentRequestPage(item);
-  const status = item.needsDecision ? "Needs your decision" : !received && item.state === "awaiting_host_approval" ? "Awaiting host approval" : STATE_LABELS[item.state];
+  const status = item.waitingForGuestChange ? received ? "Waiting for guest approval of changes" : "Meeting changes need your approval" : item.needsDecision ? "Needs your decision" : !received && item.state === "awaiting_host_approval" ? "Awaiting host approval" : STATE_LABELS[item.state];
   const content = (
     <>
       <span className="mb-3 flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -363,15 +371,14 @@ function OpenCard({ context, editing, onDraft, picked, setEditing }: { readonly 
   const step = nextHostStep(context.view, editing);
   const requestChanges = () => setEditing(true);
   const card = stepCard(step, context, requestChanges, () => setEditing(false), picked, onDraft);
-  if (!isChangingBooking(context.view) || step === "booking") return card;
+  if (!isChangingBooking(context.view) || step === "booking" || context.view.waitingForGuestChange) return card;
 
   // A change after booking: the booked meeting stands until a new version is approved.
   const receipt = context.view.booking!.receipt;
   return (
     <div className="flex flex-col gap-3">
       <p className="text-muted-foreground" role="note">
-        Changing a booked meeting{receipt ? ` (${displayTime(new Date(receipt.start), context.view.hostTimezone)})` : ""}. It stays booked as it is until you approve a
-        new version.
+        Changing a booked meeting{receipt ? ` (${displayTime(new Date(receipt.start), context.view.hostTimezone)})` : ""}. The current meeting stays booked until the change is accepted and applied.
       </p>
       {card}
     </div>

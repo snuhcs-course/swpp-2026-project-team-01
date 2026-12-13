@@ -234,3 +234,10 @@ describe("whenLine", () => {
     );
   });
 });
+
+it("explains that accepting a booked change completes consent without host reapproval", () => {
+  const email = renderBookingEmail("status_new_version", "en", { ...meeting, changed: true, version: 2 }, {});
+  expect(email.text).toContain("without another host approval");
+  expect(email.text).toContain("declining keeps the current meeting");
+  expect(email.text).not.toContain("ask for something else");
+});

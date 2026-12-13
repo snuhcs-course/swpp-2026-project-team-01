@@ -42,7 +42,8 @@ const STARTED_TEXT: Readonly<Record<Exclude<MeetingPhase, "upcoming">, string>> 
 const CHANGE_BOOKING_TEXT =
   "The host approved the change and the new version is being booked. The change itself can no longer be edited here: no time, place or detail changes, and no tool reopens it. The booked meeting in booking still stands until the new version is booked.";
 
-export function statusText(state: RequestState, phase: MeetingPhase | null, changing = false) {
+export function statusText(state: RequestState, phase: MeetingPhase | null, changing = false, pendingChange = false) {
+  if (pendingChange) return "The host proposed changes to the booked meeting. The guest can accept or decline this exact version. Acceptance starts the update without another host approval; declining keeps the current meeting. No further scheduling changes can be sent while waiting.";
   if (state === "booking" && changing) return CHANGE_BOOKING_TEXT;
   return state === "booked" && phase && phase !== "upcoming" ? STARTED_TEXT[phase] : STATUS_TEXT[state];
 }
@@ -59,7 +60,8 @@ const NO_STEPS = "No decision tool applies in this state: answer from the status
 
 // What the guest can decide now, by state: only the tools its commands accept.
 // changing: the request is reopened from a booked meeting that still stands.
-export function nextSteps(state: RequestState, phase: MeetingPhase | null = null, changing = false): string {
+export function nextSteps(state: RequestState, phase: MeetingPhase | null = null, changing = false, pendingChange = false): string {
+  if (pendingChange) return `agree_to_proposal accepts the exact host change and starts booking without another host approval. withdraw_request declines the change and keeps the current meeting. Do not edit details, find times or choose another time while waiting. ${DECIDE_ONLY_WHEN_CLEAR}`;
   switch (state) {
     case "draft":
     case "gathering":

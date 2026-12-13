@@ -32,12 +32,12 @@ function fakeTx(options: {
       rows = options.grant ? [{ id: "grant" }] : [];
     } else if (sql.startsWith("select decided_at = created_at as account")) {
       rows = [{ account: options.account ?? true }];
-    } else {
+    } else if (!sql.startsWith("select d.state, d.proposal_version")) {
       writes.push(sql);
     }
     return Promise.resolve(rows);
   };
-  return { tx: tx as unknown as Transaction, writes };
+  return { tx: Object.assign(tx, { unsafe: (value: string) => value }) as unknown as Transaction, writes };
 }
 
 function run(tx: Transaction, use: boolean) {

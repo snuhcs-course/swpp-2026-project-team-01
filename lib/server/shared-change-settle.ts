@@ -44,8 +44,9 @@ export async function settleSharedChange(
   }
 
   const { candidate } = verdict;
-  const [names] = await tx<{ host_name: string | null; host_timezone: string | null; requester_name: string | null; timezone: string | null }[]>`
+  const [names] = await tx<{ booked_change: boolean; host_name: string | null; host_timezone: string | null; requester_name: string | null; timezone: string | null }[]>`
     select r.requester_name, r.details ->> 'timezone' as timezone,
+           exists (select 1 from app.bookings b where b.request_id = r.id and b.state = 'confirmed') as booked_change,
            s.settings ->> 'displayName' as host_name, s.settings ->> 'timezone' as host_timezone
     from app.requests r left join app.host_settings s on s.host_account_id = r.host_account_id
     where r.id = ${draft.request_id}
@@ -85,6 +86,7 @@ export async function settleSharedChange(
   `;
   await enqueueStatusNotice(tx, notices ?? noticeDependenciesFromEnvironment(), draft.request_id, {
     kind: "status_new_version",
+    changed: names?.booked_change ?? false,
     meeting: { end: candidate.end, joinUrl: null, location: details.location, mode: candidate.mode, start: candidate.start },
     ...(current ? { previous: proposalTerms(current) } : {}),
     version: next!.version,

@@ -1,3 +1,5 @@
+import { pendingHostBookingChange, PENDING_HOST_BOOKING_CHANGE_SQL } from "./host-booking-change";
+import { readCurrentProposal } from "./request-proposals";
 import { readBookingStatus, readStandingBookingStatus } from "./bookings";
 import type { RequestDetails, RequestState } from "../contracts/request";
 import type { SentRequestDetails, WorkspaceRequestItem } from "../contracts/workspace-request";
@@ -18,6 +20,7 @@ type SentRow = {
   link_key_id: string | null;
   link_live: boolean;
   active: boolean;
+  waiting_for_guest_change: boolean;
 };
 
 // Sent meetings expand into an account-authorized receipt, including after
@@ -31,6 +34,7 @@ export async function listWorkspaceRequests(db: Queryable, hostAccountId: string
     listHostRequests(db, hostAccountId),
     db<SentRow[]>`
       select r.id, r.state, r.details, r.updated_at,
+             (${db.unsafe(PENDING_HOST_BOOKING_CHANGE_SQL)}) as waiting_for_guest_change,
              coalesce(s.settings ->> 'displayName', h.display_name, 'Host') as host_name,
              p.start_at as proposal_start, b.start_at as booking_start,
              l.link_ciphertext, l.link_key_id, coalesce(l.expires_at > now(), false) as link_live,
@@ -59,6 +63,7 @@ export async function listWorkspaceRequests(db: Queryable, hostAccountId: string
       counterpartyName: item.requesterName,
       direction: "received" as const,
       needsDecision: item.needsDecision,
+      waitingForGuestChange: item.waitingForGuestChange,
       proposalStart: item.proposalStart,
       purpose: item.purpose,
       requestId: item.requestId,
@@ -82,7 +87,8 @@ export async function listWorkspaceRequests(db: Queryable, hostAccountId: string
         bookingPath,
         counterpartyName: row.host_name ?? "Host",
         direction: "sent" as const,
-        needsDecision: false,
+        needsDecision: row.waiting_for_guest_change,
+        waitingForGuestChange: row.waiting_for_guest_change,
         proposalStart: (row.booking_start ?? row.proposal_start)?.toISOString() ?? null,
         purpose: row.details.purpose ?? null,
         requestId: row.id,
@@ -108,5 +114,8 @@ export async function readSentRequestDetails(db: Database | Transaction, account
   const canCancel = booking?.state === "confirmed" && booking.receipt !== null
     && Date.parse(booking.receipt.start) > Date.now()
     && ["booked", "gathering", "negotiating", "awaiting_host_approval", "booking"].includes(row.state);
-  return { requestId, state: row.state, revision: row.revision, booking, canCancel };
+  const pending = await pendingHostBookingChange(db, requestId);
+  const current = pending?.phase === "awaiting_guest" ? await readCurrentProposal(db, requestId) : null;
+  const pendingChange = current && current.proposal.version === pending?.proposalVersion ? current.proposal : null;
+  return { requestId, state: row.state, revision: row.revision, booking, canCancel, pendingChange };
 }

@@ -1210,7 +1210,7 @@ export function AwaitingCard({ context }: { readonly context: RequesterCardConte
   if (context.view.request.state === "gathering" || context.view.request.state === "negotiating") {
     return (
       <p className="px-1 text-sm text-muted-foreground" data-guest-receipt="status" role="status">
-        {context.view.reopenedBy === "host"
+        {context.view.waitingForGuestChange ? "The host proposed changes. Your current meeting stays booked until an accepted update succeeds." : context.view.reopenedBy === "host"
           ? `${context.view.host.displayName} suggested another time · nothing is booked yet`
           : "You reopened the agreed time to change it · nothing is booked yet"}
       </p>

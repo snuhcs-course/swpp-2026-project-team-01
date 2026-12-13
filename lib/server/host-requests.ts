@@ -1,3 +1,4 @@
+import { PENDING_HOST_BOOKING_CHANGE_SQL, pendingHostBookingChange } from "./host-booking-change";
 import { HOST_VISIBLE_REQUEST_SQL } from "./host-request-visibility";
 import { cancelBookingCommand, changeBookingCommand } from "./booking-cancellation";
 import { type HostCandidate, type HostEvaluationSummary, type HostRequestItem, type HostRequestOperation, type HostRequestView, type HostSuggestion, revisedFromOutcome } from "../contracts/host-request";
@@ -22,6 +23,7 @@ type ListRow = {
   details: Partial<RequestDetails>;
   id: string;
   needs: boolean;
+  waiting_for_guest_change: boolean;
   is_sample: boolean;
   proposal_start: Date | null;
   requester_name: string | null;
@@ -40,6 +42,7 @@ const NEEDS_DECISION = `
 export async function listHostRequests(db: Queryable, hostAccountId: string, options: { readonly limit?: number | null; readonly includeFinishedSamples?: boolean } = {}): Promise<HostRequestItem[]> {
   const rows = await db<ListRow[]>`
     select r.id, r.state, r.details, r.requester_name, r.updated_at, r.is_sample,
+           (${db.unsafe(PENDING_HOST_BOOKING_CHANGE_SQL)}) as waiting_for_guest_change,
            (select p.start_at from app.proposals p where p.request_id = r.id order by p.version desc limit 1) as proposal_start,
            (select b.start_at from app.bookings b where b.request_id = r.id and b.state = 'confirmed' order by b.start_at desc limit 1) as booked_start,
            (not r.is_sample and (${db.unsafe(NEEDS_DECISION)})) as needs
@@ -54,6 +57,7 @@ export async function listHostRequests(db: Queryable, hostAccountId: string, opt
   return rows.map((row) => ({
     bookedStart: row.booked_start?.toISOString() ?? null,
     needsDecision: row.needs,
+    waitingForGuestChange: row.waiting_for_guest_change,
     proposalStart: row.proposal_start?.toISOString() ?? null,
     purpose: row.details.purpose ?? null,
     requestId: row.id,
@@ -181,10 +185,12 @@ export async function readHostRequest(db: Database | Transaction, hostAccountId:
   const suggestion = await hostSuggestion(db, request.id);
   const evaluation = request.is_sample ? null : await evaluationSummary(db, request, waived);
   const booking = await readBookingStatus(db, request.id, "host");
+  const pendingChange = await pendingHostBookingChange(db, request.id);
   const details = request.details;
 
   return {
     booking,
+    waitingForGuestChange: pendingChange?.phase === "awaiting_guest",
     details: {
       durationMinutes: details.durationMinutes ?? null,
       linkPlan: details.linkPlan ?? null,

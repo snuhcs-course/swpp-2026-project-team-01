@@ -113,7 +113,9 @@ export function commandError(error: CommandFailure): ToolResult {
     };
   }
   const nextAction =
-    error.reason === "start_passed"
+    error.reason === "awaiting_guest_change_decision"
+      ? "Wait for the guest to accept or decline the shared change. No further scheduling changes can be sent yet."
+      : error.reason === "start_passed"
       ? "That time has already started. Find times again."
       : error.reason === "destination_not_writable"
         ? "The booking calendar can no longer take events. Choose a writable one in Find Me a Time."

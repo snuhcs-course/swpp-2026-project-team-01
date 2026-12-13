@@ -46,6 +46,7 @@ export type CommandErrorCategory = keyof typeof COMMAND_ERROR_MESSAGES;
 // (group-chat-scheduling design 4).
 export const COMMAND_ERROR_REASONS = [
   "destination_not_writable",
+  "awaiting_guest_change_decision",
   "proposal_superseded",
   "start_passed",
   "not_booked",

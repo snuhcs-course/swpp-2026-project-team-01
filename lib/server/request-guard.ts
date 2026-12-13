@@ -85,3 +85,18 @@ export async function hostAcceptsRequests(tx: Transaction, hostAccountId: string
   if (account?.status !== "active" || !account.accepting_requests) return false;
   return (await readReadiness(tx, hostAccountId)).ready;
 }
+
+export async function lockAccountRequesterRequest(tx: Transaction, requestId: string, accountId: string): Promise<LockedRequest> {
+  const [row] = await tx<(LockedRequest & { open: boolean })[]>`
+    select r.id, r.host_account_id, r.state, r.revision, r.details, r.requester_name, r.contact_email,
+           r.contact_confirmed_email, r.created_at, r.expires_at,
+           (r.closed_at is null and r.expires_at > now()) as open
+    from app.requests r join app.requester_host_profiles p on p.request_id = r.id
+    where r.id = ${requestId} and p.host_account_id = ${accountId}
+      and r.host_account_id <> ${accountId} and r.group_meeting_id is null
+    for update of r
+  `;
+  if (!row) throw new CommandError("forbidden");
+  if (!row.open) throw new CommandError("request_closed");
+  return row;
+}

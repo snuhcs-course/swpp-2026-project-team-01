@@ -67,3 +67,11 @@ describe("the host's revised-request sentence", () => {
     expect(followsText({ revisedFrom: null }, "en")).toBe("");
   });
 });
+
+it("offers acceptance or decline for booked changes without inviting another proposal", () => {
+  const english = GUEST_NOTICE_TEXTS.en.status_new_version("Ada", "Monday", [], true);
+  const korean = GUEST_NOTICE_TEXTS.ko.status_new_version("Ada", "월요일", ["장소 변경"], true);
+  expect(english).toContain("Accept or decline these changes");
+  expect(english).not.toContain("ask for something else");
+  expect(korean).toContain("거절하면 기존 미팅을 유지");
+});

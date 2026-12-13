@@ -39,7 +39,7 @@ beforeEach(() => {
     if (sql.startsWith("select 1 from app.bookings")) return legacyUntouched ? [{}] : [];
     return [];
   });
-  tx = Object.assign(query, { json: (value: unknown) => value }) as unknown as Transaction;
+  tx = Object.assign(query, { json: (value: unknown) => value, unsafe: (value: string) => value }) as unknown as Transaction;
 });
 const writesRequest = () => statements.some(sql => sql.startsWith("update app.requests"));
 

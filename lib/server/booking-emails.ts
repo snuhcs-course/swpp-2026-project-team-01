@@ -379,7 +379,7 @@ function statusCopy(
           ...(changes.length > 0 ? { changes: { label: "바뀐 내용", lines: changes } } : {}),
           paragraphs: [
             changes.length > 0 ? `${host}님이 미팅 세부 정보를 바꾸어 다시 보냈습니다.` : `${host}님이 미팅 세부 정보를 바꾸어 다시 보냈습니다: ${when}.`,
-            byReply
+            parameters.changed ? "변경에 동의하거나 거절해 주세요. 동의하면 예약을 업데이트하고, 거절하면 기존 미팅을 유지합니다. 호스트의 추가 승인은 필요하지 않습니다." : byReply
               ? "아직 합의된 것은 없습니다. 동의하시거나 다른 것을 원하시면 이 메일에 답장해 주세요."
               : "아직 합의된 것은 없습니다. 예약 페이지에서 새 제안을 확인하고 동의해 주세요.",
           ],
@@ -437,7 +437,7 @@ function statusCopy(
         ...(changes.length > 0 ? { changes: { label: "What changed", lines: changes } } : {}),
         paragraphs: [
           changes.length > 0 ? `${host} suggested changes to your meeting request.` : `${host} suggested changes to your meeting request: ${when}.`,
-          byReply
+          parameters.changed ? "Accept or decline these changes. Acceptance updates your meeting without another host approval; declining keeps the current meeting." : byReply
             ? "Nothing is agreed yet. Reply to agree, or to ask for something else."
             : "Nothing is agreed yet. Open your booking page to review the new proposal and agree to it.",
         ],

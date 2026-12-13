@@ -56,10 +56,10 @@ function bullets(lines: readonly string[]) {
 
 export const GUEST_NOTICE_TEXTS = {
   en: {
-    status_new_version: (host: string, when: string, changes: readonly string[] = []) =>
+    status_new_version: (host: string, when: string, changes: readonly string[] = [], changed = false) =>
       changes.length > 0
-        ? [`❓ ${host} changed the meeting details`, ...bullets(changes), "", "Nothing is agreed yet. Reply here to agree or ask for something else."].join("\n")
-        : `❓ ${host} changed the meeting details\n${when}\n\nNothing is agreed yet. Reply here to agree or ask for something else.`,
+        ? [`❓ ${host} changed the meeting details`, ...bullets(changes), "", changed ? "Accept or decline these changes. Acceptance updates your meeting; declining keeps the current meeting." : "Nothing is agreed yet. Reply here to agree or ask for something else."].join("\n")
+        : `❓ ${host} changed the meeting details\n${when}\n\n${changed ? "Accept or decline these changes. Acceptance updates your meeting; declining keeps the current meeting." : "Nothing is agreed yet. Reply here to agree or ask for something else."}`,
     status_declined: (host: string) => `🔔 ${host} declined this meeting request.\nIt is closed. Reply here if you'd like to ask again.`,
     status_expired: (host: string) => `🔔 Your meeting request with ${host} expired.\nReply here if you'd like to try again.`,
     status_pending: (host: string, when: string) =>
@@ -74,10 +74,10 @@ export const GUEST_NOTICE_TEXTS = {
       `🔔 ${host} cancelled your meeting\n${when}\n\nThe calendar invitation is cancelled too. Write here if you'd like to ask for a new time.`,
   },
   ko: {
-    status_new_version: (host: string, when: string, changes: readonly string[] = []) =>
+    status_new_version: (host: string, when: string, changes: readonly string[] = [], changed = false) =>
       changes.length > 0
-        ? [`❓ ${host}님이 미팅 내용을 바꾸어 보냈어요`, ...bullets(changes), "", "아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요."].join("\n")
-        : `❓ ${host}님이 미팅 내용을 바꾸어 보냈어요\n${when}\n\n아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요.`,
+        ? [`❓ ${host}님이 미팅 내용을 바꾸어 보냈어요`, ...bullets(changes), "", changed ? "변경에 동의하거나 거절해 주세요. 동의하면 예약을 업데이트하고, 거절하면 기존 미팅을 유지해요." : "아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요."].join("\n")
+        : `❓ ${host}님이 미팅 내용을 바꾸어 보냈어요\n${when}\n\n${changed ? "변경에 동의하거나 거절해 주세요. 동의하면 예약을 업데이트하고, 거절하면 기존 미팅을 유지해요." : "아직 합의된 것은 없어요. 동의하거나 다른 것을 원하시면 답장해 주세요."}`,
     status_declined: (host: string) => `🔔 ${host}님이 미팅 요청을 거절했어요.\n요청은 종료됐어요. 다시 요청하려면 여기에 답장해 주세요.`,
     status_expired: (host: string) => `🔔 ${host}님과의 미팅 요청이 만료됐어요.\n다시 시도하려면 여기에 답장해 주세요.`,
     status_pending: (host: string, when: string) =>
@@ -144,7 +144,7 @@ async function guestNoticeText(q: Transaction, requestId: string, notice: Exclud
     const changes = previous
       ? changeLines(proposalTerms(previous), proposalTerms(next), language, (terms) => timeOf(new Date(terms.start), new Date(terms.end)))
       : [];
-    return texts.status_new_version(host, timeOf(next.start_at, next.end_at), changes);
+    return texts.status_new_version(host, timeOf(next.start_at, next.end_at), changes, notice.changed);
   }
 
   const [meeting] = await q<{ start_at: Date; end_at: Date }[]>`

@@ -511,7 +511,9 @@ export function ProposalCard({ context }: { readonly context: RequesterCardConte
       return;
     }
     if ((outcome.result as { outcome?: string }).outcome === "agreed") {
-      context.onAgreed(proposal.version);
+      if ((outcome.result as { state?: string }).state !== "booking") context.onAgreed(proposal.version);
+    } else if ((outcome.result as { originalBookingRetained?: boolean }).originalBookingRetained) {
+      setError("The change is no longer available. Your original meeting stays booked.");
     } else if ((outcome.result as { outcome?: string }).outcome === "time_unavailable") {
       setError(times ? "One of these times is no longer free on the host's calendar, so nothing was agreed. Choose again." : "This time is no longer free on the host's calendar, so nothing was agreed. Choose another time.");
       context.onAgreementFailure({
@@ -551,7 +553,7 @@ export function ProposalCard({ context }: { readonly context: RequesterCardConte
       : ([[proposal.mode === "online" ? "Online" : "Place", proposal.mode === "online" ? linkPlanText(proposal.linkPlan) : (proposal.location ?? "In person")]] as [string, ReactNode][])),
     [
       "Status",
-      times
+      context.view.waitingForGuestChange ? "Accepting updates the meeting without another host approval. Declining keeps the current meeting." : times
         ? `Not agreed yet. After you agree, the host books one of these ${times.length} times or declines; nothing is booked before that.`
         : "Not agreed yet. After you agree, the host approves or declines; nothing is booked before that.",
     ],
@@ -562,16 +564,16 @@ export function ProposalCard({ context }: { readonly context: RequesterCardConte
       description={times ? `Proposal version ${proposal.version}. Agreeing means any of these times works for you.` : `Proposal version ${proposal.version}. Agreeing covers exactly these details.`}
       id="proposal"
       label="Proposal"
-      title={times ? `Agree to these ${times.length} times?` : "Agree to this time?"}
+      title={context.view.waitingForGuestChange ? "Accept the host’s changes?" : times ? `Agree to these ${times.length} times?` : "Agree to this time?"}
     >
       <DetailList rows={rows} />
       <GuestCardActions>
         <Button className="min-h-11" disabled={busy} onClick={() => void agree()} type="button">
-          {busy ? "Agreeing..." : times ? "Agree to these times" : "Agree to this proposal"}
+          {busy ? "Agreeing..." : context.view.waitingForGuestChange ? "Accept changes" : times ? "Agree to these times" : "Agree to this proposal"}
         </Button>
-        <Button className="min-h-11" onClick={() => context.chooseAnotherTime()} type="button" variant="outline">
+        {context.view.waitingForGuestChange ? <Button className="min-h-11" disabled={busy} onClick={() => void context.run("request.withdraw", {})} type="button" variant="primaryOutline">Decline changes</Button> : <Button className="min-h-11" onClick={() => context.chooseAnotherTime()} type="button" variant="outline">
           Choose another time
-        </Button>
+        </Button>}
       </GuestCardActions>
       <StatusLine message={error} />
     </GuestCard>
@@ -697,6 +699,8 @@ export function CandidatesCard({ context }: { readonly context: RequesterCardCon
     const timer = setInterval(() => void context.refresh(), 1500);
     return () => clearInterval(timer);
   }, [evaluation?.state, context.refresh]);
+
+  if (context.view.waitingForGuestChange) return <p role="status">The host’s proposed changes are ready for your acceptance or decline. Your current meeting stays booked.</p>;
 
   // Three times at once, in the evaluation's spread order: Find other times
   // shows the next three and searches again only when none are left.

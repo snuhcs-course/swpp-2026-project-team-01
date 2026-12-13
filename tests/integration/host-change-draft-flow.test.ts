@@ -1,3 +1,7 @@
+import { pendingHostBookingChange } from "../../lib/server/host-booking-change";
+import { evaluateCommand } from "../../lib/server/request-proposals";
+import { withdrawRequestCommand } from "../../lib/server/request-lifecycle";
+import { sentChangeDecisionCommand } from "../../lib/server/sent-change-decisions";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { approveCommand } from "../../lib/server/bookings";
@@ -64,7 +68,7 @@ describe("host change draft lifecycle", () => {
     expect(view).toMatchObject({ state: "cancelled", suggestion: null });
   });
 
-  it("sharing reopens once and the usual agreement/approval patches the original event", async () => {
+  it("sharing reopens once and guest acceptance patches the original event without another host approval", async () => {
     const request = await booked();
     const before = await revisionOf(db, request.requestId);
     const suggestionId = await draft(request);
@@ -76,11 +80,19 @@ describe("host change draft lifecycle", () => {
     await runEvaluation(db, evaluationDeps(db, google), shared.result.evaluationId);
     const proposal = await readCurrentProposal(db, request.requestId);
     expect(proposal!.proposal.durationMinutes).toBe(45);
-    expect(await asRequester(db, request.requestId, agreeCommand(() => evaluationDeps(db, google), () => testNotices), { version: proposal!.proposal.version }, { expectedRevision: await revisionOf(db, request.requestId) })).toMatchObject({ ok: true });
-    const approved = await asHost(db, request.hostAccountId, request.requestId, approveCommand, { version: proposal!.proposal.version }, { expectedRevision: await revisionOf(db, request.requestId) });
-    if (!approved.ok) throw new Error("Changed approval failed");
-    expect(await runBooking(db, bookingDeps(db, google), approved.result.bookingId)).toBe("completed");
-    expect((await bookingOf(db, approved.result.bookingId)).event_id).toBe((await bookingOf(db, request.bookingId)).event_id);
+    expect((await readHostRequest(db, request.hostAccountId, request.requestId))?.waitingForGuestChange).toBe(true);
+    expect(await draft(request).then(() => "unexpected", () => "blocked")).toBe("blocked");
+    expect(await asRequester(db, request.requestId, evaluateCommand, {})).toMatchObject({ ok: false, error: { reason: "awaiting_guest_change_decision" } });
+    const command = agreeCommand(() => evaluationDeps(db, google), () => testNotices);
+    const options = { expectedRevision: await revisionOf(db, request.requestId), retryKey: randomUUID() };
+    const accepted = await asRequester(db, request.requestId, command, { version: proposal!.proposal.version }, options);
+    expect(accepted).toMatchObject({ ok: true, result: { outcome: "agreed", state: "booking" } });
+    if (!accepted.ok || accepted.result.outcome !== "agreed" || !accepted.result.bookingId) throw new Error("Changed acceptance failed");
+    const repeated = await asRequester(db, request.requestId, command, { version: proposal!.proposal.version }, options);
+    expect(repeated).toMatchObject({ ok: true, replayed: true, result: { bookingId: accepted.result.bookingId } });
+    expect(await db`select id from app.bookings where request_id=${request.requestId} and replaces_booking_id=${request.bookingId}`).toHaveLength(1);
+    expect(await runBooking(db, bookingDeps(db, google), accepted.result.bookingId)).toBe("completed");
+    expect((await bookingOf(db, accepted.result.bookingId)).event_id).toBe((await bookingOf(db, request.bookingId)).event_id);
     expect(google.createdEvents(request.calendarId)).toHaveLength(1);
   });
 
@@ -110,5 +122,36 @@ describe("host change draft lifecycle", () => {
       expect((await bookingOf(db, request.bookingId)).state).toBe("confirmed");
       expect(google.createdEvents(request.calendarId)).toHaveLength(1);
     }
+  });
+});
+
+describe("guest decline and account authority", () => {
+  it("keeps the original event on decline and does not let old shared proposals block the next change", async () => {
+    const request = await booked();
+    const id = await draft(request);
+    const shared = await asHost(db, request.hostAccountId, request.requestId, shareChangesCommand, { suggestionId: id }, { expectedRevision: await revisionOf(db, request.requestId) });
+    if (!shared.ok) throw new Error("Share failed");
+    await runEvaluation(db, evaluationDeps(db, google), shared.result.evaluationId);
+    expect(await asRequester(db, request.requestId, withdrawRequestCommand, {}, { expectedRevision: await revisionOf(db, request.requestId) })).toMatchObject({ ok: true, result: { state: "booked" } });
+    expect((await bookingOf(db, request.bookingId)).state).toBe("confirmed");
+    expect(google.createdEvents(request.calendarId)).toHaveLength(1);
+    expect(await pendingHostBookingChange(db, request.requestId)).toBeNull();
+    const again = await draft(request);
+    expect(await asHost(db, request.hostAccountId, request.requestId, shareChangesCommand, { suggestionId: again }, { expectedRevision: await revisionOf(db, request.requestId) })).toMatchObject({ ok: true });
+  });
+  it("lets only the matched guest decide after private-link expiry", async () => {
+    const request = await booked();
+    const guest = await agreedRequest(db, google);
+    await db`insert into app.requester_host_profiles (request_id, host_account_id) values (${request.requestId}, ${guest.hostAccountId})`;
+    const id = await draft(request);
+    const shared = await asHost(db, request.hostAccountId, request.requestId, shareChangesCommand, { suggestionId: id }, { expectedRevision: await revisionOf(db, request.requestId) });
+    if (!shared.ok) throw new Error("Share failed");
+    await runEvaluation(db, evaluationDeps(db, google), shared.result.evaluationId);
+    const proposal = await readCurrentProposal(db, request.requestId);
+    await db`update app.booking_links set expires_at=now()-interval '1 hour' where request_id=${request.requestId}`;
+    expect(await asHost(db, request.hostAccountId, request.requestId, sentChangeDecisionCommand(false), { version: proposal!.proposal.version }, { expectedRevision: await revisionOf(db, request.requestId) })).toMatchObject({ ok: false, error: { category: "forbidden" } });
+    const outcome = await asHost(db, guest.hostAccountId, request.requestId, sentChangeDecisionCommand(false), { version: proposal!.proposal.version }, { expectedRevision: await revisionOf(db, request.requestId) });
+    expect(outcome).toMatchObject({ ok: true, result: { state: "booked" } });
+    expect((await bookingOf(db, request.bookingId)).state).toBe("confirmed");
   });
 });

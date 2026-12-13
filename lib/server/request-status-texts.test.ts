@@ -81,3 +81,10 @@ describe("localNow", () => {
     expect(localNow("UTC", new Date("2026-11-18T23:05:00Z"))).toBe("2026-11-18 23:05 (Wednesday)");
   });
 });
+
+it("describes a pending host change as acceptance or decline of exact terms", () => {
+  expect(statusText("negotiating", "upcoming", true, true)).toContain("without another host approval");
+  const next = nextSteps("negotiating", "upcoming", true, true);
+  expect(next).toContain("withdraw_request declines the change");
+  expect(next).toContain("Do not edit details, find times or choose another time");
+});
