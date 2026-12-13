@@ -364,6 +364,22 @@ describe("routing a guest's message", () => {
     expect(await guestInputs(guest.requestId)).toHaveLength(0);
   });
 
+  it("sends a guest's message to their request when their host binding's account lost its sign-in", async () => {
+    const host = await hostWithUser(db);
+    await makeHostReady(db, host.hostAccountId, { displayName: "Eunwoo Lee" });
+    const { sender } = await im.link(host.hostAccountId);
+    // The host's Google sign-in is gone, but their binding stays active.
+    await db`delete from app.google_identities where host_account_id = ${host.hostAccountId}`;
+    const guest = await linkedGuest(sender, "Ada Lovelace");
+
+    expect((await im.deliver({ sender, text: "Can we do Tuesday instead?" })).outcome).toBe("forwarded");
+    expect((await guestInputs(guest.requestId)).map((input) => input.message)).toEqual(["[iMessage] Can we do Tuesday instead?"]);
+    expect(await hostInputs(host.hostAccountId)).toEqual([]);
+    // A later message goes there too, rather than being dropped after a refusal.
+    expect((await im.deliver({ sender, text: "Mornings are best" })).outcome).toBe("forwarded");
+    expect(await guestInputs(guest.requestId)).toHaveLength(2);
+  });
+
   it("makes another host's request the account's sent request for a host who is also a guest", async () => {
     const host = await hostWithUser(db);
     await makeHostReady(db, host.hostAccountId, { displayName: "Dana Scully" });

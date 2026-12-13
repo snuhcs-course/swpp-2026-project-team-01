@@ -463,12 +463,28 @@ export function namedSentRequest<Binding extends { readonly request_id: string; 
   return matches.length === 1 ? matches[0]! : null;
 }
 
+// The sender's host binding when its host can use the account assistant: the
+// account is active and signed in with Google. A binding left behind by a host
+// who lost their sign-in takes no guest message, which would otherwise be
+// refused as unlinked, or silently ignored after the day's refusal.
+async function signedInHostBinding(tx: Transaction, senderHash: string) {
+  const binding = await activeBindingOfSender(tx, senderHash);
+  if (!binding) return null;
+  const [host] = await tx<{ ok: boolean }[]>`
+    select a.status = 'active' and exists (
+      select 1 from app.google_identities i where i.host_account_id = a.id and i.auth_user_id is not null
+    ) as ok
+    from app.host_accounts a where a.id = ${binding.host_account_id}
+  `;
+  return host?.ok ? binding : null;
+}
+
 async function guestRoute(tx: Transaction, receipt: OpenedReceipt, _origin: string): Promise<GuestRoute | "ambiguous" | "guest_stop" | "host" | "host_link" | null> {
   const command = receipt.text ? parseCommand(receipt.text) : null;
   const stopText = receipt.text?.trim() ?? "";
   const isGuestStop = stopText.toLowerCase() === "stop";
   const all = await activeGuestBindings(tx, receipt.senderHash);
-  const host = await activeBindingOfSender(tx, receipt.senderHash);
+  const host = await signedInHostBinding(tx, receipt.senderHash);
   const here = host ? all.filter((binding) => binding.link_id === null && binding.channel === host.channel) : [];
   const guests = all.filter((binding) => !here.includes(binding));
 
@@ -913,7 +929,7 @@ export async function processReceipt(
     guest = null;
   }
   if (guest === "ambiguous") {
-    const host = await activeBindingOfSender(tx, receipt.senderHash);
+    const host = await signedInHostBinding(tx, receipt.senderHash);
     // Conversations bound to the host conversation are never in the picker.
     const guests = (await activeGuestBindings(tx, receipt.senderHash)).filter(
       (binding) => !(host && binding.link_id === null && binding.channel === host.channel),
