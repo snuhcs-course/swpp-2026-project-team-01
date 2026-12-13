@@ -40,4 +40,12 @@ describe("HostDashboard", () => {
     expect(markup).toContain('aria-label="Copy booking link"');
     expect(markup).toContain('aria-label="Edit handle"');
   });
+  it("shows the group guide directly after the booking link only when available", () => {
+    const props = { handle: "dohyeon", origin: "https://findmeatime.com", timeZone: "Asia/Seoul", today: "2026-11-30" };
+    const enabled = renderToStaticMarkup(<HostDashboard {...props} groupGuideAccountId="findmeatime" />);
+    expect(enabled).toContain("PLAN WITH A GROUP");
+    expect(enabled).toContain("How to invite");
+    expect(enabled.indexOf("YOUR BOOKING LINK")).toBeLessThan(enabled.indexOf("PLAN WITH A GROUP"));
+    expect(renderToStaticMarkup(<HostDashboard {...props} />)).not.toContain("PLAN WITH A GROUP");
+  });
 });

@@ -3,6 +3,7 @@ import { SETUP_REVIEW_RETURN } from "@lib/contracts/setup-review";
 import { database } from "@lib/server/database";
 import { currentHandle } from "@lib/server/handles";
 import { hostTimeZone } from "@lib/server/host-schedule";
+import { dashboardGroupGuideAccountId } from "@lib/server/kakaotalk-room-guide";
 import { hostAnalyticsTraits } from "@lib/server/product-analytics";
 import { tutorialOffered } from "@lib/server/host-tutorial";
 import { openHostWorkspace } from "@lib/server/web-session";
@@ -91,7 +92,7 @@ async function Workspace({ searchParams }: { readonly searchParams: SearchParams
     return (
       <>
         {identity}
-        <HostDashboard handle={handle} origin={origin} timeZone={timeZone} today={localDate(new Date(), timeZone)} />
+        <HostDashboard groupGuideAccountId={dashboardGroupGuideAccountId()} handle={handle} origin={origin} timeZone={timeZone} today={localDate(new Date(), timeZone)} />
       </>
     );
   }
