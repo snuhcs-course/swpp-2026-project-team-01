@@ -150,7 +150,7 @@ export function LiveThread({ locale }: { readonly locale: Locale }) {
         </span>
         <span className="ld-who">
           <strong>Thyme</strong>
-          <span>{ex.channel}</span>
+          <span>{thread.channel ?? ex.channel}</span>
         </span>
         {thread.tag ? <span className="ld-live-tag">{thread.tag}</span> : null}
       </div>

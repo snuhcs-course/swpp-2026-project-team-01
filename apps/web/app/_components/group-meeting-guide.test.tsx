@@ -18,7 +18,7 @@ describe("GroupMeetingGuide", () => {
     expect(html).toContain("PLAN WITH A GROUP");
     expect(html).toContain("How to invite");
     expect(html).toContain("Invite Thyme to your group");
-    expect(html).toContain('src="/thyme/blue-128.png"');
+    expect(html).toContain('src="/thyme/group-guide-original.png"');
     expect(html).toContain("findmeatime");
     expect(html).toContain("Copy ID");
     expect(html).toContain("meeting’s purpose and your preferred date range");

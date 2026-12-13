@@ -28,8 +28,11 @@ test("home explains privacy and guest access in the demo while retaining the ill
 
   await demo.getByRole("button", { name: "Example 6 of 6", exact: true }).click();
   await expect(demo).toContainText("No account needed for your guests.");
-  await expect(demo.getByText("No. They can request a time through your booking link without an account.")).toBeVisible();
-  await expect(demo.getByText("They see times in their own timezone, and can also use email or their own AI agent.")).toBeVisible();
+  await expect(demo.getByText("Guest view", { exact: true })).toBeVisible();
+  await expect(demo.getByText("Alex's booking link", { exact: true })).toBeVisible();
+  await expect(demo.getByText("Hi! Let's find a time with Alex. No sign-up needed.")).toBeVisible();
+  await expect(demo.locator(".me")).toHaveText("A 30-minute video call next week?");
+  await expect(demo.getByText("Tue 3 PM works, in your timezone. Shall I ask Alex to approve it?")).toBeVisible();
 });
 
 test("the iMessage start offers Messages instead of Google first", async ({ page }) => {
