@@ -1121,22 +1121,15 @@ export function RoomAnswer({
               </button>
             </div>
           ) : null}
-          <p className="fine" id={`${id}-hint`}>
-            {copy.gridHint} <span className="rg-touch">{copy.gridScroll} </span>{copy.zone(zoneLabel(terms.timezone))} <span className="sr-only">{copy.gridKeys}</span>
+          <p className="fine ph-no-capture" id={`${id}-hint`}>
+            {words.gridHint(zoneLabel(terms.timezone), toggles)} <span className="rg-touch">{copy.gridScroll} </span><span className="sr-only">{copy.gridKeys}</span>
           </p>
           <Legend copy={copy} freed={toggles} mode="busy" />
-          {toggles ? (
-            // What a press on a calendar block does, right above the grid.
-            <p className="room-hint ph-no-capture" id={`${id}-events`}>
-              <span aria-hidden className="rg-swatch locked" />
-              {words.eventHint}
-            </p>
-          ) : null}
           <EarlierTimes copy={copy} hours={hours} />
           <div className="rg-board ph-no-capture">
             <RoomGrid
               fromHour={hours.fromHour}
-              describedBy={toggles ? `${id}-events ${id}-hint` : `${id}-hint`}
+              describedBy={`${id}-hint`}
               disabled={!ready || busy || loading}
               events={named}
               freed={freedSlots}

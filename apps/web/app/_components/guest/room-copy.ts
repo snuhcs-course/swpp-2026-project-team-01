@@ -69,29 +69,26 @@ function rangeText(terms: Pick<RoomMeetingTerms, "rangeStart" | "rangeEnd" | "la
 const ko = {
   // The screen after an answer is sent: that it went, what happens next and
   // where, and the way back to the grid. invited: the answer has an address
-  // (a Google answer, or a painted one that left an email), so the
-  // invitation comes by email (design 20); without one, the room's
-  // confirmation and its calendar link are the way to the time.
+  // Korean room receipts use the short owner-approved next step; detached
+  // meetings still explain the invitation when the answer has an address.
   sentScreen: {
     edit: "답 바꾸기",
     // The last answer closed the meeting: nothing is left to change.
     full: "모두 답변하셔서 일정 수합이 마감됐어요.",
     keep: "그대로 두기",
     next: (host: Host, invited: boolean, room: boolean) => {
+      if (room) return "모든 멤버가 응답을 완료하면 단톡방에 일정 후보를 보내드릴게요. 잠시만 기다려주세요.";
       const mail = invited
         ? host
           ? ` ${host}님이 시간을 고르면 초대장이 메일로 와요.`
           : " 시간이 정해지면 초대장이 메일로 와요."
-        : room
-          ? " 정해진 시간은 단톡방에 올라오는 링크로 캘린더에 넣을 수 있어요."
-          : "";
+        : "";
       // A room the account was stopped in gets no posts: nothing is promised there.
-      if (!room) return `답이 모이면 모임을 부른 분이 시간을 정해요.${mail}`;
-      return `답이 모이면 Thyme이 단톡방에 후보 시간을 올리고, 정해진 시간도 단톡방에 올라와요. 단톡방에서 안내를 기다려 주세요.${mail}`;
+      return `답이 모이면 모임을 부른 분이 시간을 정해요.${mail}`;
     },
     rest: "더 할 일은 없어요. 이 창은 닫아도 돼요.",
     change: "마감 전까지는 이 기기에서 이 링크로 답을 바꿀 수 있어요.",
-    title: "잘 보냈어요",
+    title: "내 일정이 잘 전달됐어요.",
   },
   back: "뒤로",
   cell: {
@@ -145,7 +142,8 @@ const ko = {
   zone: (zone: string) => `시간은 모두 ${zone} 기준이에요.`,
   answer: {
     alreadyConnected: "이미 구글 캘린더가 연동되어 있어서 연동 단계는 건너뛰었어요.",
-    alreadyDone: "이미 구글로 답하셨어요. 연동 단계는 건너뛰었어요.",
+    // A returning member sees the same sent screen without a connection notice.
+    alreadyDone: "",
     otherAccount: "내 답이 아니라면 다른 구글 계정으로 답하기",
     calendars: {
       failed: "캘린더를 바꾸지 못했어요. 다시 해 주세요.",
@@ -187,7 +185,8 @@ const ko = {
     // not so when it lies inside a longer event still busy.
     eventBusy: (event: EventName | null): string => `${koEventName(event)} 다시 안 되는 시간으로 돌렸어요.`,
     eventFreed: (event: EventName | null, undo: boolean): string => `${koEventName(event)} 되는 시간으로 바꿨어요.${undo ? " 다시 누르면 되돌려요." : ""}`,
-    eventHint: "캘린더 일정도 눌러서 되는 시간으로 바꿀 수 있어요. 일부만 안 된다면 다시 칠해주세요.",
+    gridHint: (zone: string, calendar: boolean): string =>
+      `시간은 모두 ${zone} 기준이며, 누르거나 끌어서 칠하고 지울 수 ${calendar ? "있고 캘린더 일정도 눌러서 되는 시간으로 바꾼 뒤 일부만 다시 칠할 수 있어요" : "있어요"}.`,
     failed: "보내지 못했어요. 다시 해 주세요.",
     legendFree: "되는 시간",
     legendFreed: "되는 시간으로 바꾼 캘린더 일정",
@@ -301,7 +300,8 @@ const en: RoomCopy = {
       const { name, verb } = enEventName(event);
       return `${name} now ${verb} as a time you can make.${undo ? " Press again to undo." : ""}`;
     },
-    eventHint: "Press a calendar event to mark it as a time you can make, and press again to undo. On an event marked that way, drag to paint part of it again.",
+    gridHint: (zone, calendar) =>
+      `Times are in ${zone}; tap or drag to paint or clear${calendar ? ", and press a calendar event to mark it as free, then paint back any part you cannot make" : ""}.`,
     failed: "That didn't go through. Try again.",
     legendFree: "Free",
     legendFreed: "A calendar event marked as free",
