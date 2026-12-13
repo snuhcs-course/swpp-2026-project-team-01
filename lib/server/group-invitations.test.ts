@@ -24,12 +24,12 @@ describe("the group invitation email", () => {
     for (const text of [email.text, email.html]) {
       expect(text).toContain("스터디 모임");
       expect(text).toContain("2026년 12월 7일 월요일 19:00–21:00 (Asia/Seoul, GMT+9)");
-      expect(text).toContain("카카오톡 단체방에서 정한 일정입니다.");
+      expect(text).toContain("카카오톡 단체방에서 정한 시간이에요.");
       expect(text).toContain(calendarUrl);
-      expect(text).toContain("모임에 답할 때 제공된 주소로 보냈으니, 본인이 제공하지 않았다면 이 메일은 무시해 주세요.");
-      expect(text).toContain("이 발신 주소는 답장을 받지 않습니다.");
+      expect(text).toContain("모임에 답할 때 남긴 주소로 보낸 메일이니, 본인이 남긴 게 아니라면 무시해 주세요.");
+      expect(text).toContain("이 주소로는 답장을 받을 수 없어요.");
     }
-    expect(email.text).toContain("모임 일정이 확정되었습니다");
+    expect(email.text).toContain("모임 일정이 확정됐어요");
     expect(email.text).toContain("무엇: 스터디 모임\n언제:");
     expect(email.text).toContain(`캘린더에 추가하기: ${calendarUrl}`);
     expect(email.text).not.toContain("안녕하세요.");

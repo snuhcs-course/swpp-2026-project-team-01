@@ -221,13 +221,13 @@ function groupInvitationCopy(parameters: GroupInvitationParameters, language: Re
       ],
       detailsTitle: "모임 정보",
       eyebrow: "카카오톡 단체 모임",
-      footer: "모임에 답할 때 제공된 주소로 보냈으니, 본인이 제공하지 않았다면 이 메일은 무시해 주세요. 이 발신 주소는 답장을 받지 않습니다.",
+      footer: "모임에 답할 때 남긴 주소로 보낸 메일이니, 본인이 남긴 게 아니라면 무시해 주세요. 이 주소로는 답장을 받을 수 없어요.",
       paragraphs: [
-        "카카오톡 단체방에서 정한 일정입니다. 캘린더 초대 파일을 첨부했으며, 아래 버튼에서도 일정을 확인하고 추가할 수 있습니다.",
+        "카카오톡 단체방에서 정한 시간이에요. 첨부한 초대장이나 아래 버튼으로 캘린더에 추가할 수 있어요.",
       ],
       preheader: `일정 확정: ${purpose} · ${when}`,
       subject: `일정 확정: ${purpose}`,
-      title: "모임 일정이 확정되었습니다",
+      title: "모임 일정이 확정됐어요",
     };
   }
   return {
