@@ -20,16 +20,19 @@ const calendarUrl = "https://findmeatime.com/g/abcdefghijklmnop/calendar";
 describe("the group invitation email", () => {
   it("says, in Korean, what, when in the meeting's zone, that the room settled it and where the address came from", () => {
     const email = renderEmail("group_invitation", "ko", parameters, { calendarUrl });
-    expect(email.subject).toBe("'스터디 모임' 모임 시간이 정해졌어요");
+    expect(email.subject).toBe("일정 확정: 스터디 모임");
     for (const text of [email.text, email.html]) {
       expect(text).toContain("스터디 모임");
       expect(text).toContain("2026년 12월 7일 월요일 19:00–21:00 (Asia/Seoul, GMT+9)");
-      expect(text).toContain("카카오톡 단체방에서 잡은");
+      expect(text).toContain("카카오톡 단체방에서 정한 시간이에요.");
       expect(text).toContain(calendarUrl);
-      expect(text).toContain("이 주소는 이 모임에 답할 때 남긴 주소예요. 본인이 남긴 게 아니라면 이 메일은 무시해 주세요.");
+      expect(text).toContain("모임에 답할 때 남긴 주소로 보낸 메일이니, 본인이 남긴 게 아니라면 무시해 주세요.");
+      expect(text).toContain("이 주소로는 답장을 받을 수 없어요.");
     }
-    expect(email.text).toContain("카카오톡 단체방에서 잡은 '스터디 모임' 모임 시간이 정해졌어요.");
-    expect(email.text).toContain(`캘린더에 넣기: ${calendarUrl}`);
+    expect(email.text).toContain("모임 일정이 확정됐어요");
+    expect(email.text).toContain("무엇: 스터디 모임\n언제:");
+    expect(email.text).toContain(`캘린더에 추가하기: ${calendarUrl}`);
+    expect(email.text).not.toContain("안녕하세요.");
     expect(email.html).toContain('<html lang="ko">');
     expect(email.html).toContain("모임 정보");
     expect(email.html).not.toContain("Meeting details");
@@ -39,10 +42,11 @@ describe("the group invitation email", () => {
 
   it("says the same in English", () => {
     const email = renderEmail("group_invitation", "en", { ...parameters, purpose: "Study group" }, { calendarUrl });
-    expect(email.subject).toBe('"Study group" is set');
-    expect(email.text).toContain('The time for "Study group", arranged in your KakaoTalk group, is set.');
+    expect(email.subject).toBe("Meeting confirmed: Study group");
+    expect(email.text).toContain("Your KakaoTalk group has settled on a time.");
     expect(email.text).toContain("Monday, 7 December 2026, 19:00–21:00 (Asia/Seoul, GMT+9)");
-    expect(email.text).toContain("This address was given when answering this meeting. If that was not you, you can ignore this email.");
+    expect(email.text).toContain("We sent this to the address provided when answering the meeting. If you did not provide it, you can ignore this email.");
+    expect(email.text).toContain("Meeting details\nWhat: Study group\nWhen:");
     // A meeting with no host has no place.
     expect(email.text).not.toContain("Where:");
     expect(email.text).toContain(`Add to calendar: ${calendarUrl}`);
@@ -55,6 +59,13 @@ describe("the group invitation email", () => {
     expect(online.text).toContain("Where: Online (Google Meet: https://meet.google.com/abc-defg-hij)");
     const other = renderEmail("group_invitation", "en", { ...parameters, joinUrl: "https://evil.example/meet", place: null }, { calendarUrl });
     expect(other.text).not.toContain("evil.example");
+  });
+
+  it("does not repeat a generic meeting purpose in the subject or lead", () => {
+    const email = renderEmail("group_invitation", "ko", { ...parameters, purpose: "모임" }, { calendarUrl });
+    expect(email.subject).toBe("일정 확정: 모임");
+    expect(email.text).not.toContain("모임 모임");
+    expect(email.text).toContain("무엇: 모임");
   });
 
   it("cleans the purpose as the room's lines do and needs its calendar link", () => {
