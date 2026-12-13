@@ -32,12 +32,12 @@ export function GroupMeetingGuide({ accountId }: { readonly accountId: string })
           <Button className="h-9 rounded-lg px-3 text-xs" size="sm" type="button" variant="secondary">How to invite</Button>
         </DialogTrigger>
       </div>
-      <DialogContent className="gap-0 bg-card p-5 text-card-foreground sm:max-w-md sm:p-6">
+      <DialogContent className="gap-0 bg-card p-5 text-card-foreground sm:max-w-xl sm:p-6">
         <DialogHeader className="mb-5 flex-row items-center gap-4 pr-7 text-left">
-          <Image alt="" className="size-16 shrink-0 object-contain" height={64} src="/thyme/blue-128.png" width={64} />
+          <Image alt="" className="size-16 shrink-0 rounded-2xl bg-black object-contain p-1" height={64} src="/thyme/blue-128.png" unoptimized width={64} />
           <div className="min-w-0">
             <p className="mb-1 text-xs text-muted-foreground">Plan a group meeting</p>
-            <DialogTitle className="text-xl leading-tight">Invite Thyme to your group</DialogTitle>
+            <DialogTitle className="text-xl leading-tight sm:whitespace-nowrap">Invite Thyme to your group</DialogTitle>
           </div>
         </DialogHeader>
         <DialogDescription className="sr-only">Add Thyme by KakaoTalk ID, invite it to your group, and mention it with your meeting details.</DialogDescription>
