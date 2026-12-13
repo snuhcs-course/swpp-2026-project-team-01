@@ -209,6 +209,7 @@
 .ink .qr.gone svg { opacity: 0.12; filter: blur(1.5px); }
 .ink .qr-over { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: var(--destructive); }
 .ink .copyrow { box-sizing: border-box; display: flex; align-items: center; gap: 8px; background: var(--canvas); border-radius: 12px; padding: 6px 6px 6px 12px; min-width: 0; text-align: left; }
+.ink .kakao-copyrow { background: var(--surface); }
 .ink .copyrow .val { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; line-height: 1.5; }
 .ink .way.gone .copyrow .val { color: var(--muted-ink); text-decoration: line-through; }
 .ink .copy { font: inherit; font-weight: 600; font-size: 13px; color: var(--on-primary); background: var(--primary); border: 0; border-radius: 9999px; min-height: 32px; padding: 0 12px; cursor: pointer; flex: none; display: inline-flex; align-items: center; gap: 6px; }
