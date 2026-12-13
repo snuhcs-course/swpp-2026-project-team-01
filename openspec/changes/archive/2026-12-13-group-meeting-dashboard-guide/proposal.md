@@ -24,4 +24,4 @@ None.
 
 ## Impact
 
-The `/app` Dashboard and its client components change. No schema, relay, agent, or API behavior changes. This builds on the room behavior in [`group-chat-scheduling`](../group-chat-scheduling/proposal.md) (#502) and follows the [group meeting flow](../../../documentations/user_experience/07_group_meeting_flow.md). No unresolved product decision remains for this small entry point.
+The `/app` Dashboard and its client components change. No schema, relay, agent, or API behavior changes. This builds on the room behavior in [`group-chat-scheduling`](../../group-chat-scheduling/proposal.md) (#502) and follows the [group meeting flow](../../../../documentations/user_experience/07_group_meeting_flow.md). No unresolved product decision remains for this small entry point.

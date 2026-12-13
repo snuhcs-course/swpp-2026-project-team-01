@@ -2,7 +2,7 @@
 
 ## Context
 
-See [proposal](proposal.md). The Dashboard already renders the booking link in a width-limited row under its title, and the app has a Radix-backed dialog component. Room meetings require `KAKAOTALK_ROOM_MEETINGS=1`, the Mac relay, and a configured KakaoTalk account. The room start remains in KakaoTalk, as [`group-chat-scheduling`](../group-chat-scheduling/proposal.md) defines.
+See [proposal](proposal.md). The Dashboard already renders the booking link in a width-limited row under its title, and the app has a Radix-backed dialog component. Room meetings require `KAKAOTALK_ROOM_MEETINGS=1`, the Mac relay, and a configured KakaoTalk account. The room start remains in KakaoTalk, as [`group-chat-scheduling`](../../group-chat-scheduling/proposal.md) defines.
 
 ## Goals / Non-Goals
 
