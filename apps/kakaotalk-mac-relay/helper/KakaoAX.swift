@@ -307,15 +307,27 @@ func messageArea(_ chat: AXUIElement) -> (area: AXUIElement, table: AXUIElement)
 // own (the text area alone, 18 points from the right edge). A member's message
 // with no name above it, and a text at neither edge, get the sender "", which
 // matches no one.
+// Why the last windowMessages call read nothing, for the failure's detail: no
+// message table, a row whose role did not read, or a row with no frame, with
+// the row's place among the table's children. It names no text or sender.
+var unreadableReason = ""
+
 func windowMessages(_ chat: AXUIElement) -> [(sender: String?, text: String)]? {
-  guard let (_, table) = messageArea(chat) else { return nil }
+  guard let (_, table) = messageArea(chat) else {
+    unreadableReason = "no message table"
+    return nil
+  }
   var messages: [(sender: String?, text: String)] = []
   var run: String? = nil
-  for row in children(table) {
+  let rows = children(table)
+  for (index, row) in rows.enumerated() {
     // A child whose role cannot be read (a call that timed out) is not skipped:
     // the window is unreadable.
     let rowRole = role(row)
-    if rowRole.isEmpty { return nil }
+    if rowRole.isEmpty {
+      unreadableReason = "row \(index + 1) of \(rows.count) has no role"
+      return nil
+    }
     if rowRole != "AXRow" { continue }
     let cell = children(row).first { role($0) == "AXCell" }
     let parts = cell.map(children) ?? []
@@ -327,7 +339,10 @@ func windowMessages(_ chat: AXUIElement) -> [(sender: String?, text: String)]? {
       continue
     }
     // A cell or a text with no place on screen cannot be told apart: unreadable.
-    guard let cellFrame = frame(cell), let textFrame = frame(texts[0]) else { return nil }
+    guard let cellFrame = frame(cell), let textFrame = frame(texts[0]) else {
+      unreadableReason = "row \(index + 1) of \(rows.count) has no frame"
+      return nil
+    }
     let member = abs(Double(textFrame.minX - cellFrame.minX) - memberLeft) <= edgeSlack
     let own = abs(Double(cellFrame.maxX - textFrame.maxX) - ownRight) <= edgeSlack
     let text = str(texts[0], kAXValueAttribute)
@@ -342,6 +357,30 @@ func windowMessages(_ chat: AXUIElement) -> [(sender: String?, text: String)]? {
     }
   }
   return messages
+}
+
+// The window's messages once it has settled: read until two reads in a row
+// give the same messages, for at most `seconds`. A window read at once after
+// it opens may not have laid out its rows yet (2026-12-13: a room's first
+// three reads ended "window unreadable" and a read minutes later worked), and
+// a window still loading could give a digest the next read does not match.
+// nil when no two reads in a row agreed in time; unreadableReason says why
+// the last read failed, or that the reads kept changing.
+func settledMessages(_ chat: AXUIElement, seconds: Double = 6) -> [(sender: String?, text: String)]? {
+  let deadline = Date().addingTimeInterval(seconds)
+  var last: String? = nil
+  while true {
+    if let messages = windowMessages(chat) {
+      let digest = digestOf(messages)
+      if digest == last { return messages }
+      last = digest
+      unreadableReason = "reads kept changing"
+    } else {
+      last = nil
+    }
+    if Date() >= deadline { return nil }
+    Thread.sleep(forTimeInterval: 0.4)
+  }
 }
 
 // Scrolls the message table to its end when it stands elsewhere, so the
@@ -404,9 +443,9 @@ func roomScan(label: String) -> Never {
     // The list is read again for each row, and must still hold as many.
     guard let current = chatList(), labeledRows(current, label).count == count else { emit(["detail": "rows changed", "stage": "unavailable"]) }
     let (_, chat) = openLabeled(label, index, failStage: "no_window")
-    guard let messages = windowMessages(chat) else {
+    guard let messages = settledMessages(chat) else {
       closeWindow(chat)
-      emit(["detail": "window unreadable", "stage": "unavailable"])
+      emit(["detail": "window unreadable: \(unreadableReason)", "stage": "unavailable"])
     }
     scanned.append(["digest": digestOf(messages), "messages": messagesJson(messages)])
     closeWindow(chat)
@@ -417,7 +456,11 @@ func roomScan(label: String) -> Never {
 func roomPost(label: String, index: Int, digest: String, text: String) -> Never {
   guard roomCheckRecorded else { emit(["detail": "chat window not recorded", "stage": "unrecorded"]) }
   let (_, chat) = openLabeled(label, index, failStage: "no_window")
-  guard let messages = windowMessages(chat), digestOf(messages) == digest else {
+  guard let messages = settledMessages(chat) else {
+    closeWindow(chat)
+    emit(["detail": "window unreadable: \(unreadableReason)", "stage": "changed"])
+  }
+  guard digestOf(messages) == digest else {
     closeWindow(chat)
     emit(["detail": "window changed", "stage": "changed"])
   }
@@ -456,7 +499,11 @@ func roomPost(label: String, index: Int, digest: String, text: String) -> Never 
 func roomLeave(label: String, index: Int, digest: String) -> Never {
   guard roomCheckRecorded else { emit(["detail": "chat window not recorded", "stage": "unrecorded"]) }
   let (_, chat) = openLabeled(label, index, failStage: "no_menu")
-  guard let messages = windowMessages(chat), digestOf(messages) == digest else {
+  guard let messages = settledMessages(chat) else {
+    closeWindow(chat)
+    emit(["detail": "window unreadable: \(unreadableReason)", "stage": "changed"])
+  }
+  guard digestOf(messages) == digest else {
     closeWindow(chat)
     emit(["detail": "window changed", "stage": "changed"])
   }
