@@ -1,0 +1,74 @@
+{
+  "branch": "fix/room-invitation-help-copy",
+  "user": "uzinfamily@naver.com",
+  "sessions": {
+    "codex:01a26f7d-c0ae-76b3-bd07-615eb9f6caf7": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6-sol": {
+          "input": 561,
+          "cache_read": 457088,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 788,
+          "reasoning": 339
+        }
+      },
+      "first": "2026-12-13T13:51:40.608Z",
+      "last": "2026-12-13T13:51:44.760Z"
+    },
+    "codex:01a26f82-2328-7650-9550-6e3a8518ce6b": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 1392,
+          "cache_read": 138624,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 85,
+          "reasoning": 25
+        }
+      },
+      "first": "2026-12-13T13:51:40.326Z",
+      "last": "2026-12-13T13:51:40.326Z"
+    },
+    "codex:01a26fa9-9404-7e82-87c6-4a56d47929e8": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "gpt-6-sol": {
+          "input": 1761,
+          "cache_read": 254720,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 760,
+          "reasoning": 307
+        }
+      },
+      "first": "2026-12-13T13:51:28.143Z",
+      "last": "2026-12-13T13:51:45.695Z"
+    },
+    "codex:01a26faa-8dd5-7a91-bc88-7675ac6f1a9a": {
+      "agent": "codex",
+      "client": "Codex Desktop",
+      "agent_ms": 0,
+      "models": {
+        "codex-auto-review": {
+          "input": 3302,
+          "cache_read": 97024,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "output": 241,
+          "reasoning": 70
+        }
+      },
+      "first": "2026-12-13T13:51:28.065Z",
+      "last": "2026-12-13T13:51:51.402Z"
+    }
+  }
+}
