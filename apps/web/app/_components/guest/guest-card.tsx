@@ -51,8 +51,8 @@ export function GuestCard({
   );
 }
 
-export function GuestCardActions({ children }: { readonly children: ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-2">{children}</div>;
+export function GuestCardActions({ alignEnd = false, children }: { readonly alignEnd?: boolean; readonly children: ReactNode }) {
+  return <div className={`flex flex-wrap items-center gap-2${alignEnd ? " justify-end" : ""}`}>{children}</div>;
 }
 
 // An answered card, kept in the thread where it was called for as the guest's
