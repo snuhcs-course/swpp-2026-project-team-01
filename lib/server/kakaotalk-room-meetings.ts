@@ -1291,7 +1291,7 @@ export async function moreFromRoom(tx: Transaction, deps: RoomMeetingDependencie
   if (!row.group_meeting_id) return null;
   const group = await readGroup(tx, row.group_meeting_id, { lock: true });
   if (group?.state !== "closed") return null;
-  const more = await showMoreOptions(tx, group, deps);
+  const more = await showMoreOptions(tx, group, deps, { answers: key, inputId });
   if (more.options.length === 0) {
     await postRoomLine(tx, deps, row.group_id, `${row.id}:no-more:${key}`, ROOM_LINES.noMoreOptions(), { answers: key, inputId, limited: true });
     return "no_more";

@@ -516,11 +516,14 @@ export function createGroupCloseHandler(load: () => GroupCloseDependencies = gro
 // words or the organizer's in the room; it remembers how far the host has
 // seen. With room keys, a room meeting's live room gets them too, continuing
 // the numbering (group-chat-scheduling design 6).
-export async function showMoreOptions(tx: Transaction, group: GroupRow, room?: RoomPostKeys) {
+// A room's request for more (a fixed command or the organizer's words through a
+// tool) passes what the posted line answers, so a tool's line replaces the
+// model's reply as every other room line does.
+export async function showMoreOptions(tx: Transaction, group: GroupRow, room?: RoomPostKeys, post: { readonly answers?: string | null; readonly inputId?: string | null } = {}) {
   const options = await readOptions(tx, group.id);
   const next = options.slice(group.notice_shown, group.notice_shown + OPTIONS_SHOWN);
   await tx`update app.group_meetings set notice_shown = ${group.notice_shown + next.length}, updated_at = now() where id = ${group.id}`;
-  if (room && next.length > 0) await postRoomOptions(tx, room, group, next[0]!.position, next.at(-1)!.position);
+  if (room && next.length > 0) await postRoomOptions(tx, room, group, next[0]!.position, next.at(-1)!.position, { answers: post.answers ?? null, inputId: post.inputId ?? null });
   return { options: next, remaining: Math.max(0, options.length - group.notice_shown - next.length) };
 }
 

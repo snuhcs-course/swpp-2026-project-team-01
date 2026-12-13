@@ -3073,6 +3073,8 @@ describe("the room's actions in words (group-room-actions-in-words)", () => {
     const more = await callAccount(room, organizer, "타임래빗 다른 시간도 보여줘", act("more"));
     expect(["more", "no_more"]).toContain((more.tool as { outcome: string }).outcome);
     expect((more.tool as { outcome: string }).outcome).not.toBe("needs_confirmation");
+    // The next options' fixed line replaces the model's reply, as the close's does.
+    expect(more.replyState).toBe("replaced");
     expect((await callAccount(room, member("남"), "타임래빗 다른 시간도 보여줘", act("more"))).tool).toMatchObject({ outcome: "not_organizer" });
   });
 
