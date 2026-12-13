@@ -83,7 +83,6 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
   const promptRef = useRef<HTMLElement>(null);
   const [messagingStatus, setMessagingStatus] = useState<ImessageStatus | null>(null);
   const [messagingFailed, setMessagingFailed] = useState(false);
-  const [manageMessaging, setManageMessaging] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState<MessagingChannel | null>(null);
   const listedChannels = listedMessagingChannels(messagingStatus);
   const { load, revoke } = source;
@@ -100,7 +99,6 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
     if (open) void reload();
     else {
       setConfirming(null);
-      setManageMessaging(false);
       setSelectedChannel(null);
       setMessagingStatus(null);
       setMessagingFailed(false);
@@ -151,9 +149,9 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
                 return (
                   <li className="min-w-0" key={channel}>
                     <button
-                      aria-expanded={manageMessaging && selectedChannel === channel}
+                      aria-expanded={selectedChannel === channel}
                       className="w-full min-h-20 rounded-xl border p-3 text-left hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={() => { setSelectedChannel(channel); setManageMessaging(true); }}
+                      onClick={() => setSelectedChannel((selected) => selected === channel ? null : channel)}
                       type="button"
                     >
                       <span className="block font-medium">{channelName(channel)}</span>
@@ -164,10 +162,7 @@ export function ConnectedAgentsContent({ appsMode = false, open, source }: { rea
               })}
             </ul>
             <ClaimedIdentity open={open} />
-            <Button className="min-h-11" onClick={() => { setSelectedChannel(null); setManageMessaging((value) => !value); }} type="button" variant="outline">
-              {manageMessaging ? "Hide messaging options" : messagingStatus?.state === "linked" ? "Manage messaging app" : "Connect a messaging app"}
-            </Button>
-            {manageMessaging ? <ImessageCard expandedInitially initialChannel={selectedChannel} key={selectedChannel ?? "manage"} /> : null}
+            {selectedChannel ? <ImessageCard expandedInitially initialChannel={selectedChannel} key={selectedChannel} onHide={() => setSelectedChannel(null)} /> : null}
           </section>
         ) : null}
         {appsMode ? <div className="rounded-2xl bg-card p-4 sm:p-5"><ConnectedGoogleCalendar /></div> : null}

@@ -163,7 +163,7 @@ export function appLinkFor(channel: MessagingChannel, platform: MessagesPlatform
   return deepLinkFor(platform, lineNumber, message);
 }
 
-export function ImessageCard({ onLater, expandedInitially = false, initialChannel = null }: { readonly onLater?: () => void; readonly expandedInitially?: boolean; readonly initialChannel?: MessagingChannel | null }) {
+export function ImessageCard({ onLater, onHide, expandedInitially = false, initialChannel = null }: { readonly onLater?: () => void; readonly onHide?: () => void; readonly expandedInitially?: boolean; readonly initialChannel?: MessagingChannel | null }) {
   const [status, setStatus] = useState<ImessageStatus | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState<ImessageOperation | null>(null);
@@ -174,6 +174,7 @@ export function ImessageCard({ onLater, expandedInitially = false, initialChanne
   const [justLinked, setJustLinked] = useState(false);
   // A linked channel shows as a small status pill until the host opens it.
   const [expanded, setExpanded] = useState(expandedInitially);
+  const hide = onHide ?? (() => setExpanded(false));
   const platform = useMessagesPlatform();
   const device = useDeviceKind();
   const korean = useKoreanBrowser();
@@ -521,7 +522,7 @@ export function ImessageCard({ onLater, expandedInitially = false, initialChanne
                     ? `Not my ${name} — unlink`
                     : "Not my number — unlink"}
               </Button>
-              <Button className="border border-primary/60 bg-card text-primary" onClick={() => setExpanded(false)} type="button" variant="outline">Hide</Button>
+              <Button className="border border-primary/60 bg-card text-primary" onClick={hide} type="button" variant="outline">Hide</Button>
             </CardActions>
           ) : confirmUnlink ? (
             <CardActions>
@@ -543,7 +544,7 @@ export function ImessageCard({ onLater, expandedInitially = false, initialChanne
           ) : (
             <CardActions>
               <Button className="border border-primary/60 bg-card text-primary" onClick={() => setConfirmUnlink(true)} type="button" variant="outline">{`Unlink ${name}`}</Button>
-              <Button className="border border-primary/60 bg-card text-primary" onClick={() => setExpanded(false)} type="button" variant="outline">Hide</Button>
+              <Button className="border border-primary/60 bg-card text-primary" onClick={hide} type="button" variant="outline">Hide</Button>
             </CardActions>
           )}
         </CardShell>
