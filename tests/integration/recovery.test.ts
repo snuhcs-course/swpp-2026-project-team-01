@@ -403,9 +403,8 @@ describe("terminal recovery", () => {
     expect(later).toMatchObject({ body: { status: "recovery_required" }, status: 409 });
 
     await recover(host, 1);
-    const successor = await current(host.hostAccountId);
-    await eventually(async () => (await current(host.hostAccountId)).current_input_id === later.body.inputId);
-    await waitForTurn(server.url, host.cookie, successor.session_id);
+    // The successor serves one input per turn, so the first turn's end is not the later input's.
+    await eventually(async () => (await inputState(later.body.inputId)) === "completed");
     expect(await reservationsFor(later.body.inputId)).toBeGreaterThanOrEqual(1);
     expect(await reservationsFor(inputId)).toBeGreaterThanOrEqual(1);
   });

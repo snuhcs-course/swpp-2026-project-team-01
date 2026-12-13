@@ -1,0 +1,23 @@
+{
+  "branch": "test/recovery-later-input-wait",
+  "user": "haisung.choi@gmail.com",
+  "sessions": {
+    "claude:b3e03456-adf3-46df-a367-074709c0a46d": {
+      "agent": "claude-code",
+      "client": "claude-desktop",
+      "agent_ms": 0,
+      "models": {
+        "claude-opus-5-5": {
+          "input": 2,
+          "cache_read": 198140,
+          "cache_write_5m": 0,
+          "cache_write_1h": 1888,
+          "output": 1536,
+          "reasoning": 0
+        }
+      },
+      "first": "2026-12-13T03:58:00.975Z",
+      "last": "2026-12-13T03:58:00.975Z"
+    }
+  }
+}
